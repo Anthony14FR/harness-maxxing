@@ -29,6 +29,7 @@ SHOT_MAX_W = 1280
 SHOT_QUALITY = 60                    # the picture goes up the device's upload link: smaller is faster
 SHOT_MAX_DATA = 4_000_000            # base64 characters of one picture: more is not the picture asked for
 SETTLE_S = 0.4
+BLIND_SETTLE_S = 0.1                 # no picture follows: only time for a field to take the focus before the next keys
 MAX_TEXT = 4000
 MAX_TREE_NODES = 300
 VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait"})
@@ -41,6 +42,7 @@ BLIND_TOOLS = frozenset({"click", "long_press", "move", "drag", "scroll", "type"
                          "open_app"})
 KEYBOARD = frozenset({"type", "key", "set_text"})
 MAX_BLIND = 3
+MAX_SCROLL = 100                     # wheel notches Harness Link scrolls per call (link/protocol.go maxScroll)
 TERMINAL_TOOLS = frozenset({"run", "send_file", "get_file"})
 NO_SCREEN = frozenset({"devices", "wait", "ask_human"}) | TERMINAL_TOOLS   # tools that need no Screen function
 RUN_DEFAULT_S = 120
@@ -102,11 +104,15 @@ TOOLS = [
           {"x1": {"type": "number"}, "y1": {"type": "number"}, "x2": {"type": "number"}, "y2": {"type": "number"},
            "ms": {"type": "integer", "description": "Duration in milliseconds (default 300)."}},
           ["x1", "y1", "x2", "y2"]),
-    _spec("scroll", "Scroll at x, y: dy > 0 scrolls down, dx > 0 right (in notches / screen steps).",
+    _spec("scroll", "Scroll at x, y: dy > 0 scrolls down, dx > 0 right, in wheel notches (at most 100; about 3 lines "
+                    "each). To reach the end or the top of a page, `key` \"end\" / \"home\" (or ctrl+f to find a "
+                    "word) is faster than scrolling again and again.",
           {**_XY, "dx": {"type": "number"}, "dy": {"type": "number"}}, ["x", "y"]),
     _spec("type", "Type text into the focused field.", {"text": {"type": "string"}}, ["text"]),
     _spec("key", "Press a key or a shortcut: \"enter\", \"tab\", \"escape\", \"ctrl+s\", \"cmd+space\"; Android: "
-                 "\"back\", \"home\", \"recents\".", {"keys": {"type": "string"}}, ["keys"]),
+                 "\"back\", \"home\", \"recents\". Computers: several in one call, separated by spaces, pressed in "
+                 "order (\"ctrl+a ctrl+v\", \"ctrl+l ctrl+c\", \"tab tab enter\"; at most 60 characters) when you "
+                 "know the result of each: one call instead of several.", {"keys": {"type": "string"}}, ["keys"]),
     _spec("ui_tree", "The elements on the screen (Android: the accessibility tree - id, role, text, frame, clickable, "
                      "editable). Cheaper and more precise than pictures for tapping and typing. Not on computers yet."),
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
@@ -116,7 +122,7 @@ TOOLS = [
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
                   "screenshot after it).",
-          {"s": {"type": "number", "description": "Seconds, 0.5 to 30."}}, ["s"]),
+          {"s": {"type": "number", "description": "Seconds, 0.5 to 30 (the parameter is `s`)."}}, ["s"]),
     _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
                  "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
                  "output. No input can be typed: use non-interactive options. The session waits for the whole call and the "
@@ -412,7 +418,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             ok = True
             return await _answer(did, dev, d)
         if name == "wait":
-            s = min(30.0, max(0.5, _num(args, "s", 2)))
+            s = min(30.0, max(0.5, _num(args, "s", args.get("seconds", 2))))   # `seconds`: a name models often use
             await asyncio.sleep(s)
             ok = True
             if hub().online(did) and not hub().paused(did):
@@ -438,7 +444,9 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                           "again, or tell the person.")
         if name in BLIND_TOOLS and not _live.get() and _k(did) in _blind and not (name in KEYBOARD and _blind[_k(did)][1]):
             raise Refused("Your previous action was done without a screenshot (look: false): the screen may have "
-                          "changed since your latest picture. Look first (screenshot or wait), then do this again.")
+                          "changed since your latest picture. Look first (screenshot, or wait s=1 to also let it "
+                          "settle), then do this again. Only keys and typing may follow keys and typing without a "
+                          "look; nothing may follow a blind click, scroll or open_app.")
         await hub().claude_acted(did, sid, owner, acting=acts)
         res = await _run(did, dev, name, args)
         ok = not res.get("isError")
@@ -502,6 +510,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                           + ".")
         return {"content": await _picture(did, dev, "", display=n)}
     sw, sh = _space(did, dev)
+    done = "Done. "
     if name == "zoom":
         x, y = _point(args, sw, sh)
         w, hh = _num(args, "w"), _num(args, "h")
@@ -576,7 +585,12 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         inp.update(a="drag", x=x, y=y, x2=x2, y2=y2, ms=int(min(5000, max(50, _num(args, "ms", 300)))))
     elif name == "scroll":
         x, y = _point(args, sw, sh)
-        inp.update(a="scroll", x=x, y=y, dx=_num(args, "dx", 0), dy=_num(args, "dy", 0))
+        dx, dy = _num(args, "dx", 0), _num(args, "dy", 0)
+        if max(abs(dx), abs(dy)) > MAX_SCROLL:
+            dx, dy = (max(-MAX_SCROLL, min(MAX_SCROLL, v)) for v in (dx, dy))
+            done = (f"Done, {MAX_SCROLL} notches only (the most at once; for the end or the top of a page, `key` "
+                    "\"end\" / \"home\" is faster). ")
+        inp.update(a="scroll", x=x, y=y, dx=dx, dy=dy)
     elif name == "type":
         text = str(args.get("text") if args.get("text") is not None else "")
         if not text:
@@ -585,12 +599,14 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused(f"text: at most {MAX_TEXT} characters at once")
         inp.update(a="type", text=text)
     elif name == "key":
-        keys = str(args.get("keys") or "").strip().lower()[:60]
+        keys = str(args.get("keys") or "").strip().lower()
         if not keys:
             raise Refused("keys: a key or a shortcut")
+        if len(keys) > 60:
+            raise Refused("keys: at most 60 characters at once (nothing was pressed): split it into two calls")
         inp.update(a="key", keys=keys)
     await _req(did, inp)
-    return await _after(did, dev, "Done. ", name, args)
+    return await _after(did, dev, done, name, args)
 
 
 def server_path(turn_path: str, raw: str) -> Path:
@@ -742,14 +758,15 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
 async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
     if _live.get():
         return {"content": [_text(said.strip())]}
-    await asyncio.sleep(SETTLE_S)
     if (args or {}).get("look") is False:
         n, keys = _blind.get(_k(did), (0, True))
-        if n < MAX_BLIND:
+        if n < MAX_BLIND:              # no picture: no need to let the screen settle (the next look waits on its own)
+            await asyncio.sleep(BLIND_SETTLE_S)
             _blind[_k(did)] = (n + 1, keys and name in KEYBOARD)
             return {"content": [_text(said + "No screenshot (look: false). Look (screenshot or wait) before any "
                                       "action at a position.")]}
         said += f"(A screenshot anyway: at most {MAX_BLIND} actions in a row without one.) "
+    await asyncio.sleep(SETTLE_S)
     try:
         return {"content": await _picture(did, dev, said + "Now: ")}
     except (Offline, DeviceError, asyncio.TimeoutError):

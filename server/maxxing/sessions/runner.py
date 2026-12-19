@@ -1944,7 +1944,11 @@ DEVICES_NOTE = ("The person's own devices are available ({tools}: their computer
                 "any time. Ask before you send a message, post, pay, delete or change an account in their name. When "
                 "a password, a code (SMS, e-mail) or a captcha is needed, call ask_human: never guess or ask for a "
                 "password in the chat. A device in \"view only\" lets you look and guide, not act. Call the device "
-                "tools one at a time, never in parallel: each action answers with the new screen, look at it first. "
+                "tools one at a time, never in parallel: each action answers with the new screen, look at it first; use that "
+                "picture (no screenshot right after an action). Load the device tools you need in one ToolSearch "
+                "(devices, screenshot, click, type, key, scroll, wait). Before repeating the same form or steps many "
+                "times, check whether an API, a file import or a command (`run`) does it, unless the person asked "
+                "for the screen. "
                 "A computer with several screens shows you one: `devices` lists them, the screen tool switches. "
                 "More in the skill maxxing-devices.")
 

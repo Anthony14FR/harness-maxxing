@@ -43,6 +43,13 @@ How to work:
   is already known - a click before a `wait`, keys in a row (`type` then `key enter`). A click or anything at a position
   is then refused until you look again (`screenshot`, `wait`, `ui_tree`); after a blind click, typing is refused too; at
   most 3 blind actions in a row. Never with `look: false` when the action may open something unexpected.
+- **Fewer steps**: every action already answers with the new screen: use it, no `screenshot` right after. Several keys
+  you are sure of go in one `key` call, separated by spaces (`ctrl+a ctrl+v`, `tab tab enter`; computers). The end or
+  the top of a page: `key end` / `home` (or `ctrl+f`) rather than scrolling again and again (at most 100 notches per
+  `scroll`). `wait` takes `s` (seconds, 0.5 to 30). Before repeating the same form many times, check whether an API, a
+  file import or `run` does it (unless the user asked for the screen); do one, check it, then the rest.
+- **Long jobs on a computer** (a render, an export, an install): start them in the background and check a log or a
+  file with short `run` calls; never a fixed `Start-Sleep` / `sleep` of minutes.
 - **Several screens**: Harness Link shows the screen of the active window, so an app you open on another screen is
   followed by your next picture ("the active window is there now": the earlier coordinates are void). If what you look
   for is on none of the pictures, call `screenshot` with `screen` and another number from `devices`; never ask the user

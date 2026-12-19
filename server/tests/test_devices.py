@@ -426,6 +426,40 @@ def test_an_action_without_its_screenshot_never_lets_a_click_land_blind(dv):
         assert _call(dv, "sessbl", "click", {"device": did, "x": 1, "y": 1}, tok)["isError"]
 
 
+def test_fewer_steps_wait_alias_key_limit_scroll_cap_and_no_pause_without_a_picture(dv, monkeypatch):
+    """Seen in real sessions: `wait` called with `seconds` (it waited 2 s), keys cut at 60 characters without a word,
+    scrolls of 2500 notches cut to 100 by the device; and an action without its picture needs no settle pause."""
+    p = _pair(dv, "linux", "laptop", CAPS_PC)
+    did = p["device_id"]
+    slept = []
+    real = tools.asyncio.sleep
+
+    async def sleep(s, *a, **k):
+        slept.append(s)
+        return await real(0)
+    monkeypatch.setattr(tools.asyncio, "sleep", sleep)
+    monkeypatch.setattr(tools, "SETTLE_S", 0.4)
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "linux", CAPS_PC, (1280, 720)).start()
+        _online(dv, did)
+        tok = turns.write_turn("sessfs", T)
+        _call(dv, "sessfs", "screenshot", {"device": did}, tok)
+        slept.clear()
+        assert "Waited 4 s" in _text(_call(dv, "sessfs", "wait", {"device": did, "seconds": 4}, tok))
+        assert 4.0 in slept
+        slept.clear()
+        _call(dv, "sessfs", "key", {"device": did, "keys": "ctrl+a ctrl+v", "look": False}, tok)
+        assert dev.of("input")[-1]["keys"] == "ctrl+a ctrl+v" and tools.SETTLE_S not in slept
+        slept.clear()
+        _call(dv, "sessfs", "key", {"device": did, "keys": "enter"}, tok)
+        assert tools.SETTLE_S in slept                                    # a picture follows: the screen settles first
+        n = len(dev.of("input"))
+        r = _call(dv, "sessfs", "key", {"device": did, "keys": "tab " * 20}, tok)
+        assert r["isError"] and "at most 60" in _text(r) and len(dev.of("input")) == n
+        r = _call(dv, "sessfs", "scroll", {"device": did, "x": 5, "y": 5, "dy": 2500}, tok)
+        assert not r.get("isError") and dev.of("input")[-1]["dy"] == tools.MAX_SCROLL and "100 notches only" in _text(r)
+
+
 def test_screenshot_scales_and_actions_use_its_pixels(dv):
     p = _pair(dv, "linux", "laptop", CAPS_PC)
     with _ws(dv, p["token"]) as ws:
