@@ -64,6 +64,50 @@ def test_new_link_runs_them(dv):
         assert not r.get("isError"), r
 
 
+def test_app_in_the_background_needs_a_mac_with_harness_link_0_4_0(dv):
+    """`app` (type, key, ui_tree in an app not in front) only on a Mac whose Link announces it: an older Link or
+    another system would ignore it and the keys would land in the app in front."""
+    p = _mac(dv, OLD)
+    with _ws(dv, p["token"]) as ws:
+        d = FakeDevice(ws, "darwin", OLD).start()
+        _online(dv, p["device_id"])
+        tok = turns.write_turn("sess01", T)
+        for tool, a in (("key", {"keys": "cmd+w"}), ("type", {"text": "hi"})):
+            _refused(_call(dv, "sess01", tool, {"device": "mac", "app": "Safari", **a}, tok), "background")
+        assert not d.of("input")
+    lin = _pair(dv, os_name="linux", name="box", caps=CAPS_PC + ["settle", "modules", "banner"])
+    assert dv.put(f"/api/devices/{lin['device_id']}", json={"mode": "control"}).status_code == 200
+    with _ws(dv, lin["token"]) as ws:
+        d = FakeDevice(ws, "linux", CAPS_PC + ["settle", "modules", "banner"]).start()
+        _online(dv, lin["device_id"])
+        tok = turns.write_turn("sess02", T)
+        r = _call(dv, "sess02", "key", {"device": "box", "keys": "ctrl+w", "app": "Firefox"}, tok)
+        assert r.get("isError") and "Mac only" in _text(r), r
+        r = _call(dv, "sess02", "act", {"device": "box", "then": "none",
+                                        "steps": [{"tool": "type", "text": "x", "app": "Firefox"}]}, tok)
+        assert "0 of 1" in _text(r) and "Mac only" in _text(r), r      # act tells the step that stopped it
+        assert not d.of("input")
+    a = _pair(dv)
+    assert dv.put(f"/api/devices/{a['device_id']}", json={"mode": "control"}).status_code == 200
+    with _ws(dv, a["token"]) as ws:
+        d = FakeDevice(ws).start()
+        _online(dv, a["device_id"])
+        r = _call(dv, "sess03", "ui_tree", {"device": "Pixel 7", "app": "Chrome"})
+        assert r.get("isError") and "Mac only" in _text(r), r
+        assert not d.of("tree")
+
+
+def test_new_mac_link_takes_app_in_the_background(dv):
+    p = _mac(dv, NEW)
+    with _ws(dv, p["token"]) as ws:
+        d = FakeDevice(ws, "darwin", NEW).start()
+        _online(dv, p["device_id"])
+        tok = turns.write_turn("sess01", T)
+        r = _call(dv, "sess01", "key", {"device": "mac", "keys": "cmd+w", "app": "Safari", "look": False}, tok)
+        assert not r.get("isError"), r
+        assert d.of("input")[-1]["app"] == "Safari"
+
+
 def test_android_is_not_judged_by_the_computer_caps(dv):
     """Harness Link for Android has its own caps: ui_tree works there from its `tree` cap, as before."""
     p = _pair(dv)

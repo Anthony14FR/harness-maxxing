@@ -230,6 +230,19 @@ def _too_old(dev: dict, what: str) -> "Refused":
                    "screenshot, click, type and key.")
 
 
+def _need_background(dev: dict, args: dict) -> None:
+    """`app` (type, key, ui_tree, wait_change in an app not in front): a Mac whose Harness Link announces "settle"
+    (MIN_LINK on). Another system or an older Link would ignore it, and keys meant for that app would land in the app
+    in front: refused before anything is sent."""
+    if not str(args.get("app") or "").strip():
+        return
+    if dev.get("os") != "darwin":
+        raise Refused(f"app (an app in the background) is Mac only: on {dev['name']}, open the app in front "
+                      "(open_app), then act without app.")
+    if link_lacks(dev, "settle"):
+        raise _too_old(dev, "working in an app in the background (app)")
+
+
 def _need_tree(did: str, dev: dict) -> None:
     """ui_tree, tap_element and set_text need the "tree" cap: Android announces it, a Mac only from Harness Link
     MIN_LINK on and with Accessibility on; other computers never."""
@@ -671,6 +684,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                             _text(f"Zoom on ({x}, {y}) {round(w)}x{round(hh)} of {dev['name']}: {zw}x{zh} picture "
                                   "(not coordinates: click with those of the screenshot).")]}
     if name == "ui_tree":
+        _need_background(dev, args)
         _need_tree(did, dev)
         tmsg: dict = {"t": "tree", "sw": sw, "sh": sh}
         if str(args.get("app") or "").strip():
@@ -742,6 +756,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                 done = done[:-2] + "; for the end or the top of a page, `key` \"end\" / \"home\" is faster). "
         inp.update(a="scroll", x=x, y=y, dx=dx, dy=dy)
     elif name == "type":
+        _need_background(dev, args)
         text = str(args.get("text") if args.get("text") is not None else "")
         if not text:
             raise Refused("text: what to type")
@@ -749,6 +764,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused(f"text: at most {MAX_TEXT} characters at once")
         inp.update(a="type", text=text)
     elif name == "key":
+        _need_background(dev, args)
         keys = str(args.get("keys") or "").strip().lower()
         if not keys:
             raise Refused("keys: a key or a shortcut")
@@ -1011,6 +1027,7 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
                 if tool == "wait":
                     await asyncio.sleep(min(ACT_WAIT_MAX_S, max(0.1, _num(sub, "s", 1))))
                 elif tool == "wait_change":
+                    _need_background(dev, sub)
                     await _settle(did, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"))
                 else:
                     res = await _run(did, dev, tool, sub)

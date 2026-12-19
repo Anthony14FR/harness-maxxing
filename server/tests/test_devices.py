@@ -648,10 +648,12 @@ def test_act_runs_steps_in_one_call(dv):
 
 def test_wait_change_and_background_app(dv):
     """wait_change asks the device to wait for the screen to settle (an
-    older Link refuses it: a plain wait instead), ui_tree / key / type carry the background app to the device."""
-    p = _pair(dv)
+    older Link refuses it: a plain wait instead), ui_tree / key / type carry the background app to a Mac (0.4.0 on)."""
+    caps = CAPS_PC + ["settle", "modules", "banner", "tree"]
+    p = _pair(dv, os_name="darwin", name="mac", caps=caps)
+    assert dv.put(f"/api/devices/{p['device_id']}", json={"mode": "control"}).status_code == 200
     with _ws(dv, p["token"]) as ws:
-        dev = FakeDevice(ws).start()
+        dev = FakeDevice(ws, "darwin", caps).start()
         _online(dv, p["device_id"])
         did = p["device_id"]
         tok = turns.write_turn("sess10", T)
