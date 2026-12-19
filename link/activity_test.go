@@ -93,7 +93,7 @@ func TestErrorMarker(t *testing.T) {
 	}
 }
 
-// Files written before the last boot are leftovers: their PID may be another process now (final review M1).
+// Files written before the last boot are leftovers: their PID may be another process now.
 func TestActivitiesFromBeforeBootAreDropped(t *testing.T) {
 	boot := bootTime()
 	if boot.IsZero() {

@@ -177,7 +177,7 @@ type agent struct {
 	models   *localModels
 
 	// module list of the server (modules.go): the connection's context, and whether this connection got the list.
-	// A Mac that pairs before the owner accepts it gets 403 at connect; acceptance fetches it again (re-review N1).
+	// A Mac that pairs before the owner accepts it gets 403 at connect; acceptance fetches it again.
 	modsCtx     context.Context
 	modsFetched atomic.Bool
 
@@ -496,7 +496,7 @@ func (a *agent) handle(r request) bool {
 		a.logf("access: %s", now)
 		a.noAct.Store(now != "control")
 		if now != "wait" && !a.modsFetched.Load() {
-			a.refreshModules() // accepted now: the list refused (403) while it waited is fetched again (re-review N1)
+			a.refreshModules() // accepted now: the list refused (403) while it waited is fetched again
 		}
 		if now != a.access {
 			a.say(accessLine(a.access, now))

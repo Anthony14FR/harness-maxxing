@@ -250,7 +250,7 @@ class Hub:
                     models.append({"name": store._text(x.get("name"), 32), "port": port})
             modules = []                                  # installed Link modules: id, version, caps (never paths)
             for x in (msg.get("modules") or [])[:MAX_MODULES] if isinstance(msg.get("modules"), list) else []:
-                # audit M2: id, version and caps must match the card charsets (a module that does not is dropped,
+                # id, version and caps must match the card charsets (a module that does not is dropped,
                 # a cap that does not is left out), so this device text can never carry markup or prose to Claude
                 if isinstance(x, dict) and link_modules.valid_id(x.get("id")):
                     ver = x.get("version") if isinstance(x.get("version"), str) and \

@@ -164,7 +164,7 @@ func validateManifest(m *manifest) error {
 				return badRequest("chmod: invalid path or mode")
 			}
 		case "symlink":
-			// a link under ~/ only as ~/harness-<name> (audit E1/F5: never ~/Library, never a subfolder)
+			// a link under ~/ only as ~/harness-<name> (never ~/Library, never a subfolder)
 			if strings.HasPrefix(s.Link, "~") && !homeLinkRe.MatchString(s.Link) {
 				return badRequest("symlink: a link in the home folder must be ~/harness-<name>, not %q", s.Link)
 			}
@@ -190,7 +190,7 @@ func validateManifest(m *manifest) error {
 	return nil
 }
 
-// checkVerify confines the verify command (audit E1): a program that is a file of the module (a relative path, never
+// checkVerify confines the verify command: a program that is a file of the module (a relative path, never
 // absolute, never a bare name looked up in the PATH such as sh), never a file a write_file step writes (its content is
 // not covered by a SHA-256), and a bounded list of arguments. It is run without a shell (runVerify).
 func checkVerify(m *manifest) error {
@@ -583,7 +583,7 @@ func runStep(root, final string, s moduleStep) (link *homeLink, err error) {
 		if err != nil {
 			return nil, badRequest("invalid mode %q", s.Mode)
 		}
-		// no write bit for the group or the others (audit F5), no setuid/setgid/sticky
+		// no write bit for the group or the others, no setuid/setgid/sticky
 		return nil, os.Chmod(p, os.FileMode(mode)&0o755)
 	case "write_file":
 		p, err := within(root, s.Path)
@@ -738,7 +738,7 @@ func unpackArchive(archive, dst, root string) error {
 				return err
 			}
 			os.Remove(p)
-			// mode of the archive without the group/other write bits (audit F5); the owner can always write
+			// mode of the archive without the group/other write bits; the owner can always write
 			out, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o755|0o200)
 			if err != nil {
 				return err
@@ -1079,7 +1079,7 @@ func (a *agent) serveModule(r request) (map[string]any, error) {
 		}
 		return map[string]any{"modules": l}, nil
 	}
-	// audit E1: a module's verify runs a program on this computer, so a server request needs the Terminal function
+	// a module's verify runs a program on this computer, so a server request needs the Terminal function
 	// (Compute alone no longer allows it); the person's own menu requests go through runModuleRequest instead
 	if !a.fn.allowed("terminal") {
 		return nil, &opError{"off", "installing or removing a module needs the Terminal function, which is off on this computer (harness-link allow terminal turns it on)"}

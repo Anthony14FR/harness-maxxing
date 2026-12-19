@@ -145,7 +145,7 @@ def test_module_tool_install_sends_manifest(mods):
 
 @pytest.mark.parametrize("allow", [["screen"], ["screen", "compute"]])
 def test_module_tool_needs_terminal(mods, allow):
-    """Audit E1: Compute alone (the Power mode) no longer installs or removes a module: its check runs a program."""
+    """Compute alone (the Power mode) no longer installs or removes a module: its check runs a program."""
     from maxxing.devices import turns
     from test_device_functions import V3Device
     from test_devices import T, _call, _online, _text, _ws

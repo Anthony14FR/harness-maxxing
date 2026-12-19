@@ -1,4 +1,4 @@
-"""Harness Link modules: optional packs a paired computer installs (the first one renders videos on a Mac).
+"""Harness Link modules: optional packs a paired computer installs (a video renderer, a toolchain...).
 
 A module is a card `<id>.json` plus its files. Cards come from the catalog shipped with the code
 (`<code>/link/modules/`) and from the workspace (`<workspace>/link-modules/`): a workspace card adds a module or
@@ -10,8 +10,8 @@ there). The card lists every file with its SHA-256 and the install steps, which 
 `symlink`, `write_file`): the device never runs anything the card does not name, and every path stays inside the
 module folder (the only exception is a `symlink` link `~/harness-<name>`, directly in the home folder). The `verify`
 command is a file of the module (`./name` or `dir/name`), run by the device without a shell: never a program of the
-system (`/bin/sh`, a bare name looked up in the PATH) and never a file a `write_file` step writes (audit E1/F5,
-2026-12-19; the Link agent checks the same rules on its side).
+system (`/bin/sh`, a bare name looked up in the PATH) and never a file a `write_file` step writes (the Link agent
+checks the same rules on its side).
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ MAX_MODULE_FILE = 2 * 1024 ** 3                         # the largest module fil
 DOWNLOAD_TIMEOUT = 60                                   # seconds without a byte before a download is given up
 _TRANSPORT = None                                       # HTTP transport of downloads (tests: an httpx.MockTransport)
 OPS = ("unpack", "chmod", "symlink", "write_file")
-# every pattern below ends with \Z, not $: `$` also matches before a final newline (re-review N2)
+# every pattern below ends with \Z, not $: `$` also matches before a final newline
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
 _SHA = re.compile(r"^[0-9a-f]{64}\Z")
 _MODE = re.compile(r"^0?[0-7]{3,4}\Z")
@@ -191,7 +191,7 @@ def validate(doc: dict) -> dict:
         raise ModuleError("commands must be an object")
     for k, v in commands.items():
         _rel(v, "commands")
-        # shown to Claude as a file to run (audit M4): a plain name and a plain relative path, no shell character
+        # shown to Claude as a file to run: a plain name and a plain relative path, no shell character
         if not _CMD_KEY.match(str(k)) or not _CMD_PATH.match(v):
             raise ModuleError(f"commands: invalid entry {str(k)[:40]!r}")
     caps = doc.get("caps") or []
@@ -260,7 +260,7 @@ def get(mid: str) -> dict:
         raise ModuleError("unknown module", 404) from None
     except ModuleError:
         raise
-    except Exception as e:      # noqa: BLE001 - detail (paths) to the log only, a generic message out (audit F6)
+    except Exception as e:      # noqa: BLE001 - detail (paths) to the log only, a generic message out
         log.warning("link module card %s unreadable: %s", p, e)
         raise ModuleError("unreadable module card") from None
 

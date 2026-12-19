@@ -89,7 +89,7 @@ func demoManifest(arc []byte) manifest {
 		Files: []moduleFile{{Name: "pack.tar.gz", SHA256: shaHex(arc), Size: int64(len(arc))}},
 		Steps: []moduleStep{{Op: "unpack", File: "pack.tar.gz", To: "app"}, {Op: "chmod", Path: "app/run.sh", Mode: "755"},
 			{Op: "write_file", Path: "x", Content: "hi"}},
-		Verify:   []string{"app/check.sh"}, // a file of the module, run without a shell (audit E1)
+		Verify:   []string{"app/check.sh"}, // a file of the module, run without a shell
 		Commands: map[string]string{"run": "app/run.sh"}}
 }
 
@@ -382,7 +382,7 @@ func TestModuleNeedsTerminal(t *testing.T) {
 	if _, err := a.serveModule(request{T: "module_list"}); err != nil {
 		t.Fatalf("list must always work: %v", err)
 	}
-	// Compute alone no longer allows a server install or removal (audit E1): the verify program runs code
+	// Compute alone no longer allows a server install or removal: the verify program runs code
 	a.fn.set([]string{"compute"}, true)
 	if _, err := a.serveModule(install); err == nil || err.(*opError).Code != "off" {
 		t.Fatalf("compute only: %v", err)
@@ -502,7 +502,7 @@ func TestReinstallReplacesWithoutLeftovers(t *testing.T) {
 	}
 }
 
-// Audit E1/F5: the verify command and the links are confined, on the device too (the server's check is not trusted).
+// The verify command and the links are confined, on the device too (the server's check is not trusted).
 func TestValidateConfinesVerifyAndLinks(t *testing.T) {
 	base := func() manifest {
 		return manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "write_file", Path: "w.sh", Content: "#!/bin/sh\n"}}}

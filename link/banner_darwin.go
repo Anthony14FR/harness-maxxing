@@ -107,7 +107,7 @@ func mbBannerShow(text string, done bool, color [3]float64) {
 	vf := objc.Send[nsRect](screens.Send(sel("objectAtIndex:"), 0), sel("visibleFrame")) // the menu bar screen
 	mbBanner.Send(sel("setFrame:display:"), nsRect{vf.X + (vf.W-w)/2, vf.Y + vf.H - bannerH - bannerTop, w, bannerH}, true)
 	// the label is exactly as wide as its text, placed by hand: no NSTextAlignment (its centre value differs between
-	// Intel and Apple Silicon Macs, final review M1)
+	// Intel and Apple Silicon Macs)
 	mbBannerLabel.Send(sel("setFrame:"), nsRect{bannerPadX + lead, (bannerH - fit.H) / 2, fit.W, fit.H})
 	mbBannerDotLayer.Send(sel("setHidden:"), done)
 	bg := [3]float64{0.11, 0.11, 0.13}

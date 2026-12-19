@@ -84,7 +84,7 @@ func setProgress(cfg string, pid int, kind string, p float64) error {
 }
 
 // listActivities returns the live activities; files of dead processes (and stale pilot ones) are deleted, and so are
-// files written before the last boot (final review M1: after a reboot their PID may belong to another process).
+// files written before the last boot (after a reboot their PID may belong to another process).
 func listActivities(cfg string) []Activity {
 	files, _ := filepath.Glob(filepath.Join(activityDir(cfg), "*.json"))
 	boot := bootTime()

@@ -105,9 +105,6 @@ func installBackground() error {
 	if err := installApp(self, false); err != nil {
 		return err
 	}
-	if msg := removeLegacyMacApps(); msg != "" { // the new app is in place: the old /Applications copy goes
-		cliOutput("Harness Link: " + msg + "\n")
-	}
 	if err := writeLaunchAgent(); err != nil {
 		return err
 	}
@@ -263,7 +260,7 @@ func signingKeychain(create bool) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	// audit F4: a random password (crypto/rand, 192 bits), no longer the time and the PID that another process of the
+	// a random password (crypto/rand, 192 bits), no longer the time and the PID that another process of the
 	// user could guess; it is still kept next to the keychain in 0600 (codesign needs it unlocked)
 	pw, err := randomKeychainPassword()
 	if err != nil {

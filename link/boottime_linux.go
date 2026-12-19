@@ -9,7 +9,7 @@ import (
 )
 
 // bootTime is when Linux last started (btime of /proc/stat), zero when it cannot be read. Activity and lock files
-// older than this were written before a reboot: their PID may now belong to another process (final review M1).
+// older than this were written before a reboot: their PID may now belong to another process.
 func bootTime() time.Time {
 	f, err := os.Open("/proc/stat")
 	if err != nil {

@@ -1,4 +1,4 @@
-"""Security fixes of the Link modules (audit 2026-12-19): confined verify and links, accepted devices only, the device
+"""Security fixes of the Link modules: confined verify and links, accepted devices only, the device
 text wrapper, the module lines shown to Claude, and the Mac app zip cached per code."""
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_caps_and_commands_charsets(over):
         modules.validate(_card(**over))
 
 
-# ---- final review: one malformed card never breaks the list; F6: no path in the error ----
+# ---- one malformed card never breaks the list; no path in the error ----
 
 def test_a_malformed_card_is_skipped_not_fatal(mods, tmp_path):
     d = modules.cards_dir()
@@ -145,7 +145,7 @@ def test_mac_zip_is_cached_per_code(dv, monkeypatch):  # noqa: F811
     assert len(dist._mac_zips) <= dist.MAC_ZIP_KEEP
 
 
-# ---- re-review N2: a final newline never passes a charset check (`$` would accept "x\n") ----
+# ---- a final newline never passes a charset check (`$` would accept "x\n") ----
 
 @pytest.mark.parametrize("over", [
     {"id": "demo\n"}, {"version": "1.0\n"}, {"caps": ["render.hyperframes\n"]},

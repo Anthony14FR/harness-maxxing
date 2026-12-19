@@ -351,7 +351,7 @@ def mac_app_zip(code: str, server_url: str) -> bytes:
     return buf.getvalue()
 
 
-# Audit F1 (2026-12-19): the code is not used up by the download, so one code could rebuild and re-sign the zip in a
+# The code is not used up by the download, so one code could rebuild and re-sign the zip in a
 # loop for 15 minutes. The signed zip is kept in memory per (code, server, binary) for the life of a code, at most a
 # few of them; the route also lets only one build run at a time (api/devices.py).
 MAC_ZIP_TTL = store.INVITE_TTL

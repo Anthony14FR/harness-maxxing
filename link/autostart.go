@@ -119,9 +119,6 @@ func removeLegacyAutostart() error {
 // (Windows: not while it runs).
 func removeInstalled() error {
 	err := removeLegacyAutostart()
-	if msg := removeLegacyMacApps(); msg != "" {
-		cliOutput("Harness Link: " + msg + "\n") // one line; a refusal is reported, not a failure
-	}
 	target, e := installPath()
 	if e != nil {
 		return err

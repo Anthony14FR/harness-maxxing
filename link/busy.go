@@ -13,7 +13,7 @@ import (
 )
 
 // exitBusy is the exit code of `busy --exclusive` when another job of the same kind is running (EX_TEMPFAIL). An
-// error while taking the lock (the activity folder cannot be written) is not "busy": it exits with 1 (audit F7), so a
+// error while taking the lock (the activity folder cannot be written) is not "busy": it exits with 1, so a
 // script reports it instead of waiting or falling back as if a job were running.
 const exitBusy = 75
 
@@ -159,7 +159,7 @@ parse:
 }
 
 // lockKind takes <config>/activity/lock-<kind>; when it is held by a live process it returns that holder's label.
-// err is an I/O failure (not "busy"). A lock written before the last boot is stale whatever its PID (final review M1).
+// err is an I/O failure (not "busy"). A lock written before the last boot is stale whatever its PID.
 func lockKind(cfg, kind string, pid int, label string) (release func(), holder string, ok bool, err error) {
 	path := filepath.Join(activityDir(cfg), "lock-"+kind)
 	if err := os.MkdirAll(activityDir(cfg), 0o700); err != nil {

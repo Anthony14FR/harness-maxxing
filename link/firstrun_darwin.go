@@ -112,11 +112,6 @@ func firstRun() (code int, handled bool) {
 			if !appDone {
 				appDone = true
 				err = installApp(exe, true)
-				if err == nil { // the new app is in place: remove the old /Applications copy (same bundle id)
-					if msg := removeLegacyMacApps(); msg != "" {
-						logf("first run: %s", msg)
-					}
-				}
 			}
 		case stepInstallCLI:
 			err = installCLIFrom(exe)
@@ -136,7 +131,7 @@ func firstRun() (code int, handled bool) {
 		}
 		if err != nil {
 			logf("first run: %s: %v", plan[i], err)
-			// final review (T13 M1): the only way out is a new download, so the alert says so and opens the page
+			// the only way out is a new download, so the alert says so and opens the page
 			devices := ""
 			if srv := pairingServer(pairing); srv != "" {
 				devices = srv + "/settings/devices"

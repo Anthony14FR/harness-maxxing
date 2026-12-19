@@ -48,7 +48,7 @@ func writeModuleRequest(cfg, action, id string, now time.Time) error {
 func clearModuleRequest(cfg string) { _ = os.Remove(filepath.Join(modulesRoot(cfg), requestName)) }
 
 // readModuleRequest returns the pending request. A malformed, invalid or stale one (older than 10 minutes) is
-// deleted and ignored, and so is one dated more than requestSkew in the future (final review T9: it would never
+// deleted and ignored, and so is one dated more than requestSkew in the future (it would never
 // expire and replay on every reconnect).
 func readModuleRequest(cfg string, now time.Time) (moduleRequest, bool) {
 	b, err := os.ReadFile(filepath.Join(modulesRoot(cfg), requestName))

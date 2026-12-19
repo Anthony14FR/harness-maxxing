@@ -274,7 +274,7 @@ async def download_mac_app(request: Request, code: str = ""):
     await _code_ok(request, store.invite, code)
     server = await asyncio.to_thread(_server_url, request, code)
     try:
-        # audit F1: one build (rcodesign) at a time, waiting here rather than in the thread pool; a code's zip is
+        # one build (rcodesign) at a time, waiting here rather than in the thread pool; a code's zip is
         # cached, so asking again with the same code costs nothing
         async with _MAC_ZIP_BUILD:
             data = await asyncio.to_thread(dist.mac_app_zip_cached, code, server)
@@ -315,7 +315,7 @@ async def _device_token(request: Request):
 
 
 async def _confirmed_device(request: Request) -> dict:
-    """The paired AND accepted device behind the bearer token (audit M1: a device the owner has not accepted yet gets
+    """The paired AND accepted device behind the bearer token (a device the owner has not accepted yet gets
     neither the module cards, nor their archives, nor an update). 401 (counted as a failure) without a valid token,
     403 while the device waits for the owner's answer."""
     dev = await _device_token(request)
@@ -370,7 +370,7 @@ async def update_download(target: str, request: Request):
     """The generic app for a paired computer updating itself (`harness-link update`): its own token, no code, no
     trailer (it keeps its pairing). Headers: X-Link-Version, X-Link-SHA256 (checked before the app is replaced)."""
     _gate(request)
-    await _confirmed_device(request)          # audit M1: an unaccepted device gets no update either
+    await _confirmed_device(request)          # an unaccepted device gets no update either
     try:
         f, version, sha = await asyncio.to_thread(dist.update_file, target)    # hashed and sent: the same open file
     except devices.DevicesError as e:

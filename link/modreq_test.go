@@ -82,7 +82,7 @@ func TestRequestWrittenDuringRunIsKept(t *testing.T) {
 	}
 }
 
-// A request dated in the future (clock moved, forged file) is deleted, not kept for ever (final review T9).
+// A request dated in the future (clock moved, forged file) is deleted, not kept for ever.
 func TestModuleRequestFromTheFutureExpires(t *testing.T) {
 	cfg := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
