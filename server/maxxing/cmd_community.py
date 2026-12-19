@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 
 from . import cli
 
@@ -39,7 +38,7 @@ def _configure(p) -> None:
 
 
 def _day(ts) -> str:
-    return time.strftime("%Y-%m-%d", time.localtime(ts)) if isinstance(ts, (int, float)) else "?"
+    return cli.local_time(ts, "%Y-%m-%d") if isinstance(ts, (int, float)) else "?"
 
 
 def print_report(r: dict, out=None) -> None:

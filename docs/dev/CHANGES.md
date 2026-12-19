@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
+  `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
+  `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
+  `cmd_search._day` also returns "" on `OverflowError` / `OSError`.
 - `sessions/runner.py`: `Runner._clock(ts)` formats the account switch notes (`_switched_note`, every account limited
   in `_limit_hit`) with `crons.tz()` (lazy import); they used `time.localtime`, the runner unit's server clock.
 - `memory_review._day(at)`: `dated()` and the `=== SESSION n (day) ===` headers of `learn()` use `crons.tz()` instead of

@@ -1,7 +1,6 @@
 """`maxxing backup run|status|restore|held|release` - memory backup from a shell, a cron job or the installer."""
 from __future__ import annotations
 
-import datetime as dt
 import getpass
 import json
 import os
@@ -29,7 +28,7 @@ def _configure(p) -> None:
 
 def _when(at) -> str:
     try:
-        return dt.datetime.fromtimestamp(float(at)).strftime("%Y-%m-%d %H:%M") if at else "-"
+        return cli.local_time(at, "%Y-%m-%d %H:%M") if at else "-"
     except (TypeError, ValueError, OverflowError, OSError):    # a damaged history line
         return "-"
 

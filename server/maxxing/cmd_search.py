@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import time
 
 from . import cli, config
 
@@ -25,8 +24,8 @@ def _configure(p) -> None:
 
 def _day(at) -> str:
     try:
-        return time.strftime("%Y-%m-%d", time.localtime(float(at)))
-    except (TypeError, ValueError):
+        return cli.local_time(at, "%Y-%m-%d")
+    except (TypeError, ValueError, OverflowError, OSError):    # a damaged date
         return ""
 
 
