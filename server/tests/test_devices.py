@@ -613,6 +613,39 @@ def test_phone_tree_elements_and_errors(dv):
     assert r["isError"] and "offline" in _text(r) and "open the Harness Link app" in _text(r)
 
 
+def test_act_runs_steps_in_one_call(dv):
+    """`act` (customization "Harness Link rapide"): the steps run in order, one look at the end, a step that fails
+    stops the rest and says which; text is never kept in the actions log."""
+    p = _pair(dv)
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws).start()
+        _online(dv, p["device_id"])
+        did = p["device_id"]
+        tok = turns.write_turn("sess09", T)
+        _call(dv, "sess09", "screenshot", {"device": did}, tok)
+        shots = len(dev.of("shot"))
+        r = _call(dv, "sess09", "act", {"device": did, "steps": [
+            {"tool": "set_text", "element": "n2", "text": "secret words"}, {"tool": "tap_element", "element": "n1"},
+            {"tool": "key", "keys": "enter"}, {"tool": "wait", "s": 0.1}]}, tok)
+        assert not r.get("isError") and "All 4 steps done" in _text(r), r
+        assert dev.of("set_text")[-1]["text"] == "secret words" and dev.of("tap_node")[-1]["node"] == "n1"
+        assert dev.of("input")[-1]["keys"] == "enter" and len(dev.of("shot")) == shots + 1
+        r = _call(dv, "sess09", "act", {"device": did, "steps": [{"tool": "key", "keys": "tab"},
+                                                                 {"tool": "click", "x": 99999, "y": 1},
+                                                                 {"tool": "key", "keys": "enter"}]}, tok)
+        assert "1 of 3 steps done" in _text(r) and "Stopped at step 2 (click)" in _text(r)
+        assert dev.of("input")[-1]["keys"] == "tab"
+        r = _call(dv, "sess09", "act", {"device": did, "steps": [{"tool": "run", "command": "ls"}]}, tok)
+        assert r["isError"] and "nothing was done" in _text(r)
+        r = _call(dv, "sess09", "act", {"device": did, "then": "none", "steps": [{"tool": "key", "keys": "tab"}]}, tok)
+        assert "No look" in _text(r)
+        assert _call(dv, "sess09", "click", {"device": did, "x": 1, "y": 1}, tok)["isError"]   # look first
+        _call(dv, "sess09", "ui_tree", {"device": did}, tok)
+        r = _call(dv, "sess09", "act", {"device": did, "then": "tree", "steps": [{"tool": "key", "keys": "tab"}]}, tok)
+        assert '[n1] button "Send"' in _text(r)
+        assert "secret words" not in json.dumps(dv.get("/api/devices").json()["actions"])
+
+
 def test_view_only_device(dv):
     p = _pair(dv)
     did = p["device_id"]

@@ -54,6 +54,7 @@ type backendInfo struct {
 	Display  int
 	Input    bool
 	Apps     bool
+	Tree     bool // the element tree (macOS, with Accessibility): customization "Harness Link rapide"
 	Note     string // why something is missing, shown to the user in Harness
 	Code     string // error code of the requests that cannot run (permission, unsupported, no_display)
 }
@@ -77,6 +78,9 @@ func (i backendInfo) capsList() []string {
 			l = append(l, c)
 		}
 	}
+	if i.Tree && i.Screen != nil {
+		l = append(l, "tree")
+	}
 	// a browser exit needs no screen nor permission; the functions of protocol v3 neither (functions.go)
 	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow")
 }
@@ -98,6 +102,13 @@ type backend interface {
 	// Focus is the screen of the active window, else of the pointer (index in Info().Displays; -1 = unknown).
 	Focus() int
 	Close()
+}
+
+// treeBackend is a backend that reads the elements of the screen and acts on them (macOS: ax_darwin.go).
+type treeBackend interface {
+	Tree(sw, sh float64) ([]map[string]any, error) // frames in the space sw x sh of the latest screenshot
+	TapNode(id string) error
+	SetText(id, text string) error
 }
 
 func sortApps(l []app) []app {

@@ -382,6 +382,7 @@ func (b *macBackend) Info() backendInfo {
 	inf.Displays, inf.Display = ds, i
 	inf.Screen = &screenInfo{W: cur.pw, H: cur.ph, Scale: float64(cur.pw) / cur.bounds.W}
 	inf.Input = inputAllowed()
+	inf.Tree = inf.Input && loadAX() == nil // ax_darwin.go: the element tree uses the same permission
 	var notes []string
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -83,10 +83,21 @@ def manifest() -> dict:
         return {}
 
 
+def _local_dir() -> str:
+    """A local build of Harness Link: MAXXING_LINK_BIN_DIR, else `<state>/devices/link-custom/` when it holds a VERSION
+    (customization "Harness Link rapide": the app with the macOS element tree, built on this server by
+    scripts/build-link-rapide.sh of the topic system/harness)."""
+    env = os.environ.get("MAXXING_LINK_BIN_DIR")
+    if env:
+        return env
+    d = home() / "link-custom"
+    return str(d) if (d / "VERSION").is_file() else ""
+
+
 def latest_version() -> str:
     """The version this server hands out: the `VERSION` file of a local build (`MAXXING_LINK_BIN_DIR`), else the
     manifest's."""
-    local = os.environ.get("MAXXING_LINK_BIN_DIR")
+    local = _local_dir()
     if local:
         try:
             v = (Path(local) / "VERSION").read_text().strip()
@@ -99,11 +110,17 @@ def latest_version() -> str:
 
 def available() -> list[str]:
     """The targets this server can hand out now."""
-    local = os.environ.get("MAXXING_LINK_BIN_DIR")
-    if local:
-        return [t for t, n in TARGETS.items() if (Path(local) / n).is_file()]
+    local = _local_dir()
     files = manifest().get("files") or {}
+    if local:   # a system missing from the local build (the phone app) comes from the release
+        return [t for t, n in TARGETS.items() if (Path(local) / n).is_file() or (_from_release_too(local) and n in files)]
     return [t for t, n in TARGETS.items() if n in files]
+
+
+def _from_release_too(local: str) -> bool:
+    """The local build of the customization "Harness Link rapide" completes the release; a test build
+    (MAXXING_LINK_BIN_DIR) stands alone."""
+    return not os.environ.get("MAXXING_LINK_BIN_DIR") and bool(local)
 
 
 def _replace_bytes(path: Path, data: bytes) -> None:
@@ -121,12 +138,13 @@ def app_file(target: str) -> Path:
     name = TARGETS.get(target)
     if not name:
         raise DevicesError(404, "not_found", "unknown target")
-    local = os.environ.get("MAXXING_LINK_BIN_DIR")
+    local = _local_dir()
     if local:
         f = Path(local) / name
         if f.is_file():
             return f
-        raise DevicesError(404, "not_found", f"{name} is not built")
+        if not _from_release_too(local):
+            raise DevicesError(404, "not_found", f"{name} is not built")
     man = manifest()
     want = (man.get("files") or {}).get(name)
     if not want:
@@ -179,7 +197,7 @@ def update_file(target: str) -> tuple[BinaryIO, str, str]:
     if target == "android" or target not in TARGETS:
         raise DevicesError(404, "not_found", "no update for this system")
     f = app_file(target)
-    local = bool(os.environ.get("MAXXING_LINK_BIN_DIR"))
+    local = bool(_local_dir()) and (Path(_local_dir()) / TARGETS[target]).is_file()
     want = "" if local else (manifest().get("files") or {}).get(TARGETS[target], "")
     try:
         fh = f.open("rb")

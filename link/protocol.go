@@ -59,6 +59,8 @@ type request struct {
 	// open
 	App string `json:"app"`
 
+	Node string `json:"node"` // tap_node, set_text: an element id of the latest tree
+
 	// tcp: a connection of the Harness Browser through this device (relay.go)
 	C    uint32 `json:"c"`
 	IP   string `json:"ip"`
@@ -180,7 +182,26 @@ func (a *agent) serve(r request) map[string]any {
 			return ok()
 		}
 	case t == "tree", t == "tap_node", t == "set_text":
-		err = &opError{"unsupported", "the element tree is not available on computers in this version: use screenshots"}
+		tb, has := a.be.(treeBackend) // macOS (customization "Harness Link rapide"); other computers: screenshots
+		if !has {
+			err = &opError{"unsupported", "the element tree is not available on this computer: use screenshots"}
+			break
+		}
+		switch t {
+		case "tree":
+			var nodes []map[string]any
+			if nodes, err = tb.Tree(r.SW, r.SH); err == nil {
+				return ok("nodes", nodes)
+			}
+		case "tap_node":
+			if err = tb.TapNode(r.Node); err == nil {
+				return ok()
+			}
+		default:
+			if err = tb.SetText(r.Node, r.Text); err == nil {
+				return ok()
+			}
+		}
 	default:
 		err = &opError{"unsupported", "unknown request"}
 	}

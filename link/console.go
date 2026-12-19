@@ -229,6 +229,12 @@ func describe(r request) string {
 		return "Listed the apps"
 	case "open":
 		return "Open app " + shortText(r.App, shownText)
+	case "tree":
+		return "Read the screen's elements"
+	case "tap_node":
+		return "Press element " + shortText(r.Node, 20)
+	case "set_text": // never the text itself, like "type"
+		return fmt.Sprintf("Fill in element %s (%d characters)", shortText(r.Node, 20), utf8.RuneCountInString(r.Text))
 	case "input":
 		btn := ""
 		if r.Button == "right" || r.Button == "middle" {

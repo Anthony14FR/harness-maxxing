@@ -38,7 +38,7 @@ LOOKS = frozenset({"screenshot", "zoom", "ui_tree", "apps"})     # tools that on
 # twice in a way that could go wrong: after it, only keyboard actions after keyboard actions, at most MAX_BLIND in a row;
 # anything at a position (or after a blind click) waits for a new picture (screenshot, wait, ui_tree).
 BLIND_TOOLS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
-                         "open_app"})
+                         "open_app", "act"})
 KEYBOARD = frozenset({"type", "key", "set_text"})
 MAX_BLIND = 3
 MAX_SCROLL = 100                     # wheel notches Harness Link scrolls per call (link/protocol.go maxScroll)
@@ -64,6 +64,14 @@ _session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session",
 # Live mode (devices/live.py: the voice of a call, which sees the screen about once a second): an action answers in one
 # line, without its picture, and is never refused as blind (the next picture comes by itself).
 _live: contextvars.ContextVar[bool] = contextvars.ContextVar("device_live", default=False)
+# `act` (customization "Harness Link rapide"): several actions in one call, one picture (or element tree) at the end.
+# While its steps run, `_after` answers at once: no picture, no count of blind actions, a shorter settle.
+_in_batch: contextvars.ContextVar[bool] = contextvars.ContextVar("device_batch", default=False)
+ACT_STEPS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
+                       "open_app", "wait"})
+ACT_MAX_STEPS = 25
+ACT_SETTLE_S = 0.12
+ACT_WAIT_MAX_S = 5.0
 
 
 def _k(did: str) -> tuple[str, str]:
@@ -114,11 +122,24 @@ TOOLS = [
                  "\"back\", \"home\", \"recents\". Computers: several in one call, separated by spaces, pressed in "
                  "order (\"ctrl+a ctrl+v\", \"ctrl+l ctrl+c\", \"tab tab enter\"; at most 60 characters) when you "
                  "know the result of each: one call instead of several.", {"keys": {"type": "string"}}, ["keys"]),
-    _spec("ui_tree", "The elements on the screen (Android: the accessibility tree - id, role, text, frame, clickable, "
-                     "editable). Cheaper and more precise than pictures for tapping and typing. Not on computers yet."),
+    _spec("ui_tree", "The elements on the screen: the accessibility tree (Android; macOS: the frontmost app's focused "
+                     "window and its open menus) - id, role, text, frame x,y,w,h in pixels of the latest screenshot, "
+                     "click / edit / focus. Far cheaper than a picture and more precise for tapping and typing: on a "
+                     "Mac, prefer it to screenshots for buttons, links, fields and menus; a picture for what it does "
+                     "not show (canvas, images, layout). Ids change with every tree. Not on Windows / Linux yet."),
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
     _spec("set_text", "Put text into an editable element of ui_tree (replaces its content).",
           {"element": {"type": "string"}, "text": {"type": "string"}}, ["element", "text"]),
+    _spec("act", "Several actions in a row in ONE call (much faster than one call each), then one look at the end. "
+                 "Use it when the next steps are known: fill a form (set_text, set_text, tap_element), a shortcut "
+                 "then typing, clicks on elements of the latest ui_tree. Each step is {\"tool\": click | long_press | "
+                 "move | drag | scroll | type | key | tap_element | set_text | open_app | wait, plus that tool's "
+                 "arguments} (wait: {\"tool\":\"wait\",\"s\":1}, at most 5 s). Coordinates: pixels of the latest "
+                 "screenshot; element ids: of the latest ui_tree. Stops at the first step that fails and says which. "
+                 "`then`: \"screenshot\" (default), \"tree\" (the new ui_tree, cheapest) or \"none\" (look before the "
+                 "next action at a position).",
+          {"steps": {"type": "array", "items": {"type": "object"}, "description": f"1 to {ACT_MAX_STEPS} steps."},
+           "then": {"type": "string", "enum": ["screenshot", "tree", "none"]}}, ["steps"]),
     _spec("apps", "The apps that can be opened on the device."),
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
@@ -543,6 +564,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused(f"{dev['name']} has no screen {n}: " + ", ".join(f"{x['i']} {x['name']}" for x in screens)
                           + ".")
         return {"content": await _picture(did, dev, "", display=n)}
+    if name == "act":
+        return await _act(did, dev, args)
     sw, sh = _space(did, dev)
     done = "Done. "
     if name == "zoom":
@@ -790,9 +813,82 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
     return {"content": await _picture(did, dev, f"Now on screen {want} ({name}). ")}
 
 
+async def _act(did: str, dev: dict, args: dict) -> dict:
+    """`act`: the steps one after the other through `_run` (same checks as the single tools), then one look."""
+    steps = args.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise Refused("steps: a list of 1 to %d steps, each {\"tool\": ..., its arguments}" % ACT_MAX_STEPS)
+    if len(steps) > ACT_MAX_STEPS:
+        raise Refused(f"steps: at most {ACT_MAX_STEPS} at once")
+    then = str(args.get("then") or "screenshot")
+    if then not in ("screenshot", "tree", "none"):
+        raise Refused("then: screenshot, tree or none")
+    for i, st in enumerate(steps, 1):                 # every step checked before the first one runs
+        tool = str(st.get("tool") or "") if isinstance(st, dict) else ""
+        if tool not in ACT_STEPS:
+            raise Refused(f"step {i}: tool must be one of " + ", ".join(sorted(ACT_STEPS)) + " (nothing was done)")
+    done: list[str] = []
+    stop = ""
+    token = _in_batch.set(True)
+    try:
+        for i, st in enumerate(steps, 1):
+            tool = str(st["tool"])
+            sub = {k: v for k, v in st.items() if k not in ("tool", "look", "device")}
+            t0 = time.time()
+            ok, error = False, ""
+            try:
+                if not hub().online(did):
+                    raise Offline()
+                if hub().paused(did):
+                    raise DeviceError("paused")
+                if hub().human_has(did):
+                    raise Refused(f"the person took {dev['name']} over")
+                if tool == "wait":
+                    await asyncio.sleep(min(ACT_WAIT_MAX_S, max(0.1, _num(sub, "s", 1))))
+                else:
+                    res = await _run(did, dev, tool, sub)
+                    if res.get("isError"):
+                        raise Refused(" ".join(c.get("text", "") for c in res.get("content", []) if isinstance(c, dict)))
+                ok = True
+                done.append(tool)
+            except Refused as e:
+                error = str(e)
+            except (Offline, asyncio.TimeoutError) as e:
+                error = ("went offline" if isinstance(e, Offline) else "did not answer in time") + \
+                    " (this step MAY have been done)"
+            except DeviceError as e:
+                error = _device_error(dev, e)
+            finally:
+                if tool != "wait":
+                    await asyncio.to_thread(store.log_action, did, tool, sub, ok, int((time.time() - t0) * 1000),
+                                            _session.get(), "", error)
+            if not ok:
+                stop = f"Stopped at step {i} ({tool}): {error} "
+                break
+    finally:
+        _in_batch.reset(token)
+    said = (f"{len(done)} of {len(steps)} steps done. " if stop else f"All {len(steps)} steps done. ") + stop
+    if then == "none" and not stop:
+        _blind[_k(did)] = (MAX_BLIND, False)            # the screen is unknown: look before any action at a position
+        return {"content": [_text(said + "No look (then: none): take a screenshot or ui_tree before any action at a "
+                                  "position.")]}
+    await asyncio.sleep(SETTLE_S)
+    try:
+        if then == "tree" and not stop:
+            with contextlib.suppress(Refused):           # no element tree on this device: a picture instead
+                res = await _run(did, dev, "ui_tree", {})
+                return {"content": [_text(said + "Now: ")] + res.get("content", [])}
+        return {"content": await _picture(did, dev, said + "Now: ")}
+    except (Offline, DeviceError, asyncio.TimeoutError):
+        return {"content": [_text(said + "(no new look: take a screenshot)")]}
+
+
 async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
     if _live.get():
         return {"content": [_text(said.strip())]}
+    if _in_batch.get():                                  # a step of `act`: the picture comes once, at the end
+        await asyncio.sleep(ACT_SETTLE_S)
+        return {"content": [_text(said)]}
     if (args or {}).get("look") is False:
         n, keys = _blind.get(_k(did), (0, True))
         if n < MAX_BLIND:
