@@ -153,10 +153,15 @@ def validate(doc: dict) -> dict:
     caps = doc.get("caps") or []
     if not isinstance(caps, list) or not all(isinstance(c, str) and CAP.match(c) for c in caps) or len(caps) > 16:
         raise ModuleError("caps: at most 16 names of a-z, 0-9, '.', '_' and '-'")
+    # optional skills of the workspace that use this module (a suggestion shown to Claude, never a requirement)
+    skills = doc.get("skills") or []
+    if not isinstance(skills, list) or not all(isinstance(x, str) and _CMD_KEY.match(x) for x in skills) \
+            or len(skills) > 8:
+        raise ModuleError("skills: at most 8 skill names of a-z, 0-9, '_' and '-'")
     out = dict(doc)
     out.update(id=mid, version=version, files=files, steps=steps,
                verify=verify, commands=commands, platforms=list(doc.get("platforms") or []),
-               caps=list(caps))
+               caps=list(caps), skills=list(skills))
     return out
 
 

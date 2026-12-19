@@ -868,14 +868,19 @@ def _module_line(m: dict) -> str:
         if isinstance(m.get("caps"), list) else []
     path = m.get("path") if isinstance(m.get("path"), str) and _SAFE_PATH.match(m["path"]) \
         and ".." not in m["path"].split("/") else ""
-    cmds = ""
+    cmds = skills = ""
     if mid != "(invalid id)":
         with contextlib.suppress(Exception):       # no card on this server (or unreadable): no commands shown
-            cmds = ", ".join(f"{k}: {v}" for k, v in (link_modules.get(mid).get("commands") or {}).items())
+            card = link_modules.get(mid)
+            cmds = ", ".join(f"{k}: {v}" for k, v in (card.get("commands") or {}).items())
+            # skills named by this server's card (validated names): a hint of where the how-to lives, not a rule
+            skills = ", ".join(card.get("skills") or [])
     return (f"- {mid} {t(m.get('version'), 40)}"
             + (f" adds {', '.join(caps)}" if caps else "")
             + (f"; folder {path}" if path else "")
-            + (f"; files of the module per this server's card: {cmds}" if cmds else ""))
+            + (f"; files of the module per this server's card: {cmds}" if cmds else "")
+            + (f"; usual skill: {skills} (a suggestion: another way is fine when the user asks for it)"
+               if skills else ""))
 
 
 async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict:
