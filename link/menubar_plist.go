@@ -5,7 +5,7 @@ package main
 
 const (
 	menubarLabel = "com.harnessmaxxing.link.menubar" // LaunchAgent label and bundle identifier of the app
-	menubarRev   = "7"                               // the app is rewritten only when this changes (its permissions stay)
+	menubarRev   = "11"                               // the app is rewritten only when this changes (its permissions stay)
 )
 
 // infoPlist is the Info.plist of the menu bar app; installBackground rewrites the app when the installed one differs.

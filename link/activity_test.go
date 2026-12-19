@@ -120,3 +120,98 @@ func TestActivitiesFromBeforeBootAreDropped(t *testing.T) {
 	}
 	release()
 }
+
+func TestPilotBannerRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("no file: nothing to show")
+	}
+	since := time.Now().Add(-time.Minute).Round(time.Second)
+	if err := writePilotBanner(dir, pilotBanner{PID: 42, Since: since}); err != nil {
+		t.Fatal(err)
+	}
+	b, ok := readPilotBanner(dir)
+	if !ok || b.PID != 42 || !b.Since.Equal(since) || !b.DoneAt.IsZero() {
+		t.Fatalf("read back %+v %v", b, ok)
+	}
+	removePilotBanner(dir)
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("removed: nothing to show")
+	}
+}
+
+func TestPilotBannerIgnoredByListActivities(t *testing.T) {
+	dir := t.TempDir()
+	if err := writePilotBanner(dir, pilotBanner{PID: os.Getpid(), Since: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if acts := listActivities(dir); len(acts) != 0 {
+		t.Fatalf("the banner file is not an activity: %+v", acts)
+	}
+	if _, ok := readPilotBanner(dir); !ok {
+		t.Fatal("listActivities must not delete the banner file")
+	}
+}
+
+func TestNoteBannerFollowsStateFrames(t *testing.T) {
+	dir := t.TempDir()
+	a := &agent{stateDir: dir}
+	a.noteBanner("claude", false, "")
+	b, ok := readPilotBanner(dir)
+	if !ok || b.PID != os.Getpid() || b.Since.IsZero() || !b.DoneAt.IsZero() {
+		t.Fatalf("claude: %+v %v", b, ok)
+	}
+	since := b.Since
+	a.noteBanner("claude", false, "") // still the same pilot: since kept
+	if b, _ := readPilotBanner(dir); !b.Since.Equal(since) {
+		t.Fatalf("since moved: %v -> %v", since, b.Since)
+	}
+	a.noteBanner("", true, "") // the turn ended
+	if b, ok := readPilotBanner(dir); !ok || b.DoneAt.IsZero() || !b.Since.Equal(since) {
+		t.Fatalf("done: %+v %v", b, ok)
+	}
+	a.noteBanner("claude", false, "") // a new turn: a new pilot
+	if b, _ := readPilotBanner(dir); !b.DoneAt.IsZero() {
+		t.Fatalf("new pilot keeps done: %+v", b)
+	}
+	a.noteBanner("human", false, "") // the person took over: hidden
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("human: hidden")
+	}
+	a.noteBanner("claude", false, "")
+	a.noteBanner("", false, "") // not busy without done (idle 600 s): hidden
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("idle: hidden")
+	}
+	a.noteBanner("", true, "") // done with no pilot shown: nothing to say
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("done without a pilot: hidden")
+	}
+}
+
+func TestNoteOnlineForgetsAStaleBanner(t *testing.T) {
+	dir := t.TempDir()
+	a := &agent{stateDir: dir, cfg: &Config{Server: "https://example.org"}}
+	// left by an agent killed while Claude drove (its deferred noteOnline(false) never ran)
+	if err := writePilotBanner(dir, pilotBanner{PID: 1, Since: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	a.noteOnline(true) // a new connection: the server says again who drives, if anyone
+	if _, ok := readPilotBanner(dir); ok {
+		t.Fatal("a banner of a previous connection must not survive a new one")
+	}
+}
+
+
+func TestNoteBannerKeepsTheAccent(t *testing.T) {
+	dir := t.TempDir()
+	a := &agent{stateDir: dir}
+	a.noteBanner("claude", false, "green")
+	if b, _ := readPilotBanner(dir); b.Accent != "green" {
+		t.Fatalf("accent: %+v", b)
+	}
+	a.noteBanner("", true, "")
+	if b, _ := readPilotBanner(dir); b.Accent != "green" || b.DoneAt.IsZero() {
+		t.Fatalf("done keeps the accent: %+v", b)
+	}
+}

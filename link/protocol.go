@@ -102,7 +102,8 @@ type request struct {
 
 	// state
 	Busy *bool  `json:"busy"`
-	By   string `json:"by"`
+	By     string `json:"by"`     // with Done (above): Claude's turn ended, the banner says it is done
+	Accent string `json:"accent"` // accent of Harness's look (blue, violet...): the banner's colour
 }
 
 type cropRect struct{ X, Y, W, H float64 }

@@ -495,6 +495,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         _may_use(dev, name, screen=False)
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
+            await hub().hand_to_person(did)            # no « ne touche pas » banner while the person is asked to act
             try:
                 d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive,
                                      key=str(args.get("key") or ""))

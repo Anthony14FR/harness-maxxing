@@ -29,6 +29,7 @@ _ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (ke
 
 MAX_FRAME = 16 * 1024 * 1024
 CLAUDE_BUSY_S = 15.0                 # Claude's last action this long ago: the device stops showing "Claude is using it"
+PILOT_IDLE_S = 600.0                 # a pilot (Claude acting in a turn) with no action this long: dropped, no "done"
 LIVE_FPS = 3.0
 LIVE_MAX_W = 1280
 LIVE_QUALITY = 55
@@ -100,6 +101,10 @@ class Hub:
         self.human: dict[str, tuple[int, float]] = {}          # device -> (viewer id, since): the person has it
         self.claude_at: dict[str, float] = {}                 # device -> Claude's last action
         self.used_by: dict[str, dict] = {}                    # device -> {session, owner, at}: who used it last
+        # device -> {session: {since, last}}: sessions that acted on it (click, type...) in a turn not over yet; the
+        # device shows "Claude is using it" until the last of those turns ends (state frame with done), a take, an
+        # ask_human (the person is asked to act) or PILOT_IDLE_S without action of that session
+        self.pilot: dict[str, dict[str, dict]] = {}
         self.shots: dict[tuple[str, str], tuple[int, int]] = {}  # (device, session) -> (w, h) of its last picture
         self.viewers: dict[str, dict[int, Callable[[Any], None]]] = {}
         self._frames: dict[str, asyncio.Task] = {}
@@ -507,16 +512,26 @@ class Hub:
 
     # ---- who has it ----
     async def _state(self, c: Conn) -> None:
+        now = time.time()
+        p = self.pilot.get(c.id)
+        if p:                                           # forgotten (no turn end seen): no "done" for it
+            for sid in [k for k, v in p.items() if now - v["last"] >= PILOT_IDLE_S]:
+                p.pop(sid, None)
+            if not p:
+                self.pilot.pop(c.id, None)
         if c.id in self.human:
             want = (True, "human")
-        elif time.time() - self.claude_at.get(c.id, 0) < CLAUDE_BUSY_S:
+        elif p or now - self.claude_at.get(c.id, 0) < CLAUDE_BUSY_S:
             want = (True, "claude")
         else:
             want = (False, "")
         if want != c.busy:
             c.busy = want
+            frame = {"t": "state", "busy": want[0], "by": want[1] or None}
+            if want[1] == "claude":                    # the banner of the Mac takes the accent of Harness's look
+                frame["accent"] = _banner_accent()
             with contextlib.suppress(Exception):
-                await self.send(c, {"t": "state", "busy": want[0], "by": want[1] or None})
+                await self.send(c, frame)
 
     async def _access(self, c: Conn, dev: dict | None) -> None:
         """Tell the app whether it is accepted and its mode, when that changed (its terminal says it)."""
@@ -565,13 +580,40 @@ class Hub:
         self.claude_at[device_id] = now
         if acting or not self.other_session(device_id, session):
             self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
+        if acting:                                     # only an action starts the banner, a look does not
+            self.pilot.setdefault(device_id, {}).setdefault(session, {"since": now})["last"] = now
         c = self.conns.get(device_id)
         if c is not None:
             await self._state(c)
         if fresh:
             _invalidate()
 
+    async def turn_ended(self, session: str) -> None:
+        """A turn of `session` ended: every device it was piloting is told "done" (its banner says Claude is done)."""
+        for did, p in list(self.pilot.items()):
+            if p.pop(session, None) is None or p:      # not this session's, or another session still drives it
+                continue
+            self.pilot.pop(did, None)
+            self.claude_at[did] = 0.0                  # no 15 s tail: done now
+            c = self.conns.get(did)
+            if c is not None and did not in self.human:
+                c.busy = (False, "")
+                with contextlib.suppress(Exception):   # bounded: other turn-end callbacks wait for this one
+                    await asyncio.wait_for(self.send(c, {"t": "state", "busy": False, "by": None, "done": True}), 5)
+            _invalidate()
+
+    async def hand_to_person(self, device_id: str) -> None:
+        """ask_human: the person is asked to act on the device, so its banner must not say "don't touch" (no done)."""
+        if self.pilot.pop(device_id, None) is None:
+            return
+        self.claude_at[device_id] = 0.0
+        c = self.conns.get(device_id)
+        if c is not None:
+            await self._state(c)
+        _invalidate()
+
     async def take(self, device_id: str, vid: int) -> None:
+        self.pilot.pop(device_id, None)                # the person took over: no banner, no "done"
         cur = self.human.get(device_id)
         if cur is None or cur[0] != vid:
             self.human[device_id] = (vid, time.time())
@@ -673,6 +715,15 @@ class Hub:
         for c in list(self.conns.values()):
             with contextlib.suppress(Exception):
                 await c.ws.close(code=1001)
+
+
+def _banner_accent() -> str:
+    """Accent of the look last chosen in Harness (Settings -> Appearance), for the banner of a device Claude drives;
+    the violet of the Harness logo when none was chosen."""
+    with contextlib.suppress(Exception):
+        from ..api.settings import look
+        return str((look() or {}).get("accent") or "violet")
+    return "violet"
 
 
 def _invalidate() -> None:

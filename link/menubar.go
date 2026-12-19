@@ -69,6 +69,9 @@ func (a *agent) noteOnline(on bool) {
 		return
 	}
 	p := filepath.Join(a.stateDir, onlineName)
+	// offline, or a new connection (the server says again who drives): no banner left from before, even one of an
+	// agent killed while Claude drove (final review M2)
+	removePilotBanner(a.stateDir)
 	if !on {
 		_ = os.Remove(p)
 		return

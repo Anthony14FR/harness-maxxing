@@ -165,3 +165,58 @@ func TestModuleMenuItems(t *testing.T) {
 		t.Errorf("installed-only entry %+v", e)
 	}
 }
+
+func TestBannerView(t *testing.T) {
+	now := time.Now()
+	run := pilotBanner{PID: 7, Since: now.Add(-time.Minute)}
+	done2 := pilotBanner{PID: 7, Since: now.Add(-time.Minute), DoneAt: now.Add(-1 * time.Second)}
+	done5 := pilotBanner{PID: 7, Since: now.Add(-time.Minute), DoneAt: now.Add(-3 * time.Second)}
+	for _, c := range []struct {
+		name        string
+		b           pilotBanner
+		ok, alive   bool
+		show, green bool
+	}{
+		{"no file", pilotBanner{}, false, true, false, false},
+		{"driving", run, true, true, true, false},
+		{"done 1 s ago", done2, true, true, true, true},
+		{"done 3 s ago", done5, true, true, false, false},
+		{"agent dead", run, true, false, false, false},
+	} {
+		show, green := bannerView(c.b, c.ok, c.alive, now)
+		if show != c.show || green != c.green {
+			t.Errorf("%s: got %v %v, want %v %v", c.name, show, green, c.show, c.green)
+		}
+	}
+}
+
+func TestBannerNotifyOncePerDone(t *testing.T) {
+	now := time.Now()
+	d := now.Add(-time.Second)
+	b := pilotBanner{PID: 7, Since: now.Add(-time.Minute), DoneAt: d}
+	if !bannerNotify(b, true, time.Time{}, now) {
+		t.Fatal("a new done: notify")
+	}
+	if bannerNotify(b, true, d, now) {
+		t.Fatal("the same done again: no second notification")
+	}
+	if bannerNotify(pilotBanner{PID: 7, DoneAt: now.Add(-time.Minute)}, true, time.Time{}, now) {
+		t.Fatal("an old done (menu bar app restarted): no notification")
+	}
+	if bannerNotify(pilotBanner{PID: 7}, true, time.Time{}, now) || bannerNotify(b, false, time.Time{}, now) {
+		t.Fatal("no done: no notification")
+	}
+}
+
+
+func TestBannerColor(t *testing.T) {
+	if c := bannerColor("violet"); c != [3]float64{0.76, 0.352, 0.955} {
+		t.Fatalf("violet %v", c)
+	}
+	if c := bannerColor("green"); c != [3]float64{0.333, 0.799, 0.292} {
+		t.Fatalf("green %v", c)
+	}
+	if bannerColor("") != bannerColor("violet") || bannerColor("<script>") != bannerColor("violet") {
+		t.Fatal("unknown or missing accent: the violet of Harness")
+	}
+}

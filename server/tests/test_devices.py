@@ -575,7 +575,7 @@ def test_screenshot_scales_and_actions_use_its_pixels(dv):
         assert acts[0]["device"] == did and any(a["tool"] == "type" and a["args"]["text"] == "<5 chars>" for a in acts)
         assert "hello" not in json.dumps(acts)
         # while Claude acts, the device is told (and the session line knows)
-        assert dev.of("state")[-1] == {"t": "state", "busy": True, "by": "claude"}
+        assert dev.of("state")[-1] == {"t": "state", "busy": True, "by": "claude", "accent": "violet"}
         u = dv.get("/api/devices/session/sess01").json()
         assert u["using"][0]["id"] == did and u["using"][0]["name"] == "laptop"
 

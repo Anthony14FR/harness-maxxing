@@ -90,7 +90,7 @@ func listActivities(cfg string) []Activity {
 	boot := bootTime()
 	var out []Activity
 	for _, f := range files {
-		if filepath.Base(f) == errorFile {
+		if filepath.Base(f) == errorFile || filepath.Base(f) == pilotBannerFile {
 			continue
 		}
 		data, err := os.ReadFile(f)
@@ -153,3 +153,37 @@ func beforeBoot(boot, started time.Time, file string) bool {
 	st, err := os.Stat(file)
 	return err == nil && st.ModTime().Before(boot)
 }
+
+// pilotBannerFile is the banner state of the menu bar app (« Claude pilote ce Mac »), written by the agent from the
+// server's "state" frames; it is not an activity (listActivities skips it).
+const pilotBannerFile = "pilot-banner.json"
+
+// pilotBanner: Claude drives this Mac since Since (agent process PID); DoneAt set = its turn ended at that time.
+type pilotBanner struct {
+	PID    int       `json:"pid"`
+	Since  time.Time `json:"since"`
+	DoneAt time.Time `json:"done_at,omitempty"`
+	Accent string    `json:"accent,omitempty"` // Harness's accent (menustate.go bannerColor)
+}
+
+// writePilotBanner records b atomically in the activity folder.
+func writePilotBanner(cfg string, b pilotBanner) error {
+	data, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	return writeActivityFile(filepath.Join(activityDir(cfg), pilotBannerFile), data)
+}
+
+// readPilotBanner returns the banner state; false when there is none (or it is unreadable).
+func readPilotBanner(cfg string) (pilotBanner, bool) {
+	var b pilotBanner
+	data, err := os.ReadFile(filepath.Join(activityDir(cfg), pilotBannerFile))
+	if err != nil || json.Unmarshal(data, &b) != nil || b.PID <= 0 {
+		return pilotBanner{}, false
+	}
+	return b, true
+}
+
+// removePilotBanner hides the banner (the person took over, or the agent is offline).
+func removePilotBanner(cfg string) { _ = os.Remove(filepath.Join(activityDir(cfg), pilotBannerFile)) }

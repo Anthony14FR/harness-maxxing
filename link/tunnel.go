@@ -511,6 +511,7 @@ func (a *agent) handle(r request) bool {
 		if r.Busy == nil || !*r.Busy {
 			by = ""
 		}
+		a.noteBanner(by, r.Done, r.Accent)
 		if by != a.busyBy {
 			switch by {
 			case "claude":
@@ -656,4 +657,31 @@ func (a *agent) refreshModules() {
 		}
 		a.modsFetched.Store(true)
 	})
+}
+
+// noteBanner mirrors a "state" frame into the menu bar banner file (« Claude pilote ce Mac »): shown while Claude has
+// the device, marked done when its turn ended, removed when the person took over or Claude stopped without a turn end.
+func (a *agent) noteBanner(by string, done bool, accent string) {
+	if a.stateDir == "" {
+		return
+	}
+	cur, shown := readPilotBanner(a.stateDir)
+	var err error
+	switch {
+	case by == "claude":
+		if shown && cur.DoneAt.IsZero() && cur.PID == os.Getpid() {
+			return // the same pilot: keep its start
+		}
+		err = writePilotBanner(a.stateDir, pilotBanner{PID: os.Getpid(), Since: time.Now(), Accent: accent})
+	case done && shown && cur.DoneAt.IsZero():
+		cur.DoneAt = time.Now()
+		err = writePilotBanner(a.stateDir, cur)
+	case done && shown:
+		return // already done
+	default:
+		removePilotBanner(a.stateDir)
+	}
+	if err != nil {
+		a.logf("cannot write the banner state: %v", err)
+	}
 }

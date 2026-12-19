@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"math"
 	"strings"
+	"time"
 )
 
 // kindPriority: the first kind of this list with a live activity gives the icon (offline and error come first).
@@ -196,4 +197,49 @@ func moduleMenu(inst []installed, avail []manifest, platform string, tr func(en,
 		return []menuEntry{{Label: tr("No module available", "Aucun module disponible")}}
 	}
 	return out
+}
+
+// bannerDoneShow: how long the green « Claude a fini » banner stays after Claude's turn ended.
+const bannerDoneShow = 2 * time.Second
+
+// bannerNotifyWithin: a done older than this when first seen (the menu bar app started late) is not notified.
+const bannerNotifyWithin = 30 * time.Second
+
+// bannerView says whether the banner shows and whether it is the green "done" one: shown while Claude drives (file
+// present, agent alive), green for bannerDoneShow after the end, hidden otherwise.
+func bannerView(b pilotBanner, ok, alive bool, now time.Time) (show, done bool) {
+	if !ok || !alive {
+		return false, false
+	}
+	if b.DoneAt.IsZero() {
+		return true, false
+	}
+	if now.Sub(b.DoneAt) < bannerDoneShow {
+		return true, true
+	}
+	return false, false
+}
+
+// bannerNotify: a done not notified yet (last is the DoneAt of the previous notification) and recent enough.
+func bannerNotify(b pilotBanner, ok bool, last time.Time, now time.Time) bool {
+	return ok && !b.DoneAt.IsZero() && !b.DoneAt.Equal(last) && now.Sub(b.DoneAt) < bannerNotifyWithin
+}
+
+// bannerAccents: sRGB of Harness's accents as shown in dark mode (web/src/styles/globals.css, .dark[data-accent]).
+var bannerAccents = map[string][3]float64{
+	"blue":   {0.234, 0.57, 0.993},
+	"clay":   {0.971, 0.59, 0.178},
+	"violet": {0.76, 0.352, 0.955},
+	"green":  {0.333, 0.799, 0.292},
+	"amber":  {0.879, 0.733, 0},
+	"rose":   {0.902, 0.182, 0.116},
+}
+
+// bannerColor is the colour of the screen border while Claude drives: the accent of Harness's look, its violet when
+// the server sent none (or an unknown one).
+func bannerColor(accent string) [3]float64 {
+	if c, ok := bannerAccents[accent]; ok {
+		return c
+	}
+	return bannerAccents["violet"]
 }

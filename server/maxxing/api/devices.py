@@ -774,7 +774,16 @@ async def mcp(sid: str, request: Request):
     return JSONResponse({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}})
 
 
+async def _turn_end(session: dict, result: dict | None) -> None:
+    """A session's turn ended: the devices it piloted say Claude is done (bandeau « Claude pilote ce Mac »)."""
+    sid = str((session or {}).get("id") or "")
+    if sid:
+        await hub().turn_ended(sid)
+
+
 async def startup() -> None:
+    from ..sessions import service
+    service.on_turn_end(_turn_end)
     await asyncio.to_thread(turns.clear_turns)
 
 
