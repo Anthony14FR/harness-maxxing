@@ -1591,3 +1591,30 @@ def test_two_installs_of_one_engine_never_run_at_once(mx, monkeypatch):
     t.join(5)
     assert not ok and "already being installed" in msg and first == [(True, "1.0")]
     assert engines.install("antigravity") == (True, "1.0")                     # free again
+
+
+@pytest.mark.parametrize("fails", ["is_dir", "glob"])
+def test_an_engines_folder_that_cannot_be_read_hides_no_shipped_engine(monkeypatch, fails):
+    """A workspace whose `engines` folder cannot be read (a non-root process and the default /root/maxxing, Python
+    3.11 to 3.13): the registry keeps the shipped engines instead of raising and staying empty until a reload."""
+    def denied(path):
+        return PermissionError(13, "Permission denied", str(path))
+
+    class Unreadable(type(Path())):
+        def is_dir(self, *a, **k):
+            if fails == "is_dir":
+                raise denied(self)
+            return True
+
+        def glob(self, *a, **k):                       # lazy, like pathlib's: the error comes while it is read
+            raise denied(self)
+            yield
+
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(engines, "Path", Unreadable)
+            engines.reload()
+            assert engines.DEFAULT in engines.registry()
+            assert engines.legacy() is not None
+    finally:
+        engines.reload()                                                       # the next test sees the real folder

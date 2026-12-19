@@ -7,6 +7,13 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `engines._plugin_files()` treats an `OSError` while checking or scanning `<workspace>/engines` as no workspace
+  plugins. Before, the exception escaped `registry()` before it registered the shipped engines, leaving an empty
+  registry cached until `reload()` or a restart (no shipped engine, `legacy()` None). Python 3.11 to 3.13 raise there
+  (`Path.is_dir()` on a path under an unreadable folder; 3.14 returns False). Seen during pytest collection as a
+  non-root user on Linux: `mcp_auto` asks for the registry at import, before the autouse fixture replaces the default
+  workspace `/root/maxxing`. Test: `test_engines.py::test_an_engines_folder_that_cannot_be_read_hides_no_shipped_engine`
+  (`is_dir()` failing, and a lazy `glob()` failing while it is read).
 - `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
   `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
   `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
