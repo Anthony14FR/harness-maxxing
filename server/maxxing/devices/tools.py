@@ -95,7 +95,7 @@ _LOOK = {"look": {"type": "boolean", "description": (
 
 
 def _spec(name: str, description: str, props: dict | None = None, required: list[str] | None = None) -> dict:
-    p = {**({} if name == "devices" else _D), **(props or {}), **(_LOOK if name in BLIND_TOOLS else {})}
+    p = {**({} if name == "devices" else _D), **(props or {}), **(_LOOK if name in BLIND_TOOLS and name != "act" else {})}  # act: `then`
     req = ([] if name == "devices" else ["device"]) + (required or [])
     return {"name": name, "description": description,
             "inputSchema": {"type": "object", "properties": p, "required": req}}

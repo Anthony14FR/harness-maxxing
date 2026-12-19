@@ -1537,3 +1537,11 @@ def test_cli_add_refuses_an_url_without_its_scheme(dv, capsys):
     assert cli.main(["devices", "add", "--url", "127.0.0.1:8080"]) == 1
     assert "http://" in capsys.readouterr().err
     assert store.invites_public() == []
+
+
+def test_act_does_not_advertise_look():
+    """`act` ends with its own look (`then`): a `look` argument would be ignored, so its schema has none."""
+    from maxxing.devices import tools as dtools
+    spec = next(t for t in dtools.TOOLS if t["name"] == "act")
+    assert "look" not in spec["inputSchema"]["properties"] and "then" in spec["inputSchema"]["properties"]
+    assert "look" in next(t for t in dtools.TOOLS if t["name"] == "click")["inputSchema"]["properties"]
