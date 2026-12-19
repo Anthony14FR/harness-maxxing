@@ -342,6 +342,38 @@ def mac_app_zip(code: str, server_url: str) -> bytes:
     return buf.getvalue()
 
 
+# Audit F1 (2026-12-19): the code is not used up by the download, so one code could rebuild and re-sign the zip in a
+# loop for 15 minutes. The signed zip is kept in memory per (code, server, binary) for the life of a code, at most a
+# few of them; the route also lets only one build run at a time (api/devices.py).
+MAC_ZIP_TTL = store.INVITE_TTL
+MAC_ZIP_KEEP = 4
+_mac_zips: dict[tuple, tuple[float, bytes]] = {}
+_mac_zips_lock = threading.Lock()
+
+
+def mac_app_zip_cached(code: str, server_url: str) -> bytes:
+    """mac_app_zip, built once per code, server address and served binary for MAC_ZIP_TTL (blocking)."""
+    try:
+        st = app_file("darwin-arm64").stat()
+        binary = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return mac_app_zip(code, server_url)         # raises the usual error
+    key = (hashlib.sha256(store.normalize_code(code).encode()).hexdigest(), server_url, binary)
+    now = time.time()
+    with _mac_zips_lock:
+        for k in [k for k, (t, _) in _mac_zips.items() if now - t > MAC_ZIP_TTL]:
+            del _mac_zips[k]
+        hit = _mac_zips.get(key)
+    if hit:
+        return hit[1]
+    data = mac_app_zip(code, server_url)
+    with _mac_zips_lock:
+        _mac_zips[key] = (now, data)
+        while len(_mac_zips) > MAC_ZIP_KEEP:          # the oldest goes first
+            del _mac_zips[min(_mac_zips, key=lambda k: _mac_zips[k][0])]
+    return data
+
+
 # "LINK" in big letters, as the Harness Maxxing installer writes "MAXXING" (same blues, top to bottom); the app
 # prints it too when it starts (link/console.go), except right after the install (HARNESS_LINK_NO_LOGO).
 LOGO = ('██╗     ██╗███╗   ██╗██╗  ██╗',

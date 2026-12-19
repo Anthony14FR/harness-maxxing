@@ -81,3 +81,23 @@ func TestRequestWrittenDuringRunIsKept(t *testing.T) {
 		t.Fatal("B claimed twice")
 	}
 }
+
+// A request dated in the future (clock moved, forged file) is deleted, not kept for ever (final review T9).
+func TestModuleRequestFromTheFutureExpires(t *testing.T) {
+	cfg := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	if err := writeModuleRequest(cfg, "install", "montage", now.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readModuleRequest(cfg, now); ok {
+		t.Fatal("future request accepted")
+	}
+	if _, err := os.Stat(filepath.Join(modulesRoot(cfg), requestName)); err == nil {
+		t.Fatal("future request kept")
+	}
+	// a few seconds of clock skew are fine
+	writeModuleRequest(cfg, "install", "montage", now.Add(10*time.Second))
+	if _, ok := readModuleRequest(cfg, now); !ok {
+		t.Fatal("small skew refused")
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,4 +91,32 @@ func TestErrorMarker(t *testing.T) {
 	if _, ok := lastError(cfg); ok {
 		t.Fatal("marker not cleared")
 	}
+}
+
+// Files written before the last boot are leftovers: their PID may be another process now (final review M1).
+func TestActivitiesFromBeforeBootAreDropped(t *testing.T) {
+	boot := bootTime()
+	if boot.IsZero() {
+		t.Skip("boot time unknown on this system")
+	}
+	cfg := t.TempDir()
+	// a live PID (this test), but started before the boot
+	if _, err := writeActivity(cfg, Activity{Kind: kindRender, Label: "old", PID: os.Getpid(), Started: boot.Add(-time.Hour), Progress: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if l := listActivities(cfg); len(l) != 0 {
+		t.Fatalf("pre-boot activity listed: %+v", l)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(activityDir(cfg), "*.json")); len(fs) != 0 {
+		t.Fatalf("pre-boot file kept: %v", fs)
+	}
+	// a lock of a live PID written before the boot is stale too
+	lock := filepath.Join(activityDir(cfg), "lock-render")
+	os.WriteFile(lock, []byte(fmt.Sprintf("%d\nold", os.Getpid())), 0o600)
+	os.Chtimes(lock, boot.Add(-time.Hour), boot.Add(-time.Hour))
+	release, _, ok, err := lockKind(cfg, kindRender, os.Getpid(), "new")
+	if err != nil || !ok {
+		t.Fatalf("pre-boot lock not taken over: %v %v", ok, err)
+	}
+	release()
 }

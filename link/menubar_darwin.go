@@ -7,6 +7,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -261,7 +263,12 @@ func signingKeychain(create bool) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	pw := strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(os.Getpid())
+	// audit F4: a random password (crypto/rand, 192 bits), no longer the time and the PID that another process of the
+	// user could guess; it is still kept next to the keychain in 0600 (codesign needs it unlocked)
+	pw, err := randomKeychainPassword()
+	if err != nil {
+		return "", err
+	}
 	cnf := "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=" + signingName +
 		"\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n"
 	if err := os.WriteFile(filepath.Join(tmp, "c.cnf"), []byte(cnf), 0o600); err != nil {
@@ -898,4 +905,13 @@ func mbModuleAction(i int) {
 	if err := writeModuleRequest(mbDir, e.Action, e.ID, time.Now()); err != nil {
 		_ = markError(mbDir, "Module "+e.ID) // the failed-job line of the menu
 	}
+}
+
+// randomKeychainPassword is 24 random bytes in hex (never starts with "-", nothing security or openssl reads specially).
+func randomKeychainPassword() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }

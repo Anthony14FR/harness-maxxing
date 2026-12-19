@@ -180,6 +180,32 @@ function that is off on the device, Settings -> Devices says what to type there.
 - **Models**: Harness Link looks for model servers on the computer itself (only there: never another machine of your
   network) every 30 seconds. They appear in Local models and in its address and keys, like the server's own.
 
+### Modules (Mac): extra tools Harness Link keeps for you
+
+A **module** is a pack of tools a computer installs in Harness Link's own folder, from your Harness Maxxing: the first
+one, **Montage**, renders HyperFrames videos and transcribes audio on a Mac (about 530 MB). Your server lists the
+modules it offers (a card per module in the workspace's `link-modules/` folder, its files on the server).
+
+- **Install or remove** from the **Modules** submenu of the Harness Link menu bar app (it says the size first and shows
+  the progress on the icon), or ask Claude: its `module` tool lists, installs and removes them. Claude asks you first,
+  and it can install or remove a module only when the computer's **Terminal** function is on (a module runs a check
+  program when it is installed). From the menu, your own click is enough.
+- **Safe by construction**: every file is checked against its SHA-256 before anything runs; the install only unpacks,
+  sets permissions, writes small files and makes links inside the module's folder (outside it, only one link named
+  `~/harness-<name>` in your home folder, e.g. `~/harness-rendus`); the check is a program of the module itself, run
+  without a shell and stopped after 2 minutes. A failed install leaves nothing behind and keeps the previous version.
+- Only a device you **accepted** in Settings -> Devices can download modules (and updates).
+- `harness-link module list` shows what is installed, `harness-link module path ID` where, `harness-link module
+  remove ID` removes one.
+
+**While a long job runs** (a render, a transcription, an install) the menu bar icon is animated, the menu says what it
+is, and the Mac stays awake until it ends (the lid closed still sleeps). Scripts declare their jobs with
+`harness-link busy --kind render|transcribe|install|work [--label TEXT] [--exclusive] [--progress-file FILE] -- COMMAND`:
+it runs the command, keeps the Mac awake and returns its exit code. With `--exclusive`, a second job of the same kind
+is refused at once with exit code **75** (try again later); exit code **1** means Harness Link could not record the
+job (its folder cannot be written), not that the Mac is busy. Jobs left over from before a restart of the Mac are
+ignored.
+
 ## Watching and taking over
 
 **Watch** opens the screen of the device live. While a session uses a device, a line above its message box says so,

@@ -196,15 +196,19 @@ answered on the connection it came on, only once the device is accepted (`refuse
 - Modules (desktop; packs described by the server's cards, `GET /api/devices/modules`; the app also fetches that list
   with its token on every connect and caches it in `<config>/modules/available.json`). Installed in
   `<config>/modules/<id>/<version>/`, state in `<config>/modules/installed.json`.
-  `{"t":"module_install","id","manifest":{...card...}}` -> `{"t":"ok","id","module":{"id","version","caps","path",
-  "commands"}}` (`commands` values are relative to `path`). Each file of the card is downloaded
-  (`GET /api/devices/modules/<id>/files/<name>`, `Authorization: Bearer <device token>`), checked for size and SHA-256,
-  then the closed steps run (`unpack` of a tar / tar.gz: no absolute name, no `..`, no link leaving the folder, no
-  device file; `chmod`; `symlink`, its `link` inside the folder or under `~/`; `write_file`), then `verify` (exit code
-  0 required). Any failure removes the version folder and records nothing. A card whose `platforms` lacks
+  `{"t":"module_install","id","module":"<id>","manifest":{...card...}}` -> `{"t":"ok","id","module":{"id","version",
+  "caps","path","commands"}}` (`commands` values are relative to `path`; `module` must equal the card's id). Each file
+  of the card is downloaded (`GET /api/devices/modules/<id>/files/<name>`, `Authorization: Bearer <device token>` of
+  an accepted device: 403 `not_confirmed` before the owner accepts it), checked for size and SHA-256, then the closed
+  steps run (`unpack` of a tar / tar.gz: no absolute name, no `..`, no link leaving the folder, no device file, modes
+  without group/other write; `chmod`, same mask; `symlink`, its `link` inside the folder or exactly
+  `~/harness-<name>`; `write_file`), then `verify` (exit code 0 required): an argv whose program is a file of the
+  module (`./name` or `dir/name`; never absolute, never a bare name, never a `write_file` file, links resolved inside
+  the folder), run without a shell, killed after 2 minutes (output cut 5 s later). Any failure removes the version folder and records nothing. A card whose `platforms` lacks
   `<os>/<arch>` -> `unsupported`. `{"t":"module_remove","id","module":"<id>"}` -> `{"removed":"<id>"}` (folder and
   `~/` links deleted). `{"t":"module_list","id"}` -> `{"modules":[{"id","version","caps","path","commands"}]}`.
-  Install and remove need the `terminal` or `compute` function (else `off`) and are refused in private mode
+  Install and remove need the `terminal` function (else `off`; `compute` alone is not enough, since `verify` runs a
+  program) and are refused in private mode
   (`private`); list is always answered. Errors: `bad_request` (invalid card or step), `not_found` (remove),
   `failed` (download, checksum, step, verify). While installing, the menu bar shows an `install` activity with progress.
 - `{"t":"stream","id","c","kind",...}`: a stream like `tcp` (same binary frames, window and acks). `kind` `tcp` (=

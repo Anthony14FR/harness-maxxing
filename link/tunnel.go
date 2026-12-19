@@ -176,6 +176,11 @@ type agent struct {
 	jobs     *jobs      // commands and renders running now (exec.go, compute.go)
 	models   *localModels
 
+	// module list of the server (modules.go): the connection's context, and whether this connection got the list.
+	// A Mac that pairs before the owner accepts it gets 403 at connect; acceptance fetches it again (re-review N1).
+	modsCtx     context.Context
+	modsFetched atomic.Bool
+
 	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
 	offered string             // the version the server offered last ("update" frame)
 }
@@ -349,13 +354,11 @@ func (a *agent) session(ctx context.Context) (err error) {
 	}
 	a.online = true
 	a.noteOnline(true)
-	if a.stateDir != "" { // the module list is cached for `harness-link module adopt`; a failure is only logged
-		go safely(a.logf, "module list", func() {
-			if err := fetchModuleList(sctx, a.cfg, a.stateDir); err != nil {
-				a.logf("module list: %v", err)
-			}
-		})
-	}
+	a.connMu.Lock()
+	a.modsCtx = sctx
+	a.connMu.Unlock()
+	a.modsFetched.Store(false)
+	a.refreshModules() // the module list is cached for the menu and `module adopt`; a failure is only logged
 
 	if a.stateDir != "" { // installs and removals asked from the menu bar app (request.json)
 		go safely(a.logf, "module requests", func() { a.serveModuleRequests(sctx) })
@@ -492,6 +495,9 @@ func (a *agent) handle(r request) bool {
 		}
 		a.logf("access: %s", now)
 		a.noAct.Store(now != "control")
+		if now != "wait" && !a.modsFetched.Load() {
+			a.refreshModules() // accepted now: the list refused (403) while it waited is fetched again (re-review N1)
+		}
 		if now != a.access {
 			a.say(accessLine(a.access, now))
 			a.access = now
@@ -631,4 +637,23 @@ func (a *agent) helloAgain() {
 	if c := a.current(); c != nil {
 		_ = a.sendHello(c, false)
 	}
+}
+
+// refreshModules fetches the server's module list in the background for the current connection (cache
+// <config>/modules/available.json, written only on success: a refusal never wipes a good list). It notes a success so
+// that the "access" frame of an accepted device fetches it only when the connect-time fetch failed.
+func (a *agent) refreshModules() {
+	a.connMu.Lock()
+	ctx := a.modsCtx
+	a.connMu.Unlock()
+	if a.stateDir == "" || ctx == nil {
+		return
+	}
+	go safely(a.logf, "module list", func() {
+		if err := fetchModuleList(ctx, a.cfg, a.stateDir); err != nil {
+			a.logf("module list: %v", err)
+			return
+		}
+		a.modsFetched.Store(true)
+	})
 }

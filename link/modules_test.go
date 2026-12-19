@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // tarEntry is one entry of a test archive.
@@ -87,12 +89,13 @@ func demoManifest(arc []byte) manifest {
 		Files: []moduleFile{{Name: "pack.tar.gz", SHA256: shaHex(arc), Size: int64(len(arc))}},
 		Steps: []moduleStep{{Op: "unpack", File: "pack.tar.gz", To: "app"}, {Op: "chmod", Path: "app/run.sh", Mode: "755"},
 			{Op: "write_file", Path: "x", Content: "hi"}},
-		Verify:   []string{"sh", "-c", "test -f x"},
+		Verify:   []string{"app/check.sh"}, // a file of the module, run without a shell (audit E1)
 		Commands: map[string]string{"run": "app/run.sh"}}
 }
 
 func goodArchive(t *testing.T) []byte {
-	return makeTarGz(t, []tarEntry{{name: "run.sh", body: "#!/bin/sh\n"}, {name: "sub/", typ: tar.TypeDir}, {name: "sub/a", body: "a"}})
+	return makeTarGz(t, []tarEntry{{name: "run.sh", body: "#!/bin/sh\n"}, {name: "sub/", typ: tar.TypeDir}, {name: "sub/a", body: "a"},
+		{name: "check.sh", body: "#!/bin/sh\ntest -f x\n", mode: 0o755}, {name: "fail.sh", body: "#!/bin/sh\nexit 3\n", mode: 0o755}})
 }
 
 func TestInstallHappyPath(t *testing.T) {
@@ -149,7 +152,7 @@ func TestInstallVerifyFailureLeavesNothing(t *testing.T) {
 	arc := goodArchive(t)
 	srv := moduleServer(t, map[string][]byte{"pack.tar.gz": arc})
 	m := demoManifest(arc)
-	m.Verify = []string{"sh", "-c", "exit 3"}
+	m.Verify = []string{"app/fail.sh"}
 	if _, err := installModule(t.Context(), cfg, srv.URL, "tok", m, nil); err == nil {
 		t.Fatal("verify failure accepted")
 	}
@@ -262,11 +265,11 @@ func TestSymlinkUnderHome(t *testing.T) {
 	arc := goodArchive(t)
 	srv := moduleServer(t, map[string][]byte{"pack.tar.gz": arc})
 	m := demoManifest(arc)
-	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/bin/demo-run"}, moduleStep{Op: "symlink", Target: "app/sub", Link: "sublink"})
+	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/harness-demo-run"}, moduleStep{Op: "symlink", Target: "app/sub", Link: "sublink"})
 	if _, err := installModule(t.Context(), cfg, srv.URL, "tok", m, nil); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(home, "bin", "demo-run")
+	link := filepath.Join(home, "harness-demo-run")
 	if dest, err := os.Readlink(link); err != nil || !strings.HasSuffix(dest, "app/run.sh") {
 		t.Fatalf("home link %q %v", dest, err)
 	}
@@ -359,7 +362,7 @@ func TestFetchModuleListCaches(t *testing.T) {
 	}
 }
 
-func TestModuleNeedsTerminalOrCompute(t *testing.T) {
+func TestModuleNeedsTerminal(t *testing.T) {
 	cfg := t.TempDir()
 	arc := goodArchive(t)
 	srv := moduleServer(t, map[string][]byte{"pack.tar.gz": arc})
@@ -379,7 +382,15 @@ func TestModuleNeedsTerminalOrCompute(t *testing.T) {
 	if _, err := a.serveModule(request{T: "module_list"}); err != nil {
 		t.Fatalf("list must always work: %v", err)
 	}
+	// Compute alone no longer allows a server install or removal (audit E1): the verify program runs code
 	a.fn.set([]string{"compute"}, true)
+	if _, err := a.serveModule(install); err == nil || err.(*opError).Code != "off" {
+		t.Fatalf("compute only: %v", err)
+	}
+	if _, err := a.serveModule(request{T: "module_remove", Module: "demo"}); err == nil || err.(*opError).Code != "off" {
+		t.Fatalf("remove with compute only: %v", err)
+	}
+	a.fn.set([]string{"terminal"}, true)
 	res, err := a.serveModule(install)
 	if err != nil {
 		t.Fatal(err)
@@ -426,12 +437,12 @@ func TestFailedReinstallKeepsOldVersion(t *testing.T) {
 	arc := goodArchive(t)
 	srv := moduleServer(t, map[string][]byte{"pack.tar.gz": arc})
 	m := demoManifest(arc)
-	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/demo-run"})
+	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/harness-demo-run"})
 	if _, err := installModule(t.Context(), cfg, srv.URL, "tok", m, nil); err != nil {
 		t.Fatal(err)
 	}
 	stateBefore, _ := os.ReadFile(filepath.Join(cfg, "modules", installedName))
-	m.Verify = []string{"sh", "-c", "exit 1"} // the same version fails its check
+	m.Verify = []string{"app/fail.sh"} // the same version fails its check
 	if _, err := installModule(t.Context(), cfg, srv.URL, "tok", m, nil); err == nil {
 		t.Fatal("failing re-install accepted")
 	}
@@ -441,7 +452,7 @@ func TestFailedReinstallKeepsOldVersion(t *testing.T) {
 			t.Fatalf("old module lost %s: %v", f, err)
 		}
 	}
-	if dest, err := os.Readlink(filepath.Join(home, "demo-run")); err != nil || dest != filepath.Join(root, "app/run.sh") {
+	if dest, err := os.Readlink(filepath.Join(home, "harness-demo-run")); err != nil || dest != filepath.Join(root, "app/run.sh") {
 		t.Fatalf("home link %q %v", dest, err)
 	}
 	if after, _ := os.ReadFile(filepath.Join(cfg, "modules", installedName)); string(after) != string(stateBefore) {
@@ -463,7 +474,7 @@ func TestReinstallReplacesWithoutLeftovers(t *testing.T) {
 	arc := goodArchive(t)
 	srv := moduleServer(t, map[string][]byte{"pack.tar.gz": arc})
 	m := demoManifest(arc)
-	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/demo-run"})
+	m.Steps = append(m.Steps, moduleStep{Op: "symlink", Target: "app/run.sh", Link: "~/harness-demo-run"})
 	if _, err := installModule(t.Context(), cfg, srv.URL, "tok", m, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +490,7 @@ func TestReinstallReplacesWithoutLeftovers(t *testing.T) {
 		t.Fatalf("leftovers: %v", es)
 	}
 	// the home link points into the final folder, never into the staging one
-	dest, err := os.Readlink(filepath.Join(home, "demo-run"))
+	dest, err := os.Readlink(filepath.Join(home, "harness-demo-run"))
 	if err != nil || dest != filepath.Join(root, "app/run.sh") || strings.Contains(dest, ".new") {
 		t.Fatalf("home link %q %v", dest, err)
 	}
@@ -488,5 +499,143 @@ func TestReinstallReplacesWithoutLeftovers(t *testing.T) {
 	}
 	if l := installedModules(cfg); len(l) != 1 || l[0].Path != root || len(l[0].Links) != 1 {
 		t.Fatalf("state %+v", l)
+	}
+}
+
+// Audit E1/F5: the verify command and the links are confined, on the device too (the server's check is not trusted).
+func TestValidateConfinesVerifyAndLinks(t *testing.T) {
+	base := func() manifest {
+		return manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "write_file", Path: "w.sh", Content: "#!/bin/sh\n"}}}
+	}
+	for _, v := range [][]string{
+		{"/bin/sh", "-c", "id"},       // absolute: a program of the system
+		{"sh", "-c", "id"},            // bare name: looked up in the PATH
+		{"rendu_mac.sh"},              // bare name too (older Links look it up in the PATH)
+		{"../../bin/sh", "-c", "id"},  // leaves the module folder
+		{"./w.sh"},                    // written by write_file (no SHA-256 covers it)
+		{"w.sh/../w.sh"},              // same file, other spelling
+		{"./x", "a\x00b"},             // NUL in an argument
+		append([]string{"./x"}, make([]string, maxVerifyArgs)...),
+	} {
+		m := base()
+		m.Verify = v
+		if err := validateManifest(&m); err == nil {
+			t.Errorf("verify %q accepted", v)
+		}
+	}
+	m := base()
+	m.Verify = []string{"./rendu_mac.sh", "etat"}
+	if err := validateManifest(&m); err != nil {
+		t.Errorf("module file refused: %v", err)
+	}
+	for _, l := range []string{"~/Library/LaunchAgents/x.plist", "~/bin/x", "~/.zshrc", "~/harness-", "~/harness-a/b",
+		"~/harness-../x", "~/../harness-x", "~harness-x", "/tmp/harness-x"} {
+		m := manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "symlink", Target: ".", Link: l}}}
+		if err := validateManifest(&m); err == nil {
+			t.Errorf("link %q accepted", l)
+		}
+		if _, err := makeLink(t.TempDir(), "/final", moduleStep{Op: "symlink", Target: ".", Link: l}); err == nil {
+			t.Errorf("makeLink %q accepted", l)
+		}
+	}
+	m = manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "symlink", Target: ".", Link: "~/harness-rendus"}}}
+	if err := validateManifest(&m); err != nil {
+		t.Errorf("~/harness-rendus refused: %v", err)
+	}
+}
+
+// The Montage card of the workspace stays valid under the new rules (when it is on this machine).
+func TestMontageCardStillValid(t *testing.T) {
+	b, err := os.ReadFile("/root/maxxing/link-modules/montage.json")
+	if err != nil {
+		t.Skip("no Montage card here")
+	}
+	var m manifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateManifest(&m); err != nil {
+		t.Fatalf("montage.json: %v", err)
+	}
+}
+
+// A verify reached through a symlink step to a written file is refused at run time; a verify whose child keeps the
+// output open does not hold the install forever (WaitDelay); a group/other-writable mode is masked.
+func TestVerifyRuntimeConfinement(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "w.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	os.Symlink("w.sh", filepath.Join(root, "alias.sh"))
+	if err := runVerify(t.Context(), root, []string{"./alias.sh"}, []string{filepath.Join(evalOr(root), "w.sh")}); err == nil {
+		t.Fatal("verify through a link to a written file accepted")
+	}
+	os.Symlink("/bin/sh", filepath.Join(root, "sh"))
+	if err := runVerify(t.Context(), root, []string{"./sh", "-c", "true"}, nil); err == nil {
+		t.Fatal("verify through a link leaving the folder accepted")
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	os.WriteFile(filepath.Join(root, "hold.sh"), []byte("#!/bin/sh\n(sleep 30) &\nexit 0\n"), 0o755)
+	start := time.Now()
+	_ = runVerify(t.Context(), root, []string{"./hold.sh"}, nil)
+	if d := time.Since(start); d > verifyWaitDelay+5*time.Second {
+		t.Fatalf("verify held for %v", d)
+	}
+	os.WriteFile(filepath.Join(root, "f"), nil, 0o644)
+	if _, err := runStep(root, root, moduleStep{Op: "chmod", Path: "f", Mode: "777"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(filepath.Join(root, "f")); st.Mode().Perm()&0o022 != 0 {
+		t.Fatalf("mode %v is writable by others", st.Mode())
+	}
+}
+
+func evalOr(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// Re-review N1: a Mac that connects before the owner accepts it gets 403 for the module list; a refusal never wipes a
+// good cached list, and the "access" frame that accepts it fetches the list again.
+func TestModuleListRefetchedOnAcceptance(t *testing.T) {
+	var accepted atomic.Bool
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if !accepted.Load() {
+			http.Error(w, `{"detail":{"error":"not_confirmed","message":"wait"}}`, 403)
+			return
+		}
+		w.Write([]byte(`{"modules":[{"id":"demo","version":"1","files":[]}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	cfg := t.TempDir()
+	// a previous good list survives a 403
+	os.MkdirAll(modulesRoot(cfg), 0o700)
+	os.WriteFile(filepath.Join(modulesRoot(cfg), availableName), []byte(`{"modules":[{"id":"old","version":"1"}]}`), 0o600)
+	if err := fetchModuleList(t.Context(), &Config{Server: srv.URL, Token: "tok"}, cfg); err == nil {
+		t.Fatal("403 accepted")
+	}
+	if l := availableModules(cfg); len(l) != 1 || l[0].ID != "old" {
+		t.Fatalf("403 wiped the cache: %+v", l)
+	}
+	a := newAgent(&Config{Server: srv.URL, Token: "tok"}, newFakeBackend(), func(string, ...any) {})
+	a.stateDir = cfg
+	a.modsCtx = t.Context()
+	a.refreshModules() // connect-time fetch while waiting: refused
+	waitFor(t, func() bool { return calls.Load() == 2 }) // 1 = the direct fetch above
+	ok := true
+	a.handle(request{T: "access", OK: &ok}) // accepted frame, but the server still refuses: fetched, still nothing
+	waitFor(t, func() bool { return calls.Load() == 3 })
+	accepted.Store(true)
+	a.handle(request{T: "access", OK: &ok, Mode: "control"})
+	waitFor(t, func() bool { l := availableModules(cfg); return len(l) == 1 && l[0].ID == "demo" })
+	n := calls.Load()
+	a.handle(request{T: "access", OK: &ok, Mode: "power"}) // already fetched: no new request
+	time.Sleep(100 * time.Millisecond)
+	if calls.Load() != n {
+		t.Fatal("fetched again although the list is here")
 	}
 }

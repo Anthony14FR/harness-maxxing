@@ -26,8 +26,11 @@ import (
 
 // Modules: optional packs the paired server describes with a manifest (server/maxxing/devices/modules.py). Link
 // downloads each file of the manifest, checks its SHA-256, then runs the install steps, which come from a closed set
-// (unpack, chmod, symlink, write_file) and never leave the module folder (a symlink link may also sit under ~/).
-// Nothing else the manifest says is ever run, except its one verify command.
+// (unpack, chmod, symlink, write_file) and never leave the module folder (a symlink link may also be ~/harness-<name>,
+// directly in the home folder). Nothing else the manifest says is ever run, except its one verify command, whose
+// program must be a file of the module itself (never a shell or a program outside it, never a file a write_file step
+// made), run without a shell and with a timeout. Installs and removals asked by the server need the Terminal
+// function (the verify program runs code); the person's own menu requests do not (modreq.go).
 //
 // Layout: <config>/modules/<id>/<version>/ for the files, <config>/modules/installed.json for the state and
 // <config>/modules/available.json for the last list the server gave (used by `adopt`).
@@ -41,6 +44,9 @@ const (
 	maxUnpacked      = 16 << 30 // bytes written by all the unpack steps of one install
 	maxModuleList    = 4 << 20  // bytes of the list the server gives
 	verifyTimeout    = 2 * time.Minute
+	verifyWaitDelay  = 5 * time.Second // after the timeout, how long a child holding the output may keep it open
+	maxVerifyOutput  = 64 << 10        // bytes of verify output kept (for the error message)
+	maxVerifyArgs    = 32              // arguments of the verify command
 	moduleFetchLimit = 30 * time.Minute
 )
 
@@ -49,6 +55,9 @@ var (
 	moduleVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
 	moduleShaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	moduleModeRe    = regexp.MustCompile(`^0?[0-7]{3,4}$`)
+	// homeLinkRe is the only place outside the module folder a symlink step may create: ~/harness-<name>, directly in
+	// the home folder (never in a subfolder such as ~/Library/LaunchAgents). The Montage card uses ~/harness-rendus.
+	homeLinkRe = regexp.MustCompile(`^~/harness-[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
 // modulesMu serialises the installs, removals and adoptions of this process.
@@ -155,11 +164,11 @@ func validateManifest(m *manifest) error {
 				return badRequest("chmod: invalid path or mode")
 			}
 		case "symlink":
-			link := s.Link
-			if strings.HasPrefix(link, "~/") {
-				link = link[2:]
+			// a link under ~/ only as ~/harness-<name> (audit E1/F5: never ~/Library, never a subfolder)
+			if strings.HasPrefix(s.Link, "~") && !homeLinkRe.MatchString(s.Link) {
+				return badRequest("symlink: a link in the home folder must be ~/harness-<name>, not %q", s.Link)
 			}
-			if !relInside(s.Target) || !relInside(link) {
+			if !relInside(s.Target) || (!homeLinkRe.MatchString(s.Link) && !relInside(s.Link)) {
 				return badRequest("symlink: invalid target or link")
 			}
 		case "write_file":
@@ -170,9 +179,41 @@ func validateManifest(m *manifest) error {
 			return badRequest("unknown install step %q", s.Op)
 		}
 	}
+	if err := checkVerify(m); err != nil {
+		return err
+	}
 	for name, c := range m.Commands {
 		if name == "" || !relInside(c) {
 			return badRequest("invalid command %q", name)
+		}
+	}
+	return nil
+}
+
+// checkVerify confines the verify command (audit E1): a program that is a file of the module (a relative path, never
+// absolute, never a bare name looked up in the PATH such as sh), never a file a write_file step writes (its content is
+// not covered by a SHA-256), and a bounded list of arguments. It is run without a shell (runVerify).
+func checkVerify(m *manifest) error {
+	if len(m.Verify) == 0 {
+		return nil
+	}
+	if len(m.Verify) > maxVerifyArgs {
+		return badRequest("verify: too many arguments")
+	}
+	for _, a := range m.Verify {
+		if strings.ContainsRune(a, 0) {
+			return badRequest("verify: invalid argument")
+		}
+	}
+	prog := m.Verify[0]
+	if !relInside(prog) || !strings.Contains(prog, "/") {
+		// a bare name (sh, bash, python3) is looked up in the PATH by older Links: ./name names a file of the module
+		return badRequest("verify: the program must be a file of the module (./name or dir/name), not %q", prog)
+	}
+	clean := filepath.Clean(filepath.FromSlash(prog))
+	for _, s := range m.Steps {
+		if s.Op == "write_file" && filepath.Clean(filepath.FromSlash(s.Path)) == clean {
+			return badRequest("verify: %q is written by a write_file step", prog)
 		}
 	}
 	return nil
@@ -362,7 +403,16 @@ func installModule(ctx context.Context, cfg, server, tok string, m manifest, pro
 		progress(0.9 + 0.08*float64(i+1)/float64(len(m.Steps)))
 	}
 	os.RemoveAll(filepath.Join(stage, downloadDirName))
-	if err := runVerify(ctx, stage, m.Verify); err != nil {
+	// the files write_file made, links followed: verify never runs one of them, even through a symlink step
+	var written []string
+	for _, s := range m.Steps {
+		if s.Op == "write_file" {
+			if p, err := filepath.EvalSymlinks(filepath.Join(stage, filepath.FromSlash(s.Path))); err == nil {
+				written = append(written, p)
+			}
+		}
+	}
+	if err := runVerify(ctx, stage, m.Verify, written); err != nil {
 		return installed{}, err
 	}
 	// swap: the old folder stays as .old until the new one is in place and recorded
@@ -533,7 +583,8 @@ func runStep(root, final string, s moduleStep) (link *homeLink, err error) {
 		if err != nil {
 			return nil, badRequest("invalid mode %q", s.Mode)
 		}
-		return nil, os.Chmod(p, os.FileMode(mode)&0o777)
+		// no write bit for the group or the others (audit F5), no setuid/setgid/sticky
+		return nil, os.Chmod(p, os.FileMode(mode)&0o755)
 	case "write_file":
 		p, err := within(root, s.Path)
 		if err != nil {
@@ -562,13 +613,17 @@ func makeLink(root, final string, s moduleStep) (*homeLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(s.Link, "~/") {
+	if strings.HasPrefix(s.Link, "~") {
+		// only ~/harness-<name>, directly in the home folder (checked again here: runStep may be called alone)
+		if !homeLinkRe.MatchString(s.Link) {
+			return nil, badRequest("link %q: a link in the home folder must be ~/harness-<name>", s.Link)
+		}
 		h, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		linkPath := filepath.Join(h, filepath.FromSlash(s.Link[2:]))
-		if !strings.HasPrefix(linkPath, filepath.Clean(h)+string(filepath.Separator)) {
+		linkPath := filepath.Join(h, s.Link[2:])
+		if filepath.Dir(linkPath) != filepath.Clean(h) {
 			return nil, badRequest("link %q leaves the home folder", s.Link)
 		}
 		if st, err := os.Lstat(linkPath); err == nil && st.Mode()&os.ModeSymlink == 0 {
@@ -683,7 +738,8 @@ func unpackArchive(archive, dst, root string) error {
 				return err
 			}
 			os.Remove(p)
-			out, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o777|0o200)
+			// mode of the archive without the group/other write bits (audit F5); the owner can always write
+			out, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode)&0o755|0o200)
 			if err != nil {
 				return err
 			}
@@ -694,7 +750,7 @@ func unpackArchive(archive, dst, root string) error {
 			if err != nil {
 				return err
 			}
-			os.Chmod(p, os.FileMode(h.Mode)&0o777|0o200)
+			os.Chmod(p, os.FileMode(h.Mode)&0o755|0o200)
 		case tar.TypeSymlink:
 			if h.Linkname == "" || filepath.IsAbs(h.Linkname) || strings.HasPrefix(h.Linkname, "/") || strings.Contains(h.Linkname, "\\") {
 				return fmt.Errorf("unpack: link %q points to %q", h.Name, h.Linkname)
@@ -736,29 +792,76 @@ func unpackArchive(archive, dst, root string) error {
 	}
 }
 
-// runVerify runs the manifest's verify command in the module folder; exit code 0 is required.
-func runVerify(ctx context.Context, root string, argv []string) error {
+// runVerify runs the manifest's verify command in the module folder; exit code 0 is required. The program is always a
+// regular file of the module folder (links followed, never outside it, never one of the written files), run without
+// a shell; it is killed after verifyTimeout, and a child that keeps its output open is cut off verifyWaitDelay later,
+// so a verify can never hold modulesMu (and every later install or removal) forever. Its output is capped.
+func runVerify(ctx context.Context, root string, argv []string, written []string) error {
 	if len(argv) == 0 {
 		return nil
 	}
+	if err := checkVerify(&manifest{Verify: argv}); err != nil {
+		return err
+	}
+	bin, err := within(root, argv[0])
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return fmt.Errorf("the module check %s is missing", argv[0])
+	}
+	if st, err := os.Stat(real); err != nil || !st.Mode().IsRegular() {
+		return badRequest("the module check %s is not a file", argv[0])
+	}
+	for _, w := range written {
+		if real == w {
+			return badRequest("the module check %s is a file written by the card", argv[0])
+		}
+	}
 	vctx, cancel := context.WithTimeout(ctx, verifyTimeout)
 	defer cancel()
-	bin := argv[0]
-	if !filepath.IsAbs(bin) && strings.Contains(bin, "/") {
-		bin = filepath.Join(root, filepath.FromSlash(bin))
-	}
-	cmd := exec.CommandContext(vctx, bin, argv[1:]...)
+	cmd := exec.CommandContext(vctx, real, argv[1:]...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "HARNESS_LINK_MODULE="+root)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := firstRunes(string(out), 300)
+	cmd.WaitDelay = verifyWaitDelay
+	out := &cappedBuffer{max: maxVerifyOutput}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		msg := firstRunes(out.String(), 300)
 		if msg != "" {
 			msg = ": " + msg
 		}
 		return fmt.Errorf("the module check failed (%v)%s", err, msg)
 	}
 	return nil
+}
+
+// cappedBuffer keeps the first max bytes written to it and drops the rest (never fails, so the command never blocks).
+type cappedBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+	max int
+}
+
+// Write keeps what fits.
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := b.max - len(b.buf); room > 0 {
+		if len(p) < room {
+			room = len(p)
+		}
+		b.buf = append(b.buf, p[:room]...)
+	}
+	return len(p), nil
+}
+
+// String is what was kept.
+func (b *cappedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
 }
 
 // removeModule deletes an installed module, its folder and the links it made under ~/.
@@ -976,8 +1079,10 @@ func (a *agent) serveModule(r request) (map[string]any, error) {
 		}
 		return map[string]any{"modules": l}, nil
 	}
-	if !a.fn.allowed("terminal") && !a.fn.allowed("compute") {
-		return nil, &opError{"off", "modules need the Terminal or the Compute function, and both are turned off on this computer (harness-link allow compute turns one on)"}
+	// audit E1: a module's verify runs a program on this computer, so a server request needs the Terminal function
+	// (Compute alone no longer allows it); the person's own menu requests go through runModuleRequest instead
+	if !a.fn.allowed("terminal") {
+		return nil, &opError{"off", "installing or removing a module needs the Terminal function, which is off on this computer (harness-link allow terminal turns it on)"}
 	}
 	if a.priv != nil && a.priv.get() != "" {
 		return nil, &opError{"private", "private mode is on: modules are not installed or removed until the person turns it off"}
@@ -1015,7 +1120,12 @@ func (a *agent) removeModuleNow(id string) error {
 // installModuleNow installs a module with its install activity and progress (the icon and the menu show it), then
 // sends a new hello. A failure is flagged for the menu bar app.
 func (a *agent) installModuleNow(m manifest) (installed, error) {
-	end := a.declare(kindInstall, "Installing "+m.ID)
+	// the label is shown as is in the French menu ("Installation en cours : …"): the module's name, no English verb
+	label := m.Name
+	if label == "" {
+		label = m.ID
+	}
+	end := a.declare(kindInstall, label)
 	defer end()
 	a.say(lInfo, "Installing module "+clean(m.ID)+" "+clean(m.Version)+"...")
 	inst, err := installModule(context.Background(), a.stateDir, a.cfg.Server, a.cfg.Token, m, func(p float64) {

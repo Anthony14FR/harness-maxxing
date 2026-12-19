@@ -3,12 +3,16 @@
 A module is a card `<workspace>/link-modules/<id>.json` plus its files under `ARCHIVE_ROOT/<id>/<version>/<name>`.
 The card lists every file with its SHA-256 and the install steps, which come from a closed set (`unpack`, `chmod`,
 `symlink`, `write_file`): the device never runs anything the card does not name, and every path stays inside the
-module folder (the only exception is a `symlink` link under `~/`).
+module folder (the only exception is a `symlink` link `~/harness-<name>`, directly in the home folder). The `verify`
+command is a file of the module (`./name` or `dir/name`), run by the device without a shell: never a program of the
+system (`/bin/sh`, a bare name looked up in the PATH) and never a file a `write_file` step writes (audit E1/F5,
+2026-12-19; the Link agent checks the same rules on its side).
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -18,10 +22,18 @@ log = logging.getLogger(__name__)
 
 ARCHIVE_ROOT = Path("/root/stockage/link-modules")     # module files; tests point it elsewhere
 OPS = ("unpack", "chmod", "symlink", "write_file")
-_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-_SHA = re.compile(r"^[0-9a-f]{64}$")
-_MODE = re.compile(r"^0?[0-7]{3,4}$")
-_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+# every pattern below ends with \Z, not $: `$` also matches before a final newline (re-review N2)
+_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
+_SHA = re.compile(r"^[0-9a-f]{64}\Z")
+_MODE = re.compile(r"^0?[0-7]{3,4}\Z")
+_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\Z")
+# the only symlink outside the module folder: ~/harness-<name>, directly in the home folder (never ~/Library/...)
+_HOME_LINK = re.compile(r"^~/harness-[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+# installed modules a device reports in its hello: the same charsets, so a device string can never carry markup
+CAP = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}\Z")
+MAX_VERIFY_ARGS = 32
+_CMD_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}\Z")
+_CMD_PATH = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}\Z")
 
 
 class ModuleError(Exception):
@@ -30,6 +42,16 @@ class ModuleError(Exception):
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.status = status
+
+
+def valid_id(mid: str) -> bool:
+    """A module id as cards and devices must write it (also used to filter what a device reports)."""
+    return isinstance(mid, str) and bool(_ID.match(mid))
+
+
+def valid_version(v: str) -> bool:
+    """A module version as cards write it."""
+    return isinstance(v, str) and bool(_VERSION.match(v))
 
 
 def cards_dir() -> Path:
@@ -47,11 +69,29 @@ def _rel(path, what: str) -> str:
 
 
 def _link(path) -> str:
-    """The place of a symlink: inside the module folder, or under `~/` (never elsewhere, never `..`)."""
-    if isinstance(path, str) and path.startswith("~/"):
-        _rel(path[2:], "symlink.link")
+    """The place of a symlink: inside the module folder, or `~/harness-<name>` (never elsewhere under `~`, never `..`)."""
+    if isinstance(path, str) and path.startswith("~"):
+        if not _HOME_LINK.match(path):
+            raise ModuleError(f"symlink.link: a link in the home folder must be ~/harness-<name>, not {path!r}")
         return path
     return _rel(path, "symlink.link")
+
+
+def _verify(verify, steps: list[dict]) -> list[str]:
+    """The verify command: a file of the module run without a shell (see the module docstring)."""
+    if not isinstance(verify, list) or not all(isinstance(a, str) for a in verify):
+        raise ModuleError("verify must be a list of strings (a command and its arguments)")
+    if not verify:
+        return []
+    if len(verify) > MAX_VERIFY_ARGS or any("\0" in a for a in verify):
+        raise ModuleError("verify: too many or invalid arguments")
+    prog = _rel(verify[0], "verify")
+    if "/" not in prog:
+        raise ModuleError(f"verify: the program must be a file of the module (./name or dir/name), not {prog!r}")
+    norm = os.path.normpath(prog)
+    if any(s["op"] == "write_file" and os.path.normpath(s["path"]) == norm for s in steps):
+        raise ModuleError(f"verify: {prog!r} is written by a write_file step")
+    return list(verify)
 
 
 def _step(step, names: set[str]) -> dict:
@@ -100,18 +140,23 @@ def validate(doc: dict) -> dict:
     names = {f["name"] for f in files}
     if len(names) != len(files):
         raise ModuleError("duplicate file names")
-    verify = doc.get("verify") or []
-    if not isinstance(verify, list) or not all(isinstance(a, str) for a in verify):
-        raise ModuleError("verify must be a list of strings (a command and its arguments)")
+    steps = [_step(s, names) for s in doc.get("steps") or []]
+    verify = _verify(doc.get("verify") or [], steps)
     commands = doc.get("commands") or {}
     if not isinstance(commands, dict):
         raise ModuleError("commands must be an object")
-    for v in commands.values():
+    for k, v in commands.items():
         _rel(v, "commands")
+        # shown to Claude as a file to run (audit M4): a plain name and a plain relative path, no shell character
+        if not _CMD_KEY.match(str(k)) or not _CMD_PATH.match(v):
+            raise ModuleError(f"commands: invalid entry {str(k)[:40]!r}")
+    caps = doc.get("caps") or []
+    if not isinstance(caps, list) or not all(isinstance(c, str) and CAP.match(c) for c in caps) or len(caps) > 16:
+        raise ModuleError("caps: at most 16 names of a-z, 0-9, '.', '_' and '-'")
     out = dict(doc)
-    out.update(id=mid, version=version, files=files, steps=[_step(s, names) for s in doc.get("steps") or []],
+    out.update(id=mid, version=version, files=files, steps=steps,
                verify=verify, commands=commands, platforms=list(doc.get("platforms") or []),
-               caps=list(doc.get("caps") or []))
+               caps=list(caps))
     return out
 
 
@@ -124,7 +169,7 @@ def load_all() -> list[dict]:
             if doc["id"] != p.stem:
                 raise ModuleError(f"id {doc['id']!r} does not match the file name")
             out.append(doc)
-        except (OSError, ValueError, ModuleError) as e:
+        except Exception as e:      # noqa: BLE001 - one malformed card (e.g. "files": "x") never breaks the list
             log.warning("link module card %s ignored: %s", p.name, e)
     return out
 
@@ -138,8 +183,11 @@ def get(mid: str) -> dict:
         doc = validate(json.loads(p.read_text("utf-8")))
     except FileNotFoundError:
         raise ModuleError("unknown module", 404) from None
-    except (OSError, ValueError) as e:
-        raise ModuleError(f"unreadable module card: {e}") from None
+    except ModuleError:
+        raise
+    except Exception as e:      # noqa: BLE001 - detail (paths) to the log only, a generic message out (audit F6)
+        log.warning("link module card %s unreadable: %s", p.name, e)
+        raise ModuleError("unreadable module card") from None
     if doc["id"] != mid:
         raise ModuleError("module card id does not match its file name")
     return doc

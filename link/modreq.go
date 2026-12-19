@@ -16,6 +16,7 @@ import (
 const (
 	requestName    = "request.json"
 	requestMaxAge  = 10 * time.Minute
+	requestSkew    = time.Minute // a request dated later than this is refused (clock skew allowance)
 	requestEvery   = 2 * time.Second
 	requestInstall = "install"
 	requestRemove  = "remove"
@@ -47,7 +48,8 @@ func writeModuleRequest(cfg, action, id string, now time.Time) error {
 func clearModuleRequest(cfg string) { _ = os.Remove(filepath.Join(modulesRoot(cfg), requestName)) }
 
 // readModuleRequest returns the pending request. A malformed, invalid or stale one (older than 10 minutes) is
-// deleted and ignored.
+// deleted and ignored, and so is one dated more than requestSkew in the future (final review T9: it would never
+// expire and replay on every reconnect).
 func readModuleRequest(cfg string, now time.Time) (moduleRequest, bool) {
 	b, err := os.ReadFile(filepath.Join(modulesRoot(cfg), requestName))
 	if err != nil {
@@ -55,7 +57,8 @@ func readModuleRequest(cfg string, now time.Time) (moduleRequest, bool) {
 	}
 	var r moduleRequest
 	if json.Unmarshal(b, &r) != nil || (r.Action != requestInstall && r.Action != requestRemove) ||
-		!moduleIDRe.MatchString(r.ID) || now.Sub(time.Unix(r.At, 0)) > requestMaxAge {
+		!moduleIDRe.MatchString(r.ID) || now.Sub(time.Unix(r.At, 0)) > requestMaxAge ||
+		time.Unix(r.At, 0).Sub(now) > requestSkew {
 		clearModuleRequest(cfg)
 		return moduleRequest{}, false
 	}

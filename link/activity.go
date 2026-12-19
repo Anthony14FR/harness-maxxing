@@ -83,9 +83,11 @@ func setProgress(cfg string, pid int, kind string, p float64) error {
 	return firstErr
 }
 
-// listActivities returns the live activities; files of dead processes (and stale pilot ones) are deleted.
+// listActivities returns the live activities; files of dead processes (and stale pilot ones) are deleted, and so are
+// files written before the last boot (final review M1: after a reboot their PID may belong to another process).
 func listActivities(cfg string) []Activity {
 	files, _ := filepath.Glob(filepath.Join(activityDir(cfg), "*.json"))
+	boot := bootTime()
 	var out []Activity
 	for _, f := range files {
 		if filepath.Base(f) == errorFile {
@@ -100,7 +102,7 @@ func listActivities(cfg string) []Activity {
 			os.Remove(f)
 			continue
 		}
-		if !pidAlive(a.PID) || (a.Kind == kindPilot && time.Since(a.Started) > pilotFreshness) {
+		if !pidAlive(a.PID) || (a.Kind == kindPilot && time.Since(a.Started) > pilotFreshness) || beforeBoot(boot, a.Started, f) {
 			os.Remove(f)
 			continue
 		}
@@ -137,4 +139,17 @@ func clearError(cfg string) error {
 		return err
 	}
 	return nil
+}
+
+// beforeBoot reports whether a job started (or its file was last written) before the last boot: such a file is a
+// leftover of before a reboot. An unknown boot time (zero) never says so.
+func beforeBoot(boot, started time.Time, file string) bool {
+	if boot.IsZero() {
+		return false
+	}
+	if !started.IsZero() && started.Before(boot) {
+		return true
+	}
+	st, err := os.Stat(file)
+	return err == nil && st.ModTime().Before(boot)
 }

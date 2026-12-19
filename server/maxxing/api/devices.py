@@ -263,6 +263,9 @@ async def install(name: str, request: Request):
     return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
 
 
+_MAC_ZIP_BUILD = asyncio.Semaphore(1)
+
+
 @router.get(P + "/download/mac-app")
 async def download_mac_app(request: Request, code: str = ""):
     """`Harness Link.zip` for an Apple Silicon Mac, carrying the pairing code. The code is checked as for any download and
@@ -271,7 +274,10 @@ async def download_mac_app(request: Request, code: str = ""):
     await _code_ok(request, store.invite, code)
     server = await asyncio.to_thread(_server_url, request, code)
     try:
-        data = await asyncio.to_thread(dist.mac_app_zip, code, server)
+        # audit F1: one build (rcodesign) at a time, waiting here rather than in the thread pool; a code's zip is
+        # cached, so asking again with the same code costs nothing
+        async with _MAC_ZIP_BUILD:
+            data = await asyncio.to_thread(dist.mac_app_zip_cached, code, server)
     except devices.DevicesError as e:
         raise _err(e) from None
     return Response(data, media_type="application/zip", headers={
@@ -308,14 +314,26 @@ async def _device_token(request: Request):
     return await asyncio.to_thread(store.device_for_token, token) if token else None
 
 
+async def _confirmed_device(request: Request) -> dict:
+    """The paired AND accepted device behind the bearer token (audit M1: a device the owner has not accepted yet gets
+    neither the module cards, nor their archives, nor an update). 401 (counted as a failure) without a valid token,
+    403 while the device waits for the owner's answer."""
+    dev = await _device_token(request)
+    if dev is None:
+        _failed(request)
+        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    if not dev.get("confirmed"):
+        raise HTTPException(403, detail={"error": "not_confirmed",
+                                         "message": "This device has not been accepted yet in Settings -> Devices"})
+    return dev
+
+
 @router.get(P + "/modules")
 async def modules_list(request: Request) -> dict:
     """The module cards (Link modules): for the UI (signed in) or for a paired device (its token)."""
     if not is_authenticated(request):
         _gate(request)
-        if await _device_token(request) is None:
-            _failed(request)
-            raise HTTPException(401, detail={"error": "unpaired", "message": "Sign in or pair this device"})
+        await _confirmed_device(request)
     else:
         await require_auth(request)
     return {"modules": await asyncio.to_thread(modules.load_all)}
@@ -325,9 +343,7 @@ async def modules_list(request: Request) -> dict:
 async def modules_file(mid: str, name: str, request: Request):
     """One file of a module for a paired device (its token only); header X-SHA256 is the hash from the card."""
     _gate(request)
-    if await _device_token(request) is None:
-        _failed(request)
-        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    await _confirmed_device(request)
     try:
         path, sha = await asyncio.to_thread(modules.file_path, mid, name)
         f = open(path, "rb")
@@ -351,12 +367,7 @@ async def update_download(target: str, request: Request):
     """The generic app for a paired computer updating itself (`harness-link update`): its own token, no code, no
     trailer (it keeps its pairing). Headers: X-Link-Version, X-Link-SHA256 (checked before the app is replaced)."""
     _gate(request)
-    auth = request.headers.get("authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-    dev = await asyncio.to_thread(store.device_for_token, token) if token else None
-    if dev is None:
-        _failed(request)
-        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    await _confirmed_device(request)          # audit M1: an unaccepted device gets no update either
     try:
         f, version, sha = await asyncio.to_thread(dist.update_file, target)    # hashed and sent: the same open file
     except devices.DevicesError as e:

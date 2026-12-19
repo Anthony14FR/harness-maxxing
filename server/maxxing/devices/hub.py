@@ -22,6 +22,7 @@ from typing import Any, Callable
 from starlette.websockets import WebSocketDisconnect
 
 from . import MODE_NAMES, store
+from . import modules as link_modules
 
 log = logging.getLogger("maxxing.devices")
 _ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (kept from the garbage collector)
@@ -244,10 +245,15 @@ class Hub:
                     models.append({"name": store._text(x.get("name"), 32), "port": port})
             modules = []                                  # installed Link modules: id, version, caps (never paths)
             for x in (msg.get("modules") or [])[:MAX_MODULES] if isinstance(msg.get("modules"), list) else []:
-                if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"]:
-                    modules.append({"id": store._text(x["id"], 32), "version": store._text(x.get("version"), 32),
-                                    "caps": [store._text(k, 40) for k in (x.get("caps") or [])[:16]
-                                             if isinstance(k, str)] if isinstance(x.get("caps"), list) else []})
+                # audit M2: id, version and caps must match the card charsets (a module that does not is dropped,
+                # a cap that does not is left out), so this device text can never carry markup or prose to Claude
+                if isinstance(x, dict) and link_modules.valid_id(x.get("id")):
+                    ver = x.get("version") if isinstance(x.get("version"), str) and \
+                        link_modules.valid_version(x["version"]) else ""
+                    modules.append({"id": x["id"], "version": ver,
+                                    "caps": [k for k in (x.get("caps") or [])[:16]
+                                             if isinstance(k, str) and link_modules.CAP.match(k)]
+                                    if isinstance(x.get("caps"), list) else []})
             c.hello = {"v": store._text(msg.get("v"), 32), "os": store._text(msg.get("os"), 16),
                        "arch": store._text(msg.get("arch"), 16), "name": store._text(msg.get("name"), 64),
                        "caps": caps, "screen": screen, "note": store._text(msg.get("note"), NOTE_MAX),

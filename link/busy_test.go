@@ -152,3 +152,16 @@ func waitFor(t *testing.T, f func() bool) {
 	}
 	t.Fatal("condition not reached")
 }
+
+// An I/O error on the lock is not "busy" (audit F7): exit 1, not 75, and the command does not run.
+func TestBusyLockErrorIsNotBusy(t *testing.T) {
+	cfg := t.TempDir()
+	os.WriteFile(filepath.Join(cfg, "activity"), []byte("a file where the folder should be"), 0o600)
+	mark := filepath.Join(t.TempDir(), "ran")
+	if c := cliBusy(cfg, []string{"--exclusive", "--kind", "render", "--", "touch", mark}); c != 1 {
+		t.Fatalf("exit %d, want 1", c)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatal("the command ran")
+	}
+}

@@ -136,8 +136,15 @@ func firstRun() (code int, handled bool) {
 		}
 		if err != nil {
 			logf("first run: %s: %v", plan[i], err)
+			// final review (T13 M1): the only way out is a new download, so the alert says so and opens the page
+			devices := ""
+			if srv := pairingServer(pairing); srv != "" {
+				devices = srv + "/settings/devices"
+			}
 			firstRunAlert(tr("Harness Link could not be installed", "Harness Link n'a pas pu s'installer"),
-				shortErr(err), "", "")
+				shortErr(err)+"\n\n"+tr("Download Harness Link again from Settings > Devices.",
+					"Télécharge à nouveau Harness Link depuis Réglages > Devices."),
+				tr("Open Settings > Devices", "Ouvrir Réglages > Devices"), devices)
 			return 1, true
 		}
 	}

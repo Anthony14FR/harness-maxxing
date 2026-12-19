@@ -12,7 +12,9 @@ import (
 	"time"
 )
 
-// exitBusy is the exit code of `busy --exclusive` when another job of the same kind is running (EX_TEMPFAIL).
+// exitBusy is the exit code of `busy --exclusive` when another job of the same kind is running (EX_TEMPFAIL). An
+// error while taking the lock (the activity folder cannot be written) is not "busy": it exits with 1 (audit F7), so a
+// script reports it instead of waiting or falling back as if a job were running.
 const exitBusy = 75
 
 // progressEvery is how often the --progress-file is read (a variable so tests can speed it up).
@@ -75,7 +77,11 @@ parse:
 		// same instant exactly one gets it. A lock whose holder died is stale and taken over; that takeover is the
 		// only (crash-only) window where two jobs could both win. Nothing is registered before the lock is held,
 		// so a losing job never leaves a transient entry that a winner could mistake for a rival.
-		release, holder, ok := lockKind(cfg, kind, pid, label)
+		release, holder, ok, lerr := lockKind(cfg, kind, pid, label)
+		if lerr != nil {
+			cliOutput("Harness Link: cannot take the " + kind + " lock: " + lerr.Error() + "\n")
+			return 1
+		}
 		if !ok {
 			cliOutput(fmt.Sprintf("another %s is running: %s\n", kind, holder))
 			return exitBusy
@@ -153,32 +159,37 @@ parse:
 }
 
 // lockKind takes <config>/activity/lock-<kind>; when it is held by a live process it returns that holder's label.
-func lockKind(cfg, kind string, pid int, label string) (release func(), holder string, ok bool) {
+// err is an I/O failure (not "busy"). A lock written before the last boot is stale whatever its PID (final review M1).
+func lockKind(cfg, kind string, pid int, label string) (release func(), holder string, ok bool, err error) {
 	path := filepath.Join(activityDir(cfg), "lock-"+kind)
 	if err := os.MkdirAll(activityDir(cfg), 0o700); err != nil {
-		return nil, "", false
+		return nil, "", false, err
 	}
 	body := fmt.Sprintf("%d\n%s", pid, label)
+	boot := bootTime()
 	for try := 0; try < 3; try++ {
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			f.WriteString(body)
 			f.Close()
-			return func() { os.Remove(path) }, "", true
+			return func() { os.Remove(path) }, "", true, nil
+		}
+		if !os.IsExist(err) {
+			return nil, "", false, err // not a holder: the folder cannot be written
 		}
 		data, rerr := os.ReadFile(path)
 		if rerr != nil {
 			continue // released meanwhile
 		}
 		first, rest, _ := strings.Cut(string(data), "\n")
-		if hp, _ := strconv.Atoi(first); hp > 0 && pidAlive(hp) {
-			return nil, rest, false
+		if hp, _ := strconv.Atoi(first); hp > 0 && pidAlive(hp) && !beforeBoot(boot, time.Time{}, path) {
+			return nil, rest, false, nil
 		}
 		if first == "" { // being written by a live holder: not stale yet
 			time.Sleep(20 * time.Millisecond)
 			continue
 		}
-		os.Remove(path) // holder is dead
+		os.Remove(path) // holder is dead (or from before the last boot)
 	}
-	return nil, "another job", false
+	return nil, "another job", false, nil
 }
