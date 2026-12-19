@@ -31,7 +31,7 @@ a workspace card with the same id replaces the one shipped here. Any file of thi
 }
 ```
 
-- `files`: every file with its exact `size` and `sha256`. `url` (https only) is optional: the server downloads the file
+- `files`: every file (a bare name, not starting with `.`) with its exact `size` and `sha256`. `url` (https only) is optional: the server downloads the file
   on the first install, checks its size and SHA-256, and keeps it in `<state>/devices/modules/<id>/<version>/<name>`.
   At most 2 GiB per file.
 - `steps`: only `unpack`, `chmod`, `symlink` (inside the module folder, or `~/harness-<name>`) and `write_file`.

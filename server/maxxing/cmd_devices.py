@@ -170,7 +170,9 @@ def _modules(a) -> int:
                   file=sys.stderr)
             return 1
     for name, p in given.items():
-        _copy_atomic(p, modules.cache_path(card["id"], card["version"], name))
+        dest = modules.cache_path(card["id"], card["version"], name)
+        _copy_atomic(p, dest)
+        modules.write_hash_record(dest, by_name[name]["sha256"])
     _copy_atomic(Path(a.card), modules.cards_dir() / f"{card['id']}.json")    # the card last: its files are in place
     print(f"{card['id']} {card['version']} published: {len(given)} file(s) copied; install it on a device with the "
           "`module` tool of Claude")

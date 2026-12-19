@@ -188,18 +188,21 @@ def _catalog(card: dict) -> None:
     (d / f"{card['id']}.json").write_text(json.dumps(card))
 
 
-def _fake_http(monkeypatch, body: bytes = DATA, delay: float = 0.0, final_url: str | None = None) -> list[str]:
-    """httpx.stream answering `body` (no network); returns the list of the URLs fetched."""
+def _fake_http(monkeypatch, body: bytes = DATA, delay: float = 0.0, redirects: tuple = ()) -> list[str]:
+    """The server's real HTTP client over an httpx.MockTransport (no network): every hop first goes through
+    `redirects` (302 each), then `body` is answered; returns the list of the URLs requested."""
     import httpx
     calls: list[str] = []
 
-    @contextlib.contextmanager
-    def stream(method, url, **kw):
-        calls.append(url)
+    def handler(request):
+        calls.append(str(request.url))
+        hop = len(calls) - 1
+        if hop < len(redirects):
+            return httpx.Response(302, headers={"Location": redirects[hop]})
         if delay:
             time.sleep(delay)
-        yield httpx.Response(200, content=body, request=httpx.Request(method, final_url or url))
-    monkeypatch.setattr(httpx, "stream", stream)
+        return httpx.Response(200, content=body)
+    monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
     return calls
 
 
@@ -245,10 +248,53 @@ def test_url_must_be_https(mods, monkeypatch):
             modules.validate(card)
     # the real download path: a redirect to plain http is refused, nothing is kept
     (config.workspace() / "link-modules" / "dl.json").write_text(json.dumps(_url_card()))
-    _fake_http(monkeypatch, final_url="http://example.com/pack.tar.gz")
+    calls = _fake_http(monkeypatch, redirects=("http://example.com/pack.tar.gz",))
     with pytest.raises(modules.ModuleError, match="https"):
         asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
-    assert _cache_files("dl") == []
+    assert _cache_files("dl") == [] and calls == [URL]                  # the http address is never requested
+
+
+def test_redirect_chain_with_an_http_hop_is_refused(mods, monkeypatch):
+    """https -> http -> https: every hop must be https, not only the last one."""
+    (config.workspace() / "link-modules" / "dl.json").write_text(json.dumps(_url_card()))
+    calls = _fake_http(monkeypatch, redirects=("http://mirror.example.com/p", "https://cdn.example.com/p"))
+    with pytest.raises(modules.ModuleError, match="https"):
+        asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert calls == [URL] and _cache_files("dl") == []
+    calls = _fake_http(monkeypatch, redirects=("https://cdn.example.com/p",))   # an https redirect is followed
+    assert asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz")).read_bytes() == DATA
+    assert calls == [URL, "https://cdn.example.com/p"]
+
+
+def test_stale_cached_file_is_not_served(mods, monkeypatch):
+    """A card whose hash or size changes under the same version: the old cached file is never served again."""
+    new = b"new-module-bytes"
+    card = _url_card()
+    _catalog(card)
+    _fake_http(monkeypatch)
+    path = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    card["files"][0].update(sha256=hashlib.sha256(new).hexdigest(), size=len(new))
+    _catalog(card)
+    calls = _fake_http(monkeypatch, body=new)                           # url present: downloaded again
+    assert asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz")).read_bytes() == new and calls == [URL]
+    calls = _fake_http(monkeypatch, body=new)                           # then trusted, not downloaded again
+    asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert calls == []
+    # same size, other bytes, no url (a local module changed by hand): refused clearly, never served
+    demo = modules.cache_path("demo", "1.0", "pack.tar.gz")
+    assert asyncio.run(modules.ensure_file("demo", "1.0", "pack.tar.gz")) == demo
+    card = _card()
+    card["files"][0]["sha256"] = hashlib.sha256(b"y" * len(DATA)).hexdigest()
+    (config.workspace() / "link-modules" / "demo.json").write_text(json.dumps(card))
+    with pytest.raises(modules.ModuleError, match="does not match") as e:
+        asyncio.run(modules.ensure_file("demo", "1.0", "pack.tar.gz"))
+    assert e.value.status == 404 and calls == []
+
+
+@pytest.mark.parametrize("name", [".", "..", ".hidden"])
+def test_validate_rejects_dot_file_names(name):
+    with pytest.raises(modules.ModuleError, match="file.name"):
+        modules.validate(_card(files=[{"name": name, "sha256": "a" * 64, "size": 1}], steps=[]))
 
 
 def test_download_checks_sha256_and_is_atomic(mods, monkeypatch):
@@ -261,7 +307,7 @@ def test_download_checks_sha256_and_is_atomic(mods, monkeypatch):
     _fake_http(monkeypatch)
     path = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
     assert path == modules.cache_root() / "dl" / "2.0" / "pack.tar.gz" and path.read_bytes() == DATA
-    assert _cache_files("dl") == ["2.0/pack.tar.gz"]
+    assert _cache_files("dl") == ["2.0/.pack.tar.gz.sha256", "2.0/pack.tar.gz"]       # no .part left
     # the file route downloads through the same path and streams from the cache
     path.unlink()
     p = _pair(mods, os_name="darwin", name="mac", caps=CAPS_PC)
@@ -331,6 +377,7 @@ def test_cli_modules_add_copies_card_and_file(mods, tmp_path, capsys):
     assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "pack.tar.gz")]) == 0
     assert json.loads((config.workspace() / "link-modules" / "pub.json").read_text())["id"] == "pub"
     assert (modules.cache_root() / "pub" / "3.0" / "pack.tar.gz").read_bytes() == DATA
+    assert modules._sidecar(modules.cache_path("pub", "3.0", "pack.tar.gz")).read_text() == card["files"][0]["sha256"]
     assert modules.get("pub")["version"] == "3.0"
     capsys.readouterr()
     assert cli.main(["devices", "modules", "list"]) == 0

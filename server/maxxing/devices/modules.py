@@ -1,11 +1,12 @@
 """Harness Link modules: optional packs a paired computer installs (the first one renders videos on a Mac).
 
-A module is a card `<id>.json` plus its files. Cards come from the catalog shipped with the code (`<code>/link/modules/`)
-and from the workspace (`<workspace>/link-modules/`): a workspace card adds a module or replaces the catalog's card
-with the same id. Each file of a card has its SHA-256, its size and, optionally, an https `url` (a release asset): the
-server downloads it on first use into its cache `<state>/devices/modules/<id>/<version>/<name>` (size capped, hash
-checked, written atomically, one download at a time per file); a file without `url` must already be in the cache
-(`maxxing devices modules add CARD FILE...` puts it there). The card lists every file with its SHA-256 and the install steps, which come from a closed set (`unpack`, `chmod`,
+A module is a card `<id>.json` plus its files. Cards come from the catalog shipped with the code
+(`<code>/link/modules/`) and from the workspace (`<workspace>/link-modules/`): a workspace card adds a module or
+replaces the catalog's card with the same id. Each file of a card has its SHA-256, its size and, optionally, an https
+`url` (a release asset): the server downloads it on first use into its cache
+`<state>/devices/modules/<id>/<version>/<name>` (size capped, hash checked, written atomically, one download at a time
+per file); a file without `url` must already be in the cache (`maxxing devices modules add CARD FILE...` puts it
+there). The card lists every file with its SHA-256 and the install steps, which come from a closed set (`unpack`, `chmod`,
 `symlink`, `write_file`): the device never runs anything the card does not name, and every path stays inside the
 module folder (the only exception is a `symlink` link `~/harness-<name>`, directly in the home folder). The `verify`
 command is a file of the module (`./name` or `dir/name`), run by the device without a shell: never a program of the
@@ -31,6 +32,7 @@ log = logging.getLogger(__name__)
 
 MAX_MODULE_FILE = 2 * 1024 ** 3                         # the largest module file the server keeps or downloads
 DOWNLOAD_TIMEOUT = 60                                   # seconds without a byte before a download is given up
+_TRANSPORT = None                                       # HTTP transport of downloads (tests: an httpx.MockTransport)
 OPS = ("unpack", "chmod", "symlink", "write_file")
 # every pattern below ends with \Z, not $: `$` also matches before a final newline (re-review N2)
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
@@ -161,8 +163,8 @@ def validate(doc: dict) -> dict:
     files = []
     for f in doc.get("files") or []:
         name = _rel(f.get("name") if isinstance(f, dict) else None, "file.name")
-        if "/" in name:
-            raise ModuleError(f"file.name: {name!r} must be a bare file name")
+        if "/" in name or name.startswith("."):          # `.`, `..`, and the cache's own hidden files (.part, .sha256)
+            raise ModuleError(f"file.name: {name!r} must be a bare file name, not starting with '.'")
         sha = f.get("sha256")
         if not isinstance(sha, str) or not _SHA.match(sha.lower()):
             raise ModuleError(f"file {name}: sha256 is required (64 hex digits)")
@@ -275,14 +277,63 @@ def _lock_for(path: Path) -> threading.Lock:
         return _locks.setdefault(str(path), threading.Lock())
 
 
+def _https_only(request) -> None:
+    """httpx request hook: every hop of a download, redirects included, is https (not only the final address)."""
+    if request.url.scheme != "https":
+        raise ModuleError(f"refused a non-https address in the download ({str(request.url)[:80]})", 502)
+
+
+def _sidecar(path: Path) -> Path:
+    """The hidden file next to a cached file holding the SHA-256 it was checked against (names never start with '.')."""
+    return path.with_name(f".{path.name}.sha256")
+
+
+def write_hash_record(path: Path, sha: str) -> None:
+    """Record next to a cached file the SHA-256 it was checked against, atomically (also `devices modules add`)."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(sha)
+        os.replace(tmp, _sidecar(path))
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def _cached(path: Path, size: int, sha: str) -> bool | None:
+    """True: the cached file is the card's (its size, and the hash recorded next to it); False: it is another file
+    (a card changed under the same version); None: not in the cache. A file without its record (put there by hand) is
+    hashed once, and recorded when it matches."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    if not path.is_file():
+        return None
+    if st.st_size != size:
+        return False
+    try:
+        return _sidecar(path).read_text().strip() == sha
+    except OSError:
+        pass
+    with path.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != sha:
+            return False
+    try:
+        write_hash_record(path, sha)
+    except OSError:                                     # read-only cache: checked again next time, still served
+        pass
+    return True
+
+
 def _download(url: str, dest: Path, size: int, sha: str) -> None:
-    """Download `url` into `dest`: https only (redirects too), at most `size` bytes (and MAX_MODULE_FILE), SHA-256
-    checked; written to a temporary file of the same folder and renamed, so a failure leaves nothing behind."""
+    """Download `url` into `dest`: https only (every redirect hop too), at most `size` bytes (and MAX_MODULE_FILE),
+    SHA-256 checked; written to a temporary file of the same folder and renamed, so a failure leaves nothing behind;
+    the hash is recorded next to it (see _cached)."""
     import httpx
     _url(url, dest.name)
-    limit = min(size, MAX_MODULE_FILE)
     if size > MAX_MODULE_FILE:
         raise ModuleError(f"file {dest.name}: size is over the limit of {MAX_MODULE_FILE} bytes", 502)
+    limit = size
     try:
         dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd, tmp = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".part", dir=dest.parent)
@@ -292,9 +343,9 @@ def _download(url: str, dest: Path, size: int, sha: str) -> None:
         h, got = hashlib.sha256(), 0
         with os.fdopen(fd, "wb") as out:
             try:
-                with httpx.stream("GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT) as r:
-                    if r.url.scheme != "https":
-                        raise ModuleError(f"file {dest.name}: redirected to a non-https address", 502)
+                with httpx.Client(transport=_TRANSPORT, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT,
+                                  event_hooks={"request": [_https_only]}) as client, \
+                        client.stream("GET", url) as r:
                     r.raise_for_status()
                     declared = r.headers.get("content-length")
                     if declared and declared.isdigit() and int(declared) > limit:
@@ -313,6 +364,7 @@ def _download(url: str, dest: Path, size: int, sha: str) -> None:
         if h.hexdigest() != sha:
             raise ModuleError(f"file {dest.name}: the download does not match its checksum", 502)
         os.replace(tmp, dest)
+        write_hash_record(dest, sha)
     except OSError as e:
         raise ModuleError(f"the module file could not be saved on the server: {e.strerror or e}", 507) from None
     finally:
@@ -326,14 +378,16 @@ def _ensure(mid: str, version: str, name: str) -> Path:
         raise ModuleError("unknown module version", 404)
     f = file_entry(doc, name)
     path = cache_path(mid, version, name)
-    if path.is_file():                                  # only complete, checked files are ever renamed into place
-        return path
-    if not f.get("url"):
-        raise ModuleError("module file missing on the server", 404)
-    with _lock_for(path):                               # the second install waits, then finds the file
-        if not path.is_file():
-            log.info("downloading link module file %s/%s/%s", mid, version, name)
-            _download(f["url"], path, f["size"], f["sha256"])
+    with _lock_for(path):                               # two installs at once: the second waits, then finds the file
+        state = _cached(path, f["size"], f["sha256"])
+        if state:
+            return path
+        if not f.get("url"):
+            raise ModuleError("module file missing on the server" if state is None else
+                              "the module file on the server does not match its card (publish it again: maxxing "
+                              "devices modules add)", 404)
+        log.info("downloading link module file %s/%s/%s", mid, version, name)
+        _download(f["url"], path, f["size"], f["sha256"])
     return path
 
 
