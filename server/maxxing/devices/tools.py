@@ -178,7 +178,7 @@ TOOLS = [
     _spec("module", "List, install or remove Harness Link modules on a computer (extra tools it keeps in its own folder, "
                     "e.g. video rendering). Install and remove need its Terminal function on. Ask the person "
                     "before install or remove (size, what it adds). action list: what is installed on the device (id, "
-                    "version, what it adds); install: needs id, a module of this server (card in the workspace); the "
+                    "version, what it adds) and the modules this server offers for its system; install: needs id, a module of this server (card in the workspace); the "
                     "device downloads it, checks every file's SHA-256 and runs its check: it can take several minutes "
                     "and the call waits for it; remove: needs id. A refusal of the device (private mode, platform) is "
                     "answered as is.",
@@ -932,6 +932,21 @@ def _module_line(m: dict) -> str:
                if skills else ""))
 
 
+def _offered(did: str, dev: dict) -> str:
+    """The cards of this server (catalog and workspace) made for the device's system (`<os>/<arch>` in `platforms`, or
+    no `platforms`), one line each: what `module install` can send to it."""
+    c = hub().conn(did)
+    hello = (c.hello if c else None) or {}
+    here = f"{hello.get('os') or dev.get('os') or ''}/{hello.get('arch') or dev.get('arch') or ''}"
+    lines = []
+    for card in link_modules.load_all():
+        if card.get("platforms") and here not in card["platforms"]:
+            continue
+        what = store._text(card.get("description") or card.get("name") or "", 200)
+        lines.append(f"- {card['id']} {card['version']}" + (f": {what}" if what else ""))
+    return "\n".join(lines)
+
+
 async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict:
     """The `module` tool: list / install / remove Link modules on a computer. Install sends the validated card of
     this server; the device downloads, checks and installs (minutes). Raises Refused for what Claude must fix."""
@@ -963,8 +978,11 @@ async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict
     if action == "list":
         mods = [m for m in (r.get("modules") or []) if isinstance(m, dict)]
         lines = await asyncio.to_thread(lambda: "\n".join(_module_line(m) for m in mods))   # reads the cards
-        return {"content": [_text(f"Modules on {dev['name']}:\n" + _said(lines)
-                                  if mods else f"No module installed on {dev['name']}.")]}
+        out = f"Modules on {dev['name']}:\n" + _said(lines) if mods else f"No module installed on {dev['name']}."
+        offered = await asyncio.to_thread(_offered, did, dev)
+        return {"content": [_text(out + "\n" + (f"Modules this server offers for {dev['name']} (install with action "
+                                                 "install and the id):\n" + offered if offered else
+                                                 f"This server offers no module for {dev['name']}."))]}
     if action == "remove":
         return {"content": [_text(f"Removed {_said(store._text(r.get('removed') or mid, 40))} from {dev['name']}.")]}
     m = r.get("module") if isinstance(r.get("module"), dict) else {}

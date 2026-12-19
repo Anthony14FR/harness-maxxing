@@ -148,6 +148,28 @@ def test_module_tool_needs_terminal(mods, allow):
         assert not _call(mods, "sess01", "module", {"device": "laptop", "action": "list"}, tok).get("isError")
 
 
+def test_module_list_shows_what_this_server_offers_for_that_device(mods, tmp_path):
+    """`module list`: what is installed on the device AND the cards of this server made for its system (os/arch);
+    a card for another system is not offered, a card without platforms is offered everywhere."""
+    from maxxing.devices import turns
+    from test_device_functions import V3Device
+    from test_devices import T, _call, _online, _text, _ws
+    cards = tmp_path / "ws" / "link-modules"
+    (cards / "linuxtool.json").write_text(json.dumps(_card(id="linuxtool", name="Linux tool", platforms=["linux/amd64"],
+                                                           description="a tool for Linux")))
+    (cards / "anywhere.json").write_text(json.dumps(_card(id="anywhere", name="Anywhere", platforms=[])))
+    p, allow, _ = _dev_with(mods, ["screen"])
+    with _ws(mods, p["token"]) as ws:
+        V3Device(ws, allow=allow, caps=CAPS_V3 + ["modules"])                       # linux/amd64, nothing installed
+        _online(mods, p["device_id"])
+        tok = turns.write_turn("sess01", T)
+        t = _text(_call(mods, "sess01", "module", {"device": "laptop", "action": "list"}, tok))
+        assert "No module installed on laptop" in t, t
+        offered = t.split("this server offers", 1)[1]
+        assert "linuxtool 1.0" in offered and "a tool for Linux" in offered and "anywhere 1.0" in offered, t
+        assert "demo" not in offered, t                                             # darwin/arm64 only
+
+
 def test_describe_lists_modules(mods):
     from maxxing.devices import turns
     from test_device_functions import V3Device

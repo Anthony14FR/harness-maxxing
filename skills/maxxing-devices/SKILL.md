@@ -47,8 +47,8 @@ How to work:
 - **Older Harness Link**: a computer running Harness Link before 0.4.0 refuses `act`, `module` and (Mac) the element
   tools with "update Harness Link" and the version needed: tell the person to press **Update** in Settings -> Devices
   (or run `harness-link update` on the Mac, then Restart from the menu bar icon), and use the other tools meanwhile.
-- **Modules (Mac)**: `module list` shows what the server offers (its catalog and the workspace's `link-modules/`) and
-  what is installed. A module's card may list usual `skills`: a suggestion, never an obligation.
+- **Modules (Mac)**: `module list` shows what is installed on the computer and what this server offers for
+  its system (its catalog and the workspace's `link-modules/`, cards whose `platforms` match). A module's card may list usual `skills`: a suggestion, never an obligation.
 - **Private mode (Mac)**: when `devices` notes a private app (`harness-link private NAME`), pictures hide everything
   else and clicks, keys and trees outside that app are refused: stay in it, never ask to turn it off. It limits the
   screen only: if the Terminal function is on, `run` and the files still work, but respect the person's choice and use
