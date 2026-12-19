@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	axTimeoutS      = 1.0  // seconds an app may take to answer one AX call
+	axTimeoutS      = 1.0 // seconds an app may take to answer one AX call
 	axWalkBudget    = 2500 * time.Millisecond
 	axMaxVisit      = 5000 // elements read at most per tree
 	axMaxDepth      = 60
@@ -38,37 +38,37 @@ const (
 )
 
 var (
-	axCreateSystemWide   func() uintptr
-	axCreateApplication  func(pid int32) uintptr
-	axCopyAttr           func(el, attr uintptr, out *uintptr) int32
-	axCopyMulti          func(el, attrs uintptr, opts uint32, out *uintptr) int32
-	axSetAttr            func(el, attr, val uintptr) int32
-	axPerform            func(el, action uintptr) int32
-	axSetTimeout         func(el uintptr, t float32) int32
-	axValueGetType       func(v uintptr) uint32
-	axValueGetValue      func(v uintptr, typ uint32, out unsafe.Pointer) bool
-	axValueTypeID        func() uintptr
-	cfGetTypeID          func(uintptr) uintptr
-	cfStringTypeID       func() uintptr
-	cfArrayTypeID        func() uintptr
-	cfBooleanTypeID      func() uintptr
-	cfNumberTypeID       func() uintptr
-	cfBooleanGetValue    func(uintptr) bool
-	cfRetain             func(uintptr) uintptr
-	cfStringCreate       func(alloc uintptr, s string, enc uint32) uintptr
-	cfStringLen          func(uintptr) int
-	cfStringMaxSize      func(n int, enc uint32) int
-	cfStringGetCString   func(s uintptr, buf *byte, size int, enc uint32) bool
-	cfArrayCreate        func(alloc uintptr, vals *uintptr, n int, cb uintptr) uintptr
-	cfArrayCallBacks     uintptr // &kCFTypeArrayCallBacks
-	cfTrue               uintptr // kCFBooleanTrue
-	kCGWindowOwnerPID    uintptr
-	axLoadErr            error
-	axLoadOnce           sync.Once
-	axStr                = map[string]uintptr{} // CFStrings made once, never released
-	axStrMu              sync.Mutex
-	axAttrs              uintptr // CFArray of the attributes read for each element
-	axAttrNames          = []string{"AXRole", "AXSubrole", "AXTitle", "AXValue", "AXDescription", "AXPlaceholderValue",
+	axCreateSystemWide  func() uintptr
+	axCreateApplication func(pid int32) uintptr
+	axCopyAttr          func(el, attr uintptr, out *uintptr) int32
+	axCopyMulti         func(el, attrs uintptr, opts uint32, out *uintptr) int32
+	axSetAttr           func(el, attr, val uintptr) int32
+	axPerform           func(el, action uintptr) int32
+	axSetTimeout        func(el uintptr, t float32) int32
+	axValueGetType      func(v uintptr) uint32
+	axValueGetValue     func(v uintptr, typ uint32, out unsafe.Pointer) bool
+	axValueTypeID       func() uintptr
+	cfGetTypeID         func(uintptr) uintptr
+	cfStringTypeID      func() uintptr
+	cfArrayTypeID       func() uintptr
+	cfBooleanTypeID     func() uintptr
+	cfNumberTypeID      func() uintptr
+	cfBooleanGetValue   func(uintptr) bool
+	cfRetain            func(uintptr) uintptr
+	cfStringCreate      func(alloc uintptr, s string, enc uint32) uintptr
+	cfStringLen         func(uintptr) int
+	cfStringMaxSize     func(n int, enc uint32) int
+	cfStringGetCString  func(s uintptr, buf *byte, size int, enc uint32) bool
+	cfArrayCreate       func(alloc uintptr, vals *uintptr, n int, cb uintptr) uintptr
+	cfArrayCallBacks    uintptr // &kCFTypeArrayCallBacks
+	cfTrue              uintptr // kCFBooleanTrue
+	kCGWindowOwnerPID   uintptr
+	axLoadErr           error
+	axLoadOnce          sync.Once
+	axStr               = map[string]uintptr{} // CFStrings made once, never released
+	axStrMu             sync.Mutex
+	axAttrs             uintptr // CFArray of the attributes read for each element
+	axAttrNames         = []string{"AXRole", "AXSubrole", "AXTitle", "AXValue", "AXDescription", "AXPlaceholderValue",
 		"AXPosition", "AXSize", "AXFocused", "AXEnabled", "AXChildren"}
 )
 
@@ -142,7 +142,9 @@ func loadAX() error {
 }
 
 // cfReadersMissing is true when the array readers of backend_darwin.go are missing (very old macOS).
-func cfReadersMissing() bool { return cfArrayGetCount == nil || cfArrayGetValueAtIndex == nil || cfNumberGetValue == nil }
+func cfReadersMissing() bool {
+	return cfArrayGetCount == nil || cfArrayGetValueAtIndex == nil || cfNumberGetValue == nil
+}
 
 // cfs is a CFString made once per name (attribute and action names), kept for the life of the process.
 func cfs(s string) uintptr {
@@ -295,7 +297,7 @@ type axInfo struct {
 	pos                                            cgPoint
 	size                                           cgPoint
 	hasFrame, focused, enabled                     bool
-	off                                            bool // AXValue is the boolean false (a tab not selected)
+	off                                            bool      // AXValue is the boolean false (a tab not selected)
 	children                                       []uintptr // not retained: valid while res is alive
 	res                                            uintptr   // the CFArray answer, released by the caller
 }

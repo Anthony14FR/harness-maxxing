@@ -24,7 +24,7 @@ import (
 const privateSupported = true
 
 var (
-	appTargetOnce         sync.Once
+	appTargetOnce      sync.Once
 	kCGWindowOwnerName uintptr
 	cgEventPostToPid   func(pid int32, ev uintptr)
 

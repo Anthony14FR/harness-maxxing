@@ -1,8 +1,8 @@
 package main
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -101,7 +101,7 @@ type request struct {
 	Module   string          `json:"module"`
 
 	// state
-	Busy *bool  `json:"busy"`
+	Busy   *bool  `json:"busy"`
 	By     string `json:"by"`     // with Done (above): Claude's turn ended, the banner says it is done
 	Accent string `json:"accent"` // accent of Harness's look (blue, violet...): the banner's colour
 }

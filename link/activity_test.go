@@ -202,7 +202,6 @@ func TestNoteOnlineForgetsAStaleBanner(t *testing.T) {
 	}
 }
 
-
 func TestNoteBannerKeepsTheAccent(t *testing.T) {
 	dir := t.TempDir()
 	a := &agent{stateDir: dir}

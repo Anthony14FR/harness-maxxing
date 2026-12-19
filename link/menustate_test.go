@@ -208,7 +208,6 @@ func TestBannerNotifyOncePerDone(t *testing.T) {
 	}
 }
 
-
 func TestBannerColor(t *testing.T) {
 	if c := bannerColor("violet"); c != [3]float64{0.76, 0.352, 0.955} {
 		t.Fatalf("violet %v", c)

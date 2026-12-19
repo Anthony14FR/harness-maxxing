@@ -508,13 +508,13 @@ func TestValidateConfinesVerifyAndLinks(t *testing.T) {
 		return manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "write_file", Path: "w.sh", Content: "#!/bin/sh\n"}}}
 	}
 	for _, v := range [][]string{
-		{"/bin/sh", "-c", "id"},       // absolute: a program of the system
-		{"sh", "-c", "id"},            // bare name: looked up in the PATH
-		{"render.sh"},              // bare name too (older Links look it up in the PATH)
-		{"../../bin/sh", "-c", "id"},  // leaves the module folder
-		{"./w.sh"},                    // written by write_file (no SHA-256 covers it)
-		{"w.sh/../w.sh"},              // same file, other spelling
-		{"./x", "a\x00b"},             // NUL in an argument
+		{"/bin/sh", "-c", "id"},      // absolute: a program of the system
+		{"sh", "-c", "id"},           // bare name: looked up in the PATH
+		{"render.sh"},                // bare name too (older Links look it up in the PATH)
+		{"../../bin/sh", "-c", "id"}, // leaves the module folder
+		{"./w.sh"},                   // written by write_file (no SHA-256 covers it)
+		{"w.sh/../w.sh"},             // same file, other spelling
+		{"./x", "a\x00b"},            // NUL in an argument
 		append([]string{"./x"}, make([]string, maxVerifyArgs)...),
 	} {
 		m := base()
@@ -609,7 +609,7 @@ func TestModuleListRefetchedOnAcceptance(t *testing.T) {
 	a := newAgent(&Config{Server: srv.URL, Token: "tok"}, newFakeBackend(), func(string, ...any) {})
 	a.stateDir = cfg
 	a.modsCtx = t.Context()
-	a.refreshModules() // connect-time fetch while waiting: refused
+	a.refreshModules()                                   // connect-time fetch while waiting: refused
 	waitFor(t, func() bool { return calls.Load() == 2 }) // 1 = the direct fetch above
 	ok := true
 	a.handle(request{T: "access", OK: &ok}) // accepted frame, but the server still refuses: fetched, still nothing
