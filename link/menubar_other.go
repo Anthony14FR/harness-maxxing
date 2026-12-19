@@ -1,0 +1,17 @@
+//go:build !darwin
+
+package main
+
+// Background mode with a menu bar icon exists on the Mac only (menubar_darwin.go).
+
+const backgroundSupported = false
+
+const backgroundOnText = ""
+
+func runMenubar() int { return 2 }
+
+func installBackground() error { return nil }
+
+func removeBackground(bool) error { return nil }
+
+func backgroundStatus() string { return "" }

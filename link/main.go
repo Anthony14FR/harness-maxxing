@@ -33,12 +33,17 @@ const usage = `Usage: harness-link [command]
   deny FUNCTION...      turn functions off
   private [APP|off]     Mac: Claude sees and uses only APP (the rest of the screen masked), or the whole
                         screen again with off; only you set it, here (the running app applies it within 2 s)
+  background [on|off]   Mac: run in the background with an icon in the menu bar, the terminal closed, and
+                        start at login (on); stop that (off); without argument: is it on
   update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove every pairing, the configuration and the installed copy
   version               print the version
 `
 
 func main() {
+	if isMenubarApp() { // the menu bar app (Harness Link.app): its own main loop
+		os.Exit(runMenubar())
+	}
 	code := runMain(func() int { return realMain(os.Args[1:]) })
 	if p, _ := relaunchPath.Load().(string); p != "" { // updated: the new version takes over this terminal
 		code = relaunch(p)
@@ -78,6 +83,8 @@ func realMain(args []string) int {
 			return 2
 		}
 	case "status", "uninstall", "functions", "allow", "deny", "update", "private":
+	case "background":
+		return cliBackground(args[1:])
 	default:
 		cliOutput(usage)
 		return 2
@@ -122,6 +129,9 @@ func realMain(args []string) int {
 	unlock, err := lockInstance(filepath.Join(dir, lockName))
 	if err != nil {
 		fatal("Harness Link is already running in another window on this computer (or an older version started at login: quit it, or log out and back in).")
+		if os.Getenv(backgroundEnv) == "1" {
+			return exitAlreadyRunning // the menu bar app then stops an orphan agent holding the lock
+		}
 		return 1
 	}
 	defer unlock()
@@ -152,7 +162,11 @@ func realMain(args []string) int {
 	}
 	code := runAgent(ctx, o)
 	if ctx.Err() != nil {
-		con.emit(lErr, "Stopped: Claude can no longer use this computer. Type harness-link to start again.")
+		if os.Getenv(backgroundEnv) == "1" { // started by the menu bar app: it restarts the agent itself
+			con.emit(lErr, "Stopped: Claude can no longer use this computer. Choose Restart in the menu of the Harness Link icon (menu bar) to start again.")
+		} else {
+			con.emit(lErr, "Stopped: Claude can no longer use this computer. Type harness-link to start again.")
+		}
 	}
 	return code
 }
@@ -304,6 +318,8 @@ func runAgent(ctx context.Context, o runOpts) int {
 	a.stop = cancel
 	a.fn = newFunctions(o.dir, cfg.Server)
 	a.priv = newPrivacy(o.dir)
+	a.stateDir = o.dir
+	defer a.noteOnline(false)
 	captureMask = a.shotMask
 	if err := writeFileAtomic(filepath.Join(o.dir, runningName), []byte(cfg.Server+"\n"), 0o600); err != nil {
 		logf("cannot note the server in use: %v", err)
@@ -404,6 +420,9 @@ func statusText(dir string) string {
 
 func doUninstall(dir string) int {
 	var problems []string
+	if err := removeBackground(true); err != nil { // Mac: the menu bar app and its login entry
+		problems = append(problems, "background: "+err.Error())
+	}
 	if err := removeInstalled(); err != nil {
 		problems = append(problems, "app: "+err.Error())
 	}

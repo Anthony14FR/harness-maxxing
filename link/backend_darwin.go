@@ -327,6 +327,14 @@ func (b *macBackend) askOnce(what, pane string, request func() bool) {
 		return
 	}
 	b.asked[what] = true
+	// remembered on disk too: the agent restarts often (menu bar app, updates), and System Settings must not open
+	// again at each start while a permission is still off; at most once every 6 hours
+	mark := filepath.Join(b.dir, "asked-"+what)
+	if st, err := os.Stat(mark); err == nil && time.Since(st.ModTime()) < 6*time.Hour {
+		return
+	}
+	_ = os.WriteFile(mark, nil, 0o600)
+	_ = os.Chtimes(mark, time.Now(), time.Now())
 	if request != nil {
 		runOnMain(func() { request() })
 	}
@@ -337,6 +345,9 @@ func (b *macBackend) askOnce(what, pane string, request func() bool) {
 
 // terminalApp is the app macOS gives the permissions to: the terminal Harness Link was started from.
 func terminalApp() string {
+	if os.Getenv(backgroundEnv) == "1" { // started by the menu bar app: the permissions are its own
+		return "Harness Link"
+	}
 	switch os.Getenv("TERM_PROGRAM") {
 	case "Apple_Terminal":
 		return "Terminal"
@@ -361,10 +372,18 @@ func terminalApp() string {
 	return "your terminal app"
 }
 
+// restartHint ends a permission note: how to start again so that macOS applies the permission.
+func restartHint(t string) string {
+	if os.Getenv(backgroundEnv) == "1" {
+		return ", then choose Restart in the menu of the Harness Link icon (menu bar)."
+	}
+	return ", quit " + t + " (cmd+Q), open it again and type harness-link."
+}
+
 func screenOffText() string {
 	t := terminalApp()
 	return "Screen Recording is off for " + t + ": Claude cannot see the screen. In System Settings > Privacy & " +
-		"Security > Screen Recording, turn on " + t + ", quit " + t + " (cmd+Q), open it again and type harness-link."
+		"Security > Screen Recording, turn on " + t + restartHint(t)
 }
 
 func (b *macBackend) Info() backendInfo {
@@ -392,13 +411,12 @@ func (b *macBackend) Info() backendInfo {
 	case !scr && !inf.Input:
 		notes = append(notes, "Screen Recording and Accessibility are off for "+t+": Claude cannot see the screen "+
 			"nor use the mouse or keyboard. In System Settings > Privacy & Security, turn on "+t+" under Screen "+
-			"Recording and under Accessibility, quit "+t+" (cmd+Q), open it again and type harness-link.")
+			"Recording and under Accessibility"+restartHint(t))
 	case !scr:
 		notes = append(notes, screenOffText())
 	case !inf.Input:
 		notes = append(notes, "Accessibility is off for "+t+": Claude cannot use the mouse or keyboard. In System "+
-			"Settings > Privacy & Security > Accessibility, turn on "+t+", quit "+t+" (cmd+Q), open it again and "+
-			"type harness-link.")
+			"Settings > Privacy & Security > Accessibility, turn on "+t+restartHint(t))
 	}
 	if !inf.Input {
 		inf.Code = "permission"

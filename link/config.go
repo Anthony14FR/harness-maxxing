@@ -22,7 +22,8 @@ const (
 	logName       = "harness-link.log"
 	lockName      = "harness-link.lock"
 	runningName   = "harness-link.server" // the server of the running app (functions.go: allow / deny act on it)
-	serversName   = "servers.json" // every Harness Maxxing this computer is paired with; config.json = the one in use
+	onlineName    = "harness-link.online" // written while connected: server + version (the Mac menu bar icon reads it)
+	serversName   = "servers.json"        // every Harness Maxxing this computer is paired with; config.json = the one in use
 )
 
 // Trailer is the pairing data the server appends to the generic binary.

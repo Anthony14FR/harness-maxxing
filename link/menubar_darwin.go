@@ -1,0 +1,634 @@
+//go:build darwin
+
+package main
+
+// The Mac menu bar app (see menubar.go): NSStatusItem through the Objective-C runtime (purego/objc, no cgo), the
+// agent kept running as a child process, the LaunchAgent that opens the app at login.
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+)
+
+const backgroundSupported = true
+
+const (
+	menubarLabel = "com.harnessmaxxing.link.menubar" // LaunchAgent label and bundle identifier of the app
+	menubarRev   = "4"                               // the app is rewritten only when this changes (its permissions stay)
+	menubarLock  = "harness-link-menubar.lock"       // one menu bar app at a time
+)
+
+const backgroundOnText = `Background mode on: Harness Link runs without a terminal, starts at login and shows an icon in the
+menu bar (Restart, Log, Quit). You can close this terminal window.
+
+The first time, macOS asks again for its permissions, this time for "Harness Link" (not the terminal):
+System Settings > Privacy & Security > Accessibility, Screen & System Audio Recording (and Input Monitoring if
+asked): turn "Harness Link" on, then choose Restart in its menu.
+If Harness Link still runs in a terminal window, stop it (Ctrl+C): the menu bar app takes over within seconds.
+`
+
+// --- install / remove ---
+
+func menubarApp() (string, error) {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h, "Applications", "Harness Link.app"), nil
+}
+
+func menubarExe(app string) string { return filepath.Join(app, "Contents", "MacOS", "Harness Link") }
+
+func menubarPlist() (string, error) {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h, "Library", "LaunchAgents", menubarLabel+".plist"), nil
+}
+
+// menubarLogPath is where the app writes the agent's live log (the lines a terminal would show).
+func menubarLogPath() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, "Library", "Logs", "Harness Link.log")
+}
+
+const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>` + menubarLabel + `</string>
+	<key>CFBundleName</key><string>Harness Link</string>
+	<key>CFBundleDisplayName</key><string>Harness Link</string>
+	<key>CFBundleExecutable</key><string>Harness Link</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleVersion</key><string>` + menubarRev + `</string>
+	<key>CFBundleShortVersionString</key><string>` + menubarRev + `</string>
+	<key>LSUIElement</key><true/>
+	<key>LSMinimumSystemVersion</key><string>11.0</string>
+	<key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+`
+
+func launchAgentPlist(exe string) string {
+	var b bytes.Buffer
+	_ = xmlEscape(&b, exe)
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>` + menubarLabel + `</string>
+	<key>ProgramArguments</key><array><string>` + b.String() + `</string><string>` + menubarArg + `</string></array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+	<key>LimitLoadToSessionType</key><string>Aqua</string>
+	<key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+`
+}
+
+func xmlEscape(b *bytes.Buffer, s string) error {
+	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+	_, err := b.WriteString(r.Replace(s))
+	return err
+}
+
+// installBackground writes the app (unless the same revision is there: its permissions stay), the LaunchAgent,
+// and starts it.
+func installBackground() error {
+	if err := ensureInstalled(); err != nil { // the agent the app runs: ~/.local/bin/harness-link
+		return fmt.Errorf("install: %w", err)
+	}
+	app, err := menubarApp()
+	if err != nil {
+		return err
+	}
+	exe := menubarExe(app)
+	info := filepath.Join(app, "Contents", "Info.plist")
+	if old, err := os.ReadFile(info); err != nil || string(old) != infoPlist || !fileExists(exe) {
+		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+			return err
+		}
+		self, err := selfPath()
+		if err != nil {
+			return err
+		}
+		if err := copyExe(self, exe); err != nil {
+			return err
+		}
+		_ = os.Chmod(exe, 0o755)
+		if err := os.WriteFile(info, []byte(infoPlist), 0o644); err != nil {
+			return err
+		}
+		signApp(app)
+	}
+	plist, err := menubarPlist()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(plist, []byte(launchAgentPlist(exe)), 0o644); err != nil {
+		return err
+	}
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	_ = exec.Command("/bin/launchctl", "bootout", domain+"/"+menubarLabel).Run() // an older one: replaced
+	stopOtherMenubars()
+	if out, err := exec.Command("/bin/launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
+		return fmt.Errorf("launchctl bootstrap: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// signingName is the self-signed certificate the app is signed with: its designated requirement (identifier +
+// certificate) stays the same from one revision to the next, so macOS keeps the permissions given to the app.
+const signingName = "Harness Link Local Signing"
+
+// signApp signs the bundle with the local certificate (created on first use), else ad hoc (the permissions are
+// then asked again at each new revision).
+func signApp(app string) {
+	if kc, err := signingKeychain(); err == nil {
+		out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", signingName, "--keychain", kc,
+			"--identifier", menubarLabel, app).CombinedOutput()
+		if err == nil {
+			return
+		}
+		cliOutput("note: codesign with the local certificate: " + strings.TrimSpace(string(out)) + "\n")
+	} else {
+		cliOutput("note: local signing certificate: " + err.Error() + "\n")
+	}
+	if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", menubarLabel, app).CombinedOutput(); err != nil {
+		cliOutput("note: codesign: " + strings.TrimSpace(string(out)) + "\n")
+	}
+}
+
+// signingKeychain returns a keychain of the config folder that holds the signing certificate, created the first
+// time: a keychain of its own (not the login one), so that neither the creation nor codesign asks for a password.
+// Its password only protects this local signing key; it is kept next to it (0600).
+func signingKeychain() (string, error) {
+	dir, err := configDir()
+	if err != nil {
+		return "", err
+	}
+	kc := filepath.Join(dir, "signing.keychain-db")
+	pwFile := filepath.Join(dir, "signing.keychain-pass")
+	if pw, err := os.ReadFile(pwFile); err == nil && fileExists(kc) {
+		if exec.Command("/usr/bin/security", "unlock-keychain", "-p", strings.TrimSpace(string(pw)), kc).Run() == nil &&
+			exec.Command("/usr/bin/security", "find-certificate", "-c", signingName, kc).Run() == nil {
+			return kc, nil
+		}
+	}
+	// (re)create: random password, self-signed code signing certificate (20 years), imported for codesign only
+	_ = exec.Command("/usr/bin/security", "delete-keychain", kc).Run()
+	_ = os.Remove(kc)
+	tmp, err := os.MkdirTemp("", "hl-sign")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	pw := strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(os.Getpid())
+	cnf := "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=" + signingName +
+		"\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n"
+	if err := os.WriteFile(filepath.Join(tmp, "c.cnf"), []byte(cnf), 0o600); err != nil {
+		return "", err
+	}
+	steps := [][]string{
+		{"/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "k.pem", "-out", "c.pem",
+			"-days", "7300", "-config", "c.cnf"},
+		{"/usr/bin/openssl", "pkcs12", "-export", "-inkey", "k.pem", "-in", "c.pem", "-out", "c.p12",
+			"-passout", "pass:" + pw, "-name", signingName},
+		{"/usr/bin/security", "create-keychain", "-p", pw, kc},
+		{"/usr/bin/security", "set-keychain-settings", kc}, // no automatic lock
+		{"/usr/bin/security", "unlock-keychain", "-p", pw, kc},
+		{"/usr/bin/security", "import", "c.p12", "-k", kc, "-P", pw, "-T", "/usr/bin/codesign"},
+	}
+	for _, st := range steps {
+		c := exec.Command(st[0], st[1:]...)
+		c.Dir = tmp
+		if out, err := c.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("%s %s: %s", filepath.Base(st[0]), st[1], strings.TrimSpace(string(out)))
+		}
+	}
+	_ = os.Chmod(kc, 0o600)
+	if err := os.WriteFile(pwFile, []byte(pw), 0o600); err != nil {
+		return "", err
+	}
+	return kc, nil
+}
+
+// stopOrphanAgents stops harness-link agents left without a parent (started detached, outside the app) that hold
+// the agent lock, so that the app's own agent can start. Agents run from a terminal have a parent: left alone.
+func stopOrphanAgents() {
+	out, err := exec.Command("/bin/ps", "-axo", "pid=,ppid=,comm=").Output()
+	if err != nil {
+		return
+	}
+	me := os.Getpid()
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 3 || f[1] != "1" || filepath.Base(strings.Join(f[2:], " ")) != "harness-link" {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil && pid != me {
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+		}
+	}
+}
+
+// stopOtherMenubars stops a menu bar app opened by hand (Finder), which launchd does not know, and waits for its
+// lock: the app started by launchd would otherwise find it taken and quit.
+func stopOtherMenubars() {
+	_ = exec.Command("/usr/bin/pkill", "-TERM", "-x", "Harness Link").Run()
+	dir, err := configDir()
+	if err != nil {
+		return
+	}
+	for i := 0; i < 50; i++ {
+		unlock, err := lockInstance(filepath.Join(dir, menubarLock))
+		if err == nil {
+			unlock()
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// removeBackground stops the app and removes its login entry; with app, the app too (uninstall).
+func removeBackground(app bool) error {
+	_ = exec.Command("/bin/launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+menubarLabel).Run()
+	var errs []error
+	if p, err := menubarPlist(); err == nil {
+		errs = append(errs, removeFile(p))
+	}
+	if a, err := menubarApp(); err == nil && app {
+		errs = append(errs, os.RemoveAll(a))
+	}
+	return errors.Join(errs...)
+}
+
+func backgroundStatus() string {
+	plist, _ := menubarPlist()
+	if !fileExists(plist) {
+		return "Background mode: off (harness-link background on to turn it on)\n"
+	}
+	state := "not running"
+	if out, err := exec.Command("/bin/launchctl", "print", "gui/"+strconv.Itoa(os.Getuid())+"/"+menubarLabel).Output(); err == nil {
+		for _, l := range strings.Split(string(out), "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "state = ") {
+				state = strings.TrimPrefix(l, "state = ")
+				break
+			}
+		}
+	}
+	app, _ := menubarApp()
+	return "Background mode: on (menu bar app " + state + ")\napp: " + app + "\nlog: " + menubarLogPath() + "\n"
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// --- the agent, kept running by the app ---
+
+type keeper struct {
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	running  atomic.Bool
+	lastCode atomic.Int32 // exit code of the last run (2 not paired, 3 removed)
+	quitting atomic.Bool
+	kick     chan struct{} // restart now
+}
+
+// agentPath is the installed copy (updated by `harness-link update`), else this program.
+func agentPath() string {
+	if p, err := installPath(); err == nil && fileExists(p) {
+		return p
+	}
+	p, _ := selfPath()
+	return p
+}
+
+func (k *keeper) loop() {
+	fails := 0
+	for !k.quitting.Load() {
+		start := time.Now()
+		code := k.runOnce()
+		if k.quitting.Load() {
+			return
+		}
+		k.lastCode.Store(int32(code))
+		if time.Since(start) > 30*time.Second {
+			fails = 0
+		}
+		fails++
+		wait := time.Duration(1<<min(fails, 4)) * time.Second // 2, 4, 8, 16 s
+		if code == 2 || code == 3 {                           // not paired / removed: wait for a new pairing
+			wait = time.Minute
+		}
+		if code == exitAlreadyRunning { // an orphan agent holds the lock: stop it, try again shortly
+			stopOrphanAgents()
+			wait = 3 * time.Second
+		}
+		select {
+		case <-k.kick:
+			fails = 0
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (k *keeper) runOnce() int {
+	logPath := menubarLogPath()
+	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 1<<20 {
+		_ = os.Rename(logPath, logPath+".old")
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		f = nil
+	}
+	cmd := exec.Command(agentPath())
+	cmd.Env = append(os.Environ(), backgroundEnv+"=1", "HARNESS_LINK_NO_LOGO=1", "NO_COLOR=1")
+	if f != nil {
+		cmd.Stdout, cmd.Stderr = f, f
+		fmt.Fprintf(f, "\n--- %s: started by the menu bar app ---\n", time.Now().Format("2006-01-02 15:04:05"))
+		defer f.Close()
+	}
+	k.mu.Lock()
+	err = cmd.Start()
+	if err == nil {
+		k.cmd = cmd
+	}
+	k.mu.Unlock()
+	if err != nil {
+		if f != nil {
+			fmt.Fprintf(f, "cannot start %s: %v\n", cmd.Path, err)
+		}
+		return 1
+	}
+	k.running.Store(true)
+	err = cmd.Wait()
+	k.running.Store(false)
+	k.mu.Lock()
+	k.cmd = nil
+	k.mu.Unlock()
+	if err == nil {
+		return 0
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode()
+	}
+	return 1
+}
+
+// stop asks the agent to stop (SIGTERM) and kills it after 5 s.
+func (k *keeper) stop() {
+	k.mu.Lock()
+	cmd := k.cmd
+	k.mu.Unlock()
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	for i := 0; i < 50 && k.running.Load(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if k.running.Load() {
+		_ = cmd.Process.Kill()
+	}
+}
+
+// --- the menu bar ---
+
+var (
+	mbKeeper = &keeper{kick: make(chan struct{}, 1)}
+	mbDir    string
+	mbFR     bool
+	mbItem   objc.ID // NSStatusItem
+	mbStatus objc.ID // NSMenuItem lines updated by the timer
+	mbPriv   objc.ID
+	mbVer    objc.ID
+)
+
+func sel(s string) objc.SEL { return objc.RegisterName(s) }
+
+func cls(s string) objc.ID { return objc.ID(objc.GetClass(s)) }
+
+func nsstr(s string) objc.ID { return cls("NSString").Send(sel("stringWithUTF8String:"), s) }
+
+// tr picks the French text when macOS is in French.
+func tr(en, fr string) string {
+	if mbFR {
+		return fr
+	}
+	return en
+}
+
+func frenchMac() bool {
+	out, err := exec.Command("/usr/bin/defaults", "read", "-g", "AppleLanguages").Output()
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(out), "\n") { // first language of the list
+		l = strings.Trim(strings.TrimSpace(l), `",`)
+		if l == "(" || l == "" {
+			continue
+		}
+		return strings.HasPrefix(l, "fr")
+	}
+	return false
+}
+
+func menuItem(title, action string, target objc.ID, key string) objc.ID {
+	it := cls("NSMenuItem").Send(sel("alloc")).Send(sel("initWithTitle:action:keyEquivalent:"),
+		nsstr(title), objc.SEL(0), nsstr(key))
+	if action != "" {
+		it.Send(sel("setAction:"), sel(action))
+		it.Send(sel("setTarget:"), target)
+	} else {
+		it.Send(sel("setEnabled:"), false)
+	}
+	return it
+}
+
+// runMenubar is the app: the icon, its menu, the agent kept running. Returns when Quit is chosen.
+func runMenubar() int {
+	dir, err := configDir()
+	if err != nil {
+		return 1
+	}
+	_ = ensureDir(dir)
+	unlock, err := lockInstance(filepath.Join(dir, menubarLock))
+	if err != nil {
+		return 0 // already running (opened twice): nothing to do
+	}
+	defer unlock()
+	mbDir = dir
+	mbFR = frenchMac()
+	if _, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+		return 1
+	}
+
+	targetClass, err := objc.RegisterClass("HLMenuTarget", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("restart:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { go mbRestart() }},
+		{Cmd: sel("openLog:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
+			_ = exec.Command("/usr/bin/open", "-a", "Console", menubarLogPath()).Start()
+		}},
+		{Cmd: sel("quit:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
+			mbKeeper.quitting.Store(true)
+			mbKeeper.stop()
+			os.Exit(0) // exit 0: launchd does not reopen the app before the next login
+		}},
+		{Cmd: sel("tick:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { mbRefresh() }},
+	})
+	if err != nil {
+		return 1
+	}
+	target := objc.ID(targetClass).Send(sel("new"))
+
+	app := cls("NSApplication").Send(sel("sharedApplication"))
+	app.Send(sel("setActivationPolicy:"), 1) // accessory: no Dock icon, no menu bar of its own
+
+	mbItem = cls("NSStatusBar").Send(sel("systemStatusBar")).Send(sel("statusItemWithLength:"), float64(-1))
+	mbItem.Send(sel("retain"))
+	img := menubarImage(dir)
+	if img != 0 {
+		img.Send(sel("setTemplate:"), true)
+		mbItem.Send(sel("button")).Send(sel("setImage:"), img)
+	} else {
+		mbItem.Send(sel("button")).Send(sel("setTitle:"), nsstr("HL"))
+	}
+
+	menu := cls("NSMenu").Send(sel("alloc")).Send(sel("initWithTitle:"), nsstr("Harness Link"))
+	menu.Send(sel("setAutoenablesItems:"), false)
+	mbVer = menuItem("Harness Link", "", 0, "")
+	mbStatus = menuItem(tr("Starting...", "Démarrage..."), "", 0, "")
+	mbPriv = menuItem("", "", 0, "")
+	mbPriv.Send(sel("setHidden:"), true)
+	for _, it := range []objc.ID{
+		mbVer, mbStatus, mbPriv,
+		cls("NSMenuItem").Send(sel("separatorItem")),
+		menuItem(tr("Restart", "Redémarrer"), "restart:", target, ""),
+		menuItem(tr("Open the log", "Ouvrir le journal"), "openLog:", target, ""),
+		cls("NSMenuItem").Send(sel("separatorItem")),
+		menuItem(tr("Quit Harness Link", "Quitter Harness Link"), "quit:", target, "q"),
+	} {
+		menu.Send(sel("addItem:"), it)
+	}
+	mbItem.Send(sel("setMenu:"), menu)
+
+	go mbKeeper.loop()
+	go func() { // launchctl bootout, pkill: stop the agent too, so that it does not keep running alone
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+		<-sig
+		mbKeeper.quitting.Store(true)
+		mbKeeper.stop()
+		os.Exit(0)
+	}()
+	timer := cls("NSTimer").Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+		float64(2), target, sel("tick:"), objc.ID(0), true)
+	cls("NSRunLoop").Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), timer, nsstr("kCFRunLoopCommonModes")) // value of NSRunLoopCommonModes: also while the menu is open
+	mbRefresh()
+	app.Send(sel("run"))
+	return 0
+}
+
+// menubarIcon is the Harness logo as a template image (black on transparent, 144 dpi: 24x18 points); macOS
+// draws it white on a dark menu bar, black on a light one.
+//
+//go:embed menubar_icon.png
+var menubarIcon []byte
+
+// menubarImage: menubar-icon.png of the config folder when present (a new icon without rewriting the app, so
+// without losing its permissions), else the embedded logo, else the "link" symbol.
+func menubarImage(dir string) objc.ID {
+	data := menubarIcon
+	if b, err := os.ReadFile(filepath.Join(dir, "menubar-icon.png")); err == nil && len(b) > 0 {
+		data = b
+	}
+	var img objc.ID
+	if len(data) > 0 {
+		nsdata := cls("NSData").Send(sel("dataWithBytes:length:"), unsafe.Pointer(&data[0]), len(data))
+		img = cls("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), nsdata)
+		runtime.KeepAlive(data)
+	}
+	if img == 0 {
+		img = cls("NSImage").Send(sel("imageWithSystemSymbolName:accessibilityDescription:"), nsstr("link"), nsstr("Harness Link"))
+	}
+	return img
+}
+
+// mbRestart restarts the whole app (not only the agent): macOS applies a new Screen Recording permission only to a
+// process started after it. A detached shell starts it again through launchd (else open) once this one has quit.
+func mbRestart() {
+	mbKeeper.quitting.Store(true)
+	mbKeeper.stop()
+	app, err := menubarApp()
+	if err == nil {
+		job := "gui/" + strconv.Itoa(os.Getuid()) + "/" + menubarLabel
+		cmd := exec.Command("/bin/sh", "-c", `sleep 1; /bin/launchctl kickstart "$1" 2>/dev/null || /usr/bin/open "$2"`,
+			"sh", job, app)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if cmd.Start() == nil {
+			os.Exit(0)
+		}
+	}
+	// no relaunch possible: restart the agent only
+	mbKeeper.quitting.Store(false)
+	go mbKeeper.loop()
+}
+
+// mbRefresh updates the icon (dimmed while not connected) and the status lines; on the main thread (timer).
+func mbRefresh() {
+	server, ver := "", version
+	if b, err := os.ReadFile(filepath.Join(mbDir, onlineName)); err == nil && mbKeeper.running.Load() {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		server = lines[0]
+		if len(lines) > 1 && lines[1] != "" {
+			ver = lines[1]
+		}
+	}
+	var status string
+	switch {
+	case server != "":
+		status = tr("Connected to ", "Connecté à ") + hostOf(server)
+	case mbKeeper.running.Load():
+		status = tr("Connecting...", "Connexion...")
+	case mbKeeper.lastCode.Load() == 2 || mbKeeper.lastCode.Load() == 3:
+		status = tr("Not paired: add this computer in Harness", "Non appairé : ajoute cet ordinateur dans Harness")
+	default:
+		status = tr("Stopped, restarting...", "Arrêté, relance...")
+	}
+	mbStatus.Send(sel("setTitle:"), nsstr(status))
+	mbVer.Send(sel("setTitle:"), nsstr("Harness Link "+ver))
+	if p, _ := loadPrivate(mbDir); p != "" {
+		mbPriv.Send(sel("setTitle:"), nsstr(tr("Private mode: ", "Mode privé : ")+p))
+		mbPriv.Send(sel("setHidden:"), false)
+	} else {
+		mbPriv.Send(sel("setHidden:"), true)
+	}
+	mbItem.Send(sel("button")).Send(sel("setAppearsDisabled:"), server == "")
+}

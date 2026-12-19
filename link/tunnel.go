@@ -170,10 +170,11 @@ type agent struct {
 	reqs  chan queued
 	relay *relay
 
-	fn     *functions // what the person allows on this computer (functions.go)
-	priv   *privacy   // private mode: the one app Claude may see and use (rapide.go)
-	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
-	models *localModels
+	fn       *functions // what the person allows on this computer (functions.go)
+	priv     *privacy   // private mode: the one app Claude may see and use (rapide.go)
+	stateDir string     // config folder where the connection state is noted for the menu bar icon (menubar.go)
+	jobs     *jobs      // commands and renders running now (exec.go, compute.go)
+	models   *localModels
 
 	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
 	offered string             // the version the server offered last ("update" frame)
@@ -245,6 +246,7 @@ func (a *agent) run(ctx context.Context) error {
 			a.say(lWarn, "Cannot reach Harness Maxxing ("+shortErr(err)+"), retrying...")
 		}
 		a.online = false
+		a.noteOnline(false)
 		t := time.NewTimer(d)
 		select {
 		case <-ctx.Done():
@@ -339,6 +341,7 @@ func (a *agent) session(ctx context.Context) (err error) {
 		a.say(lOK, fmt.Sprintf("Connected to %s as %s", hostOf(a.cfg.Server), deviceName()))
 	}
 	a.online = true
+	a.noteOnline(true)
 
 	go safely(a.logf, "ping", func() {
 		t := time.NewTicker(pingEvery)
