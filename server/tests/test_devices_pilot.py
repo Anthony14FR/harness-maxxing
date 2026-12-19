@@ -122,3 +122,18 @@ def test_the_banner_takes_the_accent_of_the_look(dv):  # noqa: F811
     with _start(dv) as (dev, did, tok):
         _call(dv, "sessp1", "click", {"device": did, "x": 10, "y": 10}, tok)
         wait_for(lambda: dev.of("state") and dev.of("state")[-1].get("accent") == "green", 5)
+
+
+def test_live_mode_actions_keep_the_short_tail_and_start_no_pilot(dv):  # noqa: F811
+    """Voice Live mode acts through Claude's tool path but no turn ends after it: no pilot, the 15 s tail only."""
+    from maxxing.sessions import store as sstore
+    from test_devices import T
+    m = sstore.new_meta(T, "call")
+    sstore.create(m)
+    with _start(dv) as (dev, did, _tok):
+        r = dv.post(f"/api/devices/live/{m['id']}/act", json={"device": did, "commands": "click 10 10"}).json()
+        assert r["ok"]
+        assert did not in hub_mod.hub().pilot
+        hub_mod.hub().claude_at[did] -= hub_mod.CLAUDE_BUSY_S + 1
+        _state_now(dv, did)
+        wait_for(lambda: dev.of("state")[-1] == {"t": "state", "busy": False, "by": None}, 5)

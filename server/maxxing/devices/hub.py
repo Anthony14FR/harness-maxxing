@@ -572,15 +572,17 @@ class Hub:
             return u
         return None
 
-    async def claude_acted(self, device_id: str, session: str = "", owner: str = "", acting: bool = True) -> None:
-        """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it."""
+    async def claude_acted(self, device_id: str, session: str = "", owner: str = "", acting: bool = True,
+                           pilot: bool = True) -> None:
+        """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it.
+        `pilot` False (voice Live mode: no turn ends after its actions): no banner pilot, the CLAUDE_BUSY_S tail only."""
         now = time.time()
         fresh = now - self.claude_at.get(device_id, 0) >= CLAUDE_BUSY_S or \
             (self.used_by.get(device_id) or {}).get("session") != session
         self.claude_at[device_id] = now
         if acting or not self.other_session(device_id, session):
             self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
-        if acting:                                     # only an action starts the banner, a look does not
+        if acting and pilot:                           # only an action starts the banner, a look does not
             self.pilot.setdefault(device_id, {}).setdefault(session, {"since": now})["last"] = now
         c = self.conns.get(device_id)
         if c is not None:

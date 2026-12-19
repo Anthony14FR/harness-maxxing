@@ -588,7 +588,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         if mine:                                     # counted by _after once done: until then, nothing else at a position
             _blind_going[_k(did)] = name in KEYBOARD
         try:
-            await hub().claude_acted(did, sid, owner, acting=acts)
+            await hub().claude_acted(did, sid, owner, acting=acts, pilot=not _live.get())
             res = await _run(did, dev, name, args)
         finally:
             if mine:
