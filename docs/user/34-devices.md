@@ -24,7 +24,8 @@ It is off until you turn it on: **Settings -> Features -> Devices** (or **Settin
 - **Mac**: on an Apple Silicon Mac (M1 and later), click **Download Harness Link for Mac**. Unzip the file, then
   right-click the app -> **Open**. If macOS refuses, go to System Settings -> Privacy & Security -> **Open Anyway**.
   The zip carries your one-time code, so the app connects by itself at its first launch. Under **Other method:
-  Terminal** you still find the command to paste: use it on an Intel Mac, where the button does not apply. With the
+  Terminal** you still find the command to paste: use it on an Intel Mac, where the button does not apply, and while
+  your server still hands out a Harness Link older than 0.4.0 (the button only shows from 0.4.0 on). With the
   Terminal method, macOS gives **Screen Recording** and **Accessibility** (on macOS 27 and later the pane is called **Device Control and Data Access**) to the terminal app, not to Harness Link: in
   System Settings -> Privacy & Security, turn on **Terminal** (or iTerm, Warp...) under both, quit it (cmd+Q), open it
   again and type `harness-link`. Harness Link says it, and opens the right page, while a permission is missing.

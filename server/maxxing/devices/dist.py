@@ -103,6 +103,23 @@ def latest_version() -> str:
     return str(manifest().get("version") or "")
 
 
+# The first Harness Link with the 0.4.0 caps (settle, modules, banner, tree on macOS) and the Mac app
+# (`mac-info-plist`). Detection on a device is by the caps of its hello; this version gates what the server hands out.
+MIN_LINK = "0.4.0"
+
+
+def _version(v: str) -> tuple[int, ...]:
+    """"0.10.1" -> (0, 10, 1); a part that is not a number counts as 0 (compared as numbers, not as text)."""
+    return tuple(int(p) if p.isdigit() else 0 for p in str(v or "").strip().lstrip("v").split("-")[0].split("."))
+
+
+def mac_app_offered() -> bool:
+    """The ready-to-run Mac app can be built: the Harness Link this server hands out is MIN_LINK or later (an older
+    build cannot print its `mac-info-plist`) and an Apple Silicon build of it is available."""
+    v = latest_version()
+    return bool(v) and _version(v) >= _version(MIN_LINK) and "darwin-arm64" in available()
+
+
 def available() -> list[str]:
     """The targets this server can hand out now."""
     local = os.environ.get("MAXXING_LINK_BIN_DIR")
@@ -254,7 +271,8 @@ def mac_info_plist() -> str:
         raise DevicesError(502, "plist", f"The Mac app cannot be built: the server's Harness Link did not answer ({type(e).__name__})") from None
     text = r.stdout.decode("utf-8", "replace")
     if r.returncode != 0 or "<plist" not in text:
-        raise DevicesError(502, "plist", "The Mac app cannot be built: this build of Harness Link does not know `mac-info-plist` (rebuild it)")
+        raise DevicesError(502, "plist", f"The Mac app needs Harness Link {MIN_LINK} or later on this server: use the "
+                                         "Terminal command below meanwhile")
     _plist_cache.clear()
     _plist_cache[key] = text
     return text

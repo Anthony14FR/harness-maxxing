@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import modules as link_modules
+from .dist import MIN_LINK
 from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
 from .asks import AskError, ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
@@ -208,9 +209,8 @@ class Refused(Exception):
     pass
 
 
-# The first Harness Link that announces the caps below (settle, modules, banner, tree on macOS). Detection is by the
-# caps of the hello, never by the version string; this name is only for the message.
-MIN_LINK = "0.4.0"
+# MIN_LINK (dist.py): the first Harness Link that announces the caps below. Detection is by the caps of the hello,
+# never by the version string; the version is only for the message.
 LINK_CAP_FOR = {"act": "settle", "module": "modules"}
 
 

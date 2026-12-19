@@ -485,7 +485,7 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
               </dl>
             </div>
           </div>
-        ) : tab === 'darwin' && st.available.includes('darwin-arm64') ? (
+        ) : tab === 'darwin' && st.mac_app ? (
           // Apple Silicon: the ready-to-run app (the zip carries the code); the Terminal command stays folded below
           <div className="grid gap-3 text-[13px]" data-testid="devices-add-macapp">
             <div className="flex flex-wrap items-center gap-2">

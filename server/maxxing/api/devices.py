@@ -117,7 +117,7 @@ def _view(dev: dict) -> dict:
 
 def _status() -> dict:
     return {"feature": devices.feature_on(), "available": dist.available(), "latest": dist.latest_version(),
-            "devices": [_view(d) for d in store.devices()], "invites": store.invites_public(),
+            "mac_app": dist.mac_app_offered(), "devices": [_view(d) for d in store.devices()], "invites": store.invites_public(),
             "actions": store.actions(30)}
 
 

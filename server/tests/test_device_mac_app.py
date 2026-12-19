@@ -210,3 +210,26 @@ def test_plist_failure_and_timeout(dv, tmp_path, monkeypatch):
     (tmp_path / "bins" / f"harness-link-linux-{'arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'amd64'}").chmod(0o644)
     with pytest.raises(DevicesError):
         dist.mac_info_plist()
+
+
+# ---- the Mac app is only offered once a Harness Link that builds it is published ---------------------------------------
+def test_status_offers_the_mac_app_only_from_a_published_link_that_builds_it(dv, monkeypatch):
+    bins = os.environ["MAXXING_LINK_BIN_DIR"]
+    assert dv.get("/api/devices").json()["mac_app"] is False        # no VERSION: the manifest's release (0.3.0)
+    (dist.Path(bins) / "VERSION").write_text("0.3.9\n")
+    assert dv.get("/api/devices").json()["mac_app"] is False
+    (dist.Path(bins) / "VERSION").write_text(dist.MIN_LINK + "\n")
+    assert dv.get("/api/devices").json()["mac_app"] is True
+    (dist.Path(bins) / dist.TARGETS["darwin-arm64"]).unlink()      # no Apple Silicon build to hand out
+    assert dv.get("/api/devices").json()["mac_app"] is False
+    monkeypatch.delenv("MAXXING_LINK_BIN_DIR")
+    monkeypatch.setattr(dist, "manifest", lambda: {"version": "0.10.0", "files": {
+        dist.TARGETS["darwin-arm64"]: "0" * 64}})
+    assert dv.get("/api/devices").json()["mac_app"] is True        # 0.10 > 0.4: compared as numbers
+
+
+def test_an_old_server_binary_says_the_mac_app_needs_a_newer_link(dv, monkeypatch):
+    _fake_linux(dist.Path(os.environ["MAXXING_LINK_BIN_DIR"]), "#!/bin/sh\necho unknown command >&2\nexit 2\n", monkeypatch)
+    with pytest.raises(DevicesError) as e:
+        dist.mac_info_plist()
+    assert e.value.status == 502 and dist.MIN_LINK in e.value.message and "rebuild" not in e.value.message

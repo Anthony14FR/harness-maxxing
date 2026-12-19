@@ -552,7 +552,8 @@ Device = {id:"dev_<8 hex>", name, os:"linux"|"darwin"|"windows"|"android", os_na
   models:[{name, port}] (model servers of the computer, last hello), functions:[function] (Harness's switches, default
   ["screen","browser"]), function_states:{<function>: "on"|"harness_off"|"device_off"|"unsupported"}}
 function = "screen"|"browser"|"models"|"compute"|"terminal"   (two keys: on in `functions` AND in the hello's `allow`)
-DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), devices:[Device],
+DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), mac_app (the
+  ready-to-run Mac app can be built: latest >= 0.4.0 and darwin-arm64 available), devices:[Device],
   invites:[{os, expires_at}] (codes not used yet), asks:[DeviceAsk], actions:[{at,device,tool,args,ok,ms,session,owner,error?}]}
 DeviceInvite = {code (8 characters, once, 15 min), os, expires_at, expires_in, server, commands:{sh, ps1}, link
   (<server>/link/<code>, the phone's page = the QR code), deeplink (harnesslink://pair?s=<server>&c=<code>),
