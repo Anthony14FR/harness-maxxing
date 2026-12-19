@@ -9,6 +9,7 @@ New:
 - **Sessions: wider tabs.** Session tabs grow into the free width of the bar (up to 17rem) so more of each title shows.
 - **Sidebar: light icon animations** on hover and on the current page (off when your system asks for reduced motion).
 - **Agents: fold or unfold every project in one click.** The button next to the state chips folds every project of the list (only their names are left, with their unread count) or, once all are folded, unfolds them all, as in Sessions.
+- **The Mac app of Settings -> Devices works on a new install.** Its download is signed on the server with `rcodesign`, which Harness now installs itself (pinned version, checksum checked) with the installer and `maxxing update`. When it is missing, the button says how to install it (`maxxing deps update rcodesign`) instead of saving an error page.
 - **Talk to your computer or phone.** In a voice mode call, the new screen button lets the voice see one of your devices and use it while you talk: with a cloud voice, ask "click Send", "scroll down" or "open Notes" and it does it itself, and hands anything longer to the session as before; with the local voice, short phrases ("scroll down", "a bit more", "next tab", "go back", "type see you tomorrow", in English or French) are done at once, without a round trip to the session. Same checks as Claude's own actions (Control mode, paused, in your hands), listed in Recent actions.
 
 Fixed:

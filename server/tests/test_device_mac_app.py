@@ -94,6 +94,39 @@ def test_zip_without_the_signing_tool_is_a_503_and_leaks_nothing(mac, monkeypatc
     assert code not in r.text and dist.store.normalize_code(code) not in r.text and "/nonexistent" not in r.text
 
 
+def _no_tool(monkeypatch, tmp_path):
+    """A server with no rcodesign: not in the install folder, not on the PATH, no override."""
+    from maxxing import deps
+    monkeypatch.delenv("MAXXING_RCODESIGN", raising=False)
+    monkeypatch.setattr(deps, "LINK_DIR", tmp_path / "bin")
+    monkeypatch.setattr(dist.shutil, "which", lambda name, *a, **k: None)
+
+
+def test_mac_app_without_rcodesign_says_how_to_install(mac, monkeypatch, tmp_path):
+    _no_tool(monkeypatch, tmp_path)
+    r = mac.get(f"/api/devices/download/mac-app?code={_invite(mac)['code']}")
+    assert r.status_code == 503
+    body = r.json()
+    assert body["error"] == "sign_tool_missing"
+    assert "maxxing deps update rcodesign" in body["message"] and "rcodesign" in body["message"]
+
+
+def test_rcodesign_path_is_the_installed_one(monkeypatch, tmp_path):
+    """The copy Harness installs (deps' bin dir) wins over whatever else is on the PATH."""
+    from maxxing import deps
+    installed, other = tmp_path / "bin" / "rcodesign", tmp_path / "path" / "rcodesign"
+    for f in (installed, other):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("#!/bin/sh\n")
+        f.chmod(0o755)
+    monkeypatch.delenv("MAXXING_RCODESIGN", raising=False)
+    monkeypatch.setattr(deps, "LINK_DIR", installed.parent)
+    monkeypatch.setattr(dist.shutil, "which", lambda name, *a, **k: str(other))
+    assert dist._rcodesign() == str(installed)
+    installed.unlink()                                  # not installed: the PATH is the fallback
+    assert dist._rcodesign() == str(other)
+
+
 def test_zip_signing_failure_is_a_503_without_the_tool_output(mac, monkeypatch, tmp_path):
     bad = tmp_path / "fake-rcodesign"
     bad.write_text("#!/bin/sh\necho secret-path-/tmp/x >&2\nexit 1\n")

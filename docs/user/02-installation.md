@@ -56,7 +56,7 @@ local engine (on servers with at least 3 GB of RAM) and the time zone is chosen 
    image shipped without it; on a small server without swap it adds a 2 GB swap file first;
 3. clones the code into `/opt/claude-maxxing` (a partial clone: the files of older versions are fetched only if git
    ever needs them); your customizations sit on top of it, see [Customizing](customizing);
-4. installs **uv** (Python toolchain) in `/usr/local/bin`, the Python of the server in
+4. installs **uv** (Python toolchain) and **rcodesign** (signs the Mac app of Settings -> Devices) in `/usr/local/bin`, the Python of the server in
    `/var/lib/claude-maxxing/tools/python`, and the **Claude Code CLI**: each one a pinned version whose checksum is
    in the release's list of components, `deps.toml` - nothing downloaded is run before it is checked (see
    [Security](security), "Downloads");

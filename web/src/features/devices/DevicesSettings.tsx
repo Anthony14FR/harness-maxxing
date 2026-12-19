@@ -369,6 +369,32 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
 
 function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceOs; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
   const t = useT()
+  const [macBusy, setMacBusy] = React.useState(false)
+  const [macError, setMacError] = React.useState('')
+  // The Mac app is signed by the server when it is asked for: a refusal (the signing tool is not installed) comes as
+  // JSON, which a plain download link would save as the app. Fetch it, show the reason, save the zip only when it is one.
+  const downloadMacApp = async (code: string) => {
+    setMacBusy(true)
+    setMacError('')
+    try {
+      const r = await fetch(`/api/devices/download/mac-app?code=${encodeURIComponent(code)}`)
+      if (!r.ok) {
+        const body = (await r.json().catch(() => ({}))) as { error?: string; message?: string }
+        setMacError(body.error === 'sign_tool_missing' ? t('devices.add.macAppNoTool') : t('devices.add.macAppFailed', { message: body.message || String(r.status) }))
+        return
+      }
+      const url = URL.createObjectURL(await r.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'Harness Link.zip'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      setMacError(t('devices.add.macAppFailed', { message: t('common.networkError') }))
+    } finally {
+      setMacBusy(false)
+    }
+  }
   const make = useNewInvite()
   const [inv, setInv] = React.useState<DeviceInvite | null>(null)
   const [tab, setTab] = React.useState<Tab>(() => (/Android/i.test(navigator.userAgent) ? 'android' : /Mac/i.test(navigator.platform) ? 'darwin' : /Win/i.test(navigator.platform) ? 'windows' : 'linux'))
@@ -463,13 +489,12 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
           // Apple Silicon: the ready-to-run app (the zip carries the code); the Terminal command stays folded below
           <div className="grid gap-3 text-[13px]" data-testid="devices-add-macapp">
             <div className="flex flex-wrap items-center gap-2">
-              <Button asChild data-testid="devices-add-macapp-download">
-                <a href={`/api/devices/download/mac-app?code=${encodeURIComponent(inv.code)}`} download="Harness Link.zip">
-                  <Download /> {t('devices.add.macApp')}
-                </a>
+              <Button loading={macBusy} onClick={() => downloadMacApp(inv.code)} data-testid="devices-add-macapp-download">
+                <Download /> {t('devices.add.macApp')}
               </Button>
               <Badge variant="muted">{t('devices.add.macAppChip')}</Badge>
             </div>
+            {macError && <Callout tone="warning">{macError}</Callout>}
             <p>{t('devices.add.macAppHelp')}</p>
             <p className="text-muted-foreground">{t('devices.add.macIntel')}</p>
             <details className="rounded-lg border" data-testid="devices-add-terminal">

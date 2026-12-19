@@ -264,12 +264,21 @@ def mac_info_plist() -> str:
 SIGN_TIMEOUT_S = 30
 
 
+INSTALL_HINT = "run `maxxing deps update rcodesign` on the server (as root), then try again"
+
+
 def _rcodesign() -> str:
-    """The signing tool: `MAXXING_RCODESIGN` when set (a path), else `rcodesign` from the PATH. DevicesError 503 when it
-    is not there: the zip is never served unsigned (macOS would call the app damaged)."""
-    path = os.environ.get("MAXXING_RCODESIGN") or shutil.which("rcodesign")
+    """The signing tool: `MAXXING_RCODESIGN` when set (a path), else the copy Harness installs (`maxxing update`,
+    `maxxing deps update rcodesign`: deps' bin folder), else `rcodesign` from the PATH. DevicesError 503
+    `sign_tool_missing`, saying how to install it, when it is nowhere: the zip is never served unsigned (macOS would call
+    the app damaged)."""
+    from .. import deps
+    path = os.environ.get("MAXXING_RCODESIGN") or str(deps.LINK_DIR / "rcodesign")
+    if not os.environ.get("MAXXING_RCODESIGN") and not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        path = shutil.which("rcodesign") or ""
     if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
-        raise DevicesError(503, "sign", "The Mac app cannot be built: the signing tool (rcodesign) is not installed on this server")
+        raise DevicesError(503, "sign_tool_missing",
+                           f"The Mac app cannot be built: the signing tool (rcodesign) is not installed on this server - {INSTALL_HINT}")
     return path
 
 

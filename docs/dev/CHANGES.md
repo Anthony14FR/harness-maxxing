@@ -82,6 +82,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
   `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
   `cmd_search._day` also returns "" on `OverflowError` / `OSError`.
+- `rcodesign` 0.29.0 (apple-platform-rs `apple-codesign/<version>`, linux musl x86_64/aarch64, MPL-2.0) is a deps.toml component (`archive`, `/usr/local/bin/rcodesign`, `update = "auto"`, `deps._up_rcodesign`, `wanted` on Linux only). install.sh: `install_rcodesign` (non-fatal) runs in the uv step (`install_toolchain`). `devices/dist._rcodesign()` looks in `MAXXING_RCODESIGN`, then deps' bin folder, then the PATH; none: 503 code `sign_tool_missing` with the install command. The web button fetches the zip and shows that message.
 - `sessions/runner.py`: `Runner._clock(ts)` formats the account switch notes (`_switched_note`, every account limited
   in `_limit_hit`) with `crons.tz()` (lazy import); they used `time.localtime`, the runner unit's server clock.
 - `memory_review._day(at)`: `dated()` and the `=== SESSION n (day) ===` headers of `learn()` use `crons.tz()` instead of

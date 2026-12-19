@@ -1286,6 +1286,25 @@ install_uv() {
   ok "uv $("$UV" --version 2>/dev/null | awk '{print $2}') in $BIN_DIR (sha256 checked)"
 }
 
+# rcodesign: signs the Mac app that Settings -> Devices serves (Apple's codesign does not exist on Linux). The pinned
+# build of deps.toml, its sha256 checked, in $BIN_DIR. Not fatal: without it only that download is refused, with a
+# message that says `maxxing deps update rcodesign`.
+install_rcodesign() {
+  local want have d="$WORK/rcodesign"
+  want=$(dep rcodesign version) || return 0                      # this deps.toml does not pin it
+  have=$("$BIN_DIR/rcodesign" --version 2>/dev/null | awk '{print $NF}' || true)
+  if [ "$have" = "$want" ]; then ok "rcodesign $have"; return; fi
+  if dep_fetch rcodesign "$WORK/rcodesign.tar.gz" && mkdir -p "$d" \
+     && tar -xzf "$WORK/rcodesign.tar.gz" -C "$d" --strip-components=1 --no-same-owner \
+     && mkdir -p "$BIN_DIR" && install -m 755 "$d/rcodesign" "$BIN_DIR/rcodesign"; then
+    ok "rcodesign $want in $BIN_DIR (sha256 checked)"
+  else
+    warn "rcodesign could not be installed: the Mac app download of Settings -> Devices stays off (fix: maxxing deps update rcodesign)"
+  fi
+}
+# the step "Python toolchain": uv, then the tools the server needs next to it
+install_toolchain() { install_uv && install_rcodesign; }
+
 # Claude Code: the pinned build of deps.toml, its sha256 checked, then its own `claude install` (what Anthropic's
 # install.sh does, without running a script fetched at install time). It updates itself afterwards.
 # Needed when Claude Code is the engine; with another engine a failure only warns (Anthropic refuses some countries
@@ -2428,7 +2447,7 @@ main() {
   align_tz
   run_step "Harness Maxxing code" fetch_code
   prefetch                                    # Claude Code and uv downloads, in the background
-  run_step "Python toolchain (uv)" install_uv
+  run_step "Python toolchain (uv)" install_toolchain
   python_start                                # Python environment in the background while Claude Code installs
   run_step "Claude Code" install_claude
   run_step "Python environment" setup_python

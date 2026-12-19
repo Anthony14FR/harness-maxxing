@@ -822,3 +822,52 @@ def test_claude_code_is_optional_with_another_engine(monkeypatch):
     monkeypatch.setattr(deps, "fetch_verified", refused)
     with pytest.raises(deps.DepError):                      # asked for by name: it is really tried
         deps._up_claude(deps.get("claude"), explicit=True)
+
+
+def test_rcodesign_is_pinned_and_installed_by_update(st, monkeypatch):
+    """rcodesign signs the Mac app the server serves: pinned for both machines, installed by `maxxing update`
+    (deps update) when missing, checked before it is put in the bin folder."""
+    c = deps.get("rcodesign")
+    assert c["version"] == "0.29.0" and c["update"] == "auto" and c["path"] == "/usr/local/bin/rcodesign"
+    for m in ("x86_64", "aarch64"):
+        assert re.fullmatch(r"[0-9a-f]{64}", deps.sha_of(c, m))
+        assert deps.url_of(c, m).endswith(f"apple-codesign-0.29.0-{m}-unknown-linux-musl.tar.gz")
+    assert deps.installed("rcodesign")["version"] is None
+    monkeypatch.setattr(deps, "machine", lambda: "x86_64")
+
+    def fake_fetch(url, sha, dest, timeout=600):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            data = f"#!/bin/sh\necho 'rcodesign {c['version']}'\n".encode()
+            ti = tarfile.TarInfo("apple-codesign-x/rcodesign"); ti.size, ti.mode = len(data), 0o755
+            t.addfile(ti, io.BytesIO(data))
+        dest.write_bytes(buf.getvalue())
+        return dest
+    monkeypatch.setattr(deps, "fetch_verified", fake_fetch)
+    assert deps.update(["rcodesign"], log=lambda s: None)[0]["result"] == "installed"
+    assert deps.installed("rcodesign")["version"] == c["version"]
+    assert (deps.LINK_DIR / "rcodesign").stat().st_mode & 0o111
+    assert [r["level"] for r in deps.verify(["rcodesign"])] == ["ok"]
+    assert deps.update(["rcodesign"], log=lambda s: None)[0]["result"] == "ok"
+
+
+def test_install_sh_installs_rcodesign_from_deps_toml(tmp_path):
+    """install_rcodesign puts the archive's binary in BIN_DIR, says so, and a failed download only warns."""
+    text = INSTALL.read_text()
+    assert "dep_fetch rcodesign" in text and "install_toolchain" in text.split("run_step \"Python toolchain")[1][:40]
+    data = b"#!/bin/sh\necho 'apple-codesign 0.29.0'\n"
+    tar = tmp_path / "src.tar.gz"
+    with tarfile.open(tar, "w:gz") as t:
+        ti = tarfile.TarInfo("apple-codesign-0.29.0-x/rcodesign"); ti.size, ti.mode = len(data), 0o755
+        t.addfile(ti, io.BytesIO(data))
+    bin_dir, work = tmp_path / "bin", tmp_path / "work"
+    work.mkdir()
+    base = f'INSTALL_DIR="{ROOT}"; BIN_DIR="{bin_dir}"; WORK="{work}"; '
+    r = sh(base + f'dep_fetch() {{ cp "{tar}" "$2"; }}; install_rcodesign; echo rc=$?', PATH="/usr/bin:/bin")
+    assert "rc=0" in r.stdout and "sha256 checked" in r.stdout, r.stdout + r.stderr
+    assert (bin_dir / "rcodesign").stat().st_mode & 0o111
+    again = sh(base + 'dep_fetch() { return 1; }; install_rcodesign; echo rc=$?', PATH=f"{bin_dir}:/usr/bin:/bin")
+    assert "rc=0" in again.stdout and "rcodesign 0.29.0" in again.stdout          # already there: no download
+    (bin_dir / "rcodesign").unlink()
+    failed = sh(base + 'dep_fetch() { return 1; }; install_rcodesign; echo rc=$?')
+    assert "rc=0" in failed.stdout and "maxxing deps update rcodesign" in failed.stdout     # not fatal, says the fix

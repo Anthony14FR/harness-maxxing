@@ -6016,6 +6016,8 @@ export const fr: Record<keyof typeof en, string> = {
   'devices.add.macApp': "Télécharger Harness Link pour Mac",
   'devices.add.macAppChip': "Apple Silicon (M1 et suivants)",
   'devices.add.macAppHelp': "Décompressez, puis clic droit > Ouvrir. Si macOS refuse : Réglages Système > Confidentialité et sécurité > Ouvrir quand même.",
+  'devices.add.macAppNoTool': "L'outil qui signe l'application Mac n'est pas installé sur ce serveur. Demandez à l'administrateur du serveur de lancer `maxxing deps update rcodesign` (en root), puis réessayez.",
+  'devices.add.macAppFailed': "Impossible de télécharger l'application Mac : {message}",
   'devices.add.macIntel': "Un Mac Intel ? Le bouton ci-dessus est réservé à Apple Silicon : utilisez la méthode Terminal ci-dessous.",
   'devices.add.macTerminal': "Autre méthode : Terminal",
   'devices.add.phone': "Scannez ce code avec l’appareil photo du téléphone. Sur la page : téléchargez l’appli, installez-la, puis touchez « Ouvrir dans Harness Link ».",

@@ -2,6 +2,7 @@
 # Refresh the pinned third-party versions and checksums of server/maxxing/deps.toml (maintainers only - the
 # installer never runs this). Every value is checked before it is written:
 #   uv          latest release, its sha256.sum must match the archives downloaded here
+#   rcodesign   latest stable apple-codesign release, the .sha256 of each linux musl archive must match the download
 #   node        latest NODE_MAJOR release, SHASUMS256.txt.asc must carry a good signature from a key of
 #               github.com/nodejs/release-keys
 #   claude      Claude Code's `stable` version, sha256 of its release manifest (the installer checks the binary
@@ -61,6 +62,23 @@ for a in x86_64:x86_64-unknown-linux-gnu aarch64:aarch64-unknown-linux-gnu \
   s=$(awk -v f="$f" '{n=$2; sub(/^\*/, "", n)} n==f {print $1}' "$W/uv.sum")
   [ "$(sha256sum "$W/$f" | cut -d' ' -f1)" = "$s" ] || { echo "uv ${a%%:*}: checksum mismatch" >&2; exit 1; }
   pin uv sha256 "$s" "${a%%:*}"
+done
+
+# rcodesign (apple-codesign of indygreg/apple-platform-rs; tags are apple-codesign/X.Y.Z)
+rc=$(curl -fsSL "https://api.github.com/repos/indygreg/apple-platform-rs/releases?per_page=30" | python3 -I -c '
+import json, re, sys
+tags = [r["tag_name"][len("apple-codesign/"):] for r in json.load(sys.stdin)
+        if r["tag_name"].startswith("apple-codesign/") and not r["prerelease"] and not r["draft"]
+        and re.fullmatch(r"\d+\.\d+\.\d+", r["tag_name"][len("apple-codesign/"):])]
+print(max(tags, key=lambda v: tuple(map(int, v.split(".")))) if tags else "")')
+[ -n "$rc" ] || { echo "rcodesign: no release found" >&2; exit 1; }
+pin rcodesign version "$rc"
+for a in x86_64 aarch64; do
+  f="apple-codesign-$rc-$a-unknown-linux-musl.tar.gz"
+  curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/$rc/$f" -o "$W/$f"
+  s=$(curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/$rc/$f.sha256" | awk '{print $1}')
+  [ "$(sha256sum "$W/$f" | cut -d' ' -f1)" = "$s" ] || { echo "rcodesign $a: checksum mismatch" >&2; exit 1; }
+  pin rcodesign sha256 "$s" "$a"
 done
 
 # Node.js
