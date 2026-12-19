@@ -582,7 +582,7 @@ func evalOr(p string) string {
 	return p
 }
 
-// Re-review N1: a Mac that connects before the owner accepts it gets 403 for the module list; a refusal never wipes a
+// A Mac that connects before the owner accepts it gets 403 for the module list; a refusal never wipes a
 // good cached list, and the "access" frame that accepts it fetches the list again.
 func TestModuleListRefetchedOnAcceptance(t *testing.T) {
 	var accepted atomic.Bool
