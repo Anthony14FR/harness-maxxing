@@ -44,3 +44,44 @@ def test_listing_helpers_use_the_workspace_zone(tokyo):
     late = AT + 16 * 3600                                  # 2027-01-16 00:00 UTC: already the 16th in Tokyo
     assert cmd_search._day(late - 1) == "2027-01-16" and cmd_search._day("x") == ""
     assert cmd_community._day(late - 1) == "2027-01-16" and cmd_community._day(None) == "?"
+
+
+def test_feed_list_prints_the_workspace_time(tokyo, monkeypatch, capsys):
+    from maxxing import cmd_feed
+    ev = {"at": AT, "count": 1, "read": True, "level": "info", "source": "mail", "title": "Invoice"}
+    monkeypatch.setattr(cmd_feed, "_list", lambda feed, a: {"events": [ev], "unread": 0})
+    assert cli.main(["feed", "list"]) == 0
+    assert "01-15 17:00  info" in capsys.readouterr().out
+
+
+def test_session_trace_prints_the_workspace_time(tokyo, monkeypatch, capsys):
+    from maxxing.sessions import service, trace
+    turn = {"n": 1, "at": AT, "state": "done", "duration_s": 2.0, "model_calls": 1, "tool_calls": 0, "errors": 0,
+            "total_tokens": 10, "cost_usd": None, "prompt": "hello"}
+    monkeypatch.setattr(service, "find_session", lambda to: {"id": "s1"})
+    monkeypatch.setattr(trace, "turns", lambda sid: [turn])
+    assert cli.main(["sessions", "trace", "s1"]) == 0
+    assert "01-15 17:00:00" in capsys.readouterr().out
+
+
+def test_custom_status_dates_the_pending_update_in_the_workspace_zone(tokyo, monkeypatch, capsys):
+    from maxxing import cmd_custom
+    monkeypatch.setattr(cmd_custom.customs, "summary", lambda: {
+        "git": True, "customs": [], "dirty": [], "rebase": False,
+        "pending": {"at": AT, "reason": "conflict", "target_version": "9.9.9"}})
+    monkeypatch.setattr(cmd_custom.webbuild, "status", lambda: {"customized": []})
+    monkeypatch.setattr(cmd_custom.customs, "web_leftovers", lambda: [])
+    assert cli.main(["custom", "status"]) == 0
+    assert "(2027-01-15 17:00)" in capsys.readouterr().out
+
+
+def test_role_history_prints_the_workspace_time(client, topic, tokyo, monkeypatch, capsys):
+    from test_agents import A, _create, _on
+
+    from maxxing import agent_role
+    _on(client)
+    _create(client)
+    monkeypatch.setattr(agent_role, "history", lambda path: [{"version": 1, "at": AT, "chars": 42, "by": "owner",
+                                                              "why": "first"}])
+    assert cli.main(["agents", "role-history", A]) == 0
+    assert "2027-01-15 17:00" in capsys.readouterr().out
