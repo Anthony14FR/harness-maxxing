@@ -436,7 +436,7 @@ def test_fewer_steps_wait_alias_key_limit_scroll_cap_and_no_pause_without_a_pict
 
     async def sleep(s, *a, **k):
         slept.append(s)
-        return await real(0)
+        return await real(s if s <= tools.SETTLE_S else 0)          # the settle pause is real, background loops not
     monkeypatch.setattr(tools.asyncio, "sleep", sleep)
     monkeypatch.setattr(tools, "SETTLE_S", 0.4)
     with _ws(dv, p["token"]) as ws:
@@ -452,7 +452,7 @@ def test_fewer_steps_wait_alias_key_limit_scroll_cap_and_no_pause_without_a_pict
         short = lambda: [x for x in slept if 0 < x <= tools.SETTLE_S]           # (background loops sleep longer)
         assert dev.of("input")[-1]["keys"] == "ctrl+a ctrl+v" and not short()  # answered at once: no picture to wait for
         _call(dv, "sessfs", "key", {"device": did, "keys": "enter"}, tok)
-        assert len(short()) == 2 and short()[0] < tools.SETTLE_S == short()[1]  # the next action waits out the rest
+        assert short() and short()[0] < tools.SETTLE_S and short()[-1] == tools.SETTLE_S  # the next one waits out the rest
         n = len(dev.of("input"))
         r = _call(dv, "sessfs", "key", {"device": did, "keys": "tab " * 20}, tok)
         assert r["isError"] and "at most 60" in _text(r) and len(dev.of("input")) == n

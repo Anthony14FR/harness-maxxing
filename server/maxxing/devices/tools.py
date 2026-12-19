@@ -304,7 +304,16 @@ def _screen_seen(did: str, sw, sh) -> None:
         asyncio.get_running_loop().create_task(hub().store_hello(c))
 
 
+async def _settle(did: str) -> None:
+    """Wait until the screen has settled after an action that answered without its picture (any call on the device:
+    an input never lands before the field took the focus, a picture never shows the screen before it)."""
+    while (left := _settle_at.get(did, 0.0) - time.monotonic()) > 0:
+        await asyncio.sleep(left)
+    _settle_at.pop(did, None)
+
+
 async def _picture(did: str, dev: dict, caption: str, display: int | None = None) -> list[dict]:
+    await _settle(did)
     old = hub().shots.get(_k(did))
     was = _screen_of.get(_k(did))
     data, w, h = await _shot(did, display=display)
@@ -427,6 +436,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                 with contextlib.suppress(Offline, DeviceError, asyncio.TimeoutError):
                     return {"content": await _picture(did, dev, f"Waited {s:g} s. Now: ")}
             return {"content": [_text(f"Waited {s:g} s. (no new screenshot: take one)")]}
+        await _settle(did)                                     # before the checks: they hold after the pause
         if not hub().online(did):
             how = ("open the Harness Link app on it" if dev.get("os") == "android" else
                    "open a terminal on it and type harness-link (Harness Link only runs while that window is open)")
@@ -449,8 +459,6 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                           "settle), then do this again. Only keys and typing may follow keys and typing without a "
                           "look; nothing may follow a blind click, scroll or open_app.")
         await hub().claude_acted(did, sid, owner, acting=acts)
-        if (left := _settle_at.pop(did, 0.0) - time.monotonic()) > 0:
-            await asyncio.sleep(left)
         res = await _run(did, dev, name, args)
         ok = not res.get("isError")
         return res
