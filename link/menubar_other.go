@@ -15,3 +15,6 @@ func installBackground() error { return nil }
 func removeBackground(bool) error { return nil }
 
 func backgroundStatus() string { return "" }
+
+// firstRun: the downloaded app exists on the Mac only (firstrun_darwin.go).
+func firstRun() (int, bool) { return 0, false }

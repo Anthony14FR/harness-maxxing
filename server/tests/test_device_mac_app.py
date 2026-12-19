@@ -1,0 +1,179 @@
+"""The Mac app zip: `Harness Link.app` already carrying a pairing code (Settings -> Devices, download for a Mac)."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import platform
+import shutil
+import stat
+import struct
+import zipfile
+
+import pytest
+
+from maxxing.devices import DevicesError, dist
+from tests.test_devices import dv  # noqa: F401 (fixture)
+
+PLIST = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict/></plist>\n"
+# the Info.plist of the zipped bundle: rcodesign needs the identifier and the executable in it
+BUNDLE_PLIST = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+         "<key>CFBundleIdentifier</key><string>com.harnessmaxxing.link.menubar</string>"
+         "<key>CFBundleExecutable</key><string>Harness Link</string>"
+         "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n")
+APP = "Harness Link.app/Contents"
+
+
+def _macho() -> bytes:
+    """The smallest arm64 Mach-O rcodesign accepts (header, __PAGEZERO/__TEXT with one section/__LINKEDIT): the signing
+    needs a real executable, the b"APP-..." stand-in of the fixture is not one."""
+    def seg(name, vmaddr, vmsize, off, size, prot, sects=b"", n=0):
+        return struct.pack("<II16sQQQQiiII", 0x19, 72 + len(sects), name.ljust(16, b"\0"), vmaddr, vmsize, off, size,
+                           prot, prot, n, 0) + sects
+    base, page = 0x100000000, 0x4000
+    sect = struct.pack("<16s16sQQIIIIIIII", b"__text".ljust(16, b"\0"), b"__TEXT".ljust(16, b"\0"), base + 0x1000, 16,
+                       0x1000, 2, 0, 0, 0x80000400, 0, 0, 0)
+    cmds = seg(b"__PAGEZERO", 0, base, 0, 0, 0) + seg(b"__TEXT", base, page, 0, page, 5, sect, 1) \
+        + seg(b"__LINKEDIT", base + page, page, page, 0, 1)
+    body = struct.pack("<IiiIIIII", 0xfeedfacf, 0x0100000c, 0, 2, 3, len(cmds), 0, 0) + cmds
+    body = body.ljust(0x1000, b"\0") + b"\x00\x00\x80\xd2" * 4
+    return body.ljust(page, b"\0")
+
+
+MACHO = _macho()
+SEAL = f"{APP}/_CodeSignature/CodeResources"
+needs_rcodesign = pytest.mark.skipif(not (os.environ.get("MAXXING_RCODESIGN") or shutil.which("rcodesign")),
+                                     reason="rcodesign is not installed")
+
+
+@pytest.fixture
+def mac(dv, monkeypatch):
+    """The device fixture with the call to the server's binary replaced by a fixed Info.plist, and a real (tiny) Mach-O
+    as the darwin-arm64 binary so the bundle can be signed."""
+    monkeypatch.setattr(dist, "mac_info_plist", lambda: BUNDLE_PLIST)
+    (dist.app_file("darwin-arm64")).write_bytes(MACHO)
+    return dv
+
+
+def _invite(c) -> dict:
+    return c.post("/api/devices/invites", json={"os": "darwin"}).json()
+
+
+def _zip(c, code=None):
+    code = code or _invite(c)["code"]
+    r = c.get(f"/api/devices/download/mac-app?code={code}")
+    assert r.status_code == 200, r.text
+    return code, r, zipfile.ZipFile(io.BytesIO(r.content))
+
+
+@needs_rcodesign
+def test_zip_layout(mac):
+    _, r, z = _zip(mac)
+    assert r.headers["content-type"] == "application/zip"
+    assert "Harness Link.zip" in r.headers["content-disposition"]
+    names = z.namelist()
+    # the bundle files plus the seal of the signature; the plist and the resources are zipped as written
+    assert {f"{APP}/Info.plist", f"{APP}/MacOS/Harness Link", f"{APP}/Resources/pairing.json", SEAL} <= set(names)
+    assert z.read(f"{APP}/Info.plist").decode() == BUNDLE_PLIST                       # the agent's text, as given
+    exe = z.read(f"{APP}/MacOS/Harness Link")
+    assert exe[:4] == MACHO[:4] and b"HMLINK01" not in exe       # a signed Mach-O, no pairing trailer
+
+
+@needs_rcodesign
+def test_zip_has_the_bundle_seal(mac):
+    _, _, z = _zip(mac)
+    seal = z.read(SEAL)
+    assert b"<plist" in seal and b"Resources/pairing.json" in seal           # a seal that covers the pairing file
+
+
+def test_zip_without_the_signing_tool_is_a_503_and_leaks_nothing(mac, monkeypatch):
+    monkeypatch.setenv("MAXXING_RCODESIGN", "/nonexistent/rcodesign")
+    code = _invite(mac)["code"]
+    r = mac.get(f"/api/devices/download/mac-app?code={code}")
+    assert r.status_code == 503 and "cannot be built" in r.json()["message"]
+    assert code not in r.text and dist.store.normalize_code(code) not in r.text and "/nonexistent" not in r.text
+
+
+def test_zip_signing_failure_is_a_503_without_the_tool_output(mac, monkeypatch, tmp_path):
+    bad = tmp_path / "fake-rcodesign"
+    bad.write_text("#!/bin/sh\necho secret-path-/tmp/x >&2\nexit 1\n")
+    bad.chmod(0o755)
+    monkeypatch.setenv("MAXXING_RCODESIGN", str(bad))
+    r = mac.get(f"/api/devices/download/mac-app?code={_invite(mac)['code']}")
+    assert r.status_code == 503 and "secret-path" not in r.text and "/tmp" not in r.text
+
+
+@needs_rcodesign
+def test_zip_exec_bit(mac):
+    _, _, z = _zip(mac)
+    mode = z.getinfo(f"{APP}/MacOS/Harness Link").external_attr >> 16
+    assert stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755
+    assert not stat.S_IMODE(z.getinfo(f"{APP}/Info.plist").external_attr >> 16) & 0o111
+
+
+@needs_rcodesign
+def test_zip_pairing_json(mac):
+    code, _, z = _zip(mac)
+    got = json.loads(z.read(f"{APP}/Resources/pairing.json"))
+    assert got == {"server": "http://testserver", "code": dist.store.normalize_code(code)}
+    low = _zip(mac, _invite(mac)["code"].lower())[2]      # a code typed in lower case is normalised
+    assert json.loads(low.read(f"{APP}/Resources/pairing.json"))["code"].isupper()
+
+
+@needs_rcodesign
+def test_zip_does_not_use_the_code_up(mac):
+    code, _, _ = _zip(mac)
+    assert _zip(mac, code)[1].status_code == 200          # downloaded twice, still valid
+    r = mac.post("/api/devices/pair", json={"code": code, "name": "m", "os": "darwin", "arch": "arm64",
+                                            "version": "1", "caps": []})
+    assert r.status_code == 200
+
+
+def test_zip_needs_valid_code(mac):
+    assert mac.get("/api/devices/download/mac-app?code=ZZZZ-ZZZZ").status_code in (400, 410)
+    assert mac.get("/api/devices/download/mac-app").status_code in (400, 410)
+
+
+def test_zip_plist_failure_is_a_5xx_not_a_guess(dv, monkeypatch):
+    def boom():
+        raise DevicesError(502, "plist", "The Mac app cannot be built: test")
+    monkeypatch.setattr(dist, "mac_info_plist", boom)
+    r = dv.get(f"/api/devices/download/mac-app?code={_invite(dv)['code']}")
+    assert r.status_code == 502 and "cannot be built" in r.json()["message"]
+
+
+# ---- mac_info_plist: runs the server's own binary ----------------------------------------------------------------------
+def _fake_linux(dv_bins, body: str, monkeypatch):
+    arch = "arm64" if platform.machine().lower() in ("aarch64", "arm64") else "amd64"
+    f = dv_bins / f"harness-link-linux-{arch}"
+    f.write_text(body)
+    f.chmod(0o755)
+    monkeypatch.setattr(dist, "_plist_cache", {})
+    return f
+
+
+def test_plist_comes_from_the_binary_and_is_cached(dv, tmp_path, monkeypatch):
+    f = _fake_linux(tmp_path / "bins", f"#!/bin/sh\n[ \"$1\" = mac-info-plist ] || exit 3\necho x >> {tmp_path}/calls\n"
+                    f"printf '%s' '{PLIST.strip()}'\n", monkeypatch)
+    assert dist.mac_info_plist() == PLIST.strip()
+    assert dist.mac_info_plist() == PLIST.strip()
+    assert len((tmp_path / "calls").read_text().split()) == 1                  # second answer from the cache
+    f.write_text(f.read_text().replace("<dict/>", "<dict>2</dict>"))           # same path, new contents/mtime
+    os.utime(f, ns=(1, 1))
+    assert "<dict>2</dict>" in dist.mac_info_plist()
+
+
+def test_plist_failure_and_timeout(dv, tmp_path, monkeypatch):
+    _fake_linux(tmp_path / "bins", "#!/bin/sh\nexit 2\n", monkeypatch)
+    with pytest.raises(DevicesError) as e:
+        dist.mac_info_plist()
+    assert e.value.status == 502
+    _fake_linux(tmp_path / "bins", "#!/bin/sh\nsleep 5\n", monkeypatch)
+    monkeypatch.setattr(dist, "PLIST_TIMEOUT_S", 0.3)
+    with pytest.raises(DevicesError) as e:
+        dist.mac_info_plist()
+    assert e.value.status == 502
+    _fake_linux(tmp_path / "bins", "not executable at all", monkeypatch)
+    (tmp_path / "bins" / f"harness-link-linux-{'arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'amd64'}").chmod(0o644)
+    with pytest.raises(DevicesError):
+        dist.mac_info_plist()

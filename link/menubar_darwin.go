@@ -28,11 +28,7 @@ import (
 
 const backgroundSupported = true
 
-const (
-	menubarLabel = "com.harnessmaxxing.link.menubar" // LaunchAgent label and bundle identifier of the app
-	menubarRev   = "7"                               // the app is rewritten only when this changes (its permissions stay)
-	menubarLock  = "harness-link-menubar.lock"       // one menu bar app at a time
-)
+const menubarLock = "harness-link-menubar.lock" // one menu bar app at a time
 
 const backgroundOnText = `Background mode on: Harness Link runs without a terminal, starts at login and shows an icon in the
 menu bar (Restart, Log, Quit). You can close this terminal window.
@@ -69,24 +65,6 @@ func menubarLogPath() string {
 	return filepath.Join(h, "Library", "Logs", "Harness Link.log")
 }
 
-const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleIdentifier</key><string>` + menubarLabel + `</string>
-	<key>CFBundleName</key><string>Harness Link</string>
-	<key>CFBundleDisplayName</key><string>Harness Link</string>
-	<key>CFBundleExecutable</key><string>Harness Link</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleVersion</key><string>` + menubarRev + `</string>
-	<key>CFBundleShortVersionString</key><string>` + menubarRev + `</string>
-	<key>LSUIElement</key><true/>
-	<key>LSMinimumSystemVersion</key><string>11.0</string>
-	<key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-`
-
 func launchAgentPlist(exe string) string {
 	var b bytes.Buffer
 	_ = xmlEscape(&b, exe)
@@ -117,37 +95,70 @@ func installBackground() error {
 	if err := ensureInstalled(); err != nil { // the agent the app runs: ~/.local/bin/harness-link
 		return fmt.Errorf("install: %w", err)
 	}
+	self, err := selfPath()
+	if err != nil {
+		return err
+	}
+	if err := installApp(self, false); err != nil {
+		return err
+	}
+	if err := writeLaunchAgent(); err != nil {
+		return err
+	}
+	return startLaunchAgent()
+}
+
+// installApp writes ~/Applications/Harness Link.app with src as its program, through a staged, signed bundle
+// swapped in only once complete (replaceBundle). From `background on` (fromDownload false) the app is rewritten
+// only when its revision changed, and signed with a new certificate only when there was no app. From the first
+// launch of a downloaded app (fromDownload true) it is always rewritten (an update), without the quarantine
+// attribute, and a new certificate is made only when the existing app is not signed with the local one (an app
+// signed with it keeps its identity, so its permissions, or nothing changes).
+func installApp(src string, fromDownload bool) error {
 	app, err := menubarApp()
 	if err != nil {
 		return err
 	}
 	exe := menubarExe(app)
 	info := filepath.Join(app, "Contents", "Info.plist")
-	if old, err := os.ReadFile(info); err != nil || string(old) != infoPlist || !fileExists(exe) {
-		self, err := selfPath()
-		if err != nil {
+	if old, err := os.ReadFile(info); !fromDownload && err == nil && string(old) == infoPlist && fileExists(exe) {
+		return nil
+	}
+	build := func(dir string) error {
+		staged := menubarExe(dir)
+		if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
 			return err
 		}
-		build := func(dir string) error {
-			staged := menubarExe(dir)
-			if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
-				return err
-			}
-			if err := copyExe(self, staged); err != nil {
-				return err
-			}
-			if err := os.Chmod(staged, 0o755); err != nil {
-				return err
-			}
-			return os.WriteFile(filepath.Join(dir, "Contents", "Info.plist"), []byte(infoPlist), 0o644)
-		}
-		sign := func(dir string) error { // evaluated after replaceBundle restored an app left in .old by a crash
-			_, statErr := os.Stat(app)
-			return signApp(dir, statErr != nil)
-		}
-		if err := replaceBundle(app, build, sign); err != nil {
+		if err := copyExe(src, staged); err != nil {
 			return err
 		}
+		if err := os.Chmod(staged, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Contents", "Info.plist"), []byte(infoPlist), 0o644); err != nil {
+			return err
+		}
+		if fromDownload { // new files carry no quarantine; this only makes sure (no attribute: an error, ignored)
+			_ = exec.Command("/usr/bin/xattr", "-dr", "com.apple.quarantine", dir).Run()
+		}
+		return nil
+	}
+	sign := func(dir string) error { // evaluated after replaceBundle restored an app left in .old by a crash
+		_, statErr := os.Stat(app)
+		first := statErr != nil
+		if fromDownload && !first {
+			first = verifySigned(app, true) != nil // the downloaded bundle opened in place, or an ad hoc one
+		}
+		return signApp(dir, first)
+	}
+	return replaceBundle(app, build, sign)
+}
+
+// writeLaunchAgent writes the LaunchAgent that opens the installed app at login.
+func writeLaunchAgent() error {
+	app, err := menubarApp()
+	if err != nil {
+		return err
 	}
 	plist, err := menubarPlist()
 	if err != nil {
@@ -156,7 +167,14 @@ func installBackground() error {
 	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plist, []byte(launchAgentPlist(exe)), 0o644); err != nil {
+	return os.WriteFile(plist, []byte(launchAgentPlist(menubarExe(app))), 0o644)
+}
+
+// startLaunchAgent replaces a running menu bar app (launchd job or opened by hand: it stops its agent too) and
+// starts the LaunchAgent, which opens the installed app now.
+func startLaunchAgent() error {
+	plist, err := menubarPlist()
+	if err != nil {
 		return err
 	}
 	domain := "gui/" + strconv.Itoa(os.Getuid())
@@ -290,8 +308,15 @@ func stopOrphanAgents() {
 
 // stopOtherMenubars stops a menu bar app opened by hand (Finder), which launchd does not know, and waits for its
 // lock: the app started by launchd would otherwise find it taken and quit.
+// This process is spared: the first launch of a downloaded app, which runs this, is a "Harness Link" too.
 func stopOtherMenubars() {
-	_ = exec.Command("/usr/bin/pkill", "-TERM", "-x", "Harness Link").Run()
+	if out, err := exec.Command("/usr/bin/pgrep", "-x", "Harness Link").Output(); err == nil {
+		for _, f := range strings.Fields(string(out)) {
+			if pid, err := strconv.Atoi(f); err == nil && pid != os.Getpid() {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+			}
+		}
+	}
 	dir, err := configDir()
 	if err != nil {
 		return

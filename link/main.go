@@ -47,6 +47,9 @@ const usage = `Usage: harness-link [command]
 
 func main() {
 	if isMenubarApp() { // the menu bar app (Harness Link.app): its own main loop
+		if code, done := firstRun(); done { // the app downloaded from Harness, opened the first time
+			os.Exit(code)
+		}
 		os.Exit(runMenubar())
 	}
 	code := runMain(func() int { return realMain(os.Args[1:]) })
@@ -91,6 +94,9 @@ func realMain(args []string) int {
 	case "background":
 		return cliBackground(args[1:])
 	case "busy", "module":
+	case "mac-info-plist": // hidden: the server builds the Mac app zip with this exact text
+		cliOutput(infoPlist)
+		return 0
 	default:
 		cliOutput(usage)
 		return 2

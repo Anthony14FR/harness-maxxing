@@ -33,7 +33,7 @@ import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
@@ -261,6 +261,21 @@ async def install(name: str, request: Request):
         # a shell runs this: the reason in plain words (curl -f would only print an HTTP error)
         text = dist.install_error_script(kind, e.code)
     return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
+
+
+@router.get(P + "/download/mac-app")
+async def download_mac_app(request: Request, code: str = ""):
+    """`Harness Link.zip` for an Apple Silicon Mac, carrying the pairing code. The code is checked as for any download and
+    is not used up: the app pairs with it at its first run."""
+    _gate(request)
+    await _code_ok(request, store.invite, code)
+    server = await asyncio.to_thread(_server_url, request, code)
+    try:
+        data = await asyncio.to_thread(dist.mac_app_zip, code, server)
+    except devices.DevicesError as e:
+        raise _err(e) from None
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": downloads.content_disposition("Harness Link.zip"), "Cache-Control": "no-store"})
 
 
 @router.get(P + "/download/{target}")

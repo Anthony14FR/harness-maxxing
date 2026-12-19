@@ -389,6 +389,18 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
   const done = ready.length > 0 && pending.length === 0
   const available = TARGET_OF[tab].some((x) => st.available.includes(x))
   const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+  // the pasted command of a computer (also the "Other method" of the Mac app)
+  const commandBlock = inv && (
+    <>
+      <p>{t(tab === 'windows' ? 'devices.add.cmdWindows' : tab === 'darwin' ? 'devices.add.cmdMac' : 'devices.add.cmdLinux')}</p>
+      <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3 font-mono text-[12px]">
+        <code className="min-w-0 flex-1 break-all">{tab === 'windows' ? inv.commands.ps1 : inv.commands.sh}</code>
+        <CopyButton text={tab === 'windows' ? inv.commands.ps1 : inv.commands.sh} />
+      </div>
+      <p className="text-muted-foreground">{t('devices.add.after')}</p>
+      {tab === 'darwin' && <p className="text-muted-foreground">{t('devices.add.macHelp')}</p>}
+    </>
+  )
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl" data-testid="devices-add-dialog">
@@ -447,16 +459,26 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
               </dl>
             </div>
           </div>
-        ) : (
-          <div className="grid gap-2 text-[13px]" data-testid="devices-add-command">
-            <p>{t(tab === 'windows' ? 'devices.add.cmdWindows' : tab === 'darwin' ? 'devices.add.cmdMac' : 'devices.add.cmdLinux')}</p>
-            <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3 font-mono text-[12px]">
-              <code className="min-w-0 flex-1 break-all">{tab === 'windows' ? inv.commands.ps1 : inv.commands.sh}</code>
-              <CopyButton text={tab === 'windows' ? inv.commands.ps1 : inv.commands.sh} />
+        ) : tab === 'darwin' && st.available.includes('darwin-arm64') ? (
+          // Apple Silicon: the ready-to-run app (the zip carries the code); the Terminal command stays folded below
+          <div className="grid gap-3 text-[13px]" data-testid="devices-add-macapp">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild data-testid="devices-add-macapp-download">
+                <a href={`/api/devices/download/mac-app?code=${encodeURIComponent(inv.code)}`} download="Harness Link.zip">
+                  <Download /> {t('devices.add.macApp')}
+                </a>
+              </Button>
+              <Badge variant="muted">{t('devices.add.macAppChip')}</Badge>
             </div>
-            <p className="text-muted-foreground">{t('devices.add.after')}</p>
-            {tab === 'darwin' && <p className="text-muted-foreground">{t('devices.add.macHelp')}</p>}
+            <p>{t('devices.add.macAppHelp')}</p>
+            <p className="text-muted-foreground">{t('devices.add.macIntel')}</p>
+            <details className="rounded-lg border" data-testid="devices-add-terminal">
+              <summary className="cursor-pointer px-3 py-2 font-medium select-none">{t('devices.add.macTerminal')}</summary>
+              <div className="grid gap-2 border-t p-3">{commandBlock}</div>
+            </details>
           </div>
+        ) : (
+          <div className="grid gap-2 text-[13px]" data-testid="devices-add-command">{commandBlock}</div>
         )}
         {inv && left > 0 && !done && (
           <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">

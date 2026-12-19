@@ -21,10 +21,13 @@ It is off until you turn it on: **Settings -> Features -> Devices** (or **Settin
 
 - **Windows**: open PowerShell and paste the command shown. It installs Harness Link for this server and starts it in
   that window.
-- **Mac**: open Terminal and paste the command. macOS gives **Screen Recording** and **Accessibility** to the terminal
-  app, not to Harness Link: in System Settings -> Privacy & Security, turn on **Terminal** (or iTerm, Warp...) under
-  both, quit it (cmd+Q), open it again and type `harness-link`. Harness Link says it, and opens the right page, while
-  a permission is missing.
+- **Mac**: on an Apple Silicon Mac (M1 and later), click **Download Harness Link for Mac**. Unzip the file, then
+  right-click the app -> **Open**. If macOS refuses, go to System Settings -> Privacy & Security -> **Open Anyway**.
+  The zip carries your one-time code, so the app connects by itself at its first launch. Under **Other method:
+  Terminal** you still find the command to paste: use it on an Intel Mac, where the button does not apply. With the
+  Terminal method, macOS gives **Screen Recording** and **Accessibility** to the terminal app, not to Harness Link: in
+  System Settings -> Privacy & Security, turn on **Terminal** (or iTerm, Warp...) under both, quit it (cmd+Q), open it
+  again and type `harness-link`. Harness Link says it, and opens the right page, while a permission is missing.
 - **Linux**: paste the command in a terminal. On an X11 desktop Claude can do everything; a Wayland desktop is not supported yet (choose an X11 session at login, for example "Ubuntu on Xorg").
 - **Android**: scan the QR code with the phone's camera, download and install the app from the page, then tap
   **Open in Harness Link**. No camera at hand? **Download the app (APK)** under the QR code gets the app directly (tap it
