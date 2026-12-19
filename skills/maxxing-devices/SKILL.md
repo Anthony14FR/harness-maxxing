@@ -21,9 +21,10 @@ The tools are `mcp__harness-devices__*`; a turn gets them only when a device is 
 | `zoom` | a closer picture of a part (small text); its pixels are not click coordinates |
 | `click`, `long_press`, `move`, `drag`, `scroll` | the pointer (Android: tap, long tap, swipe) |
 | `type`, `key` | text into the focused field; a key or shortcut (`enter`, `ctrl+s`, `cmd+space`; Android `back`, `home`, `recents`) |
-| `ui_tree`, `tap_element`, `set_text` | Android: the accessibility tree, cheaper and more precise than pictures |
+| `ui_tree`, `tap_element`, `set_text` | the accessibility tree (Android; Mac: the front app's window and menus, or another app with `app`): ids, roles, texts, frames; far cheaper and more precise than pictures for buttons, links, fields, menus |
+| `act` | several actions in ONE call (click, type, key, tap_element, set_text, open_app, scroll, wait, `wait_change`...), one look at the end (`then`: screenshot, tree, none): a form, a search, a shortcut then typing |
 | `apps`, `open_app` | the apps that can be opened, open one by name |
-| `wait` | wait 0.5-30 s (a page loading), then look again |
+| `wait` | wait 0.5-30 s, then look again; inside `act`, prefer `{"tool":"wait_change","s":5}`: returns as soon as the screen changed and stayed still (a page loading) |
 | `ask_human` | the user does a step themselves or takes over (password, SMS code, captcha, payment, a choice, "let me do it") and hands it back |
 | `run` | a computer with **Terminal** on: run a command in the user's shell (bash/zsh, PowerShell on Windows), with their rights; answers the exit code and the output (`cwd`, `timeout` up to 3000 s) |
 | `send_file`, `get_file` | Terminal on: copy a file between this server's workspace (an agent: its folder) and the computer |
@@ -37,7 +38,14 @@ terminal`; the phone app's switches): then tell them the command to type there (
 ask them for a password, and never turn one on for yourself.
 
 How to work:
-- Start with `devices`, then `screenshot`. One tool at a time, never in parallel: each action answers with the new
+- **Fast path (Mac, Android)**: `ui_tree` to read the screen, then one `act` for the known steps (`tap_element` on
+  its ids, `set_text`, `key enter`, `wait_change`) with `then: "tree"`; a `screenshot` only for what the tree does not
+  show (images, a canvas, a layout to check). A whole search (type, enter, wait, read) is 2 or 3 calls.
+- **Background (Mac)**: `ui_tree`, `key`, `type`, `set_text` and `act` steps take `app` (its name, e.g. `TextEdit`):
+  work in an app that is not in front, without taking the person's pointer or keyboard.
+- **Private mode (Mac)**: when `devices` notes a private app (`harness-link private NAME`), pictures hide everything
+  else and actions outside that app are refused: stay in it, never ask to turn it off.
+- Start with `devices`, then `screenshot` (or `ui_tree`). One tool at a time, never in parallel: each action answers with the new
   screen, look at it before the next one.
 - **Save context** (each picture costs ~1,400 tokens): `look: false` on an action skips its picture when the next step
   is already known - a click before a `wait`, keys in a row (`type` then `key enter`). A click or anything at a position
@@ -71,8 +79,14 @@ How to work:
   the computer renders, the MP4 comes back), else here; `--device NAME` / `--device server` to choose.
 
 Refusals and what to do:
-- **offline**: computer = ask the user to open a terminal and type `harness-link` (it runs only while that window is
-  open; Ctrl+C stops it); phone = open the Harness Link app.
+- **offline**: Mac in background mode (`harness-link background on`: app in the menu bar, started at login) = ask the
+  user to choose Restart in the menu of the Harness Link icon, or to open `~/Applications/Harness Link.app`; other
+  computers = open a terminal and type `harness-link` (it runs only while that window is open; Ctrl+C stops it), and on
+  a Mac suggest `harness-link background on` so that it keeps running without a terminal; phone = open the Harness
+  Link app.
+- **Mac permissions** (Screen Recording, Accessibility): in background mode they belong to the app "Harness Link", not
+  the terminal; after turning one on, Restart in its menu (macOS applies Screen Recording only to a new process).
+  A `run` that hangs is often a macOS permission window (folder access) waiting on the screen: take a screenshot.
 - **view only** / **power**: look and guide (power also lends models, renders and the connection); the user gives
   Control in Settings -> Devices (or `maxxing devices mode ID control`).
 - **the person is using it** (they took over in Watch): wait, then screenshot, or `ask_human`.
