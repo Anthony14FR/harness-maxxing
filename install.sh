@@ -1291,6 +1291,7 @@ install_uv() {
 # message that says `maxxing deps update rcodesign`.
 install_rcodesign() {
   local want have d="$WORK/rcodesign"
+  [ "$(uname -s 2>/dev/null)" != Darwin ] || return 0            # a Mac host (install-macos.sh): Linux builds only, like deps' `wanted`
   want=$(dep rcodesign version) || return 0                      # this deps.toml does not pin it
   have=$("$BIN_DIR/rcodesign" --version 2>/dev/null | awk '{print $NF}' || true)
   if [ "$have" = "$want" ]; then ok "rcodesign $have"; return; fi
