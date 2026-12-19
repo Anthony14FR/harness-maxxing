@@ -1,8 +1,11 @@
 """Link modules: the cards on the server (validation) and their files for a paired device."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import json
+import time
 
 import pytest
 
@@ -27,14 +30,13 @@ def _card(**over):
 
 @pytest.fixture
 def mods(dv, tmp_path, monkeypatch):  # noqa: F811
-    """A workspace with one card and its archive under a temporary archive root."""
+    """A workspace with one card and its file already in the cache (a local module, no url)."""
     ws = tmp_path / "ws"
     (ws / "link-modules").mkdir(parents=True)
     monkeypatch.setattr(config, "workspace", lambda: ws)
-    root = tmp_path / "archive"
-    monkeypatch.setattr(modules, "ARCHIVE_ROOT", root)
-    (root / "demo" / "1.0").mkdir(parents=True)
-    (root / "demo" / "1.0" / "pack.tar.gz").write_bytes(DATA)
+    monkeypatch.setattr(config, "CODE", tmp_path / "code")          # an empty catalog shipped with the code
+    (modules.cache_root() / "demo" / "1.0").mkdir(parents=True)
+    (modules.cache_root() / "demo" / "1.0" / "pack.tar.gz").write_bytes(DATA)
     (ws / "link-modules" / "demo.json").write_text(json.dumps(_card()))
     return dv
 
@@ -172,3 +174,165 @@ def test_card_skills_are_validated_and_shown_as_a_suggestion(mods):
     (config.workspace() / "link-modules" / "demo.json").write_text(json.dumps(_card(skills=["demo-skill"])))
     line = tools._module_line({"id": "demo", "version": "1.0", "caps": ["render.hyperframes"]})
     assert "usual skill: demo-skill (a suggestion" in line, line
+
+
+# ---- the catalog: cards shipped with the code, the workspace's cards, files downloaded into the cache ----
+
+URL = "https://example.com/releases/pack.tar.gz"
+
+
+def _catalog(card: dict) -> None:
+    """Ship `card` in the catalog of the code (`<code>/link/modules/<id>.json`)."""
+    d = config.CODE / "link" / "modules"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{card['id']}.json").write_text(json.dumps(card))
+
+
+def _fake_http(monkeypatch, body: bytes = DATA, delay: float = 0.0, final_url: str | None = None) -> list[str]:
+    """httpx.stream answering `body` (no network); returns the list of the URLs fetched."""
+    import httpx
+    calls: list[str] = []
+
+    @contextlib.contextmanager
+    def stream(method, url, **kw):
+        calls.append(url)
+        if delay:
+            time.sleep(delay)
+        yield httpx.Response(200, content=body, request=httpx.Request(method, final_url or url))
+    monkeypatch.setattr(httpx, "stream", stream)
+    return calls
+
+
+def _url_card(**over) -> dict:
+    """The demo card, version 2.0, whose file is downloaded from URL."""
+    card = _card(id="dl", version="2.0")
+    card["files"][0]["url"] = URL
+    card.update(over)
+    return card
+
+
+def _cache_files(mid: str) -> list[str]:
+    root = modules.cache_root() / mid
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()) if root.exists() else []
+
+
+def test_catalog_card_from_code_dir(mods):
+    _catalog(_card(id="cat"))
+    (config.CODE / "link" / "modules" / "README.md").write_text("# not a card")
+    assert modules.catalog_dirs() == [config.CODE / "link" / "modules", config.workspace() / "link-modules"]
+    assert [m["id"] for m in modules.load_all()] == ["cat", "demo"]
+    assert modules.get("cat")["id"] == "cat"
+    with pytest.raises(modules.ModuleError):
+        modules.get("README")
+
+
+def test_workspace_card_overrides_catalog(mods):
+    _catalog(_card(version="0.9"))
+    assert [(m["id"], m["version"]) for m in modules.load_all()] == [("demo", "1.0")]
+    assert modules.get("demo")["version"] == "1.0"
+    (config.workspace() / "link-modules" / "demo.json").unlink()
+    assert modules.get("demo")["version"] == "0.9"                         # back to the catalog's card
+
+
+def test_url_must_be_https(mods, monkeypatch):
+    assert modules.validate(_url_card())["files"][0]["url"] == URL
+    assert "url" not in modules.validate(_card())["files"][0]
+    for bad in ("http://example.com/pack.tar.gz", "ftp://example.com/x", "https://", "file:///etc/passwd", 5,
+                "https://example.com/a b"):
+        card = _url_card()
+        card["files"][0]["url"] = bad
+        with pytest.raises(modules.ModuleError, match="https"):
+            modules.validate(card)
+    # the real download path: a redirect to plain http is refused, nothing is kept
+    (config.workspace() / "link-modules" / "dl.json").write_text(json.dumps(_url_card()))
+    _fake_http(monkeypatch, final_url="http://example.com/pack.tar.gz")
+    with pytest.raises(modules.ModuleError, match="https"):
+        asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert _cache_files("dl") == []
+
+
+def test_download_checks_sha256_and_is_atomic(mods, monkeypatch):
+    _catalog(_url_card())
+    calls = _fake_http(monkeypatch, body=b"x" * len(DATA))            # same size, other bytes
+    with pytest.raises(modules.ModuleError, match="checksum") as e:
+        asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert e.value.status == 502 and calls == [URL]
+    assert _cache_files("dl") == []                                     # neither the file nor a temporary file
+    _fake_http(monkeypatch)
+    path = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert path == modules.cache_root() / "dl" / "2.0" / "pack.tar.gz" and path.read_bytes() == DATA
+    assert _cache_files("dl") == ["2.0/pack.tar.gz"]
+    # the file route downloads through the same path and streams from the cache
+    path.unlink()
+    p = _pair(mods, os_name="darwin", name="mac", caps=CAPS_PC)
+    r = mods.get("/api/devices/modules/dl/files/pack.tar.gz", headers={"Authorization": f"Bearer {p['token']}"})
+    assert r.status_code == 200 and r.content == DATA and r.headers["x-sha256"] == hashlib.sha256(DATA).hexdigest()
+    with pytest.raises(modules.ModuleError) as e:                     # another version than the card's: unknown
+        asyncio.run(modules.ensure_file("dl", "1.0", "pack.tar.gz"))
+    assert e.value.status == 404
+
+
+def test_download_size_cap(mods, monkeypatch):
+    assert modules.MAX_MODULE_FILE == 2 * 1024 ** 3
+    with pytest.raises(modules.ModuleError, match="size"):
+        modules.validate(_url_card(files=[{"name": "pack.tar.gz", "sha256": "a" * 64,
+                                           "size": modules.MAX_MODULE_FILE + 1, "url": URL}]))
+    _catalog(_url_card())
+    calls = _fake_http(monkeypatch, body=DATA + b"more")                # the server sends more than the card says
+    with pytest.raises(modules.ModuleError, match="size"):
+        asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert calls == [URL] and _cache_files("dl") == []
+    monkeypatch.setattr(modules, "MAX_MODULE_FILE", 4)                  # the cap, whatever the card says
+    _fake_http(monkeypatch)
+    with pytest.raises(modules.ModuleError, match="size"):
+        asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert _cache_files("dl") == []
+
+
+def test_two_installs_download_once(mods, monkeypatch):
+    _catalog(_url_card())
+    calls = _fake_http(monkeypatch, delay=0.3)
+
+    async def both():
+        return await asyncio.gather(modules.ensure_file("dl", "2.0", "pack.tar.gz"),
+                                    modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    a, b = asyncio.run(both())
+    assert a == b and a.read_bytes() == DATA and calls == [URL]
+
+
+def test_local_file_without_url_still_served(mods, monkeypatch):
+    calls = _fake_http(monkeypatch)
+    path = asyncio.run(modules.ensure_file("demo", "1.0", "pack.tar.gz"))
+    assert path.read_bytes() == DATA and calls == []
+    p = _pair(mods, os_name="darwin", name="mac", caps=CAPS_PC)
+    h = {"Authorization": f"Bearer {p['token']}"}
+    assert mods.get("/api/devices/modules/demo/files/pack.tar.gz", headers=h).content == DATA
+    path.unlink()                                                        # no url, not in the cache: missing
+    r = mods.get("/api/devices/modules/demo/files/pack.tar.gz", headers=h)
+    assert r.status_code == 404 and "missing" in r.text and calls == []
+
+
+def test_cli_modules_add_copies_card_and_file(mods, tmp_path, capsys):
+    from maxxing import cli
+    src = tmp_path / "src"
+    src.mkdir()
+    card = _card(id="pub", version="3.0")
+    (src / "pub.json").write_text(json.dumps(card))
+    (src / "pack.tar.gz").write_bytes(DATA)
+    (src / "other.bin").write_bytes(b"?")
+    (src / "bad").mkdir()
+    (src / "bad" / "pack.tar.gz").write_bytes(b"tampered")
+    # a file the card does not list, a file whose hash differs: refused, nothing written
+    assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "other.bin")]) == 1
+    assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "bad" / "pack.tar.gz")]) == 1
+    assert cli.main(["devices", "modules", "add", str(src / "pub.json")]) == 1      # no url, no file: refused
+    assert not (config.workspace() / "link-modules" / "pub.json").exists() and _cache_files("pub") == []
+    capsys.readouterr()
+    assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "pack.tar.gz")]) == 0
+    assert json.loads((config.workspace() / "link-modules" / "pub.json").read_text())["id"] == "pub"
+    assert (modules.cache_root() / "pub" / "3.0" / "pack.tar.gz").read_bytes() == DATA
+    assert modules.get("pub")["version"] == "3.0"
+    capsys.readouterr()
+    assert cli.main(["devices", "modules", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "pub 3.0" in out and "demo 1.0" in out, out

@@ -341,11 +341,14 @@ async def modules_list(request: Request) -> dict:
 
 @router.get(P + "/modules/{mid}/files/{name}")
 async def modules_file(mid: str, name: str, request: Request):
-    """One file of a module for a paired device (its token only); header X-SHA256 is the hash from the card."""
+    """One file of a module for a paired device (its token only); header X-SHA256 is the hash from the card. A file
+    with a url in its card is downloaded into the server's cache first (once), then streamed from the cache."""
     _gate(request)
     await _confirmed_device(request)
     try:
-        path, sha = await asyncio.to_thread(modules.file_path, mid, name)
+        card = await asyncio.to_thread(modules.get, mid)
+        sha = modules.file_entry(card, name)["sha256"]
+        path = await modules.ensure_file(mid, card["version"], name)
         f = open(path, "rb")
     except modules.ModuleError as e:
         raise HTTPException(e.status, detail={"error": "module", "message": str(e)}) from None
