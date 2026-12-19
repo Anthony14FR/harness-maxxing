@@ -125,7 +125,11 @@ def probe_local(opts: dict) -> dict:
             return {"error": (r.stderr.strip().splitlines() or ["probe failed"])[-1][:300]}
     except subprocess.TimeoutExpired:
         return {"error": f"the probe took more than {PROBE_TIMEOUT} s"}
-    return _probe_json(r.stdout, "the probe printed something that is not JSON")
+    p = _probe_json(r.stdout, "the probe printed something that is not JSON")
+    if isinstance(p.get("server"), dict) and p["server"].get("load") is not None:
+        from .. import health                       # this server: the container's load, as on the Health card (#328)
+        p["server"]["load"] = health.loadavg()
+    return p
 
 
 def _result(f, base: dict | None = None) -> dict:

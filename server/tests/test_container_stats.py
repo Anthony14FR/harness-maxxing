@@ -90,3 +90,32 @@ def test_no_memory_limit_keeps_meminfo(container):
 
 def test_the_cpu_top_shares_over_the_containers_cores(container):
     assert cpu.probe.cpus() == 4
+
+
+def test_a_proxmox_lxc_limit_comes_from_lxcfs(container, monkeypatch):
+    """#328: the limit sits on the parent cgroup (memory.max = max), lxcfs only in PID 1's mount namespace."""
+    (container / "memory.max").write_text("max\n")
+    (container / "host").write_text("MemTotal:       31876000 kB\nMemAvailable:   15000000 kB\n")
+    (container / "lxcfs").write_text("MemTotal:        4194304 kB\nMemFree:         3000000 kB\n"
+                                     "MemAvailable:    3565158 kB\n")
+    monkeypatch.setattr(probe, "MEMINFO", str(container / "host"))
+    monkeypatch.setattr(probe, "PID1_MEMINFO", str(container / "lxcfs"))
+    assert probe.container_memory() == (4194304 * 1024, 3565158 * 1024)
+    srv = probe.server()
+    assert srv["mem_total"] == 4194304 * 1024 and srv["mem_available"] == 3565158 * 1024
+    (container / "lxcfs").write_text((container / "host").read_text())   # no lxcfs: the same file as the host's
+    assert probe.container_memory() is None
+    monkeypatch.setattr(probe, "PID1_MEMINFO", str(container / "missing"))  # unreadable: the current fallback
+    assert probe.container_memory() is None
+
+
+def test_the_infra_load_of_this_server_is_the_containers(monkeypatch):
+    from maxxing import infra
+
+    class R:
+        stdout = '{"server": {"hostname": "ct", "load": [0.99, 1.11, 1.02]}}'
+        stderr = ""
+
+    monkeypatch.setattr(infra.subprocess, "run", lambda *a, **k: R())
+    monkeypatch.setattr(health, "loadavg", lambda: [0.05, 0.04, 0.03])
+    assert infra.probe_local({})["server"]["load"] == [0.05, 0.04, 0.03]
