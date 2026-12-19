@@ -348,3 +348,20 @@ def test_the_settings_page_changes_and_clears_the_conversation_model(client, top
     assert r.json()["chat_model"] == "" and r.json()["model"] == "claude-haiku-4-5"
     assert client.patch(url, json={"chat_model": "x" * 81}).status_code in (400, 422)   # refused, not cut
     assert agents.load(A)["chat_model"] == ""
+
+
+def test_in_a_sandboxed_topic_the_conversation_asks_in_the_agents_thread(client, topic, mx):
+    """#331: the topic's sandbox asks for the owner's conversation too; the request carries the agent's path, so its
+    Allow / Deny show in the agent's thread (useAgentApprovals filters on agent_path), not only in Notifications."""
+    _on(client)
+    _create(client)
+    assert client.patch("/api/workspace/projects/acme/topics/blog", json={"permission_mode": "sandbox"}).status_code == 200
+    r = client.post("/api/agents/acme/blog/writer/run", json={"text": "APPROVE push"})
+    assert r.status_code == 200, r.text
+    sid = r.json()["session"]["id"]
+    p = wait_for(lambda: client.get(f"/api/approvals?session={sid}").json()["approvals"], timeout=15)[0]
+    argv = _calls()[-1]["argv"]
+    spec = json.loads(open(argv[argv.index("--mcp-config") + 1]).read())["mcpServers"]["maxxing-approval"]
+    assert spec["env"]["MAXXING_AGENT_PATH"] == A and p["agent_path"] == A
+    assert client.post(f"/api/approvals/{p['id']}", json={"decision": "deny"}).status_code == 200
+    wait_idle(client, sid)

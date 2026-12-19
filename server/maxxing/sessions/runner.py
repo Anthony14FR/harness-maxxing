@@ -618,7 +618,8 @@ class Runner:
             topic = agents.topic_of(meta.get("path") or "") if agent else str(meta.get("path") or "")
             policy = policy.merged(agent_guard.topic_policy(topic, cwd))
             if engines.caps(eng)["sandbox"] == "native":    # Harness' own sandbox: nothing is retried outside
-                approval = approval_config(self.sid, "", cfg.get("approval_timeout_s"))
+                approval = approval_config(self.sid, str(meta.get("path") or "") if agent else "",   # an agent's:
+                                           cfg.get("approval_timeout_s"))    # Allow / Deny in its thread (#331)
         if agent.get("sandbox"):                        # Claude Code's sandbox; never bypass (domains not enforced)
             from maxxing import agent_guard
             if not agent_guard.available()["ok"]:
