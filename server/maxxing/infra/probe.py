@@ -128,11 +128,32 @@ def container_memory():
     if not container_cgroup():
         return None
     limit, current = _cg_int("memory.max"), _cg_int("memory.current")
-    if not limit or current is None:
+    if not limit:
+        return _lxcfs_memory()
+    if current is None:
         return None
     m = re.search(r"^inactive_file (\d+)", read(CGROUP + "/memory.stat"), re.M)
     used = max(0, current - (int(m.group(1)) if m else 0))
     return limit, max(0, limit - used)
+
+
+MEMINFO = "/proc/meminfo"
+PID1_MEMINFO = "/proc/1/root/proc/meminfo"     # /proc/meminfo seen from PID 1's mount namespace (lxcfs there)
+
+
+def _meminfo_kb(path):
+    return {k: int(v) for k, v in re.findall(r"^(\w+):\s+(\d+) kB", read(path), re.M)}
+
+
+def _lxcfs_memory():
+    """(total, available) bytes from the container's lxcfs meminfo, or None. A Proxmox LXC sets its memory limit on
+    the parent cgroup, outside the namespace, so memory.max reads `max`; the service's hardening hides lxcfs from its
+    own /proc, but PID 1's view still has it. Kept only when smaller than the host's (#328)."""
+    mine, host = _meminfo_kb(PID1_MEMINFO), _meminfo_kb(MEMINFO)
+    total = mine.get("MemTotal", 0)
+    if not total or not host.get("MemTotal") or total >= host["MemTotal"]:
+        return None
+    return total * 1024, min(total, mine.get("MemAvailable", mine.get("MemFree", 0))) * 1024
 
 
 def container_cpu_usec():
@@ -158,7 +179,7 @@ def server():
         out["uptime_s"] = int(up if up is not None else float(read("/proc/uptime").split()[0]))
     except (IndexError, ValueError):
         out["uptime_s"] = None
-    mem = dict(re.findall(r"^(\w+):\s+(\d+) kB", read("/proc/meminfo"), re.M))
+    mem = _meminfo_kb(MEMINFO)
     out["mem_total"] = int(mem.get("MemTotal", 0)) * 1024
     out["mem_available"] = int(mem.get("MemAvailable", 0)) * 1024
     cmem = container_memory()
