@@ -29,7 +29,6 @@ SHOT_MAX_W = 1280
 SHOT_QUALITY = 60                    # the picture goes up the device's upload link: smaller is faster
 SHOT_MAX_DATA = 4_000_000            # base64 characters of one picture: more is not the picture asked for
 SETTLE_S = 0.4
-BLIND_SETTLE_S = 0.1                 # no picture follows: only time for a field to take the focus before the next keys
 MAX_TEXT = 4000
 MAX_TREE_NODES = 300
 VIEW_TOOLS = frozenset({"devices", "screenshot", "zoom", "ui_tree", "ask_human", "wait"})
@@ -56,6 +55,7 @@ FILE_RETRIES = 6
 # PowerShell writes to a pipe in the OEM code page (cp850...): "décembre" came back as "d\ufffdcembre"
 PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$OutputEncoding=[Text.Encoding]::UTF8;"
 FILE_MAX = 4 * 1024 ** 3
+_settle_at: dict[str, float] = {}     # device -> when the screen has settled after an action answered without its picture
 _blind: dict[tuple[str, str], tuple[int, bool]] = {}  # (device, session) -> (actions since its latest picture, all keyboard)
 # The session of the tool call running (set by `call`): what a picture taught (its size, its screen, the actions done
 # blind since) belongs to that session, so a screenshot of another session never moves where this one clicks.
@@ -105,8 +105,8 @@ TOOLS = [
            "ms": {"type": "integer", "description": "Duration in milliseconds (default 300)."}},
           ["x1", "y1", "x2", "y2"]),
     _spec("scroll", "Scroll at x, y: dy > 0 scrolls down, dx > 0 right, in wheel notches (at most 100; about 3 lines "
-                    "each). To reach the end or the top of a page, `key` \"end\" / \"home\" (or ctrl+f to find a "
-                    "word) is faster than scrolling again and again.",
+                    "each). Computers: to reach the end or the top of a page, `key` \"end\" / \"home\" (or ctrl+f to "
+                    "find a word) is faster than scrolling again and again.",
           {**_XY, "dx": {"type": "number"}, "dy": {"type": "number"}}, ["x", "y"]),
     _spec("type", "Type text into the focused field.", {"text": {"type": "string"}}, ["text"]),
     _spec("key", "Press a key or a shortcut: \"enter\", \"tab\", \"escape\", \"ctrl+s\", \"cmd+space\"; Android: "
@@ -122,7 +122,8 @@ TOOLS = [
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
                   "screenshot after it).",
-          {"s": {"type": "number", "description": "Seconds, 0.5 to 30 (the parameter is `s`)."}}, ["s"]),
+          {"s": {"type": "number", "description": "Seconds, 0.5 to 30 (default 2)."},
+           "seconds": {"type": "number", "description": "Same as s (s wins when both are given)."}}),
     _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
                  "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
                  "output. No input can be typed: use non-interactive options. The session waits for the whole call and the "
@@ -448,6 +449,8 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                           "settle), then do this again. Only keys and typing may follow keys and typing without a "
                           "look; nothing may follow a blind click, scroll or open_app.")
         await hub().claude_acted(did, sid, owner, acting=acts)
+        if (left := _settle_at.pop(did, 0.0) - time.monotonic()) > 0:
+            await asyncio.sleep(left)
         res = await _run(did, dev, name, args)
         ok = not res.get("isError")
         return res
@@ -588,8 +591,9 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         dx, dy = _num(args, "dx", 0), _num(args, "dy", 0)
         if max(abs(dx), abs(dy)) > MAX_SCROLL:
             dx, dy = (max(-MAX_SCROLL, min(MAX_SCROLL, v)) for v in (dx, dy))
-            done = (f"Done, {MAX_SCROLL} notches only (the most at once; for the end or the top of a page, `key` "
-                    "\"end\" / \"home\" is faster). ")
+            done = f"Done, {MAX_SCROLL} notches only (the most at once). "
+            if dev.get("os") != "android":
+                done = done[:-2] + "; for the end or the top of a page, `key` \"end\" / \"home\" is faster). "
         inp.update(a="scroll", x=x, y=y, dx=dx, dy=dy)
     elif name == "type":
         text = str(args.get("text") if args.get("text") is not None else "")
@@ -760,9 +764,11 @@ async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | No
         return {"content": [_text(said.strip())]}
     if (args or {}).get("look") is False:
         n, keys = _blind.get(_k(did), (0, True))
-        if n < MAX_BLIND:              # no picture: no need to let the screen settle (the next look waits on its own)
-            await asyncio.sleep(BLIND_SETTLE_S)
-            _blind[_k(did)] = (n + 1, keys and name in KEYBOARD)
+        if n < MAX_BLIND:
+            _blind[_k(did)] = (n + 1, keys and name in KEYBOARD)   # before any await: calls that overlap count each
+            # No picture to wait for: answer now, and let the next action on this device wait out the rest of the
+            # settle time (a field taking the focus) - usually spent already while the model thinks.
+            _settle_at[did] = time.monotonic() + SETTLE_S
             return {"content": [_text(said + "No screenshot (look: false). Look (screenshot or wait) before any "
                                       "action at a position.")]}
         said += f"(A screenshot anyway: at most {MAX_BLIND} actions in a row without one.) "

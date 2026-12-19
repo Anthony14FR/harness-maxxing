@@ -449,15 +449,28 @@ def test_fewer_steps_wait_alias_key_limit_scroll_cap_and_no_pause_without_a_pict
         assert 4.0 in slept
         slept.clear()
         _call(dv, "sessfs", "key", {"device": did, "keys": "ctrl+a ctrl+v", "look": False}, tok)
-        assert dev.of("input")[-1]["keys"] == "ctrl+a ctrl+v" and tools.SETTLE_S not in slept
-        slept.clear()
+        short = lambda: [x for x in slept if 0 < x <= tools.SETTLE_S]           # (background loops sleep longer)
+        assert dev.of("input")[-1]["keys"] == "ctrl+a ctrl+v" and not short()  # answered at once: no picture to wait for
         _call(dv, "sessfs", "key", {"device": did, "keys": "enter"}, tok)
-        assert tools.SETTLE_S in slept                                    # a picture follows: the screen settles first
+        assert len(short()) == 2 and short()[0] < tools.SETTLE_S == short()[1]  # the next action waits out the rest
         n = len(dev.of("input"))
         r = _call(dv, "sessfs", "key", {"device": did, "keys": "tab " * 20}, tok)
         assert r["isError"] and "at most 60" in _text(r) and len(dev.of("input")) == n
         r = _call(dv, "sessfs", "scroll", {"device": did, "x": 5, "y": 5, "dy": 2500}, tok)
         assert not r.get("isError") and dev.of("input")[-1]["dy"] == tools.MAX_SCROLL and "100 notches only" in _text(r)
+
+
+@pytest.mark.parametrize("names", [("key", "key"), ("click", "key")])
+def test_two_blind_actions_that_overlap_are_both_counted(monkeypatch, names):
+    """Two calls at once (the MCP bridge runs them in parallel): each blind action counts, none is lost."""
+    monkeypatch.setattr(tools, "_blind", {})
+    monkeypatch.setattr(tools, "_settle_at", {})
+    did = "dev_87654321"
+
+    async def both():
+        await asyncio.gather(*(tools._after(did, {}, "Done. ", n, {"look": False}) for n in names))
+    asyncio.run(both())
+    assert tools._blind[tools._k(did)] == (2, names == ("key", "key"))
 
 
 def test_screenshot_scales_and_actions_use_its_pixels(dv):
