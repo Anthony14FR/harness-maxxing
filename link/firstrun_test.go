@@ -198,3 +198,28 @@ func TestErasePairingCodeReadOnlyBundle(t *testing.T) {
 		t.Fatal("code leaked")
 	}
 }
+
+// pairingLeftOver reports only the bundles that still hold pairing.json (after a delete-original it reports none).
+func TestPairingLeftOver(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(name string) string {
+		b := filepath.Join(dir, name)
+		r := filepath.Join(b, "Contents", "Resources")
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(r, pairingFileName), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	a, o := mk("a.app"), mk("o.app")
+	yes := func(string) bool { return true }
+	if left := pairingLeftOver(a, o, yes); len(left) != 2 {
+		t.Fatalf("want 2 left, got %v", left)
+	}
+	os.RemoveAll(o) // the original is deleted by the delete-original step
+	if left := pairingLeftOver(a, o, yes); len(left) != 1 || left[0] != "downloaded app" {
+		t.Fatalf("want only the downloaded app, got %v", left)
+	}
+}

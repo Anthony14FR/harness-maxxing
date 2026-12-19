@@ -409,14 +409,14 @@ func (b *macBackend) Info() backendInfo {
 	t := terminalApp()
 	switch {
 	case !scr && !inf.Input:
-		notes = append(notes, "Screen Recording and Accessibility are off for "+t+": Claude cannot see the screen "+
+		notes = append(notes, "Screen Recording and "+accessibilityPane+" are off for "+t+": Claude cannot see the screen "+
 			"nor use the mouse or keyboard. In System Settings > Privacy & Security, turn on "+t+" under Screen "+
-			"Recording and under Accessibility"+restartHint(t))
+			"Recording and under "+accessibilityPane+restartHint(t))
 	case !scr:
 		notes = append(notes, screenOffText())
 	case !inf.Input:
-		notes = append(notes, "Accessibility is off for "+t+": Claude cannot use the mouse or keyboard. In System "+
-			"Settings > Privacy & Security > Accessibility, turn on "+t+restartHint(t))
+		notes = append(notes, accessibilityPane+" is off for "+t+": Claude cannot use the mouse or keyboard. In System "+
+			"Settings > Privacy & Security > "+accessibilityPane+", turn on "+t+restartHint(t))
 	}
 	if !inf.Input {
 		inf.Code = "permission"

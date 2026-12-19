@@ -30,11 +30,12 @@ const backgroundSupported = true
 
 const menubarLock = "harness-link-menubar.lock" // one menu bar app at a time
 
+// accessibilityPane (backend.go) names the pane for macOS 27 too; joined into the text at build time
 const backgroundOnText = `Background mode on: Harness Link runs without a terminal, starts at login and shows an icon in the
 menu bar (Restart, Log, Quit). You can close this terminal window.
 
 The first time, macOS asks again for its permissions, this time for "Harness Link" (not the terminal):
-System Settings > Privacy & Security > Accessibility, Screen & System Audio Recording (and Input Monitoring if
+System Settings > Privacy & Security > ` + accessibilityPane + `, Screen & System Audio Recording (and Input Monitoring if
 asked): turn "Harness Link" on, then choose Restart in its menu.
 If Harness Link still runs in a terminal window, stop it (Ctrl+C): the menu bar app takes over within seconds.
 `
@@ -101,6 +102,9 @@ func installBackground() error {
 	}
 	if err := installApp(self, false); err != nil {
 		return err
+	}
+	if msg := removeLegacyMacApps(); msg != "" { // the new app is in place: the old /Applications copy goes
+		cliOutput("Harness Link: " + msg + "\n")
 	}
 	if err := writeLaunchAgent(); err != nil {
 		return err

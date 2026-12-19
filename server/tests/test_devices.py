@@ -670,6 +670,21 @@ def test_wait_change_and_background_app(dv):
         assert "All 1 steps done" in _text(r) and time.time() - t0 >= 0.5
 
 
+def test_ui_tree_refusal_names_the_mac_permission(dv):
+    """A Mac without the "tree" capability: the refusal says Accessibility is off, not "not available yet"."""
+    for os_name, name, mac in (("darwin", "MacBook", True), ("linux", "Box", False)):
+        p = _pair(dv, os_name=os_name, name=name, caps=CAPS_PC)
+        did = p["device_id"]
+        with _ws(dv, p["token"]) as ws:
+            FakeDevice(ws, os_name=os_name, caps=CAPS_PC).start()
+            _online(dv, did)
+            tok = turns.write_turn("sess-mac" + os_name, T)
+            r = _call(dv, "sess-mac" + os_name, "ui_tree", {"device": did}, tok)
+            assert r["isError"]
+            assert ("Accessibility is off" in _text(r) and "Device Control and Data Access" in _text(r)) == mac
+            assert ("not available yet" in _text(r)) == (not mac)
+
+
 def test_view_only_device(dv):
     p = _pair(dv)
     did = p["device_id"]

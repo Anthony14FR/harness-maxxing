@@ -121,3 +121,8 @@ func sortApps(l []app) []app {
 	})
 	return slices.CompactFunc(l, func(a, b app) bool { return a.ID == b.ID })
 }
+
+// accessibilityPane is how the macOS permission pane "Accessibility" is named to the user. On macOS 27 and later
+// System Settings shows it as "Device Control & Data Access" (French: "Contrôle de l'appareil et accès aux données");
+// the exact English label is not confirmed, hence both names. One place for every user-facing text.
+const accessibilityPane = "Accessibility (on macOS 27 and later: Device Control and Data Access)"

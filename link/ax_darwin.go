@@ -411,7 +411,7 @@ func (b *macBackend) TreeOf(name string, sw, sh float64) ([]map[string]any, erro
 
 func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string]any, error) {
 	if !inputAllowed() {
-		return nil, &opError{"permission", "Accessibility is off for " + terminalApp() + ": the element tree needs it"}
+		return nil, &opError{"permission", accessibilityPane + " is off for " + terminalApp() + ": the element tree needs it"}
 	}
 	app := axCreateApplication(pid)
 	if app == 0 {

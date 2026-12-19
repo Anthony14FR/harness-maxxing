@@ -163,3 +163,19 @@ func erasePairingCode(bundle, original string, isOurs func(string) bool, remove 
 	}
 	return left
 }
+
+// pairingLeftOver lists, by path kind, the bundles that still hold pairing.json (the same bundles erasePairingCode
+// touches). Called once at the end of the first run: a file that a failed erase left in a bundle which the
+// delete-original step then removed is not "left" any more, so the log only reports what really stays on disk.
+func pairingLeftOver(bundle, original string, isOurs func(string) bool) []string {
+	var left []string
+	if _, err := os.Stat(filepath.Join(bundle, "Contents", "Resources", pairingFileName)); err == nil {
+		left = append(left, "downloaded app")
+	}
+	if original != "" && original != bundle && isOurs(original) {
+		if _, err := os.Stat(filepath.Join(original, "Contents", "Resources", pairingFileName)); err == nil {
+			left = append(left, "original app")
+		}
+	}
+	return left
+}

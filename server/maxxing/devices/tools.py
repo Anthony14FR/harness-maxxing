@@ -620,6 +620,12 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                                   "(not coordinates: click with those of the screenshot).")]}
     if name == "ui_tree":
         if "tree" not in (dev.get("caps") or []) and "tree" not in ((h.conn(did).hello if h.conn(did) else {}).get("caps") or []):
+            if dev.get("os") == "darwin":
+                # macOS has an element tree (accessibility API) but it needs the Accessibility permission, which is
+                # the cause when the device does not announce the "tree" capability; "not available yet" misleads
+                raise Refused(f"{dev['name']} has no element tree: Accessibility is off for Harness Link on this Mac "
+                              "(macOS 27 and later: Device Control and Data Access). Use screenshot, or ask the "
+                              "person to turn it on and Restart from the menu bar icon.")
             raise Refused(f"{dev['name']} has no element tree (computers: not available yet): use screenshot.")
         tmsg: dict = {"t": "tree", "sw": sw, "sh": sh}
         if str(args.get("app") or "").strip():

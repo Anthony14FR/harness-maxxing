@@ -84,15 +84,16 @@ Refusals and what to do:
   computers = open a terminal and type `harness-link` (it runs only while that window is open; Ctrl+C stops it), and on
   a Mac suggest `harness-link background on` so that it keeps running without a terminal; phone = open the Harness
   Link app.
-- **Mac permissions** (Screen Recording, Accessibility): in background mode they belong to the app "Harness Link", not
+- **Mac permissions** (Screen Recording, Accessibility; on macOS 27 and later the pane is "Device Control and Data Access", French « Contrôle de l'appareil et accès aux données »): in background mode they belong to the app "Harness Link", not
   the terminal; after turning one on, Restart in its menu (macOS applies Screen Recording only to a new process).
+  After `harness-link uninstall` + a new install, macOS keeps the old entries tied to the old signature: remove them with "-", add `~/Applications/Harness Link.app` with "+", turn it on, then Restart from the menu bar icon.
   A `run` that hangs is often a macOS permission window (folder access) waiting on the screen: take a screenshot.
 - **view only** / **power**: look and guide (power also lends models, renders and the connection); the user gives
   Control in Settings -> Devices (or `maxxing devices mode ID control`).
 - **the person is using it** (they took over in Watch): wait, then screenshot, or `ask_human`.
 - **paused** on the device, **locked**, **protected screen**: say so, or `ask_human`.
 - Mac, black pictures or clicks ignored: the terminal app (Terminal, iTerm, Warp) needs **Screen Recording** and
-  **Accessibility** in System Settings -> Privacy & Security, then quit it (cmd+Q) and type `harness-link` again.
+  **Accessibility** (macOS 27+: "Device Control and Data Access") in System Settings -> Privacy & Security, then quit it (cmd+Q) and type `harness-link` again.
 - Linux on Wayland: no screen yet (the device says so; an X11 session is needed).
 - No tools at all: the feature is off, no device is allowed for this project, or the agent does not have the device in its settings (its page -> Devices).
 

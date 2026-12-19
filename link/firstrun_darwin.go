@@ -65,11 +65,16 @@ func firstRun() (code int, handled bool) {
 	}
 	// one helper for every exit path (also deferred below): the code never stays on disk after use or failure
 	eraseCode := func() {
-		for _, where := range erasePairingCode(bundle, st.Original, isOurApp, removeFile) {
+		// silent: whether a file really stays is checked once, at the very end (below)
+		erasePairingCode(bundle, st.Original, isOurApp, removeFile)
+	}
+	defer func() {
+		eraseCode() // idempotent safety net for any return after the code was read
+		// log once, and only for a pairing.json still on disk now (the delete-original step may have removed the bundle)
+		for _, where := range pairingLeftOver(bundle, st.Original, isOurApp) {
 			logf("first run: pairing.json left in the %s", where)
 		}
-	}
-	defer eraseCode() // idempotent safety net for any return after the code was read
+	}()
 	var failure error // why the pairing failed, for the alert
 	plan := firstRunPlan(exe, home, st, pairing)
 	logf("first run of %s: %v", bundle, plan)
@@ -107,6 +112,11 @@ func firstRun() (code int, handled bool) {
 			if !appDone {
 				appDone = true
 				err = installApp(exe, true)
+				if err == nil { // the new app is in place: remove the old /Applications copy (same bundle id)
+					if msg := removeLegacyMacApps(); msg != "" {
+						logf("first run: %s", msg)
+					}
+				}
 			}
 		case stepInstallCLI:
 			err = installCLIFrom(exe)
