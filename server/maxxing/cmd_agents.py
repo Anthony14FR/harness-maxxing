@@ -1016,9 +1016,8 @@ def _role(path: str, a, turn: dict) -> int:
             elif not h:
                 print("no earlier version of this role")
             else:
-                import time as _t
                 for x in h:
-                    print(f"{x['version']:>4}  {_t.strftime('%Y-%m-%d %H:%M', _t.localtime(x.get('at') or 0))}  "
+                    print(f"{x['version']:>4}  {cli.local_time(x.get('at') or 0, '%Y-%m-%d %H:%M')}  "
                           f"{x['chars']:>6} chars  {x.get('by') or ''}: {x.get('why') or ''}"[:200])
             return 0
         if me:                                          # role-restore
