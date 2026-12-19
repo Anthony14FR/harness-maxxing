@@ -1,0 +1,126 @@
+package main
+
+import (
+	"bytes"
+	"image/png"
+	"testing"
+	"time"
+)
+
+func TestPickStatePriority(t *testing.T) {
+	now := time.Now()
+	render := Activity{Kind: kindRender, Label: "film", Started: now, Progress: -1}
+	pilot := Activity{Kind: kindPilot, Label: "Claude", Started: now, Progress: -1}
+	install := Activity{Kind: kindInstall, Label: "montage", Started: now, Progress: -1}
+	transcribe := Activity{Kind: kindTranscribe, Label: "rush", Started: now, Progress: -1}
+	work := Activity{Kind: kindWork, Label: "ls", Started: now, Progress: -1}
+	cases := []struct {
+		name    string
+		online  bool
+		private bool
+		acts    []Activity
+		err     string
+		want    iconState
+		wantAct string // kind of the activity shown, "" = none
+	}{
+		{"offline beats everything", false, true, []Activity{render, install}, "boom", iconOffline, kindInstall},
+		{"error beats render", true, false, []Activity{render}, "boom", iconError, kindRender},
+		{"install beats render", true, false, []Activity{render, install}, "", iconInstall, kindInstall},
+		{"render beats transcribe", true, false, []Activity{transcribe, render}, "", iconRender, kindRender},
+		{"transcribe beats pilot", true, false, []Activity{pilot, transcribe}, "", iconTranscribe, kindTranscribe},
+		{"render beats pilot", true, false, []Activity{pilot, render}, "", iconRender, kindRender},
+		{"pilot beats private", true, true, []Activity{pilot}, "", iconPilot, kindPilot},
+		{"private without activity", true, true, nil, "", iconPrivate, ""},
+		{"work alone keeps the idle icon", true, false, []Activity{work}, "", iconIdle, kindWork},
+		{"nothing", true, false, nil, "", iconIdle, ""},
+	}
+	for _, c := range cases {
+		st, act := pickState(c.online, c.private, c.acts, c.err)
+		if st != c.want {
+			t.Errorf("%s: state %d, want %d", c.name, st, c.want)
+		}
+		got := ""
+		if act != nil {
+			got = act.Kind
+		}
+		if got != c.wantAct {
+			t.Errorf("%s: activity %q, want %q", c.name, got, c.wantAct)
+		}
+	}
+}
+
+func TestPickStateOldestOfAKind(t *testing.T) {
+	now := time.Now()
+	acts := []Activity{
+		{Kind: kindRender, Label: "second", Started: now},
+		{Kind: kindRender, Label: "first", Started: now.Add(-time.Minute)},
+	}
+	if _, act := pickState(true, false, acts, ""); act == nil || act.Label != "first" {
+		t.Fatalf("shown activity %+v, want the oldest render", act)
+	}
+}
+
+func TestPilotOnlyDoesNotKeepAwake(t *testing.T) {
+	if keepsAwake([]Activity{{Kind: kindPilot}}) {
+		t.Fatal("pilot alone must not keep the Mac awake")
+	}
+	if keepsAwake(nil) {
+		t.Fatal("no activity must not keep the Mac awake")
+	}
+	for _, k := range []string{kindRender, kindTranscribe, kindInstall, kindWork} {
+		if !keepsAwake([]Activity{{Kind: kindPilot}, {Kind: k}}) {
+			t.Fatalf("%s must keep the Mac awake", k)
+		}
+	}
+}
+
+func enTr(en, fr string) string { return en }
+func frTr(en, fr string) string { return fr }
+
+func TestMenuLines(t *testing.T) {
+	render := Activity{Kind: kindRender, Label: "film", Progress: 0.425}
+	got := menuLines(&render, "", []Activity{render}, frTr)
+	want := []string{"Rendu en cours : film", "43 %", "Mac maintenu éveillé"}
+	if len(got) != len(want) {
+		t.Fatalf("lines %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("lines %q, want %q", got, want)
+		}
+	}
+
+	pilot := Activity{Kind: kindPilot, Label: "Claude", Progress: -1}
+	got = menuLines(&pilot, "", []Activity{pilot}, enTr)
+	if len(got) != 1 || got[0] != "Claude is driving this Mac" {
+		t.Fatalf("pilot lines %q", got)
+	}
+
+	got = menuLines(nil, "export", nil, enTr)
+	if len(got) != 1 || got[0] != "Failed: export" {
+		t.Fatalf("error lines %q", got)
+	}
+
+	if got = menuLines(nil, "", nil, enTr); len(got) != 0 {
+		t.Fatalf("idle lines %q", got)
+	}
+}
+
+func TestIconPNGPointsIs144DPI(t *testing.T) {
+	data := iconPNGPoints(iconRender, 3)
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Width != 38 || cfg.Height != 28 {
+		t.Fatalf("size %dx%d, want 38x28", cfg.Width, cfg.Height)
+	}
+	// pHYs: 5669 pixels per metre on both axes (144 dpi), unit metre -> 19x14 points for NSImage.
+	phys := []byte{0, 0, 0, 9, 'p', 'H', 'Y', 's', 0, 0, 0x16, 0x25, 0, 0, 0x16, 0x25, 1}
+	if !bytes.Contains(data, phys) {
+		t.Fatal("no 144 dpi pHYs chunk")
+	}
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("not a valid PNG any more: %v", err)
+	}
+}

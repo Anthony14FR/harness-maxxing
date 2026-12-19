@@ -204,6 +204,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 		what = "Remotion " + shortText(r.Args[1], 40)
 	}
 	a.say(lAction, "Render started: "+what+" (job "+r.Job+")")
+	defer a.declare(kindRender, r.Job)()
 	c := exec.CommandContext(ctx, prog, args...)
 	c.Dir = dir
 	c.Env = append(os.Environ(), "HARNESS_LINK=1", "NO_COLOR=1", "TMPDIR="+run, "TEMP="+run, "TMP="+run)
@@ -219,6 +220,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	case err == nil:
 	case ctx.Err() == context.DeadlineExceeded:
 		a.say(lActionFail, fmt.Sprintf("Render stopped after %d s (time limit)", secs))
+		a.flagError(r.Job)
 		return nil, &opError{"timeout", fmt.Sprintf("the render ran longer than %d s", secs)}
 	case ctx.Err() == context.Canceled:
 		a.say(lActionFail, "Render stopped (Compute turned off)")
@@ -226,6 +228,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	case errors.As(err, &ee):
 		code = ee.ExitCode()
 	default:
+		a.flagError(r.Job)
 		return nil, &opError{"failed", "cannot start the render: " + shortErr(err)}
 	}
 	_ = os.RemoveAll(run)
@@ -233,6 +236,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 		a.say(lOK, fmt.Sprintf("Render done (%s)", took.Round(time.Second)))
 	} else {
 		a.say(lActionFail, fmt.Sprintf("Render failed (exit %d)", code))
+		a.flagError(r.Job)
 	}
 	return map[string]any{"code": code, "out": out.String(), "err": errb.String(), "ms": took.Milliseconds()}, nil
 }

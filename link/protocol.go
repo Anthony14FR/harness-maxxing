@@ -133,6 +133,9 @@ const (
 // serve answers one request (run by the worker, one at a time).
 func (a *agent) serve(r request) map[string]any {
 	done := func(kv ...any) map[string]any {
+		if !r.Live || r.T != "shot" { // live view captures are not Claude's actions
+			a.refreshPilot()
+		}
 		m := map[string]any{"t": "ok", "id": r.ID}
 		for i := 0; i+1 < len(kv); i += 2 {
 			m[kv[i].(string)] = kv[i+1]

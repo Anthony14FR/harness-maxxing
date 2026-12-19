@@ -186,6 +186,7 @@ func (a *agent) runExec(r request) (map[string]any, error) {
 	defer forget()
 
 	a.say(lAction, "Run "+shortText(cmd, shownCmd))
+	defer a.declare(kindWork, firstRunes(cmd, 40))()
 	c := shellCommand(ctx, cmd)
 	c.Dir = cwd
 	c.Env = append(os.Environ(), "HARNESS_LINK=1", "TERM=dumb", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0")

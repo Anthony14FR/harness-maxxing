@@ -35,6 +35,9 @@ const usage = `Usage: harness-link [command]
                         screen again with off; only you set it, here (the running app applies it within 2 s)
   background [on|off]   Mac: run in the background with an icon in the menu bar, the terminal closed, and
                         start at login (on); stop that (off); without argument: is it on
+  busy --kind K [--label T] [--exclusive] [--progress-file F] -- CMD...
+                        run CMD while showing it as activity (K: render, transcribe, install, work) and keeping
+                        the Mac awake; exits with its code (75: --exclusive and another job of that kind runs)
   update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove every pairing, the configuration and the installed copy
   version               print the version
@@ -85,6 +88,7 @@ func realMain(args []string) int {
 	case "status", "uninstall", "functions", "allow", "deny", "update", "private":
 	case "background":
 		return cliBackground(args[1:])
+	case "busy":
 	default:
 		cliOutput(usage)
 		return 2
@@ -111,6 +115,8 @@ func realMain(args []string) int {
 			return 1
 		}
 		return cliFunctions(dir, cmd, args[1:])
+	case "busy":
+		return cliBusy(dir, args[1:])
 	case "status":
 		cliOutput(statusText(dir))
 		return 0

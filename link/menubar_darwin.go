@@ -7,7 +7,6 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -31,7 +30,7 @@ const backgroundSupported = true
 
 const (
 	menubarLabel = "com.harnessmaxxing.link.menubar" // LaunchAgent label and bundle identifier of the app
-	menubarRev   = "4"                               // the app is rewritten only when this changes (its permissions stay)
+	menubarRev   = "6"                               // the app is rewritten only when this changes (its permissions stay)
 	menubarLock  = "harness-link-menubar.lock"       // one menu bar app at a time
 )
 
@@ -125,21 +124,30 @@ func installBackground() error {
 	exe := menubarExe(app)
 	info := filepath.Join(app, "Contents", "Info.plist")
 	if old, err := os.ReadFile(info); err != nil || string(old) != infoPlist || !fileExists(exe) {
-		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-			return err
-		}
 		self, err := selfPath()
 		if err != nil {
 			return err
 		}
-		if err := copyExe(self, exe); err != nil {
+		build := func(dir string) error {
+			staged := menubarExe(dir)
+			if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
+				return err
+			}
+			if err := copyExe(self, staged); err != nil {
+				return err
+			}
+			if err := os.Chmod(staged, 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dir, "Contents", "Info.plist"), []byte(infoPlist), 0o644)
+		}
+		sign := func(dir string) error { // evaluated after replaceBundle restored an app left in .old by a crash
+			_, statErr := os.Stat(app)
+			return signApp(dir, statErr != nil)
+		}
+		if err := replaceBundle(app, build, sign); err != nil {
 			return err
 		}
-		_ = os.Chmod(exe, 0o755)
-		if err := os.WriteFile(info, []byte(infoPlist), 0o644); err != nil {
-			return err
-		}
-		signApp(app)
 	}
 	plist, err := menubarPlist()
 	if err != nil {
@@ -164,28 +172,50 @@ func installBackground() error {
 // certificate) stays the same from one revision to the next, so macOS keeps the permissions given to the app.
 const signingName = "Harness Link Local Signing"
 
-// signApp signs the bundle with the local certificate (created on first use), else ad hoc (the permissions are
-// then asked again at each new revision).
-func signApp(app string) {
-	if kc, err := signingKeychain(); err == nil {
-		out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", signingName, "--keychain", kc,
-			"--identifier", menubarLabel, app).CombinedOutput()
-		if err == nil {
-			return
-		}
-		cliOutput("note: codesign with the local certificate: " + strings.TrimSpace(string(out)) + "\n")
+// signApp signs the staged bundle with the local certificate (created on first use) and verifies it. Ad hoc
+// signing is only a fallback for a first install: it changes the identity of the app, so for an existing app a
+// failure is returned instead (the permissions would be lost).
+func signApp(app string, firstInstall bool) error {
+	var cause error
+	if kc, err := signingKeychain(firstInstall); err != nil {
+		cause = fmt.Errorf("local signing certificate: %w", err)
+	} else if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", signingName, "--keychain", kc,
+		"--identifier", menubarLabel, app).CombinedOutput(); err != nil {
+		cause = fmt.Errorf("codesign with the local certificate: %s", strings.TrimSpace(string(out)))
 	} else {
-		cliOutput("note: local signing certificate: " + err.Error() + "\n")
+		cause = verifySigned(app, true)
 	}
+	if cause == nil {
+		return nil
+	}
+	if !firstInstall {
+		return cause
+	}
+	cliOutput("note: " + cause.Error() + "; signing ad hoc\n")
 	if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", menubarLabel, app).CombinedOutput(); err != nil {
-		cliOutput("note: codesign: " + strings.TrimSpace(string(out)) + "\n")
+		return fmt.Errorf("codesign: %s", strings.TrimSpace(string(out)))
 	}
+	return verifySigned(app, false)
+}
+
+// verifySigned checks the signature of the bundle with codesign --verify --strict. With byCert it also requires
+// the identity: the identifier of the app and the local signing certificate as leaf, so an ad hoc or other
+// signature (which would lose the permissions) is rejected.
+func verifySigned(app string, byCert bool) error {
+	args := []string{"--verify", "--strict"}
+	if byCert {
+		args = append(args, "-R=identifier \""+menubarLabel+"\" and certificate leaf[subject.CN] = \""+signingName+"\"")
+	}
+	if out, err := exec.Command("/usr/bin/codesign", append(args, app)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("codesign verify: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // signingKeychain returns a keychain of the config folder that holds the signing certificate, created the first
-// time: a keychain of its own (not the login one), so that neither the creation nor codesign asks for a password.
+// time (create only; never when an app already exists): a keychain of its own (not the login one), so that neither the creation nor codesign asks for a password.
 // Its password only protects this local signing key; it is kept next to it (0600).
-func signingKeychain() (string, error) {
+func signingKeychain(create bool) (string, error) {
 	dir, err := configDir()
 	if err != nil {
 		return "", err
@@ -197,6 +227,9 @@ func signingKeychain() (string, error) {
 			exec.Command("/usr/bin/security", "find-certificate", "-c", signingName, kc).Run() == nil {
 			return kc, nil
 		}
+	}
+	if !create { // an app exists: a new certificate would change its identity and lose its permissions
+		return "", errors.New("the signing certificate cannot be used")
 	}
 	// (re)create: random password, self-signed code signing certificate (20 years), imported for codesign only
 	_ = exec.Command("/usr/bin/security", "delete-keychain", kc).Run()
@@ -430,6 +463,16 @@ var (
 	mbStatus objc.ID // NSMenuItem lines updated by the timer
 	mbPriv   objc.ID
 	mbVer    objc.ID
+	mbLines  []objc.ID // activity lines under the status (failed job, activity, progress, Mac awake), hidden when unused
+
+	mbTarget    objc.ID   // HLMenuTarget: actions and timers
+	mbState     iconState // icon state of the last refresh
+	mbFast      objc.ID   // 125 ms frame timer, only while mbState is animated
+	mbCustom    []byte    // menubar-icon.png of the config folder: the idle image when present
+	mbShown     []byte    // PNG currently in the menu bar: the image is replaced only when it changes
+	mbLastBlink time.Time
+	mbMenuOpen  bool
+	mbSeenErr   string // failed job cleared when the menu opened, still listed until it closes
 )
 
 func sel(s string) objc.SEL { return objc.RegisterName(s) }
@@ -502,23 +545,40 @@ func runMenubar() int {
 			os.Exit(0) // exit 0: launchd does not reopen the app before the next login
 		}},
 		{Cmd: sel("tick:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { mbRefresh() }},
+		{Cmd: sel("frame:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { mbFrame() }},
+		{Cmd: sel("blinkEnd:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
+			if mbState == iconIdle && mbFast == 0 && mbCustom == nil {
+				mbSetIcon(iconPNGPoints(iconIdle, 1))
+			}
+		}},
+		// NSMenuDelegate: opening the menu acknowledges the failed job (the icon stops glitching), whose line
+		// stays listed until the menu closes.
+		{Cmd: sel("menuWillOpen:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
+			mbMenuOpen = true
+			if l, ok := lastError(mbDir); ok {
+				mbSeenErr = errText(l)
+				_ = clearError(mbDir)
+			}
+			mbRefresh()
+		}},
+		{Cmd: sel("menuDidClose:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
+			mbMenuOpen = false
+			mbSeenErr = ""
+		}},
 	})
 	if err != nil {
 		return 1
 	}
 	target := objc.ID(targetClass).Send(sel("new"))
+	mbTarget = target
 
 	app := cls("NSApplication").Send(sel("sharedApplication"))
 	app.Send(sel("setActivationPolicy:"), 1) // accessory: no Dock icon, no menu bar of its own
 
 	mbItem = cls("NSStatusBar").Send(sel("systemStatusBar")).Send(sel("statusItemWithLength:"), float64(-1))
 	mbItem.Send(sel("retain"))
-	img := menubarImage(dir)
-	if img != 0 {
-		img.Send(sel("setTemplate:"), true)
-		mbItem.Send(sel("button")).Send(sel("setImage:"), img)
-	} else {
-		mbItem.Send(sel("button")).Send(sel("setTitle:"), nsstr("HL"))
+	if b, err := os.ReadFile(filepath.Join(dir, "menubar-icon.png")); err == nil && len(b) > 0 {
+		mbCustom = b
 	}
 
 	menu := cls("NSMenu").Send(sel("alloc")).Send(sel("initWithTitle:"), nsstr("Harness Link"))
@@ -527,16 +587,24 @@ func runMenubar() int {
 	mbStatus = menuItem(tr("Starting...", "Démarrage..."), "", 0, "")
 	mbPriv = menuItem("", "", 0, "")
 	mbPriv.Send(sel("setHidden:"), true)
-	for _, it := range []objc.ID{
-		mbVer, mbStatus, mbPriv,
+	items := []objc.ID{mbVer, mbStatus}
+	for i := 0; i < 4; i++ {
+		it := menuItem("", "", 0, "")
+		it.Send(sel("setHidden:"), true)
+		mbLines = append(mbLines, it)
+		items = append(items, it)
+	}
+	for _, it := range append(items,
+		mbPriv,
 		cls("NSMenuItem").Send(sel("separatorItem")),
 		menuItem(tr("Restart", "Redémarrer"), "restart:", target, ""),
 		menuItem(tr("Open the log", "Ouvrir le journal"), "openLog:", target, ""),
 		cls("NSMenuItem").Send(sel("separatorItem")),
 		menuItem(tr("Quit Harness Link", "Quitter Harness Link"), "quit:", target, "q"),
-	} {
+	) {
 		menu.Send(sel("addItem:"), it)
 	}
+	menu.Send(sel("setDelegate:"), target) // weak reference: target is never released
 	mbItem.Send(sel("setMenu:"), menu)
 
 	go mbKeeper.loop()
@@ -549,36 +617,89 @@ func runMenubar() int {
 		os.Exit(0)
 	}()
 	timer := cls("NSTimer").Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
-		float64(2), target, sel("tick:"), objc.ID(0), true)
+		float64(1), target, sel("tick:"), objc.ID(0), true) // 1 s: also paces the idle blink
 	cls("NSRunLoop").Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), timer, nsstr("kCFRunLoopCommonModes")) // value of NSRunLoopCommonModes: also while the menu is open
 	mbRefresh()
 	app.Send(sel("run"))
 	return 0
 }
 
-// menubarIcon is the Harness logo as a template image (black on transparent, 144 dpi: 24x18 points); macOS
-// draws it white on a dark menu bar, black on a light one.
-//
-//go:embed menubar_icon.png
-var menubarIcon []byte
-
-// menubarImage: menubar-icon.png of the config folder when present (a new icon without rewriting the app, so
-// without losing its permissions), else the embedded logo, else the "link" symbol.
-func menubarImage(dir string) objc.ID {
-	data := menubarIcon
-	if b, err := os.ReadFile(filepath.Join(dir, "menubar-icon.png")); err == nil && len(b) > 0 {
-		data = b
+// mbSetIcon shows a PNG (black + alpha, 144 dpi) as the template image of the menu bar item, only when it differs
+// from the one shown. On the main thread.
+func mbSetIcon(data []byte) {
+	if len(data) == 0 || bytes.Equal(data, mbShown) {
+		return
 	}
-	var img objc.ID
-	if len(data) > 0 {
-		nsdata := cls("NSData").Send(sel("dataWithBytes:length:"), unsafe.Pointer(&data[0]), len(data))
-		img = cls("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), nsdata)
-		runtime.KeepAlive(data)
-	}
+	button := mbItem.Send(sel("button"))
+	nsdata := cls("NSData").Send(sel("dataWithBytes:length:"), unsafe.Pointer(&data[0]), len(data))
+	runtime.KeepAlive(data)
+	img := cls("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), nsdata)
 	if img == 0 {
-		img = cls("NSImage").Send(sel("imageWithSystemSymbolName:accessibilityDescription:"), nsstr("link"), nsstr("Harness Link"))
+		if mbShown == nil {
+			button.Send(sel("setTitle:"), nsstr("HL"))
+		}
+		return
 	}
-	return img
+	img.Send(sel("setTemplate:"), true)
+	button.Send(sel("setImage:"), img) // the button retains it
+	img.Send(sel("release"))
+	if mbShown == nil {
+		button.Send(sel("setTitle:"), nsstr(""))
+	}
+	mbShown = data
+}
+
+// mbFrame draws the current frame of an animated state (8 per second, from the wall clock).
+func mbFrame() {
+	if mbFast == 0 {
+		return
+	}
+	mbSetIcon(iconPNGPoints(mbState, int(time.Now().UnixMilli()/125)))
+}
+
+// mbAnimate starts or stops the 125 ms frame timer: no timer, so no work, while the icon is still.
+func mbAnimate(on bool) {
+	switch {
+	case on && mbFast == 0:
+		mbFast = cls("NSTimer").Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+			float64(0.125), mbTarget, sel("frame:"), objc.ID(0), true)
+		mbFast.Send(sel("retain"))
+		cls("NSRunLoop").Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), mbFast, nsstr("kCFRunLoopCommonModes"))
+	case !on && mbFast != 0:
+		mbFast.Send(sel("invalidate"))
+		mbFast.Send(sel("release"))
+		mbFast = 0
+	}
+}
+
+// mbStillIcon shows a state that does not animate: idle (custom icon, or the character blinking every 5 s) or
+// offline.
+func mbStillIcon(s iconState) {
+	if s != iconIdle {
+		mbSetIcon(iconPNGPoints(s, 0))
+		return
+	}
+	if mbCustom != nil {
+		mbSetIcon(mbCustom)
+		return
+	}
+	if time.Since(mbLastBlink) < 5*time.Second {
+		mbSetIcon(iconPNGPoints(iconIdle, 1)) // eyes open
+		return
+	}
+	mbLastBlink = time.Now()
+	mbSetIcon(iconPNGPoints(iconIdle, 0)) // eyes closed, reopened by blinkEnd: in 150 ms
+	t := cls("NSTimer").Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+		float64(0.15), mbTarget, sel("blinkEnd:"), objc.ID(0), false)
+	cls("NSRunLoop").Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), t, nsstr("kCFRunLoopCommonModes"))
+}
+
+// errText is the label of a failed job ("?" when it had none).
+func errText(label string) string {
+	if label == "" {
+		return "?"
+	}
+	return label
 }
 
 // mbRestart restarts the whole app (not only the agent): macOS applies a new Screen Recording permission only to a
@@ -601,7 +722,8 @@ func mbRestart() {
 	go mbKeeper.loop()
 }
 
-// mbRefresh updates the icon (dimmed while not connected) and the status lines; on the main thread (timer).
+// mbRefresh updates the status lines and the icon (state from the connection, the failed job, the activities and
+// private mode; the frame timer runs only for animated states); on the main thread (timer, menu delegate).
 func mbRefresh() {
 	server, ver := "", version
 	if b, err := os.ReadFile(filepath.Join(mbDir, onlineName)); err == nil && mbKeeper.running.Load() {
@@ -624,11 +746,38 @@ func mbRefresh() {
 	}
 	mbStatus.Send(sel("setTitle:"), nsstr(status))
 	mbVer.Send(sel("setTitle:"), nsstr("Harness Link "+ver))
-	if p, _ := loadPrivate(mbDir); p != "" {
-		mbPriv.Send(sel("setTitle:"), nsstr(tr("Private mode: ", "Mode privé : ")+p))
+	priv, _ := loadPrivate(mbDir)
+	if priv != "" {
+		mbPriv.Send(sel("setTitle:"), nsstr(tr("Private mode: ", "Mode privé : ")+priv))
 		mbPriv.Send(sel("setHidden:"), false)
 	} else {
 		mbPriv.Send(sel("setHidden:"), true)
 	}
-	mbItem.Send(sel("button")).Send(sel("setAppearsDisabled:"), server == "")
+
+	acts := listActivities(mbDir)
+	errLabel := ""
+	if l, ok := lastError(mbDir); ok {
+		errLabel = errText(l)
+	}
+	state, act := pickState(server != "", priv != "", acts, errLabel)
+	shownErr := errLabel
+	if shownErr == "" && mbMenuOpen {
+		shownErr = mbSeenErr
+	}
+	lines := menuLines(act, shownErr, acts, tr)
+	for i, it := range mbLines {
+		if i < len(lines) {
+			it.Send(sel("setTitle:"), nsstr(lines[i]))
+			it.Send(sel("setHidden:"), false)
+		} else {
+			it.Send(sel("setHidden:"), true)
+		}
+	}
+	mbState = state
+	mbAnimate(iconAnimated(state))
+	if mbFast != 0 {
+		mbFrame()
+	} else {
+		mbStillIcon(state)
+	}
 }
