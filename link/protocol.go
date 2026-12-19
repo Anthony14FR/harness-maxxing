@@ -108,7 +108,7 @@ type request struct {
 
 type cropRect struct{ X, Y, W, H float64 }
 
-// captureMask hides what must not leave this computer (private mode, rapide.go); nil = the capture as is.
+// captureMask hides what must not leave this computer (private mode, apptarget.go); nil = the capture as is.
 var captureMask func(image.Image) (image.Image, error)
 
 // opError is answered as {"t":"err","id","code","message"}.
@@ -162,7 +162,7 @@ func (a *agent) serve(r request) map[string]any {
 	}
 	var err error
 	if screenReq[r.T] && a.fn.allowed("screen") && !(acting[r.T] && a.viewOnly()) {
-		err = a.privateGate(&r) // private mode (rapide.go): checked here, whatever the server asks
+		err = a.privateGate(&r) // private mode (apptarget.go): checked here, whatever the server asks
 	}
 	switch t := r.T; {
 	case err != nil:
@@ -181,7 +181,7 @@ func (a *agent) serve(r request) map[string]any {
 		if r.Display != nil {
 			a.useScreen(*r.Display)
 		}
-		if r.App != "" { // keys for an app in the background (rapide.go): never the pointer
+		if r.App != "" { // keys for an app in the background (apptarget.go): never the pointer
 			if r.A != "key" && r.A != "type" {
 				err = badRequest("in the background only key and type: use tap_element / set_text on its ui_tree")
 				break
@@ -270,7 +270,7 @@ func doShot(be backend, maxW, quality int, crop *cropRect, sw, sh float64) (*sho
 	if err != nil {
 		return nil, err
 	}
-	if captureMask != nil { // private mode (rapide.go): only the chosen app leaves this computer
+	if captureMask != nil { // private mode (apptarget.go): only the chosen app leaves this computer
 		if img, err = captureMask(img); err != nil {
 			return nil, err
 		}

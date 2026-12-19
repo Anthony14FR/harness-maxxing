@@ -1,6 +1,6 @@
 package main
 
-// Tests of rapide.go: private mode setting, app names, screen signature.
+// Tests of apptarget.go: private mode setting, app names, screen signature.
 
 import (
 	"image"

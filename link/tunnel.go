@@ -171,7 +171,7 @@ type agent struct {
 	relay *relay
 
 	fn       *functions // what the person allows on this computer (functions.go)
-	priv     *privacy   // private mode: the one app Claude may see and use (rapide.go)
+	priv     *privacy   // private mode: the one app Claude may see and use (apptarget.go)
 	stateDir string     // config folder where the connection state is noted for the menu bar icon (menubar.go)
 	jobs     *jobs      // commands and renders running now (exec.go, compute.go)
 	models   *localModels

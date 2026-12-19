@@ -485,7 +485,7 @@ func post(ev uintptr) error {
 	if ev == 0 {
 		return &opError{"failed", "cannot create the input event"}
 	}
-	if pid := postTarget(); pid != 0 && cgEventPostToPid != nil { // keys for an app in the background (rapide_darwin.go)
+	if pid := postTarget(); pid != 0 && cgEventPostToPid != nil { // keys for an app in the background (apptarget_darwin.go)
 		cgEventPostToPid(pid, ev)
 	} else {
 		cgEventPost(hidTap, ev)

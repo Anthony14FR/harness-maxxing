@@ -2,7 +2,7 @@
 
 package main
 
-// macOS side of rapide.go: find a running app by name, mask a capture to one
+// macOS side of apptarget.go: find a running app by name, mask a capture to one
 // app's windows (private mode), and send keys to an app in the background (CGEventPostToPid).
 
 import (
@@ -24,7 +24,7 @@ import (
 const privateSupported = true
 
 var (
-	rapideOnce         sync.Once
+	appTargetOnce         sync.Once
 	kCGWindowOwnerName uintptr
 	cgEventPostToPid   func(pid int32, ev uintptr)
 
@@ -32,11 +32,11 @@ var (
 	postPid int32 // != 0: the input events go to this app only (background keys), not to the app in front
 )
 
-// loadRapide finds the few symbols this file needs on top of backend_darwin.go and ax_darwin.go.
-func loadRapide() {
+// loadAppTarget finds the few symbols this file needs on top of backend_darwin.go and ax_darwin.go.
+func loadAppTarget() {
 	_ = loadCG() // the window list and the CoreFoundation readers (also in a plain `harness-link private`)
 	_ = loadAX() // kCGWindowOwnerPID, goStr
-	rapideOnce.Do(func() {
+	appTargetOnce.Do(func() {
 		cg, err := purego.Dlopen(cgPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
 			return
@@ -59,7 +59,7 @@ type cgWin struct {
 
 // onScreenWindows lists the windows on screen, front to back (no Screen Recording needed for these fields).
 func onScreenWindows() []cgWin {
-	loadRapide()
+	loadAppTarget()
 	if cgWindowListCopyWindowInfo == nil || cgRectMakeWithDictionaryRep == nil || cfArrayGetCount == nil ||
 		cfArrayGetValueAtIndex == nil || cfDictionaryGetValue == nil || cfNumberGetValue == nil ||
 		kCGWindowOwnerPID == 0 || kCGWindowLayer == 0 || kCGWindowBounds == 0 {
@@ -235,7 +235,7 @@ func pointInApp(be backend, x, y, sw, sh float64, pid int32) bool {
 // postToApp runs f (keys, text) with its events sent to the app pid only: it gets them even in the background, and
 // the app in front, the pointer and the person's typing are left alone.
 func postToApp(pid int32, f func() error) error {
-	loadRapide()
+	loadAppTarget()
 	if cgEventPostToPid == nil {
 		return &opError{"unsupported", "this macOS cannot send keys to an app in the background"}
 	}
