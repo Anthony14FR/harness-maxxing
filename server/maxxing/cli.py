@@ -83,6 +83,15 @@ def cmd_password(a) -> int:
 COMMANDS = {}   # name -> (help, configure(parser), handler) - domains register here
 
 
+def local_time(ts: float, fmt: str) -> str:
+    """`ts` (Unix seconds) written with `fmt` in the workspace time zone (Settings -> General), as the
+    interface shows it, not in the server's clock (often UTC)."""
+    from datetime import datetime
+
+    from . import crons
+    return datetime.fromtimestamp(float(ts), crons.tz()).strftime(fmt)
+
+
 def register(name: str, help: str, configure, handler) -> None:
     COMMANDS[name] = (help, configure, handler)
 
