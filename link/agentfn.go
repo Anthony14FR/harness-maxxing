@@ -132,6 +132,8 @@ func (a *agent) serveWork(r request) map[string]any {
 		}
 	case "file_info", "file_read", "file_write":
 		res, err = a.serveFile(r)
+	case "module_install", "module_remove", "module_list":
+		res, err = a.serveModule(r)
 	case "blobs_have", "bundle_build":
 		if err = a.need("compute"); err == nil {
 			if r.T == "blobs_have" {

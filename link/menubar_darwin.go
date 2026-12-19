@@ -30,7 +30,7 @@ const backgroundSupported = true
 
 const (
 	menubarLabel = "com.harnessmaxxing.link.menubar" // LaunchAgent label and bundle identifier of the app
-	menubarRev   = "6"                               // the app is rewritten only when this changes (its permissions stay)
+	menubarRev   = "7"                               // the app is rewritten only when this changes (its permissions stay)
 	menubarLock  = "harness-link-menubar.lock"       // one menu bar app at a time
 )
 
@@ -472,7 +472,9 @@ var (
 	mbShown     []byte    // PNG currently in the menu bar: the image is replaced only when it changes
 	mbLastBlink time.Time
 	mbMenuOpen  bool
-	mbSeenErr   string // failed job cleared when the menu opened, still listed until it closes
+	mbSeenErr   string      // failed job cleared when the menu opened, still listed until it closes
+	mbModItem   objc.ID     // the "Modules" item, whose submenu is rebuilt each time the menu opens
+	mbModActs   []menuEntry // entries of that submenu, found again from the tag of the clicked item
 )
 
 func sel(s string) objc.SEL { return objc.RegisterName(s) }
@@ -544,6 +546,10 @@ func runMenubar() int {
 			mbKeeper.stop()
 			os.Exit(0) // exit 0: launchd does not reopen the app before the next login
 		}},
+		// A click on "Install..." / "Uninstall..." of the Modules submenu: confirm, then ask the agent.
+		{Cmd: sel("moduleAction:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
+			mbModuleAction(int(sender.Send(sel("tag"))))
+		}},
 		{Cmd: sel("tick:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { mbRefresh() }},
 		{Cmd: sel("frame:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { mbFrame() }},
 		{Cmd: sel("blinkEnd:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
@@ -555,6 +561,7 @@ func runMenubar() int {
 		// stays listed until the menu closes.
 		{Cmd: sel("menuWillOpen:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {
 			mbMenuOpen = true
+			mbFillModules()
 			if l, ok := lastError(mbDir); ok {
 				mbSeenErr = errText(l)
 				_ = clearError(mbDir)
@@ -594,9 +601,12 @@ func runMenubar() int {
 		mbLines = append(mbLines, it)
 		items = append(items, it)
 	}
+	mbModItem = menuItem(tr("Modules", "Modules"), "", 0, "")
+	mbModItem.Send(sel("setEnabled:"), true)
 	for _, it := range append(items,
 		mbPriv,
 		cls("NSMenuItem").Send(sel("separatorItem")),
+		mbModItem,
 		menuItem(tr("Restart", "Redémarrer"), "restart:", target, ""),
 		menuItem(tr("Open the log", "Ouvrir le journal"), "openLog:", target, ""),
 		cls("NSMenuItem").Send(sel("separatorItem")),
@@ -619,6 +629,7 @@ func runMenubar() int {
 	timer := cls("NSTimer").Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
 		float64(1), target, sel("tick:"), objc.ID(0), true) // 1 s: also paces the idle blink
 	cls("NSRunLoop").Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), timer, nsstr("kCFRunLoopCommonModes")) // value of NSRunLoopCommonModes: also while the menu is open
+	mbFillModules()
 	mbRefresh()
 	app.Send(sel("run"))
 	return 0
@@ -779,5 +790,83 @@ func mbRefresh() {
 		mbFrame()
 	} else {
 		mbStillIcon(state)
+	}
+}
+
+// mbFillModules rebuilds the Modules submenu from the installed list and the server's cached list; on the main
+// thread (when the menu opens). One line per module, with a submenu holding its single action.
+func mbFillModules() {
+	entries := moduleMenu(installedModules(mbDir), availableModules(mbDir), runtime.GOOS+"/"+runtime.GOARCH, tr)
+	mbModActs = entries
+	sub := cls("NSMenu").Send(sel("alloc")).Send(sel("initWithTitle:"), nsstr("Modules"))
+	sub.Send(sel("setAutoenablesItems:"), false)
+	for i, e := range entries {
+		it := menuItem(e.Label, "", 0, "")
+		if e.Action != "" {
+			it.Send(sel("setEnabled:"), true)
+			inner := cls("NSMenu").Send(sel("alloc")).Send(sel("initWithTitle:"), nsstr(e.Label))
+			inner.Send(sel("setAutoenablesItems:"), false)
+			act := menuItem(e.ActionLabel, "moduleAction:", mbTarget, "")
+			act.Send(sel("setTag:"), i)
+			inner.Send(sel("addItem:"), act)
+			it.Send(sel("setSubmenu:"), inner)
+			inner.Send(sel("release"))
+			act.Send(sel("release"))
+		}
+		sub.Send(sel("addItem:"), it)
+		it.Send(sel("release"))
+	}
+	mbModItem.Send(sel("setSubmenu:"), sub) // the item retains it
+	sub.Send(sel("release"))
+}
+
+// mbModuleAction asks for confirmation (NSAlert, two buttons), then writes the request the agent carries out.
+func mbModuleAction(i int) {
+	if i < 0 || i >= len(mbModActs) {
+		return
+	}
+	e := mbModActs[i]
+	name, size, desc := e.ID, "", ""
+	for _, m := range availableModules(mbDir) {
+		if m.ID == e.ID {
+			if m.Name != "" {
+				name = m.Name
+			}
+			size, desc = sizeLabel(m.SizeMB, tr), m.Description
+		}
+	}
+	var title, info, button string
+	if e.Action == requestRemove {
+		title = tr("Uninstall "+name+"?", "Désinstaller "+name+" ?")
+		info = tr("Claude will no longer be able to use it on this Mac.", "Claude ne pourra plus l'utiliser sur ce Mac.")
+		if size != "" {
+			info = tr("Frees about "+size+". ", "Libère environ "+size+". ") + info
+		}
+		button = tr("Uninstall", "Désinstaller")
+	} else {
+		title = tr("Install "+name+"?", "Installer "+name+" ?")
+		info = desc
+		if size != "" {
+			if info != "" {
+				info += "\n"
+			}
+			info += tr("Download of about "+size+".", "Téléchargement d'environ "+size+".")
+		}
+		button = tr("Install", "Installer")
+	}
+	app := cls("NSApplication").Send(sel("sharedApplication"))
+	app.Send(sel("activateIgnoringOtherApps:"), true) // an accessory app is not frontmost by itself
+	alert := cls("NSAlert").Send(sel("alloc")).Send(sel("init"))
+	alert.Send(sel("setMessageText:"), nsstr(title))
+	alert.Send(sel("setInformativeText:"), nsstr(info))
+	alert.Send(sel("addButtonWithTitle:"), nsstr(button))
+	alert.Send(sel("addButtonWithTitle:"), nsstr(tr("Cancel", "Annuler")))
+	ok := int(alert.Send(sel("runModal"))) == 1000 // NSAlertFirstButtonReturn
+	alert.Send(sel("release"))
+	if !ok {
+		return
+	}
+	if err := writeModuleRequest(mbDir, e.Action, e.ID, time.Now()); err != nil {
+		_ = markError(mbDir, "Module "+e.ID) // the failed-job line of the menu
 	}
 }

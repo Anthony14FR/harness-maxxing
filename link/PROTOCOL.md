@@ -62,6 +62,8 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     older app) = `screen` and `browser`, as before.
   - `models` (v3, desktop, while `models` is on): the model servers found on 127.0.0.1, looked for every 30 s:
     `[{"name":"ollama","port":11434}]` (also `lmstudio` 1234, `llamacpp` 8080, `jan` 1337, `vllm` 8000).
+  - `modules` (desktop, 0.3+): the modules installed here, the whole list (`[]` when none):
+    `[{"id":"montage","version":"1.2","caps":["render"]}]`. Sent again after an install or a removal.
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
   - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off
@@ -191,6 +193,20 @@ answered on the connection it came on, only once the device is accepted (`refuse
   `<job>/<dir>/<rel>` are hard links to the store (copies if links fail). `rel` and `dir` follow the rules of
   `file_write` in a job folder. A file neither in the store nor in the archive -> `missing`. At start, job folders
   older than a day (a connection lost before `job_clean`) are removed.
+- Modules (desktop; packs described by the server's cards, `GET /api/devices/modules`; the app also fetches that list
+  with its token on every connect and caches it in `<config>/modules/available.json`). Installed in
+  `<config>/modules/<id>/<version>/`, state in `<config>/modules/installed.json`.
+  `{"t":"module_install","id","manifest":{...card...}}` -> `{"t":"ok","id","module":{"id","version","caps","path",
+  "commands"}}` (`commands` values are relative to `path`). Each file of the card is downloaded
+  (`GET /api/devices/modules/<id>/files/<name>`, `Authorization: Bearer <device token>`), checked for size and SHA-256,
+  then the closed steps run (`unpack` of a tar / tar.gz: no absolute name, no `..`, no link leaving the folder, no
+  device file; `chmod`; `symlink`, its `link` inside the folder or under `~/`; `write_file`), then `verify` (exit code
+  0 required). Any failure removes the version folder and records nothing. A card whose `platforms` lacks
+  `<os>/<arch>` -> `unsupported`. `{"t":"module_remove","id","module":"<id>"}` -> `{"removed":"<id>"}` (folder and
+  `~/` links deleted). `{"t":"module_list","id"}` -> `{"modules":[{"id","version","caps","path","commands"}]}`.
+  Install and remove need the `terminal` or `compute` function (else `off`) and are refused in private mode
+  (`private`); list is always answered. Errors: `bad_request` (invalid card or step), `not_found` (remove),
+  `failed` (download, checksum, step, verify). While installing, the menu bar shows an `install` activity with progress.
 - `{"t":"stream","id","c","kind",...}`: a stream like `tcp` (same binary frames, window and acks). `kind` `tcp` (=
   the `tcp` request), `local` + `port` (`models`: 127.0.0.1, a port of `models` only, else `refused`), `pty` + `cols`,
   `rows` (`terminal`: the login shell / PowerShell (ConPTY) in the home folder, `TERM=xterm-256color`; no byte either

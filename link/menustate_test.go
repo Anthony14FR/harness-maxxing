@@ -124,3 +124,44 @@ func TestIconPNGPointsIs144DPI(t *testing.T) {
 		t.Fatalf("not a valid PNG any more: %v", err)
 	}
 }
+
+func TestModuleMenuItems(t *testing.T) {
+	avail := []manifest{
+		{ID: "montage", Name: "Montage", SizeMB: 2100, Description: "Render videos", Platforms: []string{"darwin/arm64"}},
+		{ID: "other", Name: "Other", SizeMB: 300, Platforms: []string{"windows/amd64"}},
+		{ID: "bare", SizeMB: 0},
+	}
+	inst := []installed{{ID: "montage"}}
+	es := moduleMenu(inst, avail, "darwin/arm64", frTr)
+	if len(es) != 2 {
+		t.Fatalf("entries %+v, want montage and bare (other is not for this platform)", es)
+	}
+	if es[0].Label != "Montage (installé, 2,1 Go)" || es[0].Action != "remove" || es[0].ActionLabel != "Désinstaller…" || es[0].ID != "montage" {
+		t.Errorf("installed entry %+v", es[0])
+	}
+	if es[1].Label != "bare" || es[1].Action != "install" || es[1].ActionLabel != "Installer…" {
+		t.Errorf("bare entry %+v", es[1])
+	}
+	en := moduleMenu(nil, avail[:1], "darwin/arm64", enTr)
+	if en[0].Label != "Montage (2.1 GB)" || en[0].Action != "install" || en[0].ActionLabel != "Install…" {
+		t.Errorf("english entry %+v", en[0])
+	}
+	if got := moduleMenu(nil, []manifest{{ID: "m", Name: "M", SizeMB: 850, Platforms: []string{"darwin/arm64"}}}, "darwin/arm64", frTr)[0].Label; got != "M (850 Mo)" {
+		t.Errorf("small size label %q", got)
+	}
+	// empty: one disabled line
+	for _, c := range []struct {
+		tr   func(string, string) string
+		want string
+	}{{enTr, "No module available"}, {frTr, "Aucun module disponible"}} {
+		e := moduleMenu(nil, nil, "darwin/arm64", c.tr)
+		if len(e) != 1 || e[0].Label != c.want || e[0].Action != "" {
+			t.Errorf("empty menu %+v", e)
+		}
+	}
+	// installed but missing from the server list: still removable
+	e := moduleMenu([]installed{{ID: "gone"}}, nil, "darwin/arm64", enTr)
+	if len(e) != 1 || e[0].Action != "remove" || e[0].Label != "gone (installed)" {
+		t.Errorf("installed-only entry %+v", e)
+	}
+}

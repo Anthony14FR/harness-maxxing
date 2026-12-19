@@ -38,9 +38,9 @@ from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
 from .. import config, devices, downloads
-from ..devices import asks, dist, store, tools, turns
+from ..devices import asks, dist, modules, store, tools, turns
 from ..devices.hub import DeviceError, Offline, hub
-from ..security import COOKIE, client_key, cookie_valid, hold_socket, loopback, require_auth
+from ..security import COOKIE, client_key, cookie_valid, hold_socket, is_authenticated, loopback, require_auth
 from .browser import LiveTokens
 
 log = logging.getLogger("maxxing.api.devices")
@@ -284,6 +284,51 @@ async def download(target: str, request: Request, code: str = ""):
     return StreamingResponse(body(), media_type=media, headers={
         "Content-Disposition": downloads.content_disposition(name), "Content-Length": str(size + len(trailer)),
         "Cache-Control": "no-store"})
+
+
+async def _device_token(request: Request):
+    """The paired device behind the request's bearer token, or None."""
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    return await asyncio.to_thread(store.device_for_token, token) if token else None
+
+
+@router.get(P + "/modules")
+async def modules_list(request: Request) -> dict:
+    """The module cards (Link modules): for the UI (signed in) or for a paired device (its token)."""
+    if not is_authenticated(request):
+        _gate(request)
+        if await _device_token(request) is None:
+            _failed(request)
+            raise HTTPException(401, detail={"error": "unpaired", "message": "Sign in or pair this device"})
+    else:
+        await require_auth(request)
+    return {"modules": await asyncio.to_thread(modules.load_all)}
+
+
+@router.get(P + "/modules/{mid}/files/{name}")
+async def modules_file(mid: str, name: str, request: Request):
+    """One file of a module for a paired device (its token only); header X-SHA256 is the hash from the card."""
+    _gate(request)
+    if await _device_token(request) is None:
+        _failed(request)
+        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    try:
+        path, sha = await asyncio.to_thread(modules.file_path, mid, name)
+        f = open(path, "rb")
+    except modules.ModuleError as e:
+        raise HTTPException(e.status, detail={"error": "module", "message": str(e)}) from None
+    except OSError:
+        raise HTTPException(404, detail={"error": "module", "message": "module file unreadable"}) from None
+    size = os.fstat(f.fileno()).st_size
+
+    def body():
+        with f:
+            while chunk := f.read(1 << 20):
+                yield chunk
+
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        "Content-Length": str(size), "Cache-Control": "no-store", "X-SHA256": sha})
 
 
 @router.get(P + "/update/{target}")

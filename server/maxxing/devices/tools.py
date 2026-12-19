@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from . import modules as link_modules
 from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
 from .asks import AskError, ask as ask_person
 from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
@@ -43,9 +44,11 @@ KEYBOARD = frozenset({"type", "key", "set_text"})
 MAX_BLIND = 3
 MAX_SCROLL = 100                     # wheel notches Harness Link scrolls per call (link/protocol.go maxScroll)
 TERMINAL_TOOLS = frozenset({"run", "send_file", "get_file"})
-NO_SCREEN = frozenset({"devices", "wait", "ask_human"}) | TERMINAL_TOOLS   # tools that need no Screen function
+NO_SCREEN = frozenset({"devices", "wait", "ask_human", "module"}) | TERMINAL_TOOLS   # tools that need no Screen function
 RUN_DEFAULT_S = 120
 RUN_MAX_S = 3000
+MODULE_INSTALL_S = 1800              # an install downloads archives and runs a check: minutes
+MODULE_QUICK_S = 60                  # list and remove
 RUN_OUT_MAX = 30_000                 # characters of a command's output given to Claude (its end is kept)
 # 512 KB a request: a 4 MB chunk (5.6 MB of base64) took more than 20 s to leave a computer on a slow upload, its
 # pings waited behind it and the server dropped the link mid-file (a 86 MB copy failed again and again)
@@ -170,6 +173,15 @@ TOOLS = [
            "cwd": {"type": "string", "description": "Folder to run it in (default: the home folder; ~ works)."},
            "timeout": {"type": "integer", "description": f"Seconds, at most {RUN_MAX_S} (default {RUN_DEFAULT_S})."}},
           ["command"]),
+    _spec("module", "List, install or remove Harness Link modules on a computer (extra tools it keeps in its own folder, "
+                    "e.g. video rendering). Install and remove need its Terminal or Compute function on. Ask the person "
+                    "before install or remove (size, what it adds). action list: what is installed on the device (id, "
+                    "version, what it adds); install: needs id, a module of this server (card in the workspace); the "
+                    "device downloads it, checks every file's SHA-256 and runs its check: it can take several minutes "
+                    "and the call waits for it; remove: needs id. A refusal of the device (private mode, platform) is "
+                    "answered as is.",
+          {"action": {"type": "string", "enum": ["list", "install", "remove"]},
+           "id": {"type": "string", "description": "The module id (install, remove)."}}, ["action"]),
     _spec("send_file", "Copy a file from this server (the workspace) to the computer (Terminal function).",
           {"src": {"type": "string", "description": "Path on this server, inside the workspace."},
            "dest": {"type": "string", "description": "Path on the computer (~ = its home folder)."}}, ["src", "dest"]),
@@ -277,6 +289,11 @@ def _describe(dev: dict) -> str:
         bits.append("paused by the person")
     if h["human"]:
         bits.append("the person is using it now")
+    mods = (h.get("hello") or {}).get("modules") or dev.get("modules") or []
+    if mods:
+        bits.append("modules: " + _said("; ".join(          # device-reported text: wrapped like the note
+            store._text(f"{m['id']} {m.get('version', '')}".rstrip(), 80)
+            + (f" ({store._text(', '.join(m['caps']), 200)})" if m.get("caps") else "") for m in mods)))
     note = (h.get("hello") or {}).get("note") or dev.get("note")
     if note:
         bits.append("note: " + _said(store._text(note, 200)))
@@ -446,6 +463,10 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     ok, error = False, ""
     try:
         _may_use(dev, name, screen=True, mode=False)
+        if name == "module":
+            res = await _module(did, dev, args, sid, owner)
+            ok = not res.get("isError")
+            return res
         if name in TERMINAL_TOOLS:
             if not hub().online(did):
                 raise Refused(f"{dev['name']} is offline.")
@@ -810,6 +831,53 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
         with contextlib.suppress(FileNotFoundError):
             tmp.unlink()
     return {"content": [_text(f"Copied {off} bytes from {dev['name']} to {p}.")]}
+
+
+def _module_line(m: dict) -> str:
+    """One installed module as text (device-reported: the caller wraps the block with _said): id, version, what it
+    adds, where it is, its commands."""
+    t = store._text
+    cmds = ", ".join(f"{k} = {v}" for k, v in (m.get("commands") or {}).items())
+    return (f"- {t(m.get('id'), 40)} {t(m.get('version'), 40)}"
+            + (f" adds {', '.join(t(c, 40) for c in m['caps'][:16])}" if m.get("caps") else "")
+            + (f"; folder {t(m.get('path'), 300)}" if m.get("path") else "")
+            + (f"; commands (relative to the folder): {t(cmds, 300)}" if cmds else ""))
+
+
+async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict:
+    """The `module` tool: list / install / remove Link modules on a computer. Install sends the validated card of
+    this server; the device downloads, checks and installs (minutes). Raises Refused for what Claude must fix."""
+    action = str(args.get("action") or "")
+    if action not in ("list", "install", "remove"):
+        raise Refused("action: list, install or remove")
+    mid = str(args.get("id") or "").strip()
+    if action != "list" and not mid:
+        raise Refused("id: the module to " + action + " (see the cards of this server: install of an unknown id says so)")
+    if not hub().online(did):
+        raise Refused(f"{dev['name']} is offline.")
+    if action != "list" and not any(hub().function(dev, f) == "on" for f in ("terminal", "compute")):
+        raise Refused(f"{dev['name']}: installing or removing a module needs its Terminal or Compute function on "
+                      "(the person turns it on in Settings -> Devices and on the device itself).")
+    msg: dict = {"t": "module_list"}
+    secs = MODULE_QUICK_S
+    if action == "install":
+        try:
+            msg = {"t": "module_install", "module": mid, "manifest": await asyncio.to_thread(link_modules.get, mid)}
+        except link_modules.ModuleError as e:
+            raise Refused(f"module {mid[:40]!r}: {e}") from None
+        secs = MODULE_INSTALL_S
+    elif action == "remove":
+        msg = {"t": "module_remove", "module": mid}
+    await hub().claude_acted(did, sid, owner, acting=False)
+    r = await hub().request(did, msg, timeout=secs, claude=True)
+    if action == "list":
+        mods = [m for m in (r.get("modules") or []) if isinstance(m, dict)]
+        return {"content": [_text(f"Modules on {dev['name']}:\n" + _said("\n".join(_module_line(m) for m in mods))
+                                  if mods else f"No module installed on {dev['name']}.")]}
+    if action == "remove":
+        return {"content": [_text(f"Removed {_said(store._text(r.get('removed') or mid, 40))} from {dev['name']}.")]}
+    m = r.get("module") if isinstance(r.get("module"), dict) else {}
+    return {"content": [_text(f"Installed on {dev['name']}:\n" + _said(_module_line(m or {"id": mid})))]}
 
 
 async def _switch(did: str, dev: dict, n: int) -> dict:

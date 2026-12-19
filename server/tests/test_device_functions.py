@@ -22,8 +22,9 @@ CAPS_V3 = CAPS_PC + ["relay", "exec", "files", "pty", "compute", "local"]
 class V3Device:
     """Harness Link 0.2 on the other end of WS /api/devices/ws: functions, commands, files, a terminal that echoes."""
 
-    def __init__(self, ws, allow=("screen", "browser"), caps=None) -> None:
+    def __init__(self, ws, allow=("screen", "browser"), caps=None, modules=()) -> None:
         self.ws, self.allow, self.caps = ws, list(allow), caps or CAPS_V3
+        self.modules = list(modules)                               # what its hello announces (installed modules)
         self.got: list[dict] = []
         self.files: dict[str, bytes] = {"~/report.txt": b"hello from the laptop"}
         self.ends: list[int] = []
@@ -46,7 +47,7 @@ class V3Device:
     def hello(self) -> None:
         self.send({"t": "hello", "v": "0.2.0", "os": "linux", "arch": "amd64", "name": "fake", "caps": self.caps,
                    "screen": {"w": 1920, "h": 1080, "scale": 1}, "note": "", "allow": self.allow,
-                   "models": [{"name": "ollama", "port": 11434}]})
+                   "models": [{"name": "ollama", "port": 11434}], "modules": self.modules})
 
     def of(self, t: str) -> list[dict]:
         return [m for m in self.got if m.get("t") == t]
@@ -127,6 +128,19 @@ class V3Device:
             elif t == "stream" and msg.get("kind") == "pty":
                 self.ptys.add(msg["c"])
                 self.send({"t": "ok", "id": rid})
+            elif t == "module_install":
+                man = msg["manifest"]
+                self.modules = [{"id": man["id"], "version": man["version"], "caps": man.get("caps") or []}]
+                self.send({"t": "ok", "id": rid, "module": {**self.modules[0], "path": "/cfg/modules/" + man["id"],
+                                                             "commands": man.get("commands") or {}}})
+                self.hello()
+            elif t == "module_remove":
+                self.modules = [x for x in self.modules if x["id"] != msg["module"]]
+                self.send({"t": "ok", "id": rid, "removed": msg["module"]})
+                self.hello()
+            elif t == "module_list":
+                self.send({"t": "ok", "id": rid, "modules": [{**x, "path": "/cfg/" + x["id"], "commands": {}}
+                                                             for x in self.modules]})
             elif t == "shot":
                 self.send({"t": "ok", "id": rid, "jpeg": base64.b64encode(b"\xff\xd8JPEG").decode(), "w": 1280,
                            "h": 720, "sw_screen": 1920, "sh_screen": 1080})

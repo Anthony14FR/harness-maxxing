@@ -38,6 +38,8 @@ const usage = `Usage: harness-link [command]
   busy --kind K [--label T] [--exclusive] [--progress-file F] -- CMD...
                         run CMD while showing it as activity (K: render, transcribe, install, work) and keeping
                         the Mac awake; exits with its code (75: --exclusive and another job of that kind runs)
+  module list|path ID|remove ID|adopt ID FOLDER
+                        modules installed here (packs the server describes; installed by Claude)
   update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove every pairing, the configuration and the installed copy
   version               print the version
@@ -88,7 +90,7 @@ func realMain(args []string) int {
 	case "status", "uninstall", "functions", "allow", "deny", "update", "private":
 	case "background":
 		return cliBackground(args[1:])
-	case "busy":
+	case "busy", "module":
 	default:
 		cliOutput(usage)
 		return 2
@@ -117,6 +119,8 @@ func realMain(args []string) int {
 		return cliFunctions(dir, cmd, args[1:])
 	case "busy":
 		return cliBusy(dir, args[1:])
+	case "module":
+		return cliModule(dir, args[1:])
 	case "status":
 		cliOutput(statusText(dir))
 		return 0

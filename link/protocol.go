@@ -96,6 +96,10 @@ type request struct {
 	Args    []string `json:"args"`
 	Version string   `json:"version"`
 
+	// module_install: the manifest of the module (server card); module_install / module_remove: its id
+	Manifest json.RawMessage `json:"manifest"`
+	Module   string          `json:"module"`
+
 	// state
 	Busy *bool  `json:"busy"`
 	By   string `json:"by"`

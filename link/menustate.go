@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math"
+	"strings"
 )
 
 // kindPriority: the first kind of this list with a live activity gives the icon (offline and error come first).
@@ -117,4 +118,82 @@ func pngWithDPI(data []byte, dpi int) []byte {
 	out = append(out, data[:ihdrEnd]...)
 	out = append(out, chunk.Bytes()...)
 	return append(out, data[ihdrEnd:]...)
+}
+
+// menuEntry is one line of the Modules submenu. Action is "install" or "remove" (empty: a disabled information
+// line); ActionLabel is the text of the single item of its own submenu.
+type menuEntry struct {
+	Label       string
+	ID          string
+	Action      string
+	ActionLabel string
+}
+
+// sizeLabel writes a size in MB as "850 MB" or "2.1 GB" (decimal comma and "Mo"/"Go" in French); "" when unknown.
+func sizeLabel(mb float64, tr func(en, fr string) string) string {
+	if mb <= 0 {
+		return ""
+	}
+	if mb < 1000 {
+		return fmt.Sprintf("%d ", int(math.Round(mb))) + tr("MB", "Mo")
+	}
+	s := fmt.Sprintf("%.1f", mb/1000)
+	if tr("a", "b") == "b" {
+		s = strings.Replace(s, ".", ",", 1)
+	}
+	return s + " " + tr("GB", "Go")
+}
+
+// moduleMenu lists the modules the person can install or remove: the server's list restricted to this platform
+// ("os/arch"; empty platforms = no restriction), plus installed modules the server no longer lists (removable).
+// Without any module it gives one disabled line.
+func moduleMenu(inst []installed, avail []manifest, platform string, tr func(en, fr string) string) []menuEntry {
+	have := map[string]bool{}
+	for _, m := range inst {
+		have[m.ID] = true
+	}
+	var out []menuEntry
+	add := func(id, name string, mb float64) {
+		var note []string
+		if have[id] {
+			note = append(note, tr("installed", "installé"))
+		}
+		if s := sizeLabel(mb, tr); s != "" {
+			note = append(note, s)
+		}
+		e := menuEntry{Label: name, ID: id, Action: "install", ActionLabel: tr("Install…", "Installer…")}
+		if have[id] {
+			e.Action, e.ActionLabel = "remove", tr("Uninstall…", "Désinstaller…")
+		}
+		if len(note) > 0 {
+			e.Label += " (" + strings.Join(note, ", ") + ")"
+		}
+		out = append(out, e)
+	}
+	seen := map[string]bool{}
+	for _, m := range avail {
+		ok := len(m.Platforms) == 0
+		for _, p := range m.Platforms {
+			ok = ok || p == platform
+		}
+		if !ok || m.ID == "" || seen[m.ID] {
+			continue
+		}
+		seen[m.ID] = true
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		add(m.ID, name, m.SizeMB)
+	}
+	for _, m := range inst {
+		if !seen[m.ID] {
+			seen[m.ID] = true
+			add(m.ID, m.ID, 0)
+		}
+	}
+	if len(out) == 0 {
+		return []menuEntry{{Label: tr("No module available", "Aucun module disponible")}}
+	}
+	return out
 }

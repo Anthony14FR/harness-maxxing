@@ -40,6 +40,7 @@ TIMEOUTS = {"tcp": 20.0, "stream": 20.0, "shot": 20.0, "input": 15.0, "tree": 20
             "blobs_have": 60.0}
 STREAM_FUNCTION = {"tcp": "browser", "local": "models", "pty": "terminal"}
 MAX_MODELS = 10
+MAX_MODULES = 20                       # installed Link modules kept from a hello
 
 
 def finite(v) -> bool:
@@ -129,7 +130,7 @@ class Hub:
                 "relay": {"open": sum(1 for x in c.streams.values() if x.kind == "tcp"), "at": c.relay_at or None}
                 if c else None,
                 "hello": ({k: c.hello.get(k) for k in ("v", "os", "arch", "caps", "screen", "note", "screens", "display",
-                                                       "allow", "models")}
+                                                       "allow", "models", "modules")}
                           if c else None)}
 
     # ---- functions (two keys: Harness and the device) ----
@@ -241,11 +242,17 @@ class Hub:
                 port = x.get("port") if isinstance(x, dict) else None
                 if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
                     models.append({"name": store._text(x.get("name"), 32), "port": port})
+            modules = []                                  # installed Link modules: id, version, caps (never paths)
+            for x in (msg.get("modules") or [])[:MAX_MODULES] if isinstance(msg.get("modules"), list) else []:
+                if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"]:
+                    modules.append({"id": store._text(x["id"], 32), "version": store._text(x.get("version"), 32),
+                                    "caps": [store._text(k, 40) for k in (x.get("caps") or [])[:16]
+                                             if isinstance(k, str)] if isinstance(x.get("caps"), list) else []})
             c.hello = {"v": store._text(msg.get("v"), 32), "os": store._text(msg.get("os"), 16),
                        "arch": store._text(msg.get("arch"), 16), "name": store._text(msg.get("name"), 64),
                        "caps": caps, "screen": screen, "note": store._text(msg.get("note"), NOTE_MAX),
                        "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None,
-                       "allow": allow, "models": models}
+                       "allow": allow, "models": models, "modules": modules}
             await self._functions_moved(c)
             await self._access(c, await asyncio.to_thread(store.get, c.id))   # "power" once it says it knows it
             await self.store_hello(c)
@@ -262,7 +269,8 @@ class Hub:
         (a flood of hellos costs no write; the latest one is written when the delay is over)."""
         h = c.hello
         fields = {"version": h.get("v"), "arch": h.get("arch"), "caps": h.get("caps"), "screen": h.get("screen"),
-                  "note": h.get("note"), "screens": h.get("screens"), "allow": h.get("allow"), "models": h.get("models")}
+                  "note": h.get("note"), "screens": h.get("screens"), "allow": h.get("allow"), "models": h.get("models"),
+                  "modules": h.get("modules")}
         if fields == c.stored:
             c.unstored = None
             return

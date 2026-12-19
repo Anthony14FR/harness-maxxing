@@ -276,6 +276,13 @@ func (a *agent) hello() map[string]any {
 	if inf.Note != "" {
 		h["note"] = inf.Note
 	}
+	if a.stateDir != "" { // the modules installed here (modules.go): the whole list, empty when there is none
+		l := []map[string]any{}
+		for _, m := range installedModules(a.stateDir) {
+			l = append(l, moduleSummary(m))
+		}
+		h["modules"] = l
+	}
 	if a.fn != nil {
 		h["allow"] = a.fn.list()
 		if a.fn.allowed("models") {
@@ -342,6 +349,17 @@ func (a *agent) session(ctx context.Context) (err error) {
 	}
 	a.online = true
 	a.noteOnline(true)
+	if a.stateDir != "" { // the module list is cached for `harness-link module adopt`; a failure is only logged
+		go safely(a.logf, "module list", func() {
+			if err := fetchModuleList(sctx, a.cfg, a.stateDir); err != nil {
+				a.logf("module list: %v", err)
+			}
+		})
+	}
+
+	if a.stateDir != "" { // installs and removals asked from the menu bar app (request.json)
+		go safely(a.logf, "module requests", func() { a.serveModuleRequests(sctx) })
+	}
 
 	go safely(a.logf, "ping", func() {
 		t := time.NewTicker(pingEvery)
@@ -520,7 +538,8 @@ func (a *agent) handle(r request) bool {
 		}
 	case "pty_size":
 		a.relay.resize(r.C, r.Cols, r.Rows)
-	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build":
+	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build",
+		"module_install", "module_remove", "module_list":
 		if len(r.ID) == 0 {
 			return false
 		}
