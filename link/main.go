@@ -31,6 +31,8 @@ const usage = `Usage: harness-link [command]
   functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
   allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
   deny FUNCTION...      turn functions off
+  private [APP|off]     Mac: Claude sees and uses only APP (the rest of the screen masked), or the whole
+                        screen again with off; only you set it, here (the running app applies it within 2 s)
   update                download the latest version from the paired Harness Maxxing and install it
   uninstall             remove every pairing, the configuration and the installed copy
   version               print the version
@@ -75,7 +77,7 @@ func realMain(args []string) int {
 			cliOutput(usage)
 			return 2
 		}
-	case "status", "uninstall", "functions", "allow", "deny", "update":
+	case "status", "uninstall", "functions", "allow", "deny", "update", "private":
 	default:
 		cliOutput(usage)
 		return 2
@@ -86,6 +88,16 @@ func realMain(args []string) int {
 		return 1
 	}
 	switch cmd {
+	case "private":
+		if !privateSupported {
+			cliOutput("Private mode works on a Mac only for now.")
+			return 1
+		}
+		if err := ensureDir(dir); err != nil {
+			fatal("Cannot create " + dir + ": " + err.Error())
+			return 1
+		}
+		return cliPrivate(dir, args[1:])
 	case "functions", "allow", "deny":
 		if err := ensureDir(dir); err != nil {
 			fatal("Cannot create " + dir + ": " + err.Error())
@@ -291,11 +303,16 @@ func runAgent(ctx context.Context, o runOpts) int {
 	a.say = say
 	a.stop = cancel
 	a.fn = newFunctions(o.dir, cfg.Server)
+	a.priv = newPrivacy(o.dir)
+	captureMask = a.shotMask
 	if err := writeFileAtomic(filepath.Join(o.dir, runningName), []byte(cfg.Server+"\n"), 0o600); err != nil {
 		logf("cannot note the server in use: %v", err)
 	}
 	defer os.Remove(filepath.Join(o.dir, runningName))
 	say(lInfo, functionsLine(a.fn.snapshot()))
+	if a.priv.get() != "" {
+		say(lInfo, privateLine(a.priv.get()))
+	}
 	go safely(logf, "sweep", func() {
 		if n := sweepWork(); n > 0 {
 			logf("removed %d render folders older than a day", n)

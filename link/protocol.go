@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
@@ -102,6 +103,9 @@ type request struct {
 
 type cropRect struct{ X, Y, W, H float64 }
 
+// captureMask hides what must not leave this computer (private mode, rapide.go); nil = the capture as is.
+var captureMask func(image.Image) (image.Image, error)
+
 // opError is answered as {"t":"err","id","code","message"}.
 type opError struct{ Code, Message string }
 
@@ -149,7 +153,11 @@ func (a *agent) serve(r request) map[string]any {
 		return done(kv...)
 	}
 	var err error
+	if screenReq[r.T] && a.fn.allowed("screen") && !(acting[r.T] && a.viewOnly()) {
+		err = a.privateGate(&r) // private mode (rapide.go): checked here, whatever the server asks
+	}
 	switch t := r.T; {
+	case err != nil:
 	case screenReq[t] && !a.fn.allowed("screen"): // turned off on this computer: whatever the server says
 		err = &opError{"off", "the Screen function is turned off on this computer (harness-link allow screen turns it on)"}
 	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
@@ -165,8 +173,28 @@ func (a *agent) serve(r request) map[string]any {
 		if r.Display != nil {
 			a.useScreen(*r.Display)
 		}
+		if r.App != "" { // keys for an app in the background (rapide.go): never the pointer
+			if r.A != "key" && r.A != "type" {
+				err = badRequest("in the background only key and type: use tap_element / set_text on its ui_tree")
+				break
+			}
+			pid := appPID(r.App)
+			if pid == 0 {
+				err = &opError{"not_found", r.App + " is not running"}
+				break
+			}
+			if err = postToApp(pid, func() error { return doInput(a.be, r) }); err == nil {
+				return ok()
+			}
+			break
+		}
 		if err = doInput(a.be, r); err == nil {
 			return ok()
+		}
+	case t == "settle":
+		var res map[string]any
+		if res, err = a.settle(context.Background(), r); err == nil {
+			return done("changed", res["changed"], "ms", res["ms"])
 		}
 	case t == "apps":
 		var l []app
@@ -190,7 +218,12 @@ func (a *agent) serve(r request) map[string]any {
 		switch t {
 		case "tree":
 			var nodes []map[string]any
-			if nodes, err = tb.Tree(r.SW, r.SH); err == nil {
+			if r.App != "" { // a named app, in front or not (background target, private mode)
+				nodes, err = tb.TreeOf(r.App, r.SW, r.SH)
+			} else {
+				nodes, err = tb.Tree(r.SW, r.SH)
+			}
+			if err == nil {
 				return ok("nodes", nodes)
 			}
 		case "tap_node":
@@ -228,6 +261,11 @@ func doShot(be backend, maxW, quality int, crop *cropRect, sw, sh float64) (*sho
 	img, err := be.Capture()
 	if err != nil {
 		return nil, err
+	}
+	if captureMask != nil { // private mode (rapide.go): only the chosen app leaves this computer
+		if img, err = captureMask(img); err != nil {
+			return nil, err
+		}
 	}
 	b := img.Bounds()
 	var src image.Image = img

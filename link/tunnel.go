@@ -31,7 +31,7 @@ var acting = map[string]bool{"input": true, "open": true, "tap_node": true, "set
 
 // screenReq are the requests of the Screen function: refused while the person turned it off on this computer.
 var screenReq = map[string]bool{"shot": true, "input": true, "apps": true, "open": true, "tree": true, "tap_node": true,
-	"set_text": true}
+	"set_text": true, "settle": true}
 
 var (
 	pingEvery   = 30 * time.Second
@@ -171,6 +171,7 @@ type agent struct {
 	relay *relay
 
 	fn     *functions // what the person allows on this computer (functions.go)
+	priv   *privacy   // private mode: the one app Claude may see and use (rapide.go)
 	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
 	models *localModels
 
@@ -538,7 +539,7 @@ func (a *agent) handle(r request) bool {
 				}
 			}
 		})
-	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text":
+	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text", "settle":
 		if len(r.ID) == 0 {
 			a.logf("%s without id ignored", r.T)
 			return false

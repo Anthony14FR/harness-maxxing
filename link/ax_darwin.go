@@ -193,6 +193,7 @@ type axNode struct {
 	el     uintptr
 	role   string
 	center cgPoint // global points
+	bg     bool    // of an app not in front (background target): never a real click, never real keys
 }
 
 type axTree struct {
@@ -388,12 +389,29 @@ func (b *macBackend) Tree(sw, sh float64) ([]map[string]any, error) {
 	if err := loadAX(); err != nil {
 		return nil, &opError{"unsupported", err.Error()}
 	}
-	if !inputAllowed() {
-		return nil, &opError{"permission", "Accessibility is off for " + terminalApp() + ": the element tree needs it"}
-	}
 	pid := frontPID()
 	if pid == 0 {
 		return nil, &opError{"failed", "no frontmost app"}
+	}
+	return b.treeOfPID(pid, false, sw, sh)
+}
+
+// TreeOf is the elements of a named app's focused window, in front or not (background target, private mode): read
+// without bringing it forward.
+func (b *macBackend) TreeOf(name string, sw, sh float64) ([]map[string]any, error) {
+	if err := loadAX(); err != nil {
+		return nil, &opError{"unsupported", err.Error()}
+	}
+	pid := appPID(name)
+	if pid == 0 {
+		return nil, &opError{"not_found", fmt.Sprintf("%q is not running (open it first)", name)}
+	}
+	return b.treeOfPID(pid, pid != frontPID(), sw, sh)
+}
+
+func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string]any, error) {
+	if !inputAllowed() {
+		return nil, &opError{"permission", "Accessibility is off for " + terminalApp() + ": the element tree needs it"}
 	}
 	app := axCreateApplication(pid)
 	if app == 0 {
@@ -601,7 +619,7 @@ func (b *macBackend) Tree(sw, sh float64) ([]map[string]any, error) {
 		id := fmt.Sprintf("%d.%d", gen, k+1)
 		c.node["id"] = id
 		if c.el != 0 { // the summary line of the tabs has no element to press
-			nodes[id] = axNode{c.el, c.role, c.center}
+			nodes[id] = axNode{c.el, c.role, c.center, bg}
 		}
 		list = append(list, c.node)
 	}
@@ -652,6 +670,20 @@ func (b *macBackend) TapNode(id string) error {
 		return badRequest(axGoneAfterTree)
 	}
 	defer cfRelease(n.el)
+	if n.bg { // an app in the background: accessibility actions only, the pointer stays with the person
+		axSetTimeout(n.el, axTimeoutS)
+		if editRoles[n.role] {
+			if axSetAttr(n.el, cfs("AXFocused"), cfTrue) == 0 {
+				return nil
+			}
+		}
+		for _, action := range []string{"AXPress", "AXShowMenu", "AXConfirm"} {
+			if e := axPerform(n.el, cfs(action)); e == 0 || e == axErrCannotDo {
+				return nil
+			}
+		}
+		return &opError{"failed", "this element cannot be pressed in the background: bring the app forward (open_app) and tap it again"}
+	}
 	if menuOpeners[n.role] || editRoles[n.role] {
 		return b.clickAt(n.center)
 	}
@@ -676,6 +708,18 @@ func (b *macBackend) SetText(id, text string) error {
 	}
 	defer cfRelease(n.el)
 	axSetTimeout(n.el, axTimeoutS)
+	if n.bg { // an app in the background: the value is set through accessibility, no key reaches the person's app
+		v := cfStringCreate(0, text, 0x08000100)
+		if v == 0 {
+			return &opError{"failed", "cannot make the text"}
+		}
+		defer cfRelease(v)
+		axSetAttr(n.el, cfs("AXFocused"), cfTrue)
+		if e := axSetAttr(n.el, cfs("AXValue"), v); e != 0 {
+			return &opError{"failed", fmt.Sprintf("this field does not take text in the background (error %d): bring the app forward and set_text again", e)}
+		}
+		return nil
+	}
 	if axSetAttr(n.el, cfs("AXFocused"), cfTrue) != 0 {
 		if err := b.clickAt(n.center); err != nil {
 			return err

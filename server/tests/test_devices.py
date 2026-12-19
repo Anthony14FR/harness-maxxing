@@ -646,6 +646,30 @@ def test_act_runs_steps_in_one_call(dv):
         assert "secret words" not in json.dumps(dv.get("/api/devices").json()["actions"])
 
 
+def test_wait_change_and_background_app(dv):
+    """Customization "Harness Link rapide" part 2: wait_change asks the device to wait for the screen to settle (an
+    older Link refuses it: a plain wait instead), ui_tree / key / type carry the background app to the device."""
+    p = _pair(dv)
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws).start()
+        _online(dv, p["device_id"])
+        did = p["device_id"]
+        tok = turns.write_turn("sess10", T)
+        _call(dv, "sess10", "screenshot", {"device": did}, tok)
+        r = _call(dv, "sess10", "act", {"device": did, "steps": [
+            {"tool": "key", "keys": "enter", "app": "Notes"}, {"tool": "wait_change", "s": 3}]}, tok)
+        assert "All 2 steps done" in _text(r), r
+        assert dev.of("settle")[-1]["ms"] == 3000 and dev.of("input")[-1]["app"] == "Notes"
+        _call(dv, "sess10", "ui_tree", {"device": did, "app": "Notes"}, tok)
+        assert dev.of("tree")[-1]["app"] == "Notes"
+        r = _call(dv, "sess10", "wait", {"device": did, "s": 2, "change": True}, tok)
+        assert not r.get("isError") and dev.of("settle")[-1]["ms"] == 2000
+        dev.errors["settle"] = ("unsupported", 'unknown request "settle"')     # an older Harness Link
+        t0 = time.time()
+        r = _call(dv, "sess10", "act", {"device": did, "then": "none", "steps": [{"tool": "wait_change", "s": 0.6}]}, tok)
+        assert "All 1 steps done" in _text(r) and time.time() - t0 >= 0.5
+
+
 def test_view_only_device(dv):
     p = _pair(dv)
     did = p["device_id"]

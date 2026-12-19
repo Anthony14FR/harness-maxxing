@@ -107,6 +107,7 @@ type backend interface {
 // treeBackend is a backend that reads the elements of the screen and acts on them (macOS: ax_darwin.go).
 type treeBackend interface {
 	Tree(sw, sh float64) ([]map[string]any, error) // frames in the space sw x sh of the latest screenshot
+	TreeOf(app string, sw, sh float64) ([]map[string]any, error) // a named app's, in front or not (rapide.go)
 	TapNode(id string) error
 	SetText(id, text string) error
 }

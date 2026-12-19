@@ -230,7 +230,12 @@ func describe(r request) string {
 	case "open":
 		return "Open app " + shortText(r.App, shownText)
 	case "tree":
+		if r.App != "" {
+			return "Read the elements of " + shortText(r.App, shownText)
+		}
 		return "Read the screen's elements"
+	case "settle":
+		return "Wait for the screen to change"
 	case "tap_node":
 		return "Press element " + shortText(r.Node, 20)
 	case "set_text": // never the text itself, like "type"

@@ -68,7 +68,10 @@ _live: contextvars.ContextVar[bool] = contextvars.ContextVar("device_live", defa
 # While its steps run, `_after` answers at once: no picture, no count of blind actions, a shorter settle.
 _in_batch: contextvars.ContextVar[bool] = contextvars.ContextVar("device_batch", default=False)
 ACT_STEPS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
-                       "open_app", "wait"})
+                       "open_app", "wait", "wait_change"})
+SETTLE_MAX_S = 10.0          # wait_change: at most this long for the screen to change then stay still
+_APP = {"app": {"type": "string", "description": "Mac: an app NOT in front (its name), to work in it in the "
+                                                  "background without taking the person's pointer or keyboard."}}
 ACT_MAX_STEPS = 25
 ACT_SETTLE_S = 0.12
 ACT_WAIT_MAX_S = 5.0
@@ -117,24 +120,32 @@ TOOLS = [
                     "each). Computers: to reach the end or the top of a page, `key` \"end\" / \"home\" (or ctrl+f to "
                     "find a word) is faster than scrolling again and again.",
           {**_XY, "dx": {"type": "number"}, "dy": {"type": "number"}}, ["x", "y"]),
-    _spec("type", "Type text into the focused field.", {"text": {"type": "string"}}, ["text"]),
+    _spec("type", "Type text into the focused field (with app: into that app in the background).",
+          {"text": {"type": "string"}, **_APP}, ["text"]),
     _spec("key", "Press a key or a shortcut: \"enter\", \"tab\", \"escape\", \"ctrl+s\", \"cmd+space\"; Android: "
                  "\"back\", \"home\", \"recents\". Computers: several in one call, separated by spaces, pressed in "
                  "order (\"ctrl+a ctrl+v\", \"ctrl+l ctrl+c\", \"tab tab enter\"; at most 60 characters) when you "
-                 "know the result of each: one call instead of several.", {"keys": {"type": "string"}}, ["keys"]),
+                 "know the result of each: one call instead of several. With app: sent to that app in the background.",
+          {"keys": {"type": "string"}, **_APP}, ["keys"]),
     _spec("ui_tree", "The elements on the screen: the accessibility tree (Android; macOS: the frontmost app's focused "
                      "window and its open menus) - id, role, text, frame x,y,w,h in pixels of the latest screenshot, "
                      "click / edit / focus. Far cheaper than a picture and more precise for tapping and typing: on a "
                      "Mac, prefer it to screenshots for buttons, links, fields and menus; a picture for what it does "
-                     "not show (canvas, images, layout). Ids change with every tree. Not on Windows / Linux yet."),
+                     "not show (canvas, images, layout). Ids change with every tree. Not on Windows / Linux yet. "
+                     "Background (Mac): app = the name of an app not in front; its elements are read, and tap_element "
+                     "/ set_text on them act through accessibility, without bringing it forward nor moving the "
+                     "pointer (the person keeps working). In private mode the computer only shows its chosen app.",
+          _APP),
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
     _spec("set_text", "Put text into an editable element of ui_tree (replaces its content).",
           {"element": {"type": "string"}, "text": {"type": "string"}}, ["element", "text"]),
     _spec("act", "Several actions in a row in ONE call (much faster than one call each), then one look at the end. "
                  "Use it when the next steps are known: fill a form (set_text, set_text, tap_element), a shortcut "
                  "then typing, clicks on elements of the latest ui_tree. Each step is {\"tool\": click | long_press | "
-                 "move | drag | scroll | type | key | tap_element | set_text | open_app | wait, plus that tool's "
-                 "arguments} (wait: {\"tool\":\"wait\",\"s\":1}, at most 5 s). Coordinates: pixels of the latest "
+                 "move | drag | scroll | type | key | tap_element | set_text | open_app | wait | wait_change, plus that "
+                 "tool's arguments} (wait: {\"tool\":\"wait\",\"s\":1}, at most 5 s; wait_change: "
+                 "{\"tool\":\"wait_change\",\"s\":5} returns as soon as the screen changed and stayed still - a "
+                 "page loading -, at most 10 s: prefer it to wait after a click or enter). Coordinates: pixels of the latest "
                  "screenshot; element ids: of the latest ui_tree. Stops at the first step that fails and says which. "
                  "`then`: \"screenshot\" (default), \"tree\" (the new ui_tree, cheapest) or \"none\" (look before the "
                  "next action at a position).",
@@ -143,9 +154,11 @@ TOOLS = [
     _spec("apps", "The apps that can be opened on the device."),
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
-                  "screenshot after it).",
+                  "screenshot after it). change: true returns as soon as the screen changed and stayed still (at "
+                  "most s, 10 s at most): faster for a page loading.",
           {"s": {"type": "number", "description": "Seconds, 0.5 to 30 (default 2)."},
-           "seconds": {"type": "number", "description": "Same as s (s wins when both are given)."}}),
+           "seconds": {"type": "number", "description": "Same as s (s wins when both are given)."},
+           "change": {"type": "boolean", "description": "Stop as soon as the screen changed then stayed still."}}),
     _spec("run", "Run a command on a computer whose Terminal function is on (its shell: bash/zsh on Linux and macOS, "
                  "PowerShell on Windows; the person's rights, never administrator). Answers with the exit code and the "
                  "output. No input can be typed: use non-interactive options. The session waits for the whole call and the "
@@ -457,7 +470,10 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             return await _answer(did, dev, d)
         if name == "wait":
             s = min(30.0, max(0.5, _num(args, "s", args.get("seconds", 2))))   # `seconds`: a name models often use
-            await asyncio.sleep(s)
+            if args.get("change") and hub().online(did) and not hub().paused(did):
+                s = await _settle(did, min(s, SETTLE_MAX_S))
+            else:
+                await asyncio.sleep(s)
             ok = True
             if hub().online(did) and not hub().paused(did):
                 await hub().claude_acted(did, sid, owner, acting=False)
@@ -584,7 +600,10 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
     if name == "ui_tree":
         if "tree" not in (dev.get("caps") or []) and "tree" not in ((h.conn(did).hello if h.conn(did) else {}).get("caps") or []):
             raise Refused(f"{dev['name']} has no element tree (computers: not available yet): use screenshot.")
-        r = await _req(did, {"t": "tree", "sw": sw, "sh": sh})
+        tmsg: dict = {"t": "tree", "sw": sw, "sh": sh}
+        if str(args.get("app") or "").strip():
+            tmsg["app"] = str(args["app"]).strip()[:120]
+        r = await _req(did, tmsg)
         nodes = r.get("nodes") if isinstance(r.get("nodes"), list) else []
         _blind.pop(_k(did), None)                         # fresh element ids
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
@@ -663,6 +682,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         if len(keys) > 60:
             raise Refused("keys: at most 60 characters at once (nothing was pressed): split it into two calls")
         inp.update(a="key", keys=keys)
+    if name in ("key", "type") and str(args.get("app") or "").strip():
+        inp["app"] = str(args["app"]).strip()[:120]        # keys for an app in the background (Mac)
     await _req(did, inp)
     return await _after(did, dev, done, name, args)
 
@@ -845,6 +866,8 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
                     raise Refused(f"the person took {dev['name']} over")
                 if tool == "wait":
                     await asyncio.sleep(min(ACT_WAIT_MAX_S, max(0.1, _num(sub, "s", 1))))
+                elif tool == "wait_change":
+                    await _settle(did, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"))
                 else:
                     res = await _run(did, dev, tool, sub)
                     if res.get("isError"):
@@ -859,7 +882,7 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
             except DeviceError as e:
                 error = _device_error(dev, e)
             finally:
-                if tool != "wait":
+                if tool not in ("wait", "wait_change"):
                     await asyncio.to_thread(store.log_action, did, tool, sub, ok, int((time.time() - t0) * 1000),
                                             _session.get(), "", error)
             if not ok:
@@ -881,6 +904,24 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
         return {"content": await _picture(did, dev, said + "Now: ")}
     except (Offline, DeviceError, asyncio.TimeoutError):
         return {"content": [_text(said + "(no new look: take a screenshot)")]}
+
+
+async def _settle(did: str, s: float, app=None) -> float:
+    """Wait until the device's screen changed then stayed still, at most s seconds; the seconds waited. A device
+    without it (an older Harness Link, Android) waits the whole s."""
+    t0 = time.time()
+    msg: dict = {"t": "settle", "ms": int(s * 1000)}
+    if isinstance(app, str) and app.strip():
+        msg["app"] = app.strip()[:120]
+    try:
+        await hub().request(did, msg, timeout=s + 8, claude=True)
+    except DeviceError:
+        left = s - (time.time() - t0)
+        if left > 0:
+            await asyncio.sleep(left)
+    except asyncio.TimeoutError:
+        pass                                             # the next look says what the screen shows
+    return round(time.time() - t0, 1)
 
 
 async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
