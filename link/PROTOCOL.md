@@ -9,7 +9,7 @@ server says. Five functions (v3):
 
 | function | what the server may ask | default on the device |
 |---|---|---|
-| `screen` | screenshots, pointer, keys, text, the app list, opening a listed app (`shot`, `input`, `apps`, `open`, `tree`, `tap_node`, `set_text`) | on |
+| `screen` | screenshots, pointer, keys, text, the app list, opening a listed app (`shot`, `input`, `apps`, `open`, `tree`, `tap_node`, `set_text`, `settle`) | on |
 | `browser` | TCP connections of the Harness Browser to addresses of the public internet (`tcp`), never a private address (the house's network, the device itself) nor port 25 | on |
 | `models` | `stream` kind `local`: the model servers of the computer only (127.0.0.1, a port the app found, see `models`) | off |
 | `compute` | renders in a folder of their own (`job`, `job_clean`, `file_*` with a `job`): no shell, arguments that name nothing outside that folder | off |
@@ -120,7 +120,17 @@ never run on the next one (the server retries them); one that waited more than 2
 - `{"t":"tree","id"}` -> Android: `{"t":"ok","id","nodes":[{"id","role","text","desc","b":[x,y,w,h],"click",
   "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`. Node ids
   are never reused from one tree to the next: an id of an older tree -> `bad_request` (ask for a new tree).
-  Desktop: `unsupported` in this version.
+  macOS (cap `tree`, 0.4+, needs Accessibility): the same frames over the accessibility tree of the frontmost app
+  (`nodes` as above, `sw`,`sh` the screen); with `"app":"<name>"` the tree of that app, in front or not (a background
+  target), and `tap_node` / `set_text` / `input` (`key`, `type` only: never the pointer) carry the same `app` and act
+  on it without bringing it forward. Other desktops: `unsupported`.
+- `{"t":"settle","id","ms":5000,"app"?}` -> `{"t":"ok","id","changed":bool,"ms":n}` (cap `settle`, 0.4+): waits until
+  what Claude sees changed and then stayed still for 600 ms (the screen, or the tree of `app`), at most `ms` (default
+  5000, at most 10000). Not in the queue's 20 s limit. A device without the cap is not sent it: the server waits.
+- Private mode (0.4+, desktop): the person picks one app on the computer (`harness-link private "<app>"`, stored in
+  `<config>/private.json`). Whatever the server asks, captures show only that app (the rest is masked), `tree` /
+  `settle` / `tap_node` / `set_text` read and act on that app only, and `open` of another app, or `input` while it is
+  not the app in front, fail with `private`; `module_install` / `module_remove` are refused. The server cannot change it.
 - `{"t":"tcp","id","c":n,"ip":"203.0.113.7","port":443}` -> `ok` once connected (`relay`): a connection of the
   Harness Browser going out through this device (a browser exit). `c` (1 to 2^32-1, chosen by the server) numbers it in
   the binary frames; `ip` is always an address (the server resolved and checked the name), never a name. Refused
@@ -141,7 +151,10 @@ never run on the next one (the server retries them); one that waited more than 2
   `ok` is then ignored). Bytes for an unknown `c` are ignored. A connection with no byte either way for 10 min is
   closed; one whose peer ignores the window (256 frames waiting) is cut. The channel going down ends them all, and a
   connection's bytes only ever go on the websocket it was opened on.
-- `{"t":"state","busy":bool,"by":"claude"|"human"}` (no reply): Android shows it; desktop only logs it.
+- `{"t":"state","busy":bool,"by":"claude"|"human","done"?:bool,"accent"?:"<name>"}` (no reply): Android shows it;
+  desktop logs it. `accent` (0.4+) is the accent of Harness's look (`blue`, `violet`...) and `done:true` says Claude's
+  turn ended: sent only to an app with the cap `banner`, which then shows the "Claude is driving this Mac" banner
+  while `busy` and `by` is `claude`, turns it to "done" on `done`, and removes it when the person took over.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
   the app sends its hello again. Sent on connect when a screen was chosen, and when it changes. Not sent to an app with the cap
   `follow`.
@@ -223,7 +236,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | code | meaning |
 |---|---|
 | `bad_request` | missing / invalid field, unknown action, key or button |
-| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on a computer, unknown request) |
+| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on a Windows or Linux computer, unknown request) |
 | `permission` | an OS permission is missing (macOS Accessibility); see the hello `note` |
 | `no_display` | no graphical session / screen |
 | `protected` | the screen cannot be captured now (locked, secure desktop, Android FLAG_SECURE) |
@@ -233,6 +246,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | `view_only` | desktop and Android: an acting request while the last `access` said View only or not accepted |
 | `busy` | too many requests waiting |
 | `paused` | Android: paused by the user |
+| `private` | 0.4+: the private mode of this computer lets Claude use one app only |
 | `refused` | `tcp`: not an address of the public internet, or port 25 |
 | `off` | v3: a function the person turned off on the device (`harness-link allow <function>` turns it on) |
 | `missing` | v3 `job`: Node.js or ffmpeg is not installed on the computer |

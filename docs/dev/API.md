@@ -570,6 +570,10 @@ build), else the release of `maxxing/link.json` (`{version, url, files:{<name>: 
 `<state>/devices/bin/`, checked). A desktop binary is sent with the trailer `<json {server, code}><uint32 BE
 len>HMLINK01`; the APK as it is. The public code routes count wrong codes per client: 20 in 10 min -> `429 throttled`.
 They answer `404 off` while the feature is off.
+Tools that need a newer Harness Link are refused by the server from the caps of the device's hello (`act` needs
+`settle`, `module` needs `modules`, `ui_tree` / `tap_element` / `set_text` on a Mac need `tree`), with a message naming
+`MIN_LINK` (0.4.0): the call never reaches the device. The `state` frame carries `done` and `accent` only for a
+device with the cap `banner`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|

@@ -226,7 +226,7 @@ def link_lacks(dev: dict, cap: str) -> bool:
 
 def _too_old(dev: dict, what: str) -> "Refused":
     return Refused(f"{dev['name']} runs a Harness Link too old for {what}: update Harness Link on that computer "
-                   f"(version {MIN_LINK} or later; menu bar icon, Update, or `harness-link update`). Until then use "
+                   f"(version {MIN_LINK} or later; the Update button of Settings -> Devices, or `harness-link update`). Until then use "
                    "screenshot, click, type and key.")
 
 

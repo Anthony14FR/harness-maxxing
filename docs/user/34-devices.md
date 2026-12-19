@@ -182,9 +182,13 @@ function that is off on the device, Settings -> Devices says what to type there.
 
 ### Modules (Mac): extra tools Harness Link keeps for you
 
-A **module** is a pack of tools a computer installs in Harness Link's own folder, from your Harness Maxxing: the first
-a module can bring, say, a video renderer or a transcription engine to a Mac. Your server lists the
-modules it offers (a card per module in the workspace's `link-modules/` folder, its files on the server).
+A **module** is a pack of tools a computer installs in Harness Link's own folder, from your Harness Maxxing: for
+example a video renderer or a transcription engine for a Mac. Your server lists the modules it offers: those shipped
+with Harness Maxxing (the folder `link/modules/` of its code, one card per module) and your own cards in the
+workspace's `link-modules/` folder (a card there with the same name replaces the shipped one). A card names the files
+of the module; the server downloads them once from their https address, checks them, and keeps them for every Mac.
+To offer a module of your own, `maxxing devices modules add CARD.json [FILE...]` (`maxxing devices modules list`
+shows everything and where each file is).
 
 - **Install or remove** from the **Modules** submenu of the Harness Link menu bar app (it says the size first and shows
   the progress on the icon), or ask Claude: its `module` tool lists, installs and removes them. Claude asks you first,
@@ -205,6 +209,32 @@ it runs the command, keeps the Mac awake and returns its exit code. With `--excl
 is refused at once with exit code **75** (try again later); exit code **1** means Harness Link could not record the
 job (its folder cannot be written), not that the Mac is busy. Jobs left over from before a restart of the Mac are
 ignored.
+
+### The Mac app: menu bar and permissions
+
+The app you download for a Mac lives in `~/Applications/Harness Link.app` and runs from the **menu bar**: no terminal
+window to keep open. Its icon shows the state (connected, waiting for your OK, Claude working, a long job running,
+private mode, an error); its menu shows the server and the version, the **Modules** and has **Restart**, **Open the
+log** and **Quit**. It starts again when you log in. To update it, use **Update** in Settings -> Devices or
+`harness-link update`, then choose **Restart** in the menu.
+
+- **Permissions**: the first time, macOS asks for **Screen Recording** and **Accessibility** (on macOS 27 and later:
+  **Device Control and Data Access**) for Harness Link itself. Turn both on in System Settings -> Privacy & Security;
+  the app tells you which one is missing and opens the page. Accessibility also lets Claude read the screen as a list
+  of elements (see below).
+- **Claude is driving this Mac**: while Claude uses the Mac, a thin glowing frame in your accent colour surrounds each
+  screen and a small label at the top says so. It turns green for a moment when Claude's turn ends and goes away when
+  you take over. It is never part of the pictures Claude sees, and clicks go through it.
+- **A long job** (a render, a transcription, an install) animates the icon and keeps the Mac awake until it ends (the
+  lid closed still sleeps).
+- **Private mode**: `harness-link private "Google Chrome"` lets Claude see and use that one app only; the rest of the
+  screen is masked in its pictures. `harness-link private off` turns it off. Only you can change it, on the Mac.
+
+**Faster on a Mac.** With Accessibility on, Claude can read an app as a list of buttons, fields and menus
+(`ui_tree`) instead of a picture, click or fill them by name (`tap_element`, `set_text`), do several steps in one
+call (`act`), wait until a page has finished changing, and work in an app that is not in front without taking your
+mouse or keyboard. It is quicker and costs far less context than pictures. These need Harness Link 0.4.0 or later: on
+an older one Claude says so and asks you to update Harness Link, and uses the other tools meanwhile.
 
 ## Watching and taking over
 

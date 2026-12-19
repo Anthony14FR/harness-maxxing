@@ -44,6 +44,11 @@ How to work:
   show (images, a canvas, a layout to check). A whole search (type, enter, wait, read) is 2 or 3 calls.
 - **Background (Mac)**: `ui_tree`, `key`, `type`, `set_text` and `act` steps take `app` (its name, e.g. `TextEdit`):
   work in an app that is not in front, without taking the person's pointer or keyboard.
+- **Older Harness Link**: a computer running Harness Link before 0.4.0 refuses `act`, `module` and (Mac) the element
+  tools with "update Harness Link" and the version needed: tell the person to press **Update** in Settings -> Devices
+  (or run `harness-link update` on the Mac, then Restart from the menu bar icon), and use the other tools meanwhile.
+- **Modules (Mac)**: `module list` shows what the server offers (its catalog and the workspace's `link-modules/`) and
+  what is installed. A module's card may list usual `skills`: a suggestion, never an obligation.
 - **Private mode (Mac)**: when `devices` notes a private app (`harness-link private NAME`), pictures hide everything
   else and actions outside that app are refused: stay in it, never ask to turn it off.
 - Start with `devices`, then `screenshot` (or `ui_tree`). One tool at a time, never in parallel: each action answers with the new
