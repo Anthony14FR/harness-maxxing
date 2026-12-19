@@ -10,7 +10,7 @@ import (
 func TestModuleRequestRoundTrip(t *testing.T) {
 	cfg := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
-	if err := writeModuleRequest(cfg, "install", "montage", now); err != nil {
+	if err := writeModuleRequest(cfg, "install", "demo", now); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(modulesRoot(cfg), requestName)
@@ -18,7 +18,7 @@ func TestModuleRequestRoundTrip(t *testing.T) {
 		t.Fatalf("request file: %v %v", st, err)
 	}
 	r, ok := readModuleRequest(cfg, now.Add(time.Minute))
-	if !ok || r.Action != "install" || r.ID != "montage" {
+	if !ok || r.Action != "install" || r.ID != "demo" {
 		t.Fatalf("read %+v %v", r, ok)
 	}
 	clearModuleRequest(cfg)
@@ -30,10 +30,10 @@ func TestModuleRequestRoundTrip(t *testing.T) {
 func TestModuleRequestRefusals(t *testing.T) {
 	cfg := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
-	if writeModuleRequest(cfg, "explode", "montage", now) == nil || writeModuleRequest(cfg, "install", "../x", now) == nil {
+	if writeModuleRequest(cfg, "explode", "demo", now) == nil || writeModuleRequest(cfg, "install", "../x", now) == nil {
 		t.Fatal("bad action or id accepted")
 	}
-	_ = writeModuleRequest(cfg, "remove", "montage", now)
+	_ = writeModuleRequest(cfg, "remove", "demo", now)
 	if _, ok := readModuleRequest(cfg, now.Add(11*time.Minute)); ok {
 		t.Fatal("a request older than 10 minutes must be ignored")
 	}
@@ -53,8 +53,8 @@ func TestModuleRequestRefusals(t *testing.T) {
 func TestManifestForRequest(t *testing.T) {
 	cfg := t.TempDir()
 	_ = os.MkdirAll(modulesRoot(cfg), 0o700)
-	_ = os.WriteFile(filepath.Join(modulesRoot(cfg), availableName), []byte(`{"modules":[{"id":"montage","version":"1.0"}]}`), 0o600)
-	if m, ok := manifestFor(cfg, "montage"); !ok || m.Version != "1.0" {
+	_ = os.WriteFile(filepath.Join(modulesRoot(cfg), availableName), []byte(`{"modules":[{"id":"demo","version":"1.0"}]}`), 0o600)
+	if m, ok := manifestFor(cfg, "demo"); !ok || m.Version != "1.0" {
 		t.Fatalf("%+v %v", m, ok)
 	}
 	if _, ok := manifestFor(cfg, "nope"); ok {
@@ -86,7 +86,7 @@ func TestRequestWrittenDuringRunIsKept(t *testing.T) {
 func TestModuleRequestFromTheFutureExpires(t *testing.T) {
 	cfg := t.TempDir()
 	now := time.Unix(1_800_000_000, 0)
-	if err := writeModuleRequest(cfg, "install", "montage", now.Add(2*time.Hour)); err != nil {
+	if err := writeModuleRequest(cfg, "install", "demo", now.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := readModuleRequest(cfg, now); ok {
@@ -96,7 +96,7 @@ func TestModuleRequestFromTheFutureExpires(t *testing.T) {
 		t.Fatal("future request kept")
 	}
 	// a few seconds of clock skew are fine
-	writeModuleRequest(cfg, "install", "montage", now.Add(10*time.Second))
+	writeModuleRequest(cfg, "install", "demo", now.Add(10*time.Second))
 	if _, ok := readModuleRequest(cfg, now); !ok {
 		t.Fatal("small skew refused")
 	}

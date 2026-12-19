@@ -11,7 +11,7 @@ func TestPickStatePriority(t *testing.T) {
 	now := time.Now()
 	render := Activity{Kind: kindRender, Label: "film", Started: now, Progress: -1}
 	pilot := Activity{Kind: kindPilot, Label: "Claude", Started: now, Progress: -1}
-	install := Activity{Kind: kindInstall, Label: "montage", Started: now, Progress: -1}
+	install := Activity{Kind: kindInstall, Label: "demo", Started: now, Progress: -1}
 	transcribe := Activity{Kind: kindTranscribe, Label: "rush", Started: now, Progress: -1}
 	work := Activity{Kind: kindWork, Label: "ls", Started: now, Progress: -1}
 	cases := []struct {
@@ -127,23 +127,23 @@ func TestIconPNGPointsIs144DPI(t *testing.T) {
 
 func TestModuleMenuItems(t *testing.T) {
 	avail := []manifest{
-		{ID: "montage", Name: "Montage", SizeMB: 2100, Description: "Render videos", Platforms: []string{"darwin/arm64"}},
+		{ID: "demo", Name: "Demo", SizeMB: 2100, Description: "Render videos", Platforms: []string{"darwin/arm64"}},
 		{ID: "other", Name: "Other", SizeMB: 300, Platforms: []string{"windows/amd64"}},
 		{ID: "bare", SizeMB: 0},
 	}
-	inst := []installed{{ID: "montage"}}
+	inst := []installed{{ID: "demo"}}
 	es := moduleMenu(inst, avail, "darwin/arm64", frTr)
 	if len(es) != 2 {
-		t.Fatalf("entries %+v, want montage and bare (other is not for this platform)", es)
+		t.Fatalf("entries %+v, want demo and bare (other is not for this platform)", es)
 	}
-	if es[0].Label != "Montage (installé, 2,1 Go)" || es[0].Action != "remove" || es[0].ActionLabel != "Désinstaller…" || es[0].ID != "montage" {
+	if es[0].Label != "Demo (installé, 2,1 Go)" || es[0].Action != "remove" || es[0].ActionLabel != "Désinstaller…" || es[0].ID != "demo" {
 		t.Errorf("installed entry %+v", es[0])
 	}
 	if es[1].Label != "bare" || es[1].Action != "install" || es[1].ActionLabel != "Installer…" {
 		t.Errorf("bare entry %+v", es[1])
 	}
 	en := moduleMenu(nil, avail[:1], "darwin/arm64", enTr)
-	if en[0].Label != "Montage (2.1 GB)" || en[0].Action != "install" || en[0].ActionLabel != "Install…" {
+	if en[0].Label != "Demo (2.1 GB)" || en[0].Action != "install" || en[0].ActionLabel != "Install…" {
 		t.Errorf("english entry %+v", en[0])
 	}
 	if got := moduleMenu(nil, []manifest{{ID: "m", Name: "M", SizeMB: 850, Platforms: []string{"darwin/arm64"}}}, "darwin/arm64", frTr)[0].Label; got != "M (850 Mo)" {

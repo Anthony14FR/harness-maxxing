@@ -199,7 +199,7 @@ func moduleMenu(inst []installed, avail []manifest, platform string, tr func(en,
 	return out
 }
 
-// bannerDoneShow: how long the green « Claude a fini » banner stays after Claude's turn ended.
+// bannerDoneShow: how long the green "Claude is done" banner stays after Claude's turn ended.
 const bannerDoneShow = 2 * time.Second
 
 // bannerNotifyWithin: a done older than this when first seen (the menu bar app started late) is not notified.

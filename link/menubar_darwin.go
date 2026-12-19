@@ -772,7 +772,7 @@ func mbRestart() {
 // mbRefresh updates the status lines and the icon (state from the connection, the failed job, the activities and
 // private mode; the frame timer runs only for animated states); on the main thread (timer, menu delegate).
 func mbRefresh() {
-	mbBannerTick() // the banner « Claude pilote ce Mac » (banner_darwin.go)
+	mbBannerTick() // the "Claude is driving this Mac" banner (banner_darwin.go)
 	server, ver := "", version
 	if b, err := os.ReadFile(filepath.Join(mbDir, onlineName)); err == nil && mbKeeper.running.Load() {
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")

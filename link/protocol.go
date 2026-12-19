@@ -218,7 +218,7 @@ func (a *agent) serve(r request) map[string]any {
 			return ok()
 		}
 	case t == "tree", t == "tap_node", t == "set_text":
-		tb, has := a.be.(treeBackend) // macOS (customization "Harness Link rapide"); other computers: screenshots
+		tb, has := a.be.(treeBackend) // macOS; other computers: screenshots
 		if !has {
 			err = &opError{"unsupported", "the element tree is not available on this computer: use screenshots"}
 			break

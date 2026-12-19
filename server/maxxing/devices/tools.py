@@ -68,7 +68,7 @@ _session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session",
 # Live mode (devices/live.py: the voice of a call, which sees the screen about once a second): an action answers in one
 # line, without its picture, and is never refused as blind (the next picture comes by itself).
 _live: contextvars.ContextVar[bool] = contextvars.ContextVar("device_live", default=False)
-# `act` (customization "Harness Link rapide"): several actions in one call, one picture (or element tree) at the end.
+# `act`: several actions in one call, one picture (or element tree) at the end.
 # While its steps run, `_after` answers at once: no picture, no count of blind actions, a shorter settle.
 _in_batch: contextvars.ContextVar[bool] = contextvars.ContextVar("device_batch", default=False)
 ACT_STEPS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
@@ -495,7 +495,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         _may_use(dev, name, screen=False)
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
-            await hub().hand_to_person(did)            # no « ne touche pas » banner while the person is asked to act
+            await hub().hand_to_person(did)            # no "do not touch" banner while the person is asked to act
             try:
                 d = await ask_person(sid, owner, dev, str(args.get("message") or ""), alive,
                                      key=str(args.get("key") or ""))

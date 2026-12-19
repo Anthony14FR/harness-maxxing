@@ -25,7 +25,7 @@ It is off until you turn it on: **Settings -> Features -> Devices** (or **Settin
   right-click the app -> **Open**. If macOS refuses, go to System Settings -> Privacy & Security -> **Open Anyway**.
   The zip carries your one-time code, so the app connects by itself at its first launch. Under **Other method:
   Terminal** you still find the command to paste: use it on an Intel Mac, where the button does not apply. With the
-  Terminal method, macOS gives **Screen Recording** and **Accessibility** (on macOS 27 and later the pane is called **Device Control and Data Access**; in French « Contrôle de l'appareil et accès aux données ») to the terminal app, not to Harness Link: in
+  Terminal method, macOS gives **Screen Recording** and **Accessibility** (on macOS 27 and later the pane is called **Device Control and Data Access**) to the terminal app, not to Harness Link: in
   System Settings -> Privacy & Security, turn on **Terminal** (or iTerm, Warp...) under both, quit it (cmd+Q), open it
   again and type `harness-link`. Harness Link says it, and opens the right page, while a permission is missing.
   After `harness-link uninstall` and a new install, macOS keeps the old Screen Recording / Accessibility entries tied
@@ -183,7 +183,7 @@ function that is off on the device, Settings -> Devices says what to type there.
 ### Modules (Mac): extra tools Harness Link keeps for you
 
 A **module** is a pack of tools a computer installs in Harness Link's own folder, from your Harness Maxxing: the first
-one, **Montage**, renders HyperFrames videos and transcribes audio on a Mac (about 530 MB). Your server lists the
+a module can bring, say, a video renderer or a transcription engine to a Mac. Your server lists the
 modules it offers (a card per module in the workspace's `link-modules/` folder, its files on the server).
 
 - **Install or remove** from the **Modules** submenu of the Harness Link menu bar app (it says the size first and shows
@@ -192,7 +192,7 @@ modules it offers (a card per module in the workspace's `link-modules/` folder, 
   program when it is installed). From the menu, your own click is enough.
 - **Safe by construction**: every file is checked against its SHA-256 before anything runs; the install only unpacks,
   sets permissions, writes small files and makes links inside the module's folder (outside it, only one link named
-  `~/harness-<name>` in your home folder, e.g. `~/harness-rendus`); the check is a program of the module itself, run
+  `~/harness-<name>` in your home folder, e.g. `~/harness-demo`); the check is a program of the module itself, run
   without a shell and stopped after 2 minutes. A failed install leaves nothing behind and keeps the previous version.
 - Only a device you **accepted** in Settings -> Devices can download modules (and updates).
 - `harness-link module list` shows what is installed, `harness-link module path ID` where, `harness-link module

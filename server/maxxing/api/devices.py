@@ -775,7 +775,7 @@ async def mcp(sid: str, request: Request):
 
 
 async def _turn_end(session: dict, result: dict | None) -> None:
-    """A session's turn ended: the devices it piloted say Claude is done (bandeau « Claude pilote ce Mac »)."""
+    """A session's turn ended: the devices it piloted say Claude is done ("Claude is driving this Mac" banner)."""
     sid = str((session or {}).get("id") or "")
     if sid:
         await hub().turn_ended(sid)

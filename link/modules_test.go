@@ -510,7 +510,7 @@ func TestValidateConfinesVerifyAndLinks(t *testing.T) {
 	for _, v := range [][]string{
 		{"/bin/sh", "-c", "id"},       // absolute: a program of the system
 		{"sh", "-c", "id"},            // bare name: looked up in the PATH
-		{"rendu_mac.sh"},              // bare name too (older Links look it up in the PATH)
+		{"render.sh"},              // bare name too (older Links look it up in the PATH)
 		{"../../bin/sh", "-c", "id"},  // leaves the module folder
 		{"./w.sh"},                    // written by write_file (no SHA-256 covers it)
 		{"w.sh/../w.sh"},              // same file, other spelling
@@ -524,7 +524,7 @@ func TestValidateConfinesVerifyAndLinks(t *testing.T) {
 		}
 	}
 	m := base()
-	m.Verify = []string{"./rendu_mac.sh", "etat"}
+	m.Verify = []string{"./render.sh", "status"}
 	if err := validateManifest(&m); err != nil {
 		t.Errorf("module file refused: %v", err)
 	}
@@ -538,24 +538,9 @@ func TestValidateConfinesVerifyAndLinks(t *testing.T) {
 			t.Errorf("makeLink %q accepted", l)
 		}
 	}
-	m = manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "symlink", Target: ".", Link: "~/harness-rendus"}}}
+	m = manifest{ID: "demo", Version: "1", Steps: []moduleStep{{Op: "symlink", Target: ".", Link: "~/harness-demo"}}}
 	if err := validateManifest(&m); err != nil {
-		t.Errorf("~/harness-rendus refused: %v", err)
-	}
-}
-
-// The Montage card of the workspace stays valid under the new rules (when it is on this machine).
-func TestMontageCardStillValid(t *testing.T) {
-	b, err := os.ReadFile("/root/maxxing/link-modules/montage.json")
-	if err != nil {
-		t.Skip("no Montage card here")
-	}
-	var m manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateManifest(&m); err != nil {
-		t.Fatalf("montage.json: %v", err)
+		t.Errorf("~/harness-demo refused: %v", err)
 	}
 }
 

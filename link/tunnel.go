@@ -659,7 +659,7 @@ func (a *agent) refreshModules() {
 	})
 }
 
-// noteBanner mirrors a "state" frame into the menu bar banner file (« Claude pilote ce Mac »): shown while Claude has
+// noteBanner mirrors a "state" frame into the menu bar banner file ("Claude is driving this Mac"): shown while Claude has
 // the device, marked done when its turn ended, removed when the person took over or Claude stopped without a turn end.
 func (a *agent) noteBanner(by string, done bool, accent string) {
 	if a.stateDir == "" {

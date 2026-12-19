@@ -2,7 +2,7 @@
 
 package main
 
-// Other systems (customization "Harness Link rapide"): private mode and background targets are macOS only for now.
+// Other systems: private mode and background targets are macOS only for now.
 
 import "image"
 

@@ -1,6 +1,6 @@
 package main
 
-// Tests of rapide.go (customization "Harness Link rapide"): private mode setting, app names, screen signature.
+// Tests of rapide.go: private mode setting, app names, screen signature.
 
 import (
 	"image"

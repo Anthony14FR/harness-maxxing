@@ -1,6 +1,6 @@
 package main
 
-// The banner of the menu bar app (« Claude pilote ce Mac »): a glowing border around every screen in the accent of
+// The banner of the menu bar app ("Claude is driving this Mac"): a glowing border around every screen in the accent of
 // Harness's look and a pill of text at the top of the main screen, above every window and on every Space, click-through
 // and left out of screenshots, shown while Claude drives this Mac, green for a few seconds when its turn ended, with
 // one notification at the end. Driven by mbBannerTick on the app's 1 s timer (main thread), from the

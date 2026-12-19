@@ -56,7 +56,7 @@ var (
 	moduleShaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	moduleModeRe    = regexp.MustCompile(`^0?[0-7]{3,4}$`)
 	// homeLinkRe is the only place outside the module folder a symlink step may create: ~/harness-<name>, directly in
-	// the home folder (never in a subfolder such as ~/Library/LaunchAgents). The Montage card uses ~/harness-rendus.
+	// the home folder (never in a subfolder such as ~/Library/LaunchAgents). A module card may use ~/harness-demo.
 	homeLinkRe = regexp.MustCompile(`^~/harness-[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 

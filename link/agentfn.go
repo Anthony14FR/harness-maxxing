@@ -108,7 +108,7 @@ func (a *agent) typedCommands(ctx context.Context, in io.Reader) {
 			}
 		case "update":
 			a.selfUpdate(ctx)
-		case "private", "privé", "prive":
+		case "private":
 			if !privateSupported {
 				a.say(lWarn, "Private mode works on a Mac only for now.")
 				continue

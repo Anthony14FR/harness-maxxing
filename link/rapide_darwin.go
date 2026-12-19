@@ -2,7 +2,7 @@
 
 package main
 
-// macOS side of rapide.go (customization "Harness Link rapide"): find a running app by name, mask a capture to one
+// macOS side of rapide.go: find a running app by name, mask a capture to one
 // app's windows (private mode), and send keys to an app in the background (CGEventPostToPid).
 
 import (

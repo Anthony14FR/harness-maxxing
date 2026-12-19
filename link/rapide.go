@@ -1,6 +1,6 @@
 package main
 
-// Customization "Harness Link rapide", part 2 (ideas taken from Freefall, MIT):
+// Private mode and background targets (ideas taken from Freefall, MIT):
 //   - private mode: the person picks ONE app on this computer (`harness-link private "Google Chrome"`, or
 //     `private Google Chrome` typed in the window of the running app); Claude then sees only that app (screenshots
 //     masked outside its windows, element tree of that app only) and acts only in it. Only the person sets it, here:

@@ -614,7 +614,7 @@ def test_phone_tree_elements_and_errors(dv):
 
 
 def test_act_runs_steps_in_one_call(dv):
-    """`act` (customization "Harness Link rapide"): the steps run in order, one look at the end, a step that fails
+    """`act`: the steps run in order, one look at the end, a step that fails
     stops the rest and says which; text is never kept in the actions log."""
     p = _pair(dv)
     with _ws(dv, p["token"]) as ws:
@@ -647,7 +647,7 @@ def test_act_runs_steps_in_one_call(dv):
 
 
 def test_wait_change_and_background_app(dv):
-    """Customization "Harness Link rapide" part 2: wait_change asks the device to wait for the screen to settle (an
+    """wait_change asks the device to wait for the screen to settle (an
     older Link refuses it: a plain wait instead), ui_tree / key / type carry the background app to the device."""
     p = _pair(dv)
     with _ws(dv, p["token"]) as ws:

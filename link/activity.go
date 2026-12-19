@@ -154,7 +154,7 @@ func beforeBoot(boot, started time.Time, file string) bool {
 	return err == nil && st.ModTime().Before(boot)
 }
 
-// pilotBannerFile is the banner state of the menu bar app (« Claude pilote ce Mac »), written by the agent from the
+// pilotBannerFile is the banner state of the menu bar app ("Claude is driving this Mac"), written by the agent from the
 // server's "state" frames; it is not an activity (listActivities skips it).
 const pilotBannerFile = "pilot-banner.json"
 

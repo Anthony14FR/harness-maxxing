@@ -1,4 +1,4 @@
-"""Pilot of a device (bandeau « Claude pilote ce Mac »): set by acting tools, kept past CLAUDE_BUSY_S while the turn
+"""Pilot of a device ("Claude is driving this Mac" banner): set by acting tools, kept past CLAUDE_BUSY_S while the turn
 of that session runs, ended by its turn end (state frame with done), a human take or PILOT_IDLE_S without action."""
 from __future__ import annotations
 

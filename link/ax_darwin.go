@@ -2,7 +2,7 @@
 
 package main
 
-// macOS element tree (customization "Harness Link rapide"): the accessibility tree of the frontmost app, read with
+// macOS element tree: the accessibility tree of the frontmost app, read with
 // the AXUIElement API through purego (no cgo), so that Claude acts on an element (ui_tree, tap_element, set_text)
 // instead of guessing pixels on a picture. Same permission as the input (Accessibility, given to the terminal).
 // Ideas taken from Freefall (MIT, github.com/walidboulanouar/freefall): one IPC per element with

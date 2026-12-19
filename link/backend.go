@@ -54,7 +54,7 @@ type backendInfo struct {
 	Display  int
 	Input    bool
 	Apps     bool
-	Tree     bool // the element tree (macOS, with Accessibility): customization "Harness Link rapide"
+	Tree     bool // the element tree (macOS, with Accessibility)
 	Note     string // why something is missing, shown to the user in Harness
 	Code     string // error code of the requests that cannot run (permission, unsupported, no_display)
 }
@@ -123,6 +123,6 @@ func sortApps(l []app) []app {
 }
 
 // accessibilityPane is how the macOS permission pane "Accessibility" is named to the user. On macOS 27 and later
-// System Settings shows it as "Device Control & Data Access" (French: "Contrôle de l'appareil et accès aux données");
+// System Settings shows it as "Device Control & Data Access";
 // the exact English label is not confirmed, hence both names. One place for every user-facing text.
 const accessibilityPane = "Accessibility (on macOS 27 and later: Device Control and Data Access)"

@@ -63,7 +63,7 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
   - `models` (v3, desktop, while `models` is on): the model servers found on 127.0.0.1, looked for every 30 s:
     `[{"name":"ollama","port":11434}]` (also `lmstudio` 1234, `llamacpp` 8080, `jan` 1337, `vllm` 8000).
   - `modules` (desktop, 0.3+): the modules installed here, the whole list (`[]` when none):
-    `[{"id":"montage","version":"1.2","caps":["render"]}]`. Sent again after an install or a removal.
+    `[{"id":"demo","version":"1.2","caps":["render"]}]`. Sent again after an install or a removal.
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
   - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off

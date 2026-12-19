@@ -138,7 +138,7 @@ function buildState(scenario) {
     loginFails: [], // timestamps
     lockUntil: 0,
     onboarding_completed: ready,
-    settings: { devices_feature: true, timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
+    settings: { devices_feature: ready, timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
       ...Object.fromEntries(PAGE_FLAGS.map((k) => [k, MOCK_ALL])), sidebar_order: [], nav_badges_hidden: [] },
     claude: {
       installed: true, version: '2.4.1',
@@ -1249,7 +1249,7 @@ const MOCK_BROWSERS = { legacy: true, list: [
   { id: 'b3', label: 'Firefox · Linux', ip: '2001:db8::42', current: false, age: 3 * 86400 },
 ] }
 // Settings -> Devices: the status (a server that can hand out the Mac app) and the one-time code of "Add a device"
-R('GET', '/api/devices', () => ({ feature: true, available: ['windows-amd64', 'darwin-arm64', 'darwin-amd64', 'linux-amd64', 'android'], latest: '0.3.0-16', devices: [], invites: [], asks: [], actions: [] }))
+R('GET', '/api/devices', () => ({ feature: true, available: ['windows-amd64', 'darwin-arm64', 'darwin-amd64', 'linux-amd64', 'android'], latest: '0.3.0', devices: [], invites: [], asks: [], actions: [] }))
 R('POST', '/api/devices/invites', ({ body }) => {
   const code = 'K7QF-M3XP', server = 'https://ui.example.com'
   return { code, os: body.os || '', expires_at: Math.floor(Date.now() / 1000) + 900, expires_in: 900, server,
