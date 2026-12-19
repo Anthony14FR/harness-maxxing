@@ -599,7 +599,10 @@ class Hub:
             if c is not None and did not in self.human:
                 c.busy = (False, "")
                 with contextlib.suppress(Exception):   # bounded: other turn-end callbacks wait for this one
-                    await asyncio.wait_for(self.send(c, {"t": "state", "busy": False, "by": None, "done": True}), 5)
+                    frame = {"t": "state", "busy": False, "by": None}
+                    if _has_banner(c):                 # `done` is the banner's: an older Link gets a plain busy=False
+                        frame["done"] = True
+                    await asyncio.wait_for(self.send(c, frame), 5)
             _invalidate()
 
     async def hand_to_person(self, device_id: str) -> None:

@@ -87,3 +87,20 @@ def test_state_frames_carry_banner_fields_only_with_the_cap(dv):
             fr = d.of("state")[0]
             assert fr.get("busy") is True and fr.get("by") == "claude"
             assert ("accent" in fr) is banner, fr
+
+
+def test_turn_end_sends_done_only_with_the_banner_cap(dv):
+    """The end of a turn is a plain busy=False state for a Link without `banner` (what beta sent), with `done` otherwise."""
+    from maxxing.api import devices as devices_api
+    for caps, banner in ((OLD, False), (NEW, True)):
+        name = "e" + str(banner)
+        p = _mac(dv, caps, name=name)
+        sid = "sessend" + str(int(banner))
+        with _ws(dv, p["token"]) as ws:
+            d = FakeDevice(ws, "darwin", caps).start()
+            _online(dv, p["device_id"])
+            _call(dv, sid, "key", {"device": name, "keys": "a"})
+            dv.portal.call(devices_api._turn_end, {"id": sid}, None)
+            wait_for(lambda: d.of("state") and d.of("state")[-1].get("busy") is False, 5)
+            fr = d.of("state")[-1]
+            assert fr == {"t": "state", "busy": False, "by": None, **({"done": True} if banner else {})}, fr
