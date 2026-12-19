@@ -33,7 +33,6 @@ import re
 from email.utils import getaddresses
 import secrets
 import sys
-import time
 from pathlib import Path
 
 from . import cli
@@ -108,7 +107,7 @@ def _who(a: dict) -> str:
 
 
 def _when(ts) -> str:
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "?"
+    return cli.local_time(ts, "%Y-%m-%d %H:%M") if ts else "?"
 
 
 def _html_text(h: str) -> str:

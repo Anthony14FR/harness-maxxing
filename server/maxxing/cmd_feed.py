@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 
 from . import cli
 
@@ -94,7 +93,7 @@ def _run(a) -> int:
                 print(json.dumps(r, indent=2, ensure_ascii=False))
                 return 0
             for ev in r["events"]:
-                when = time.strftime("%m-%d %H:%M", time.localtime(ev["at"]))
+                when = cli.local_time(ev["at"], "%m-%d %H:%M")
                 count = f" x{ev['count']}" if ev["count"] > 1 else ""
                 print(f"{' ' if ev['read'] else '*'} {when}  {ev['level']:<7} {ev['source']:<12} {ev['title']}{count}")
             print(f"{r['unread']} unread")

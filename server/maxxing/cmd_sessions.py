@@ -270,7 +270,6 @@ def _list(a) -> int:
 def _trace(a) -> int:
     import json
     import sys
-    import time
 
     from .sessions import service, trace
     try:
@@ -278,7 +277,7 @@ def _trace(a) -> int:
     except service.SessionError as e:
         print(e.message, file=sys.stderr)
         return 2
-    clock = lambda at: time.strftime("%m-%d %H:%M:%S", time.localtime(at)) if at else "-"  # noqa: E731
+    clock = lambda at: cli.local_time(at, "%m-%d %H:%M:%S") if at else "-"  # noqa: E731
     secs = lambda v: "-" if v is None else f"{v:.1f}s"  # noqa: E731
     if a.turn is None:
         rows = trace.turns(sid)
