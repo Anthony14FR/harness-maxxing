@@ -528,7 +528,7 @@ class Hub:
         if want != c.busy:
             c.busy = want
             frame = {"t": "state", "busy": want[0], "by": want[1] or None}
-            if want[1] == "claude":                    # the banner of the Mac takes the accent of Harness's look
+            if want[1] == "claude" and _has_banner(c):  # the banner of the Mac takes the accent of Harness's look
                 frame["accent"] = _banner_accent()
             with contextlib.suppress(Exception):
                 await self.send(c, frame)
@@ -715,6 +715,12 @@ class Hub:
         for c in list(self.conns.values()):
             with contextlib.suppress(Exception):
                 await c.ws.close(code=1001)
+
+
+def _has_banner(c) -> bool:
+    """Only a Harness Link that announces the `banner` cap gets the `done` / `accent` fields of a state frame (an older
+    one ignores unknown fields, but nothing is sent to it that it does not know)."""
+    return "banner" in ((getattr(c, "hello", None) or {}).get("caps") or [])
 
 
 def _banner_accent() -> str:

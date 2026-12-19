@@ -12,6 +12,7 @@ import pytest
 from maxxing import config
 from maxxing.devices import modules
 from tests.test_devices import CAPS_PC, _pair, dv  # noqa: F401 (fixture)
+from test_device_functions import CAPS_V3
 
 DATA = b"module-archive-bytes"
 
@@ -100,8 +101,7 @@ def test_file_route_streams_with_hash(mods):
 
 def _dev_with(mods, allow, modules=()):
     """Pair a Linux computer (`laptop`), connect a V3Device with those functions and modules; returns (did, token, ws cm)."""
-    from test_device_functions import CAPS_V3
-    p = _pair(mods, "linux", "laptop", CAPS_V3)
+    p = _pair(mods, "linux", "laptop", CAPS_V3 + ["modules"])
     assert mods.put(f"/api/devices/{p['device_id']}", json={"mode": "control"}).status_code == 200
     return p, allow, list(modules)
 
@@ -112,7 +112,7 @@ def test_module_tool_install_sends_manifest(mods):
     from test_devices import T, _call, _online, _text, _ws
     p, allow, _ = _dev_with(mods, ["screen", "terminal"])
     with _ws(mods, p["token"]) as ws:
-        d = V3Device(ws, allow=allow)
+        d = V3Device(ws, allow=allow, caps=CAPS_V3 + ["modules"])
         _online(mods, p["device_id"])
         tok = turns.write_turn("sess01", T)
         r = _call(mods, "sess01", "module", {"device": "laptop", "action": "install", "id": "demo"}, tok)
@@ -138,7 +138,7 @@ def test_module_tool_needs_terminal(mods, allow):
     from test_devices import T, _call, _online, _text, _ws
     p, _, _ = _dev_with(mods, allow)
     with _ws(mods, p["token"]) as ws:
-        d = V3Device(ws, allow=allow)
+        d = V3Device(ws, allow=allow, caps=CAPS_V3 + ["modules"])
         _online(mods, p["device_id"])
         tok = turns.write_turn("sess01", T)
         r = _call(mods, "sess01", "module", {"device": "laptop", "action": "install", "id": "demo"}, tok)

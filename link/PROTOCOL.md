@@ -54,9 +54,10 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     "caps":["screen","input","apps"],"screen":{"w":2560,"h":1440,"scale":1},"note":"..."}`
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
-  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
+  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android; macOS 0.4+), `relay` (0.1.2+: `tcp` and binary frames,
     always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
-    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below):
+    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below), (0.4+) `settle` (the `settle` request), `modules` (`module_install` / `module_remove`),
+    `banner` (the `done` and `accent` fields of `state`), and `tree` on macOS too (with Accessibility):
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.

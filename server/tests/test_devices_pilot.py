@@ -22,7 +22,7 @@ def _start(dv, sid="sessp1"):  # noqa: F811
     """A connected PC and the turn token of session `sid`: (device, device id, turn token)."""
     p, did, _ = _pc(dv)
     with _ws(dv, p["token"]) as ws:
-        dev = FakeDevice(ws, "windows", CAPS_PC, (2560, 1440)).start()
+        dev = FakeDevice(ws, "windows", CAPS_PC + ["banner"], (2560, 1440)).start()
         _online(dv, did)
         yield dev, did, turns.write_turn(sid, "projects/acme/topics/blog")
 

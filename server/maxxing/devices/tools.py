@@ -208,6 +208,42 @@ class Refused(Exception):
     pass
 
 
+# The first Harness Link that announces the caps below (settle, modules, banner, tree on macOS). Detection is by the
+# caps of the hello, never by the version string; this name is only for the message.
+MIN_LINK = "0.4.0"
+LINK_CAP_FOR = {"act": "settle", "module": "modules"}
+
+
+def link_lacks(dev: dict, cap: str) -> bool:
+    """True when the device is a computer whose Harness Link does not announce `cap` (the latest hello when it is
+    online, else the saved one). Android is not Harness Link for Mac/PC: its app has its own caps."""
+    if dev.get("os") == "android":
+        return False
+    c = hub().conn(dev["id"])
+    caps = ((c.hello if c else None) or dev.get("hello") or dev).get("caps") or []
+    return cap not in caps
+
+
+def _too_old(dev: dict, what: str) -> "Refused":
+    return Refused(f"{dev['name']} runs a Harness Link too old for {what}: update Harness Link on that computer "
+                   f"(version {MIN_LINK} or later; menu bar icon, Update, or `harness-link update`). Until then use "
+                   "screenshot, click, type and key.")
+
+
+def _need_tree(did: str, dev: dict) -> None:
+    """ui_tree, tap_element and set_text need the "tree" cap: Android announces it, a Mac only from Harness Link
+    MIN_LINK on and with Accessibility on; other computers never."""
+    c = hub().conn(did)
+    if "tree" in (dev.get("caps") or []) or "tree" in ((c.hello if c else {}).get("caps") or []):
+        return
+    if dev.get("os") == "darwin":
+        raise Refused(f"{dev['name']} has no element tree: either its Harness Link is too old (update Harness Link: "
+                      f"version {MIN_LINK} or later announces it), or Accessibility is off for Harness Link on this "
+                      "Mac (macOS 27 and later: Device Control and Data Access; turn it on, then Restart from the "
+                      "menu bar icon). Use screenshot meanwhile.")
+    raise Refused(f"{dev['name']} has no element tree (computers other than a Mac: not available yet): use screenshot.")
+
+
 def _text(t: str) -> dict:
     return {"type": "text", "text": t}
 
@@ -476,6 +512,8 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     ok, error = False, ""
     try:
         _may_use(dev, name, screen=True, mode=False)
+        if name in LINK_CAP_FOR and link_lacks(dev, LINK_CAP_FOR[name]):
+            raise _too_old(dev, "the `%s` tool" % name)
         if name == "module":
             res = await _module(did, dev, args, sid, owner)
             ok = not res.get("isError")
@@ -633,14 +671,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                             _text(f"Zoom on ({x}, {y}) {round(w)}x{round(hh)} of {dev['name']}: {zw}x{zh} picture "
                                   "(not coordinates: click with those of the screenshot).")]}
     if name == "ui_tree":
-        if "tree" not in (dev.get("caps") or []) and "tree" not in ((h.conn(did).hello if h.conn(did) else {}).get("caps") or []):
-            if dev.get("os") == "darwin":
-                # macOS has an element tree (accessibility API) but it needs the Accessibility permission, which is
-                # the cause when the device does not announce the "tree" capability; "not available yet" misleads
-                raise Refused(f"{dev['name']} has no element tree: Accessibility is off for Harness Link on this Mac "
-                              "(macOS 27 and later: Device Control and Data Access). Use screenshot, or ask the "
-                              "person to turn it on and Restart from the menu bar icon.")
-            raise Refused(f"{dev['name']} has no element tree (computers: not available yet): use screenshot.")
+        _need_tree(did, dev)
         tmsg: dict = {"t": "tree", "sw": sw, "sh": sh}
         if str(args.get("app") or "").strip():
             tmsg["app"] = str(args["app"]).strip()[:120]
@@ -669,6 +700,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         await _req(did, {"t": "open", "app": app.get("id")})
         return await _after(did, dev, f"Opened {store._text(app.get('name'), 80)}. ", name, args)
     if name in ("tap_element", "set_text"):
+        _need_tree(did, dev)
         node = str(args.get("element") or "").strip()[:200]
         if not node:
             raise Refused("element: an id from ui_tree")

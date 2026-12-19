@@ -531,7 +531,7 @@ def test_two_blind_clicks_sent_at_once_never_both_land(dv, monkeypatch):
 def test_screenshot_scales_and_actions_use_its_pixels(dv):
     p = _pair(dv, "linux", "laptop", CAPS_PC)
     with _ws(dv, p["token"]) as ws:
-        dev = FakeDevice(ws, "linux", CAPS_PC, (2560, 1440)).start()
+        dev = FakeDevice(ws, "linux", CAPS_PC + ["banner"], (2560, 1440)).start()
         _online(dv, p["device_id"])
         did = p["device_id"]
         tok = turns.write_turn("sess01", T)

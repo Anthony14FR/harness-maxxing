@@ -82,7 +82,10 @@ func (i backendInfo) capsList() []string {
 		l = append(l, "tree")
 	}
 	// a browser exit needs no screen nor permission; the functions of protocol v3 neither (functions.go)
-	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow")
+	// settle (the `act` tool), modules (the `module` tool) and banner (the "Claude is driving" state fields) come with
+	// 0.4.0: the server refuses those tools on a Link that does not announce them (devices/tools.py)
+	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow",
+		"settle", "modules", "banner")
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);
