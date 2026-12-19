@@ -228,8 +228,11 @@ log** and **Quit**. It starts again when you log in. To update it, use **Update*
   you take over. It is never part of the pictures Claude sees, and clicks go through it.
 - **A long job** (a render, a transcription, an install) animates the icon and keeps the Mac awake until it ends (the
   lid closed still sleeps).
-- **Private mode**: `harness-link private "Google Chrome"` lets Claude see and use that one app only; the rest of the
-  screen is masked in its pictures. `harness-link private off` turns it off. Only you can change it, on the Mac.
+- **Private mode**: `harness-link private "Google Chrome"` limits what Claude sees and clicks to that one app: the
+  rest of the screen is masked in its pictures, and clicks, keys and the element tree stay in that app. It does not
+  limit the other functions: commands, files and the terminal (Terminal function) and the browser exit work as
+  before, so turn those functions off too (`harness-link deny terminal browser`) if Claude must not reach anything
+  else. `harness-link private off` turns it off. Only you can change it, on the Mac.
 
 **Faster on a Mac.** With Accessibility on, Claude can read an app as a list of buttons, fields and menus
 (`ui_tree`) instead of a picture, click or fill them by name (`tap_element`, `set_text`), do several steps in one

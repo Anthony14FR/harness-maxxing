@@ -131,6 +131,8 @@ never run on the next one (the server retries them); one that waited more than 2
   `<config>/private.json`). Whatever the server asks, captures show only that app (the rest is masked), `tree` /
   `settle` / `tap_node` / `set_text` read and act on that app only, and `open` of another app, or `input` while it is
   not the app in front, fail with `private`; `module_install` / `module_remove` are refused. The server cannot change it.
+  It covers the screen requests only: `exec`, the files, `pty` and the browser relay are governed by their functions
+  (`terminal`, `browser`), not by the private mode.
 - `{"t":"tcp","id","c":n,"ip":"203.0.113.7","port":443}` -> `ok` once connected (`relay`): a connection of the
   Harness Browser going out through this device (a browser exit). `c` (1 to 2^32-1, chosen by the server) numbers it in
   the binary frames; `ip` is always an address (the server resolved and checked the name), never a name. Refused

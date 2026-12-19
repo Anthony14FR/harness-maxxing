@@ -4,7 +4,8 @@ package main
 //   - private mode: the person picks ONE app on this computer (`harness-link private "Google Chrome"`, or
 //     `private Google Chrome` typed in the window of the running app); Claude then sees only that app (screenshots
 //     masked outside its windows, element tree of that app only) and acts only in it. Only the person sets it, here:
-//     the server can never change it. Saved in private.json next to the pairing.
+//     the server can never change it. Saved in private.json next to the pairing. It gates the screen requests only
+//     (privateGate): exec, files, pty and the browser relay follow their functions (terminal, browser).
 //   - background target: ui_tree / tap_element / set_text / key / type on an app that is not in front (r.App),
 //     without moving the pointer nor bringing the app forward (macOS).
 //   - settle: wait until the screen changes then stays still (a page loading) instead of a fixed wait.
@@ -118,7 +119,8 @@ func privateLine(app string) string {
 	if app == "" {
 		return "Private mode: off (Claude sees the whole screen). Turn it on with: private <app name>"
 	}
-	return fmt.Sprintf("Private mode: on - Claude sees and uses only %q (the rest of the screen is masked). Turn it off with: private off", app)
+	return fmt.Sprintf("Private mode: on - Claude's pictures and clicks are limited to %q (the rest of the screen is masked; "+
+		"commands and files of the terminal function are not: deny terminal for that). Turn it off with: private off", app)
 }
 
 // parsePrivate turns the words after "private" into an app name ("" = off).
@@ -203,7 +205,7 @@ func (a *agent) privateGate(r *request) error {
 		return nil
 	}
 	refuse := func(why string) error {
-		return &opError{"private", fmt.Sprintf("private mode on this computer: Claude may only see and use %q (%s); "+
+		return &opError{"private", fmt.Sprintf("private mode on this computer: Claude's screen actions are limited to %q (%s); "+
 			"the person turns it off in Harness Link (private off)", app, why)}
 	}
 	switch r.T {

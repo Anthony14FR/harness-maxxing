@@ -139,7 +139,7 @@ TOOLS = [
                      "not show (canvas, images, layout). Ids change with every tree. Not on Windows / Linux yet. "
                      "Background (Mac): app = the name of an app not in front; its elements are read, and tap_element "
                      "/ set_text on them act through accessibility, without bringing it forward nor moving the "
-                     "pointer (the person keeps working). In private mode the computer only shows its chosen app.",
+                     "pointer (the person keeps working). In private mode the screen tools only reach its chosen app.",
           _APP),
     _spec("tap_element", "Tap an element of ui_tree by its id.", {"element": {"type": "string"}}, ["element"]),
     _spec("set_text", "Put text into an editable element of ui_tree (replaces its content).",

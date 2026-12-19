@@ -31,8 +31,9 @@ const usage = `Usage: harness-link [command]
   functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
   allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
   deny FUNCTION...      turn functions off
-  private [APP|off]     Mac: Claude sees and uses only APP (the rest of the screen masked), or the whole
-                        screen again with off; only you set it, here (the running app applies it within 2 s)
+  private [APP|off]     Mac: Claude's pictures and clicks are limited to APP (the rest of the screen masked),
+                        or the whole screen again with off; only you set it, here (the running app applies it
+                        within 2 s). Commands and files (terminal function) are not limited: deny terminal too
   background [on|off]   Mac: run in the background with an icon in the menu bar, the terminal closed, and
                         start at login (on); stop that (off); without argument: is it on
   busy --kind K [--label T] [--exclusive] [--progress-file F] -- CMD...

@@ -50,7 +50,9 @@ How to work:
 - **Modules (Mac)**: `module list` shows what the server offers (its catalog and the workspace's `link-modules/`) and
   what is installed. A module's card may list usual `skills`: a suggestion, never an obligation.
 - **Private mode (Mac)**: when `devices` notes a private app (`harness-link private NAME`), pictures hide everything
-  else and actions outside that app are refused: stay in it, never ask to turn it off.
+  else and clicks, keys and trees outside that app are refused: stay in it, never ask to turn it off. It limits the
+  screen only: if the Terminal function is on, `run` and the files still work, but respect the person's choice and use
+  them only for what the task in that app needs.
 - Start with `devices`, then `screenshot` (or `ui_tree`). One tool at a time, never in parallel: each action answers with the new
   screen, look at it before the next one.
 - **Save context** (each picture costs ~1,400 tokens): `look: false` on an action skips its picture when the next step
