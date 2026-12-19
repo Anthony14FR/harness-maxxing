@@ -38,7 +38,7 @@ a workspace card with the same id replaces the one shipped here. Any file of thi
 | `id` | the card's file name without `.json`: `a-z`, `0-9`, `-`, `_`, at most 64 characters |
 | `name`, `description`, `size_mb` | what the person sees (menu bar, `module list`); `size_mb` is said before an install |
 | `version` | letters, digits, `.`, `_`, `+`, `-`; the files are kept per version, and an install keeps the previous version if it fails |
-| `platforms` | `<os>/<arch>` the module is made for (`darwin/arm64`); another computer is refused with `unsupported`. Empty: no check |
+| `platforms` | list of `<os>/<arch>` the module is made for (`darwin/arm64`; os `darwin`, `linux`, `windows`, arch `amd64`, `arm64`, at most 8); another computer is refused with `unsupported`. Empty: no check |
 | `files` | every file the steps use: a bare `name` (no `/`, not starting with `.`), its exact `size` in bytes (2 GiB at most) and `sha256` (64 hex digits), and optionally an https `url` |
 | `steps` | the install, from a closed set (below), run in order inside the module's folder |
 | `verify` | a command that must exit 0 after the steps |

@@ -59,6 +59,19 @@ def test_validate_rejects_dotdot(bad):
         modules.validate(_card(**bad))
 
 
+@pytest.mark.parametrize("bad", ["darwin/arm64", ["darwin"], ["beos/arm64"], ["darwin/sparc"], [1], ["x"] * 9])
+def test_validate_rejects_bad_platforms(bad):
+    """platforms: a list of known `<os>/<arch>` (a bare string would be split into characters)."""
+    with pytest.raises(modules.ModuleError):
+        modules.validate(_card(platforms=bad))
+
+
+def test_validate_accepts_known_platforms():
+    assert modules.validate(_card(platforms=["darwin/arm64", "linux/amd64", "windows/arm64"]))["platforms"] == \
+        ["darwin/arm64", "linux/amd64", "windows/arm64"]
+    assert modules.validate(_card(platforms=[]))["platforms"] == []
+
+
 def test_validate_rejects_unknown_op():
     with pytest.raises(modules.ModuleError):
         modules.validate(_card(steps=[{"op": "run", "cmd": "rm -rf /"}]))

@@ -56,6 +56,10 @@ class ModuleError(Exception):
         self.status = status
 
 
+PLATFORM_OS = frozenset({"darwin", "linux", "windows"})      # Harness Link for computers (runtime.GOOS)
+PLATFORM_ARCH = frozenset({"amd64", "arm64"})                # its builds (runtime.GOARCH)
+
+
 def valid_id(mid: str) -> bool:
     """A module id as cards and devices must write it (also used to filter what a device reports)."""
     return isinstance(mid, str) and bool(_ID.match(mid))
@@ -198,9 +202,16 @@ def validate(doc: dict) -> dict:
     if not isinstance(skills, list) or not all(isinstance(x, str) and _CMD_KEY.match(x) for x in skills) \
             or len(skills) > 8:
         raise ModuleError("skills: at most 8 skill names of a-z, 0-9, '_' and '-'")
+    # the systems it is made for (the device refuses another one): a list of known `<os>/<arch>`, empty = any
+    platforms = doc.get("platforms") or []
+    if not isinstance(platforms, list) or len(platforms) > 8 or not all(
+            isinstance(x, str) and x.count("/") == 1 and x.split("/")[0] in PLATFORM_OS
+            and x.split("/")[1] in PLATFORM_ARCH for x in platforms):
+        raise ModuleError("platforms: a list of <os>/<arch> (os: " + ", ".join(sorted(PLATFORM_OS)) + "; arch: "
+                          + ", ".join(sorted(PLATFORM_ARCH)) + ")")
     out = dict(doc)
     out.update(id=mid, version=version, files=files, steps=steps,
-               verify=verify, commands=commands, platforms=list(doc.get("platforms") or []),
+               verify=verify, commands=commands, platforms=list(platforms),
                caps=list(caps), skills=list(skills))
     return out
 
