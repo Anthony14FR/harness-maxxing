@@ -473,6 +473,37 @@ def test_two_blind_actions_that_overlap_are_both_counted(monkeypatch, names):
     assert tools._blind[tools._k(did)] == (2, names == ("key", "key"))
 
 
+def test_two_blind_clicks_sent_at_once_never_both_land(dv, monkeypatch):
+    """The MCP bridge runs calls in parallel: a second click while a `look: false` one is still on its way is refused
+    (the rule is checked before the first one is counted), and a blind action that failed blocks nothing."""
+    monkeypatch.setattr("maxxing.devices.tools.SETTLE_S", 0.5)          # the first click is still running
+    p = _pair(dv, "linux", "laptop", CAPS_PC)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "linux", CAPS_PC, (1280, 720)).start()
+        _online(dv, did)
+        tok = turns.write_turn("sesspb", T)
+        _call(dv, "sesspb", "screenshot", {"device": did}, tok)
+        go, out = threading.Barrier(2), []
+
+        def click(x):
+            go.wait()
+            out.append(_call(dv, "sesspb", "click", {"device": did, "x": x, "y": 10, "look": False}, tok))
+        ts = [threading.Thread(target=click, args=(x,)) for x in (10, 20)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        assert len([m for m in dev.of("input") if m.get("a") == "click"]) == 1, [_text(r) for r in out]
+        assert sorted(bool(r.get("isError")) for r in out) == [False, True]
+        monkeypatch.setattr("maxxing.devices.tools.SETTLE_S", 0.0)
+        _call(dv, "sesspb", "screenshot", {"device": did}, tok)
+        dev.errors["input"] = ("failed", "no")                          # a blind click the device refused
+        assert _call(dv, "sesspb", "click", {"device": did, "x": 10, "y": 10, "look": False}, tok)["isError"]
+        dev.errors.clear()
+        assert not _call(dv, "sesspb", "click", {"device": did, "x": 10, "y": 10}, tok).get("isError")
+
+
 def test_screenshot_scales_and_actions_use_its_pixels(dv):
     p = _pair(dv, "linux", "laptop", CAPS_PC)
     with _ws(dv, p["token"]) as ws:

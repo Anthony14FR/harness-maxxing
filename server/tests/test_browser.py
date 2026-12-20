@@ -85,6 +85,16 @@ def test_devtools_commands_that_are_refused():
     assert rules.check_command("x" * (2 << 20))[0] == "command too large"
 
 
+def test_a_too_large_command_is_still_answered_with_its_id():
+    from maxxing.browser import relay
+    big = json.dumps({"id": 42, "method": "Runtime.evaluate", "params": {"expression": "1" * (2 << 20)},
+                      "sessionId": "S"})
+    for raw in (big, big.encode()):
+        fwd, err = relay.filter_command(raw, None)
+        assert fwd is None and err is not None, "a refused command without an answer leaves the client waiting"
+        assert json.loads(err) == {"id": 42, "error": {"code": -32000, "message": "command too large"}}
+
+
 def test_the_policy_blocks_local_pages_and_downloads():
     from maxxing.browser import rules
     p = rules.policy(downloads=False)

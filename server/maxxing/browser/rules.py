@@ -221,12 +221,17 @@ def off_domains(url: object, sites: list[str]) -> str | None:
 
 
 # ---- DevTools commands ---------------------------------------------------------------------------------------------
+_COMMAND_ID = re.compile(r'"id"\s*:\s*(\d+)')
+
+
 def check_command(raw: str | bytes) -> tuple[str | None, dict | None]:
     """(why refused or None, the parsed command). Refused: too large, not a command, a blocked method or domain, a
     url that is not a page, files given to a page."""
     r = _rules()
     if len(raw) > r["max_command"]:
-        return "command too large", None
+        head = raw[:200].decode("utf-8", "replace") if isinstance(raw, bytes) else raw[:200]
+        m = _COMMAND_ID.search(head)                 # its id still gets an answer: the client does not wait forever
+        return "command too large", ({"id": int(m.group(1))} if m else None)
     try:
         c = json.loads(raw)
     except (ValueError, RecursionError):

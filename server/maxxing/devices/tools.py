@@ -57,6 +57,7 @@ PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$OutputEncoding=[Text
 FILE_MAX = 4 * 1024 ** 3
 _settle_at: dict[str, float] = {}     # device -> when the screen has settled after an action answered without its picture
 _blind: dict[tuple[str, str], tuple[int, bool]] = {}  # (device, session) -> (actions since its latest picture, all keyboard)
+_blind_going: dict[tuple[str, str], bool] = {}  # a `look: false` action on its way (calls run in parallel) -> keyboard
 # The session of the tool call running (set by `call`): what a picture taught (its size, its screen, the actions done
 # blind since) belongs to that session, so a screenshot of another session never moves where this one clicks.
 _session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session", default="")
@@ -453,13 +454,22 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is in use by another session (its last action {ago} s ago): your clicks and "
                           f"keys would mix with its own. Wait about {int(CLAUDE_BUSY_S)} s, take a screenshot, then try "
                           "again, or tell the person.")
-        if name in BLIND_TOOLS and not _live.get() and _k(did) in _blind and not (name in KEYBOARD and _blind[_k(did)][1]):
+        going = _blind_going.get(_k(did))
+        if name in BLIND_TOOLS and not _live.get() and (_k(did) in _blind or going is not None) and not (
+                name in KEYBOARD and _blind.get(_k(did), (0, True))[1] and going is not False):
             raise Refused("Your previous action was done without a screenshot (look: false): the screen may have "
                           "changed since your latest picture. Look first (screenshot, or wait s=1 to also let it "
                           "settle), then do this again. Only keys and typing may follow keys and typing without a "
                           "look; nothing may follow a blind click, scroll or open_app.")
-        await hub().claude_acted(did, sid, owner, acting=acts)
-        res = await _run(did, dev, name, args)
+        mine = name in BLIND_TOOLS and args.get("look") is False and going is None
+        if mine:                                     # counted by _after once done: until then, nothing else at a position
+            _blind_going[_k(did)] = name in KEYBOARD
+        try:
+            await hub().claude_acted(did, sid, owner, acting=acts)
+            res = await _run(did, dev, name, args)
+        finally:
+            if mine:
+                _blind_going.pop(_k(did), None)
         ok = not res.get("isError")
         return res
     except Refused as e:

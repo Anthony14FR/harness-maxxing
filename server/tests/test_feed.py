@@ -619,6 +619,36 @@ def test_event_posted_after_the_clock_stepped_back_is_first_and_marked_read(mx, 
                           upto_at=max(e["at"] for e in shown)) == 0
 
 
+def test_repeat_after_the_clock_stepped_back_is_not_read_away_by_mark_all(mx, monkeypatch):
+    """Dated like the newest event shown, a repeat never seen would fall under upto_at: it is dated strictly after."""
+    alert = feed.post("Job failed", level="error", source="crons", group="job", notify=False)
+    time.sleep(0.01)
+    feed.post("sale", source="shop", notify=False)
+    shown = feed.list_events()["events"]
+    upto, upto_at = max(e["id"] for e in shown), max(e["at"] for e in shown)
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() - 120)     # NTP steps the clock back 2 min
+    rep = feed.post("Job failed again", level="error", source="crons", group="job", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    assert rep["id"] == alert["id"] and rep["count"] == 2 and rep["at"] > upto_at
+    assert feed.mark_read(everything=True, upto=upto, upto_at=upto_at) == 1
+    assert not feed.get(alert["id"])["read"]
+
+
+def test_one_event_dated_far_ahead_does_not_freeze_the_later_dates(mx, monkeypatch):
+    """Clock a year ahead for one post (wrong at boot, then fixed): the next events keep the real clock, and a failure
+    3 days after the last one of its group is a new alert, not folded into it as "x2"."""
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() + 365 * 86400)
+    feed.post("Booted", source="system", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    first = feed.post("Backup failed", level="error", source="crons", group="backup", notify=False)
+    assert abs(first["at"] - real()) < 60
+    monkeypatch.setattr(feed.time, "time", lambda: real() + 3 * 86400)
+    later = feed.post("Backup failed", level="error", source="crons", group="backup", notify=False)
+    assert later["id"] != first["id"] and later["count"] == 1
+
+
 def test_feed_filtered_by_source_is_read_in_index_order(mx):
     """A source with 200,000 events: each page of its filter must not sort the whole source (USE TEMP B-TREE)."""
     feed.post("first", source="shop", notify=False)
