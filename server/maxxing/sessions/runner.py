@@ -211,7 +211,7 @@ class _Proc:
     p: subprocess.Popen
     stdin: _Stdin
     lines: Iterator[str]
-    err_chunks: list[str]
+    err_chunks: collections.deque[str]
     t_err: threading.Thread
     lock_fd: int | None = None
     oom_before: int | None = None
@@ -575,16 +575,11 @@ class Runner:
                     return _BUSY                       # still "running": its work goes on, watched (_watch)
                 warm = self.warm_proc and not failed and pr is not None and pr.alive()
                 m["pid"], m["state"] = None, ("error" if failed else "idle")
-                m.pop("warm_until", None)
+                for k in ("warm_until", "runner_caps", "turn_id", "turn_refs"):
+                    m.pop(k, None)
                 if warm:                               # idle for everyone, the runner and its Claude wait
                     m["warm_until"] = time.time() + WARM_IDLE_S
-                    m.pop("runner_caps", None)
-                    m.pop("turn_id", None)
-                    m.pop("turn_refs", None)
                     return _WARM
-                m.pop("runner_caps", None)
-                m.pop("turn_id", None)
-                m.pop("turn_refs", None)
                 return None
             return self._take(m, q, config.session_config(config.load_config(), m.get("path")), time.time())
 
@@ -1177,7 +1172,8 @@ class Runner:
         self.voice_wait = True
         try:
             while not self.stop_flag.is_set():
-                jobs = (store.read(self.sid) or {}).get("voice_jobs") or {}
+                # (looked at every VOICE_POLL_S: an unchanged meta is not parsed again)
+                jobs = (store.read_cached(self.sid) or {}).get("voice_jobs") or {}
                 if not isinstance(jobs, dict):
                     jobs = {}
                 if all((jobs.get(j) or {}).get("state") in ("done", "error") or j not in jobs for j in ids):
@@ -1333,7 +1329,7 @@ class Runner:
             if lock_fd is not None:
                 os.close(lock_fd)
             return a
-        err_chunks: list[str] = []
+        err_chunks: collections.deque[str] = collections.deque()
         t_err = threading.Thread(target=_stderr_tail, args=(p.stderr, err_chunks), daemon=True)
         t_err.start()
         pr = _Proc(p=p, stdin=_Stdin(p.stdin), lines=_lines_until_exit(p), err_chunks=err_chunks, t_err=t_err,
@@ -1420,9 +1416,7 @@ class Runner:
                     # not after a time warning: Claude may not have read it yet, its answer would be taken for the
                     # answer to the next message
                     if self.warm_turn and not a.warn_sent and pr.alive() and not self.stop_flag.is_set():
-                        for h in a.held:               # the turn is over: Claude waits for the next message
-                            self._write_line(h)
-                        a.held = []
+                        self._flush_held(a)            # the turn is over: Claude waits for the next message
                         a.handover = a.warm = True
                         a.rc = 0
                         return a
@@ -1916,15 +1910,15 @@ def _oom_kills() -> int | None:
     return None
 
 
-def _stderr_tail(stream, chunks: list[str]) -> None:
+def _stderr_tail(stream, chunks: collections.deque[str]) -> None:
     """Drain stderr continuously but keep only its end: a very noisy Claude process must not grow
-    the runner's memory without limit."""
-    keep = 0
-    for line in iter(stream.readline, ""):
+    the runner's memory without limit - read in bounded pieces (one huge line is never held whole)."""
+    keep, most = 0, STDERR_TAIL * 4
+    for line in iter(lambda: stream.readline(most), ""):
         chunks.append(line)
         keep += len(line)
-        while keep > STDERR_TAIL * 4 and len(chunks) > 1:
-            keep -= len(chunks.pop(0))
+        while keep > most and len(chunks) > 1:
+            keep -= len(chunks.popleft())
 
 def build_prompt(item: dict) -> str:
     """User text + absolute paths of the attachments (Claude reads them with its Read tool)."""
@@ -2357,6 +2351,7 @@ def _seed(text: str) -> dict:
 
 
 STDOUT_GRACE_S = float(os.environ.get("MAXXING_STDOUT_GRACE_S") or 10)
+STDOUT_BUDGET = 8 * 1024 * 1024                        # characters of an engine's output read ahead at most (N4)
 # Prompts go to Claude as stream-json user messages with stdin kept open (a steer reaches the same process);
 # MAXXING_STREAM_INPUT=0 = the old way (text prompt, stdin closed at once; a steer kills the turn).
 STREAM_INPUT = os.environ.get("MAXXING_STREAM_INPUT", "1") != "0"
@@ -2434,10 +2429,18 @@ def _lines_until_exit(p: subprocess.Popen) -> Iterator[str]:
     background (its own session, not in Claude's process group) can keep the pipe open forever, and the turn would
     then never end (session "running" for good)."""
     q: queue.Queue[str | None] = queue.Queue(maxsize=10000)
+    held = [0, False]                                  # characters waiting in `q`, the reader is gone
+    room = threading.Condition()
 
     def pump() -> None:
         try:
             for raw in p.stdout:                       # type: ignore[union-attr]
+                with room:                             # at most STDOUT_BUDGET waiting (one bigger line alone)
+                    while held[0] and held[0] + len(raw) > STDOUT_BUDGET and not held[1]:
+                        room.wait(1.0)
+                    if held[1]:
+                        continue                       # nobody reads any more: drained, never kept
+                    held[0] += len(raw)
                 q.put(raw)
         except (OSError, ValueError):
             pass
@@ -2445,20 +2448,35 @@ def _lines_until_exit(p: subprocess.Popen) -> Iterator[str]:
             q.put(None)
     threading.Thread(target=pump, daemon=True).start()
     gone: float | None = None
-    while True:
-        try:
-            raw = q.get(timeout=0.5)
-        except queue.Empty:
-            raw = ""
-        if raw is None:
-            return
-        yield raw                                      # "" = nothing new: the reader checks a pending steer
-        # checked on every pass: a background program that keeps writing must not hold the turn open either
-        if p.poll() is not None:
-            gone = gone or time.monotonic()
-            if time.monotonic() - gone >= STDOUT_GRACE_S:
-                print("claude exited but its output stayed open (a background program): turn ended", file=sys.stderr)
+    try:
+        while True:
+            try:
+                raw = q.get(timeout=0.5)
+            except queue.Empty:
+                raw = ""
+            if raw is None:
                 return
+            if raw:
+                with room:
+                    held[0] -= len(raw)
+                    room.notify()
+            yield raw                                  # "" = nothing new: the reader checks a pending steer
+            # checked on every pass: a background program that keeps writing must not hold the turn open either
+            if p.poll() is not None:
+                gone = gone or time.monotonic()
+                if time.monotonic() - gone >= STDOUT_GRACE_S:
+                    print("claude exited but its output stayed open (a background program): turn ended",
+                          file=sys.stderr)
+                    return
+    finally:
+        with room:                                     # the reader stops: the pump never waits for it again
+            held[1] = True
+            room.notify()
+        while True:                                    # and what it queued is let go
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                break
 
 
 def _failed_start(a: Attempt) -> bool:
