@@ -231,6 +231,21 @@ def test_single_page_turned_into_a_symlink_loop_is_a_404(client, mx):
     assert c.get(url).status_code == 404
 
 
+def test_preview_folder_turned_into_a_symlink_loop_is_a_404(client, tree):  # noqa: F811
+    """The page's folder itself replaced by a link to itself (site -> site): 404, not a 500 (folder and file= links)."""
+    from fastapi.testclient import TestClient
+    site = tree / "loopdir"
+    site.mkdir()
+    (site / "index.html").write_text("hi")
+    url = client.get("/api/files/site-url", params={"path": str(site / "index.html")}).json()["url"]
+    one = filesite.make_token(site, file="index.html")
+    shutil.rmtree(site)
+    os.symlink("loopdir", site)                    # the folder became a loop after its link was given
+    c = TestClient(client.app, raise_server_exceptions=False, cookies=dict(client.cookies))
+    assert c.get(url).status_code == 404
+    assert c.get(f"/api/files/site/{one}/index.html").status_code == 404
+
+
 def test_a_site_link_ends_with_the_browser_that_asked_for_it(client, tree):  # noqa: F811
     """Disconnecting a browser (Settings -> sign-ins) ends the preview links it was given, like its cookie."""
     from maxxing import security
