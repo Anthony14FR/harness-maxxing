@@ -85,7 +85,8 @@ export const Thread = React.forwardRef<ThreadHandle, {
     }
   }, [ready, items.length, start])
   const from = start ?? Math.max(0, items.length - (ready ? FIRST : PAGE))
-  const visible = from > 0 ? items.slice(from) : items
+  // the same array while the items and the window do not change (the rows below are grouped from it, memoized)
+  const visible = React.useMemo(() => (from > 0 ? items.slice(from) : items), [items, from])
   const moreOnServer = ready && log.moreBefore && !!onLoadEarlier
 
   const prevHeight = React.useRef<number | null>(null)
