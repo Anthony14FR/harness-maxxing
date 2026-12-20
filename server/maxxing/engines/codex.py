@@ -37,7 +37,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from maxxing.engines import contract, helper, mcp_bridge, skills
+from maxxing.engines import contract, helper, mcp_bridge, pricelist, skills
 
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
@@ -765,8 +765,9 @@ def _prices() -> dict[str, dict]:
         hit = json.loads(f.read_text())
         if not isinstance(hit, dict) or not isinstance(hit.get("models") or {}, dict):
             raise ValueError("damaged prices cache")
+        hit["models"] = _valid_prices(hit.get("models") or {})
         if time.time() - float(hit.get("at") or 0) < PRICES_MAX_AGE:
-            return hit.get("models") or {}
+            return hit["models"]
     except (OSError, ValueError, TypeError):       # missing, truncated, rewritten as a list...: fetched again
         hit = {}
     if time.time() - _prices_failed["at"] < PRICES_RETRY_S:    # the catalogue did not answer: never once per event
@@ -786,14 +787,10 @@ def _prices() -> dict[str, dict]:
         p = m.get("pricing") if isinstance(m, dict) else None
         if not isinstance(p, dict):       # missing, null or odd ("free"): no list price
             continue
-        try:
-            row = {"prompt": float(p.get("prompt") or 0), "completion": float(p.get("completion") or 0),
-                   "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
-            if min(row.values()) < 0:      # "-1" = no fixed price (a router: openrouter/auto)
-                continue
+        row = _price_row({"prompt": p.get("prompt") or 0, "completion": p.get("completion") or 0,
+                          "cache_read": p.get("input_cache_read") or p.get("prompt") or 0})
+        if row and "id" in m:              # "-1" = no fixed price (a router: openrouter/auto), NaN, inf: left out
             got[str(m["id"])] = row
-        except (KeyError, TypeError, ValueError):
-            continue
     if not got:                            # an empty answer: the last list stays, asked again in PRICES_RETRY_S
         _prices_failed["at"] = time.time()
         return hit.get("models") or {}
@@ -803,6 +800,20 @@ def _prices() -> dict[str, dict]:
     except OSError:
         pass
     return got
+
+
+def _price_row(p: object) -> dict | None:
+    """{prompt, completion, cache_read} as finite prices >= 0 (pricelist's rule); None for anything else (NaN, inf,
+    a boolean, a negative price, a row edited by hand): such a price would never let a budget stop a turn."""
+    try:
+        return {k: pricelist._price(p[k]) for k in ("prompt", "completion", "cache_read")}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _valid_prices(models: dict) -> dict[str, dict]:
+    """The rows of a kept prices.json that are prices; the others left out."""
+    return {str(k): row for k, r in models.items() if (row := _price_row(r))}
 
 
 def cost_of(model: str, usage: dict, table: dict | None = None) -> float:

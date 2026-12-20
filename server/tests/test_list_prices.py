@@ -233,3 +233,30 @@ def test_negative_token_counts_never_lower_the_cost_of_a_turn(mx, monkeypatch):
     turn.interrupt = lambda: stops.append(1)
     turn.spend(cost)
     assert turn.over_budget and stops == [1]
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", True, "1e400"])
+def test_a_codex_price_of_nan_or_inf_is_left_out(mx, monkeypatch, bad):
+    """Codex's own copy of the catalogue (and its prices.json) kept a NaN / inf price: the cost of a turn and the
+    estimate of an agent's unbilled tokens were NaN or inf, and the budget never stopped the turn."""
+    import math
+
+    from maxxing import agent_cost
+    f = mx["tmp"] / "catalogue-codex-bad.json"
+    f.write_text(json.dumps({"data": [{"id": "openai/gpt-bad", "pricing": {"prompt": bad, "completion": "0.00002"}},
+                                      {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "0.000004", "completion": "0.00002"}}]}))
+    monkeypatch.setattr(codex, "PRICES_URL", f.as_uri())
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    assert set(codex.prices()) == {"openai/gpt-6.2-sol"}
+    assert codex.cost_of("gpt-bad", USAGE) == 0.0
+    assert math.isfinite(agent_cost.cost_of(USAGE, "gpt-bad", "codex"))
+    assert codex.cost_of("gpt-6.2-sol", USAGE) == 0.024
+    # the same row in a fresh prices.json (edited by hand, written by an older version): left out too
+    kept = {"openai/gpt-bad": {"prompt": bad, "completion": 2e-5, "cache_read": 4e-6},
+            "openai/gpt-6.2-sol": {"prompt": 4e-6, "completion": 2e-5, "cache_read": 4e-6}}
+    (codex.home() / "prices.json").write_text(json.dumps({"at": time.time(), "models": kept}))
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    assert set(codex.prices()) == {"openai/gpt-6.2-sol"}
+    assert codex.cost_of("gpt-bad", USAGE) == 0.0
+    assert math.isfinite(agent_cost.cost_of(USAGE, "gpt-bad", "codex"))
