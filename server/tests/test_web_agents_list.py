@@ -28,3 +28,17 @@ def test_the_agents_list_marks_every_unread_agent_and_group_read_at_once():
 
     for lang in ("en", "fr"):
         assert "'agents.side.markAllRead':" in (WEB / "i18n" / f"{lang}.ts").read_text()
+
+
+def test_the_agents_list_keeps_its_state_filter_when_the_page_is_left_and_opened_again():
+    src = (WEB / "features" / "agents" / "AgentsList.tsx").read_text()
+    # a useState in the list reset the chip to All each time the list was mounted again (another page, an agent
+    # opened full screen on a phone, the desktop and phone layouts swapping)
+    assert "React.useState<StateFilter | null>" not in src
+    store = src[src.index("const useAgentsFilter = create<") :]
+    store = store[: store.index("\n)\n")]
+    assert "persist(" in store and "name: 'mx-agents-filter'" in store
+    assert "partialize: (s) => ({ filter: s.filter })" in store
+    # what the browser kept is checked against the chips: an unknown value shows every agent
+    assert "const filter = STATE_GROUPS.some((g) => g.id === saved) ? saved : null" in src
+    assert "onChange={(k) => setFilter(k === 'all' || k === filter ? null : k)}" in src
