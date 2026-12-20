@@ -213,3 +213,23 @@ def test_a_turn_whose_cost_is_not_a_number_stops_at_its_budget():
     turn.interrupt = lambda: stops.append(1)
     turn.spend(float("inf") * 0)
     assert turn.over_budget and stops == [1] and turn.cost == 0.0
+
+
+def test_negative_token_counts_never_lower_the_cost_of_a_turn(mx, monkeypatch):
+    """A negative token count (an engine's usage line, accumulated with `+=`) made a negative cost: 10M input tokens
+    at 40 $ cancelled by -10M output tokens, and `cost >= budget` was never true."""
+    from maxxing.engines import contract, helper
+    assert contract.usage(input=-5, output=-1, cache_read=-2, cache_write=-3) == {
+        "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+    row = {"prompt": "0.000004", "completion": "0.00002", "cache_read": "0.000001"}
+    usage = {"input": 10_000_000, "output": -10_000_000, "cache_read": -1, "cache_write": -1}
+    assert pricelist._priced(row, usage) == pricelist._priced(row, {"input": 10_000_000}) == 40.0
+    monkeypatch.setattr(pricelist, "_mem", {"at": time.time(), "models": {"openai/gpt-x": row}, "failed": 0.0})
+    cost = pricelist.cost_of("openrouter/openai/gpt-x", usage)
+    assert cost == 40.0
+    stops = []
+    turn = helper.Turn.__new__(helper.Turn)
+    turn.budget, turn.over_budget, turn.cost = 1.0, False, 0.0
+    turn.interrupt = lambda: stops.append(1)
+    turn.spend(cost)
+    assert turn.over_budget and stops == [1]

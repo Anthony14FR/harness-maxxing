@@ -128,8 +128,9 @@ def result(ok: bool, *, stop_reason: str = "", cost_usd: float | None = None, th
 
 
 def _int(v: Any) -> int:
+    """A count >= 0: a negative token count would lower the cost of a turn and its budget would never stop it."""
     try:
-        return int(v or 0)
+        return max(int(v or 0), 0)
     except (TypeError, ValueError, OverflowError):
         return 0
 
