@@ -467,12 +467,13 @@ def _remember(jobs: list[dict], reason: str) -> None:
         gone = [j for j in seen if isinstance(j, dict) and j.get("id") not in ids] if isinstance(seen, list) else []
         if gone:
             p = deleted_path()
-            lines = p.read_text(encoding="utf-8").splitlines(keepends=True) if p.exists() else []
+            # Count records as deleted_jobs() does: U+2028 inside a job is not a line ending.
+            lines = [ln for ln in p.read_text(encoding="utf-8").split("\n") if ln] if p.exists() else []
             for j in gone:
                 log.warning("cron job %s (%s) %s", j.get("id"), j.get("name"), reason)
-                lines.append(json.dumps({"at": time.time(), "reason": reason, "job": j}, ensure_ascii=False) + "\n")
+                lines.append(json.dumps({"at": time.time(), "reason": reason, "job": j}, ensure_ascii=False))
             tmp = p.with_suffix(".tmp")
-            tmp.write_text("".join(lines[-MAX_DELETED:]), encoding="utf-8")
+            tmp.write_text("\n".join(lines[-MAX_DELETED:]) + "\n", encoding="utf-8")
             os.replace(tmp, p)
         if gone or seen != jobs:
             config.write_json(seen_p, jobs)

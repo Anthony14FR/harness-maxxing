@@ -711,6 +711,21 @@ def test_removed_jobs_are_kept_and_restored(org, monkeypatch, capsys):
     assert {j["id"] for j in crons.list_jobs()} == {keep["id"], a["id"]}
 
 
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\x85"])
+def test_deleted_job_limit_counts_jobs_not_line_separators(mx, monkeypatch, sep):
+    monkeypatch.setattr(crons, "MAX_DELETED", 2)
+    a, b, c = [crons.create_job({"name": name, "command": "echo a" + sep + "b", "enabled": False})
+               for name in ("A", "B", "C")]
+    crons.delete_job(a["id"])
+    crons.delete_job(b["id"])
+    assert [d["job"]["id"] for d in crons.deleted_jobs()] == [b["id"], a["id"]]
+    assert crons.restore_job(a["id"])["command"] == a["command"]
+
+    crons.delete_job(c["id"])
+    assert [d["job"]["id"] for d in crons.deleted_jobs()] == [c["id"], b["id"]]
+    assert crons.restore_job(b["id"])["command"] == b["command"]
+
+
 def test_restore_refuses_an_id_or_a_job_that_is_not_safe(org, monkeypatch):
     """deleted.jsonl is only a file: what comes back from it is checked before it reaches the crontab."""
     monkeypatch.setattr(crons, "maxxing_bin", lambda: "/usr/local/bin/maxxing")
