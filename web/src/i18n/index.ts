@@ -77,6 +77,14 @@ export function withGroups<T>(groups: readonly Group[], load: () => Promise<T>):
   return () => Promise.all([load(), loadGroups(groups)]).then(([m]) => m)
 }
 
+/** Suspends (React.Suspense) until these dictionary groups are there in the current language: for a part whose first
+ *  paint must show its texts (a section of the settings) rather than fill them in on their first text asked. */
+export function useGroups(groups: readonly Group[]): void {
+  const lang = useLang()
+  if (groups.every((g) => loaded.has(`${lang}:${g}`) || failed.has(`${lang}:${g}`))) return
+  throw loadGroups(groups)
+}
+
 export function translate(lang: Language, key: TKey, vars?: TVars): string {
   // While a newly picked language (or a group) is still downloading, the one already on screen stays: never raw keys.
   const part = partOf(key)

@@ -4,7 +4,8 @@ import * as React from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { ChevronRight, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useT, withGroups } from '@/i18n'
+import { loadGroups, useGroups, useT, withGroups } from '@/i18n'
+import type { Group } from '@/i18n/groups'
 import { PageHeader, useDocumentTitle } from '@/components/shell/Page'
 import { useIsMobile } from '@/stores/media'
 import { Input } from '@/components/ui'
@@ -90,6 +91,42 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   events: EventsSection,
   browser: BrowserSection,
   devices: DevicesSection,
+}
+
+// The dictionary groups a section shows beyond the route's (pages/routeGroups.ts: the section list and the shared
+// texts): loaded before the section renders (and when its link is hovered), not with every section.
+const SECTION_GROUPS: Partial<Record<SettingsSectionId, readonly Group[]>> = {
+  general: ['pwa'],
+  appearance: ['pcolor'],
+  skills: ['donation'],
+  profile: ['tasks'],
+  features: ['browser', 'devices', 'team', 'term', 'trace'],
+  alerts: ['team', 'webhooks'],
+  feed: ['team', 'webhooks'],
+  usage: ['sstats', 'engines'],
+  about: ['donation'],
+  memory: ['engines', 'pbox'],
+  security: ['auth', 'engines', 'pbox'],
+  telegram: ['stg', 'auth'],
+  messaging: ['smsg'],
+  voice: ['vmode', 'listen'],
+  backup: ['tasks'],
+  mcp: ['smcp'],
+  widgets: ['donation'],
+  pages: ['donation'],
+  views: ['donation'],
+  themes: ['donation', 'pcolor'],
+  community: ['donation'],
+  system: ['ssys'],
+  updates: ['ssys', 'show'],
+  crons: ['tasks'],
+}
+const NO_GROUPS: readonly Group[] = []
+
+/** Its section's texts, then the section (inside the page's Suspense). */
+function SectionTexts({ id, children }: { id: SettingsSectionId; children: React.ReactNode }) {
+  useGroups(SECTION_GROUPS[id] ?? NO_GROUPS)
+  return children
 }
 
 /** Lower case, no accents: "Sécurité" is found by "securite". */
@@ -286,6 +323,7 @@ function SettingsPage({ section }: { section: string }) {
                     <li key={s.id}>
                       <NavLink
                         to={`/settings/${s.id}`}
+                        onPointerEnter={() => void loadGroups(SECTION_GROUPS[s.id] ?? NO_GROUPS)}
                         className={({ isActive }) =>
                           cn(
                             'relative flex h-9 pointer-coarse:h-10 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
@@ -309,7 +347,9 @@ function SettingsPage({ section }: { section: string }) {
             <p className="text-sm text-muted-foreground">{t(meta.description)}</p>
           </div>
           <React.Suspense fallback={null}>
-            <Cmp />
+            <SectionTexts id={meta.id}>
+              <Cmp />
+            </SectionTexts>
           </React.Suspense>
         </div>
       </div>

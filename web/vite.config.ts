@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import type { Plugin } from 'vite'
 import { GROUPS } from './src/i18n/groups'
+import { ROUTE_GROUPS } from './src/pages/routeGroups'
 
 /** Emits dist/sw.js from sw/sw.js with this build's version (hash of every output file name) and the app-shell
  *  precache list (entry chunk + its static imports + CSS). A new build ⇒ a new sw.js ⇒ the update toast. */
@@ -181,12 +182,19 @@ function routePreload(): Plugin {
         }
         const src = fs.readFileSync(path.join(root, 'src/routes.tsx'), 'utf8')
         const routes: [string, string[], string[]][] = []
-        for (const m of src.matchAll(/\{\s*(?:index: true|path: '([^']*)')\s*,\s*lazy: page\(\(\) => import\('\.\/([^']+)'\)(?:, \[([^\]]*)\])?\)/g)) {
+        let seen = 0
+        for (const m of src.matchAll(/\{\s*(?:index: true|path: '([^']*)')\s*,\s*lazy: page\(\(\) => import\('\.\/([^']+)'\)(?:, ROUTE_GROUPS\.([A-Za-z]+))?\)/g)) {
+          seen++
           const files = filesOf(path.join(root, 'src', m[2]).replace(/\/index$/, ''))
           if (!files) continue
-          const re = m[1] === undefined ? '' : m[1].replace(/:[^/]+/g, '[^/]+').replace(/\/\*$/, '(/.*)?')
-          routes.push([`^/${re}$`, files, [...(m[3] ?? '').matchAll(/'([a-z]+)'/g)].map((g) => g[1])])
+          // `settings/:section?`: the segment is optional (`/settings` too)
+          const re = m[1] === undefined ? '' : m[1].replace(/\/:[^/?]+\?/g, '(/[^/]+)?').replace(/:[^/]+/g, '[^/]+').replace(/\/\*$/, '(/.*)?')
+          const groups: readonly string[] = m[3] === undefined ? [] : ROUTE_GROUPS[m[3] as keyof typeof ROUTE_GROUPS]
+          if (!groups) throw new Error(`routes.tsx: no ROUTE_GROUPS.${m[3]} in src/pages/routeGroups.ts`)
+          routes.push([`^/${re}$`, files, [...groups]])
         }
+        // a route this pattern does not read (groups as a literal array...) would get no preload: say it
+        if (seen !== src.split('\n').filter((l) => !l.trim().startsWith('//') && l.includes('lazy: page(')).length) throw new Error('routes.tsx: a `lazy: page(...)` entry is not in the form routePreload reads')
         // Dictionary chunks (i18nSplit): language -> part (core or group) -> file.
         const langs: Record<string, Record<string, string>> = {}
         for (const c of chunks) {

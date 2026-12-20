@@ -4,11 +4,19 @@
 // A namespace not listed stays in the core, which main.tsx waits for before the first render: list here only
 // namespaces the shell (sidebar, tab bar, palette, dialogs) and the dashboard do not show.
 export const GROUPS = {
+  // Settings: the section list, its search and the palette's section titles (`settings.*`); the shared texts of the
+  // sections; then the biggest sections' own texts, loaded with their section (SECTION_GROUPS, pages/settings)
+  snav: ['settings'],
   settings: [
-    'mcp', 'system', 'stats', 'keys', 'memory', 'trash', 'features', 'security', 'profile', 'fonts', 'accent',
-    'density', 'tint', 'backup', 'import', 'telegram', 'packs', 'license', 'register', 'cdef',
-    'keyfiles', 'about', 'appearance', 'layout', 'skills', 'emoji', 'push', 'pkg', 'msg',
+    'keys', 'memory', 'trash', 'features', 'security', 'profile', 'fonts', 'accent',
+    'density', 'tint', 'backup', 'import', 'packs', 'license', 'register', 'cdef',
+    'keyfiles', 'about', 'appearance', 'layout', 'skills', 'emoji', 'push', 'pkg',
   ],
+  ssys: ['system'],
+  stg: ['telegram'],
+  sstats: ['stats'],
+  smsg: ['msg'],
+  smcp: ['mcp'],
   auth: ['onb', 'setup', 'login', 'pw', 'twofa'],
   // the desktop of the Windows layout (Settings -> Appearance -> Layout): loaded with it
   desktop: ['desktop'],
@@ -41,6 +49,7 @@ export const GROUPS = {
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications
   webhooks: ['webhooks'],
   tasks: ['tasks', 'crons'],
+  // the Files page and the file viewer; on Sessions, its file menu, downloads and comments (first text asked, idle warm-up)
   files: ['files', 'viewer'],
   // the media player: on the first player shown (a conversation shows one only for an audio file or in the viewer)
   media: ['media'],
@@ -72,7 +81,7 @@ export const GROUPS = {
   code: ['code', 'copy', 'pr'],
   // the terminal drawer and its setting (features/terminal)
   term: ['term'],
-  // "Copy the text" of a file (features/files/copyText.tsx): with the Files page, else on the first file shown in the viewer
+  // "Copy the text" of a file (features/files/copyText.tsx): when its menu opens
   ctext: ['ctext'],
   sel: ['sel'],
   // the `sandbox` permission mode (Settings -> Engine, a topic's Permissions, a job): on its first text asked
