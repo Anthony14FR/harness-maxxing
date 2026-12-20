@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Agents: fold or unfold every project in one click.** The button next to the state chips folds every project of the list (only their names are left, with their unread count) or, once all are folded, unfolds them all, as in Sessions.
 - **Talk to your computer or phone.** In a voice mode call, the new screen button lets the voice see one of your devices and use it while you talk: with a cloud voice, ask "click Send", "scroll down" or "open Notes" and it does it itself, and hands anything longer to the session as before; with the local voice, short phrases ("scroll down", "a bit more", "next tab", "go back", "type see you tomorrow", in English or French) are done at once, without a round trip to the session. Same checks as Claude's own actions (Control mode, paused, in your hands), listed in Recent actions.
 
 Fixed:
