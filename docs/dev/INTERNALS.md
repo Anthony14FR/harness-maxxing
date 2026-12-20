@@ -1052,6 +1052,9 @@ Startup (`api.browser.startup`): stop units of a previous run, clear turn files,
 - Customizations = local commits on top of `origin/<branch>` in `config.CODE` (subject `custom: <title>`, trailers
   `Custom-Id`, `Why`, `Saved`). Git is the source of truth; `export()` rewrites `<workspace>/CUSTOMIZATIONS.md` +
   `customizations/NNNN-*.patch` (format-patch, in the backup ALWAYS list).
+- `upstream()` on a detached HEAD: the branch being rebased (`rebase-merge|rebase-apply/head-name`), else the branch
+  of `<state>/update/in-progress.json` or `pre-update-branch.json`; none -> `CustomError` (never `origin/main` by
+  guess): `list_customs()` = `[]` (raises when `strict`), `export()` keeps the registry and returns `{error}`.
 - `list_customs()`, `save(title, why, files)` (refuses `web/`), `drop(id)`, `restore(dir)` (`git am -3`, idempotent by
   Custom-Id), `dirty_files()`, `summary()`, `ensure_identity()` (local git user for commits/rebases).
 - Pending update state: `<state>/update/pending.json` `{at, reason: conflict|health|dependencies, from, target,
