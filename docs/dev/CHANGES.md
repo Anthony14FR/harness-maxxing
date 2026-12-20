@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `AgentsList.tsx`: `useAgentsFold.setAll(projects, folded)` sets the fold of the listed projects only (the others, e.g.
+  out of the focused project, are kept); button `agents-fold-all` (hidden while a filter, a search or `?topic=`
+  narrows the list), texts `agents.side.expandAll` / `collapseAll` in every language (`translated.json` updated with
+  `translate_ui.py --accept`).
 - `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
   `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
   `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
