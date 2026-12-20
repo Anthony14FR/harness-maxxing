@@ -258,6 +258,13 @@ def _read(sid: str, want: int) -> list[dict]:
         return _parse(f, want)
 
 
+def _mark(f, start: int) -> bytes:
+    """The bytes just before `start`: an append leaves them as they were. Two compactions (temp file + os.replace) can
+    give the log back its inode with a larger size but shorter earlier lines: these bytes differ, the log is read again."""
+    f.seek(max(0, start - 256))
+    return f.read(start - max(0, start - 256))
+
+
 def turns(sid: str) -> list[dict]:
     """Every turn of the session, oldest first, without the steps (cached: see the top of this file)."""
     try:
@@ -273,7 +280,7 @@ def turns(sid: str) -> list[dict]:
                 _cache.move_to_end(sid)
         if c is not None and c["key"] == key and st.st_size == c["size"] and st.st_mtime_ns == c["mtime"]:
             return [dict(t) for t in c["done"] + c["last"]]     # the callers only read: no deep copy
-        if c is not None and c["key"] == key and st.st_size > c["size"]:
+        if c is not None and c["key"] == key and st.st_size > c["size"] and _mark(f, c["start"]) == c["mark"]:
             done, start = c["done"], c["start"]        # only grew: from the start of its last turn
         else:
             done, start = [], 0
@@ -288,7 +295,7 @@ def turns(sid: str) -> list[dict]:
             pos[2] = pos[0]
         done, last = done + got[:-1], got[-1:]
         entry = {"key": key, "size": pos[0], "mtime": st.st_mtime_ns if pos[0] == st.st_size else -1,
-                 "done": done, "last": last, "start": pos[2]}
+                 "done": done, "last": last, "start": pos[2], "mark": _mark(f, pos[2])}
     with _cache_lock:
         _cache[sid] = entry
         _cache.move_to_end(sid)
