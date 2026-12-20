@@ -47,6 +47,8 @@ function serviceWorker(): Plugin {
 /** The interface languages: one dictionary per language in src/i18n/<lang>.ts. */
 const I18N_DIR = path.resolve(import.meta.dirname, 'src/i18n')
 const uiLanguages = () => fs.readdirSync(I18N_DIR).filter((f) => /^[a-z]{2}\.ts$/.test(f)).map((f) => f.slice(0, 2)).sort()
+/** A Brotli twin is written when it saves at least this many bytes (the 1 KB floor left every small chunk raw). */
+const MIN_BR_SAVING = 64
 
 /** Copies the emoji data of the emoji picker (`emojibase-data`, the interface languages only, English always: the
  *  search falls back to it) to dist/emojibase/<lang>/: served by this server, never fetched from a CDN (see
@@ -90,8 +92,10 @@ function precompress(): Plugin {
         if (!/^assets\/.+\.(js|css)$/.test(name) && !/^emojibase\/.+\.json$/.test(name)) continue
         const file = path.join(outDir, name)
         const src = fs.readFileSync(file)
-        if (src.length < 1024) continue
-        fs.writeFileSync(file + '.br', zlib.brotliCompressSync(src, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: src.length } }))
+        const br = zlib.brotliCompressSync(src, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: src.length } })
+        // a twin only when it saves something worth a file (small chunks too: a dictionary group, an icon)
+        if (src.length - br.length < MIN_BR_SAVING) continue
+        fs.writeFileSync(file + '.br', br)
       }
     },
   }
@@ -106,6 +110,20 @@ function i18nSplit(): Plugin {
   const parts = ['core', ...Object.keys(GROUPS)]
   const groupOf = new Map<string, string>(Object.entries(GROUPS).flatMap(([g, names]) => names.map((n) => [n, g] as const)))
   const PREFIX = 'virtual:i18n/'
+  // one read and transform per language (not per group): keyed by the file's mtime, so dev edits are seen
+  const dicts = new Map<string, { mtime: number; dict: Promise<Record<string, string>> }>()
+  const dictOf = (file: string) => {
+    const mtime = fs.statSync(file).mtimeMs
+    const hit = dicts.get(file)
+    if (hit && hit.mtime === mtime) return hit.dict
+    const dict = (async () => {
+      const js = (await transformWithOxc(fs.readFileSync(file, 'utf8'), file, { lang: 'ts' })).code
+      const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
+      return Object.values(mod)[0] as Record<string, string>
+    })()
+    dicts.set(file, { mtime, dict })
+    return dict
+  }
   return {
     name: 'maxxing-i18n-split',
     resolveId(id) {
@@ -121,9 +139,7 @@ function i18nSplit(): Plugin {
       if (!m) return
       const file = path.join(dir, `${m[1]}.ts`)
       this.addWatchFile(file)
-      const js = (await transformWithOxc(fs.readFileSync(file, 'utf8'), file, { lang: 'ts' })).code
-      const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
-      const dict = Object.values(mod)[0] as Record<string, string>
+      const dict = await dictOf(file)
       const keep = Object.entries(dict).filter(([k]) => (groupOf.get(k.split('.', 1)[0]) ?? 'core') === m[2])
       return `export default ${JSON.stringify(Object.fromEntries(keep))}\n`
     },
