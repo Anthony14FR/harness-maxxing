@@ -107,10 +107,10 @@ export const GROUPS = {
   // the plain-language titles of tool calls in a thread (pages/sessions/toolLabel.ts): on the first title shown
   tlabel: ['tl'],
   // rarely shown, on their first text asked: the install dialog of the app (pwa/), the donation links, a diagram's
-  // and a presentation's controls, the side question panel of a session
+  // controls, the side question panel of a session (a presentation's three labels stay in the core)
   pwa: ['pwa'],
   donation: ['donation'],
-  diagram: ['diagram', 'presentation'],
+  diagram: ['diagram'],
   aside: ['aside'],
 } as const satisfies Record<string, readonly string[]>
 
