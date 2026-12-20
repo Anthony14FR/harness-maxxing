@@ -28,7 +28,7 @@ import { TouchSessionsButton } from '@/components/shell/TouchNav'
 import { Logo } from '@/components/shell/Logo'
 import { useQueryClient } from '@tanstack/react-query'
 import { costTip, useCostIsBilled, useResultLine } from './resultLine'
-import { loadGroups, useT, withGroups } from '@/i18n'
+import { loadGroups, useT, withGroups, type TKey } from '@/i18n'
 import {
   useClaudeStatus,
   useClearQueue,
@@ -1260,9 +1260,11 @@ function MoveSessionPicker({ session, rootLabel, locked }: { session: Session; r
   const topic = m?.[2] ? project?.topics.find((tp) => tp.name === m[2]) : undefined
   const agent = m?.[3] ? findAgent(ws, session.path) : undefined
   // Topics only: an agent's folder is the agent's (its runs live on the Agents page).
-  const options = placeOptions(ws, false, (l) => mask(l, 10))
+  // built when the picker opens (Combobox calls it then), not on every header render
+  const options = () => placeOptions(ws, false, (l) => mask(l, 10))
   const busy = !!locked || session.state === 'running' || session.queue > 0
-  const hint = t(locked ? 'sessions.move.agentRun' : busy ? 'sessions.move.busy' : 'where.move')
+  // the key, translated in the tooltip (the `where` texts load on its first hover, not with the header)
+  const hint: TKey = locked ? 'sessions.move.agentRun' : busy ? 'sessions.move.busy' : 'where.move'
   const label = m ? (
     <>
       <WhereBadge kind="project" name={m[1]} description={project?.description} dir={absTopicDir(ws, `projects/${m[1]}`)} hint={hint}>
@@ -1327,13 +1329,15 @@ function MoveSessionPicker({ session, rootLabel, locked }: { session: Session; r
   )
 }
 
+const warmWhere = () => void loadGroups(['where'])
+
 /** One part of the session's place (project or topic) as a badge; hovering it explains what it is. */
-function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'project' | 'topic' | 'agent'; name: string; description?: string; dir?: string | null; hint: string; children?: React.ReactNode }) {
+function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'project' | 'topic' | 'agent'; name: string; description?: string; dir?: string | null; hint: TKey; children?: React.ReactNode }) {
   const t = useT()
   return (
     <TooltipRoot delayDuration={350}>
       <TooltipTrigger asChild>
-        <span className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border bg-muted px-1.5 text-[11px] font-medium text-foreground/80 max-md:h-5 max-md:text-xs" data-testid={`where-${kind}`}>
+        <span onPointerEnter={warmWhere} onFocus={warmWhere} className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border bg-muted px-1.5 text-[11px] font-medium text-foreground/80 max-md:h-5 max-md:text-xs" data-testid={`where-${kind}`}>
           {children}
           <span className="truncate"><Sensitive length={8}>{name}</Sensitive></span>
         </span>
@@ -1349,7 +1353,7 @@ function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'p
         {description && <span className="mt-0.5 block text-xs text-muted-foreground"><Sensitive length={20}>{description.replace(/[*`_]+/g, '')}</Sensitive></span>}
         <span className="mt-2 block text-xs leading-relaxed">{t(kind === 'project' ? 'where.projectHelp' : kind === 'agent' ? 'where.agentHelp' : 'where.topicHelp')}</span>
         {dir && <span className="mt-2 block truncate font-mono text-[11px] text-muted-foreground"><Sensitive length={16}>{dir}</Sensitive></span>}
-        <span className="mt-2 block border-t pt-2 text-[11px] text-muted-foreground">{hint}</span>
+        <span className="mt-2 block border-t pt-2 text-[11px] text-muted-foreground">{t(hint)}</span>
       </TooltipContent>
     </TooltipRoot>
   )
