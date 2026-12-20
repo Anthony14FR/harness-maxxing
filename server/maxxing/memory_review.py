@@ -342,7 +342,7 @@ def review(sid: str, model: str = "haiku", text: str | None = None, prompt: str 
     convo = text if text is not None else transcript(sid, actions=prompt == "agent")
     if not convo.strip():
         return {"proposals": [], "cost": 0.0, "ms": 0, "error": "empty session"}
-    payload = "TODAY: " + time.strftime("%Y-%m-%d") + "\n\n" + "".join(
+    payload = "TODAY: " + _day() + "\n\n" + "".join(
         f"=== MEMORY ({lvl}) ===\n{_read(p) or '(empty)'}\n\n" for lvl, p in files.items()) + _known(path) \
         + "=== CONVERSATION ===\n" + convo
     from . import logs
@@ -625,7 +625,7 @@ def write_skill(path: str, skill: dict, asked: bool = True) -> Path:
     desc = " ".join(str(skill.get("description") or "").split()).replace('"', "'").replace("\\", "/")   # YAML-safe
     text = (f"---\nname: {name}\ndescription: \"{desc}\"\n---\n\n# {name}\n\n"
             f"({'Proposed by Harness from repeated sessions and accepted by the owner' if asked else 'Written by Harness from repeated sessions'} on "
-            f"{time.strftime('%Y-%m-%d')}.)\n\n{steps}\n")
+            f"{_day()}.)\n\n{steps}\n")
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)  # never a linked SKILL.md
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
