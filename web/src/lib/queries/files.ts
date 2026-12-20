@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, ApiError, isApiError, networkError, withQuery } from '../api'
+import { api, ApiError, isApiError, withQuery } from '../api'
+import { xhrUpload } from '../xhrUpload'
 import type { FileContent, FileDoc, FileList, FileWriteBody, FileWriteResult, UploadResult } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
@@ -37,6 +38,7 @@ export function seedFileKind(qc: ReturnType<typeof useQueryClient>, path: string
 export function useFileKind(path: string) {
   return useQuery(fileKindQuery(useQueryClient(), path))
 }
+const kindMissingSince = new Map<string, number>()
 export const fileKindQuery = (qc: QueryClient, path: string) => ({
   queryKey: ['files', 'kind', path] as const,
   queryFn: async (): Promise<'file' | 'dir' | 'missing'> => {
@@ -64,9 +66,17 @@ export const fileKindQuery = (qc: QueryClient, path: string) => ({
     const name = path.slice(path.lastIndexOf('/') + 1)
     return list.entries.find((x) => x.name === name)?.type ?? 'missing'
   },
-  // a file opened before it is written (named in a message, still rendering) shows once it lands
+  // a file opened before it is written (named in a message, still rendering) shows once it lands: asked every 4 s
+  // for a minute, then every minute (a focus, a write in its folder or a click asks at once)
   staleTime: (q: { state: { data?: string } }) => (q.state.data === 'missing' ? 0 : Infinity),
-  refetchInterval: (q: { state: { data?: string } }) => (q.state.data === 'missing' ? 4000 : false),
+  refetchInterval: (q: { state: { data?: string } }) => {
+    if (q.state.data !== 'missing') {
+      kindMissingSince.delete(path)
+      return false
+    }
+    const since = kindMissingSince.get(path) ?? kindMissingSince.set(path, Date.now()).get(path)!
+    return Date.now() - since < 60_000 ? 4000 : 60_000
+  },
   retry: false,
 })
 /** `version` = the file's mtime when known (listing): a versioned URL is cached by the browser for good. */
@@ -87,7 +97,19 @@ export const fileThumbUrl = (path: string, w = 320, version?: number | null, ani
 const stampKey = (path: string, within?: string | null) => (within ? (['files', 'stamp', path, within] as const) : (['files', 'stamp', path] as const))
 // stamps asked with a `within` folder are kept apart (a link that leads out of it is null there, not elsewhere)
 const knownKey = (path: string, within?: string | null) => (within ? `${within}\0${path}` : path)
-const known = new Map<string, number | null>()
+/** A Map that forgets its oldest entries past `max` (the stamps of every folder ever listed would pile up). */
+class Lru<K, V> extends Map<K, V> {
+  constructor(private max: number) {
+    super()
+  }
+  set(k: K, v: V) {
+    if (this.has(k)) this.delete(k)
+    super.set(k, v)
+    if (this.size > this.max) this.delete(this.keys().next().value as K)
+    return this
+  }
+}
+const known = new Lru<string, number | null>(5000)
 const stampWait = new Map<string, Map<string, ((v: number | null) => void)[]>>() // within ('' = none) -> path -> waiting
 let stampTimer = 0
 function fetchStamp(path: string, within?: string | null) {
@@ -129,7 +151,7 @@ async function flushStamps() {
     }
   }
 }
-const seededAt = new Map<string, number>()
+const seededAt = new Lru<string, number>(5000)
 /** A file named in a message before it exists (a render still running, a job that writes it after the turn): its
  *  stamp is asked again, often at first then less, for 15 minutes - no event tells the page when it lands. */
 const missingSince = new Map<string, number>()
@@ -147,13 +169,14 @@ function seedFileStamps(entries: { path: string; type: string; mtime: number }[]
     }
 }
 /** `within`: the stamp of the file only if it really is in that folder (fileRawUrl), else null. */
-export function useFileStamp(path: string | null | undefined, within?: string | null) {
+/** `active` false (a thumbnail far from the screen): nothing asked, the stamp known so far is kept. */
+export function useFileStamp(path: string | null | undefined, within?: string | null, active = true) {
   const p = path ?? ''
   const k = knownKey(p, within)
   const q = useQuery({
     queryKey: stampKey(p, within),
     queryFn: () => fetchStamp(path!, within),
-    enabled: !!path,
+    enabled: !!path && active,
     staleTime: 30_000,
     // a stamp already known (a listing, a thumbnail shown before): used at once, re-asked once it is stale
     initialData: known.has(k) ? () => known.get(k) ?? null : undefined,
@@ -162,7 +185,7 @@ export function useFileStamp(path: string | null | undefined, within?: string | 
   })
   const { refetch } = q
   const recheck = React.useCallback(() => refetch(), [refetch])
-  return { ready: !path || q.isFetched || q.data !== undefined, version: q.data ?? null, recheck }
+  return { ready: !path || q.isFetched || q.data !== undefined, version: q.data ?? null, recheck, known: q.data !== undefined }
 }
 /** The stamp already known for a path (no request), for prefetching. */
 export const knownFileStamp = (path: string) => known.get(path) ?? null
@@ -217,32 +240,9 @@ export function useWriteFile() {
  * Upload ONE file with progress (XHR: fetch has no upload progress). Same conventions as api.ts:
  * cookie, CSRF header, ApiError on failure.
  */
-export function uploadFileWithProgress(dir: string, file: File, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal) {
-  return new Promise<UploadResult>((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', withQuery('/api/files/upload', { dir }))
-    xhr.setRequestHeader('X-Maxxing', '1')
-    xhr.setRequestHeader('Accept', 'application/json')
-    xhr.withCredentials = true
-    xhr.upload.onprogress = (e) => onProgress(e.loaded, e.lengthComputable ? e.total : file.size)
-    xhr.onload = () => {
-      let data: { error?: string; message?: string } | UploadResult | undefined
-      try {
-        data = JSON.parse(xhr.responseText)
-      } catch {
-        data = undefined
-      }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadResult)
-      else {
-        const d = (data || {}) as { error?: string; message?: string }
-        reject(new ApiError(xhr.status, d.error || `http_${xhr.status}`, d.message || xhr.statusText))
-      }
-    }
-    xhr.onerror = () => reject(networkError())
-    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
-    signal?.addEventListener('abort', () => xhr.abort())
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    xhr.send(fd)
-  })
+export async function uploadFileWithProgress(dir: string, file: File, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal) {
+  const r = await xhrUpload(withQuery('/api/files/upload', { dir }), file, { accept: 'application/json', onProgress, signal })
+  if (r.status >= 200 && r.status < 300) return r.data as UploadResult
+  const d = (r.data || {}) as { error?: string; message?: string }
+  throw new ApiError(r.status, d.error || `http_${r.status}`, d.message || r.statusText)
 }

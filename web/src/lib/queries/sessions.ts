@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, networkError, seg } from '../api'
+import { api, seg } from '../api'
+import { xhrUpload } from '../xhrUpload'
 import { forgetDraft } from '../drafts'
 import type {
   WorkspaceTree,
@@ -310,36 +311,17 @@ export function fetchBefore(id: string, before: number, limit = 200, signal?: Ab
 
 /** Upload one attachment with progress (XHR: fetch has no upload progress). Resolves to the saved file.
  *  `url`: another upload route (an agent group's `/api/agent-groups/<p>/<g>/uploads`). */
-export function uploadAttachment(
+export async function uploadAttachment(
   topicPath: string,
   file: File,
   onProgress?: (loaded: number, total: number) => void,
   signal?: AbortSignal,
   url?: string,
 ): Promise<UploadResult['files'][number]> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', url || `/api/uploads?path=${encodeURIComponent(topicPath)}`)
-    xhr.setRequestHeader('X-Maxxing', '1')
-    xhr.withCredentials = true
-    xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.total || file.size)
-    xhr.onload = () => {
-      let data: { files?: UploadResult['files']; message?: string; error?: string } = {}
-      try {
-        data = JSON.parse(xhr.responseText || '{}')
-      } catch {
-        /* ignore */
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data.files?.[0]) resolve(data.files[0])
-      else reject(new Error(data.message || data.error || `HTTP ${xhr.status}`))
-    }
-    xhr.onerror = () => reject(networkError())
-    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
-    signal?.addEventListener('abort', () => xhr.abort())
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    xhr.send(fd)
-  })
+  const r = await xhrUpload(url || `/api/uploads?path=${encodeURIComponent(topicPath)}`, file, { onProgress, signal })
+  const data = (r.data || {}) as { files?: UploadResult['files']; message?: string; error?: string }
+  if (r.status >= 200 && r.status < 300 && data.files?.[0]) return data.files[0]
+  throw new Error(data.message || data.error || `HTTP ${r.status}`)
 }
 
 /** useSession seeded from any cached list (instant header, refreshed in the background). */
