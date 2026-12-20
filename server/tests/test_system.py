@@ -604,3 +604,21 @@ def test_concurrent_health_requests_share_one_collect(mx, monkeypatch):
         t.join(5)
     assert calls["n"] == 1 and len(out) == 4 and all(o["n"] == 1 for o in out)
     assert health.collect(force=True)["n"] == 2                 # a forced collect still runs its own
+
+
+def test_update_fix_with_a_damaged_report_is_a_409_not_a_500(client, monkeypatch):
+    """A report edited by hand, half written or of an older format: no TypeError/KeyError (500)."""
+    from maxxing import smartupdate
+    from maxxing.sessions import service
+    made = []
+    monkeypatch.setattr(service, "create_session", lambda path, prompt, title: made.append(prompt) or {"id": "s1"})
+    for rep in ({"ok": False, "extensions": None, "checks": None}, {"ok": False, "extensions": [None, "x", 3]},
+                {"ok": False, "checks": "nope"}):
+        smartupdate._write(smartupdate.REPORT, rep)
+        r = client.post("/api/system/update/fix")
+        assert r.status_code == 409, (rep, r.status_code)
+    smartupdate._write(smartupdate.REPORT, {"ok": False, "version": "2.0", "extensions": [{"ok": False, "id": "x"}],
+                                            "checks": [{"ok": False, "id": "c1"}]})
+    r = client.post("/api/system/update/fix")
+    assert r.status_code == 200 and r.json() == {"session": {"id": "s1"}}
+    assert "extension `x`" in made[-1] and "customization `c1`" in made[-1]
