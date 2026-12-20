@@ -357,8 +357,8 @@ def _when(ev: dict) -> float | None:
         if isinstance(ts, (int, float)) and not isinstance(ts, bool):
             return float(ts) if math.isfinite(ts) else None   # Infinity / NaN: no time
         if isinstance(ts, str) and ts:
-            import datetime
-            return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+            from maxxing import workspace_time
+            return workspace_time.to_ts(ts, workspace_time.UTC)     # an engine's stamp: no offset = UTC
     except (ValueError, OverflowError):
         pass
     return None

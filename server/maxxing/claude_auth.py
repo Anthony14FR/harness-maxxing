@@ -253,8 +253,9 @@ def _epoch(v: object) -> float | None:
     if not isinstance(v, str) or not v:
         return None
     try:
-        return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
-    except ValueError:
+        from . import workspace_time
+        return workspace_time.to_ts(v, workspace_time.UTC)      # a machine stamp: no offset = UTC
+    except (ValueError, OverflowError):
         return None
 
 

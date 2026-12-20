@@ -30,9 +30,9 @@ def _ts(line: bytes) -> float | None:
     if not m:
         return None
     try:
-        from datetime import datetime
-        return datetime.fromisoformat(m.group(1).decode().replace("Z", "+00:00")).timestamp()
-    except ValueError:
+        from maxxing import workspace_time
+        return workspace_time.to_ts(m.group(1).decode(), workspace_time.UTC)     # no offset = UTC
+    except (ValueError, OverflowError):
         return None
 
 

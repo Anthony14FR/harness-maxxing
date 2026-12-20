@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from datetime import datetime
 from typing import Any, Iterable, Iterator
 
 from maxxing import engines
@@ -189,8 +188,9 @@ def _at(ev: dict) -> float | None:
     ts = ev.get("timestamp")
     if isinstance(ts, str):
         try:
-            return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-        except ValueError:
+            from .. import workspace_time
+            return workspace_time.to_ts(ts, workspace_time.UTC)     # an engine's stamp: no offset = UTC
+        except (ValueError, OverflowError):
             return None
     return None
 

@@ -54,7 +54,8 @@ def _ts(v) -> int | None:
     try:
         if isinstance(v, (int, float)):
             return int(v)                                # NaN / inf (an old rdap.json): ValueError / OverflowError
-        return int(datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp())
+        from .. import workspace_time
+        return int(workspace_time.to_ts(str(v), workspace_time.UTC))     # RDAP: no offset = UTC
     except (ValueError, OverflowError):
         return None
 

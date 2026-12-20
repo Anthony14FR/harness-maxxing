@@ -644,10 +644,10 @@ def _epoch(v: Any) -> float | None:
     if isinstance(v, (int, float)):
         at = float(v)
     elif isinstance(v, str) and v:
-        import datetime as _dt
+        from . import workspace_time
         try:
-            at = _dt.datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
-        except ValueError:
+            at = workspace_time.to_ts(v, workspace_time.UTC)     # a machine stamp: no offset = UTC
+        except (ValueError, OverflowError):
             return None
     else:
         return None
