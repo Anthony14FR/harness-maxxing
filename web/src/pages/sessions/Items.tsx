@@ -752,8 +752,9 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const input = (use.input && typeof use.input === 'object' ? use.input : {}) as Record<string, unknown>
   // A long Write comes clipped: the server sends the file's real line count.
   const writeLines = kind === 'write' ? (use.input_lines?.content ?? (typeof input.content === 'string' ? input.content.split('\n').length : 0)) : 0
-  const diff = React.useMemo(() => (open || kind === 'edit' || kind === 'write' ? toolDiff(use.name, input, writeLines, false, kind) : null), [open, use.name, kind, input, writeLines])
-  const stats = diff ? (kind === 'write' ? { add: writeLines, del: 0 } : diffStats(diff)) : null
+  // an Edit's +/- counts need its diff; a Write's are its line count: its diff is built only when opened
+  const diff = React.useMemo(() => (open || kind === 'edit' ? toolDiff(use.name, input, writeLines, false, kind) : null), [open, use.name, kind, input, writeLines])
+  const stats = kind === 'write' ? { add: writeLines, del: 0 } : diff ? diffStats(diff) : null
   const authServer = authServerOf(use)
   const name = toolName(use.name, kind, use.server)
   const { topicDir = null, wsRoot = null, path: sessionPath } = React.useContext(ItemContext)
