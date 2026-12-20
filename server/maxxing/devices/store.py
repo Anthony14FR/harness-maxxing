@@ -18,6 +18,7 @@ import math
 import os
 import secrets
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -385,6 +386,8 @@ def invites_public() -> list[dict]:
 
 # ---- actions log ---------------------------------------------------------------------------------------------------
 _alock = threading.Lock()
+ACTIONS_SLACK = 50                   # the log is appended to, and cut back to MAX_ACTIONS once it has this many more
+_acount: tuple[tuple, int] | None = None   # (signature of the log after our last write, its count of lines)
 SAFE_ARGS = ("x", "y", "x2", "y2", "w", "h", "dx", "dy", "button", "double", "keys", "app", "name", "screen", "element", "ms", "s",
              "command", "cwd", "src", "dest")
 
@@ -401,31 +404,76 @@ def log_action(device: str, tool: str, args: dict, ok: bool, ms: int, session: s
     p = home() / "actions.jsonl"
     try:
         with _alock:
-            # errors="replace": one bad byte must not stop the log for good (UnicodeDecodeError is a ValueError)
-            lines = [ln for ln in p.read_text(errors="replace").split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
-            fd, tmp = tempfile.mkstemp(prefix=".actions.", dir=p.parent)
-            try:
-                with os.fdopen(fd, "w") as f:
-                    f.write("\n".join(lines + [line]) + "\n")
-                os.chmod(tmp, 0o600)
-                os.replace(tmp, p)
-            finally:
-                Path(tmp).unlink(missing_ok=True)
+            if not _append_action(p, line):
+                _rewrite_actions(p, line)
     except (OSError, ValueError):
         pass
 
 
+def _append_action(p: Path, line: str) -> bool:
+    """Add `line` at the end of the log when it is short enough (its count of lines known from our last write) ->
+    False when it must be rewritten instead (missing, not a plain file, unknown or too many lines)."""
+    global _acount
+    try:
+        fd = os.open(p, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(fd, "a+b") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return False
+        sig = (str(p), st.st_ino, st.st_size, st.st_mtime_ns)
+        if _acount is not None and _acount[0] == sig:
+            n = _acount[1]
+        else:                                          # written by another process, or not seen yet: counted once
+            f.seek(0)
+            n = sum(1 for ln in f.read().split(b"\n") if ln)
+        if n + 1 > MAX_ACTIONS + ACTIONS_SLACK:
+            return False
+        nl = b""
+        if st.st_size:
+            f.seek(-1, os.SEEK_END)
+            nl = b"" if f.read(1) == b"\n" else b"\n"   # a cut write (no final newline) stays a line of its own
+        f.write(nl + line.encode("utf-8") + b"\n")
+        f.flush()
+        os.fchmod(fd, 0o600)
+        st = os.fstat(fd)
+        _acount = ((str(p), st.st_ino, st.st_size, st.st_mtime_ns), n + 1)
+    return True
+
+
+def _rewrite_actions(p: Path, line: str) -> None:
+    """The last MAX_ACTIONS lines of the log, `line` last, written whole (a new file, 0600, renamed over the log)."""
+    global _acount
+    # errors="replace": one bad byte must not stop the log for good (UnicodeDecodeError is a ValueError)
+    lines = [ln for ln in p.read_text(errors="replace").split("\n") if ln][-(MAX_ACTIONS - 1):] if p.exists() else []
+    fd, tmp = tempfile.mkstemp(prefix=".actions.", dir=p.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(lines + [line]) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, p)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    st = os.stat(p)
+    _acount = ((str(p), st.st_ino, st.st_size, st.st_mtime_ns), len(lines) + 1)
+
+
 def actions(limit: int = 30, device: str | None = None) -> list[dict]:
+    """The last `limit` actions, the newest first: read from the end, only those lines decoded."""
     out: list[dict] = []
     try:
         # split on "\n" only: str.splitlines() also cuts on U+2028 and friends, which JSON keeps inside a string
-        for ln in (home() / "actions.jsonl").read_text(errors="replace").split("\n"):
-            try:
-                a = json.loads(ln)
-            except (ValueError, RecursionError):
-                continue
-            if isinstance(a, dict) and (device is None or a.get("device") == device):
-                out.append(a)
+        lines = (home() / "actions.jsonl").read_text(errors="replace").split("\n")
     except OSError:
-        pass
-    return list(reversed(out[-limit:]))
+        return out
+    for ln in reversed(lines):
+        if limit > 0 and len(out) >= limit:
+            break
+        try:
+            a = json.loads(ln)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(a, dict) and (device is None or a.get("device") == device):
+            out.append(a)
+    return out[:len(out) + limit] if limit < 0 else out    # as out[-limit:] of the old order for limit <= 0

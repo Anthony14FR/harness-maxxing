@@ -778,6 +778,20 @@ def test_the_actions_log_keeps_a_last_line_without_a_newline(mx, monkeypatch, tm
     kept = (tmp_path / "actions.jsonl").read_text().splitlines()
     assert kept[:2] == ['{"a":1}', '{"a":3}'] and len(kept) == 3
 
+def test_the_actions_log_stays_bounded_and_gives_the_newest_first(mx, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "home", lambda: tmp_path)
+    monkeypatch.setattr(store, "MAX_ACTIONS", 20)
+    monkeypatch.setattr(store, "ACTIONS_SLACK", 5)
+    for i in range(60):
+        store.log_action("d2" if i % 3 == 0 else "d1", "click", {"x": i}, True, 3)
+    kept = [ln for ln in (tmp_path / "actions.jsonl").read_text().split("\n") if ln]
+    assert 20 <= len(kept) <= 25 and json.loads(kept[-1])["args"]["x"] == "59"
+    assert (tmp_path / "actions.jsonl").stat().st_mode & 0o777 == 0o600
+    assert [a["args"]["x"] for a in store.actions(3)] == ["59", "58", "57"]
+    assert [a["args"]["x"] for a in store.actions(2, "d2")] == ["57", "54"]
+    assert len(store.actions(0)) == len(kept)
+
+
 # ---- runner, CLI, guards, doctor -----------------------------------------------------------------------------------------
 def test_a_turn_gets_the_devices_only_when_one_is_visible(dv):
     from maxxing.engines import claude_code
