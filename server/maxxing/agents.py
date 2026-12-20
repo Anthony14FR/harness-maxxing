@@ -3832,7 +3832,7 @@ def cron_jobs(path: str | None = None) -> list[dict]:
     """The agent's scheduled jobs (path None: every job, for callers that sort them per agent in one read)."""
     try:
         from . import crons
-        return [j for j in crons.list_jobs() if path is None or j.get("topic_path") == path]
+        return crons.list_jobs() if path is None else crons.list_jobs(topic_path=path)
     except Exception:
         return []
 
