@@ -67,10 +67,11 @@ class HelperEngine(contract.Engine):
         """The helper's process: `engines.command(id)`, the start command as its first line, the environment of the
         turn - the server's, the vault keys the turn may see, the session's own variables and the one key selected
         for the provider of its model (providers.engine_env; "" removes: never Claude Code's own sign-in)."""
-        from maxxing import config, engines, providers
+        from maxxing import config, engines, providers, workspace_time
         from maxxing.sessions import spawn
         env = spawn.base_env()
         env.update(spawn.vault_env(keys=spec.keys, path=spec.path))
+        env.update(workspace_time.env())       # the model's shell (`date`) reads the workspace's clock
         env.update({str(k): str(v) for k, v in spec.env.items() if spawn.ENV_NAME_RE.match(str(k))})
         for k, v in providers.engine_env(config.load_config(), self.id, spec.model, agent=spec.agent).items():
             if v:

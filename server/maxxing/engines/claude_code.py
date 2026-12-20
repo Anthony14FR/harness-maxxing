@@ -346,7 +346,7 @@ def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys:
                path: str | None = "") -> dict[str, str]:
     """The environment of a `claude` process. `path`: the topic of the turn, for the vault keys limited to some topics
     (spawn.vault_env)."""
-    from maxxing import config
+    from maxxing import config, workspace_time
     from maxxing.sessions import spawn
     env = spawn.base_env()
     config_env(env)
@@ -355,6 +355,7 @@ def claude_env(extra: dict | None = None, permission_mode: str = "bypass", keys:
     if cfg.get("claude_quiet_start", True):
         env.setdefault(QUIET_START_ENV, "1")
     env.update(spawn.vault_env(keys=keys, path=path))
+    env.update(workspace_time.env())           # the model's shell (`date`) reads the workspace's clock
     env.update(credentials_env())
     env.update(permission_args(permission_mode)[1])
     env.update({str(k): str(v) for k, v in (extra or {}).items() if spawn.ENV_NAME_RE.match(str(k))})
