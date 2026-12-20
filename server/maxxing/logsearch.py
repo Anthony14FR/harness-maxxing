@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import time
 
-from . import config, logs
+from . import config, logs, workspace_time
 
 LEVELS = ("debug", "info", "warning", "error")
 SINCE = {"15m": 900, "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -116,5 +116,5 @@ def search(units: list[str], *, lines: int = 200, since: str = "", level: str = 
 
 
 def format_row(r: dict) -> str:
-    when = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(r["at"])) if r["at"] else "-"
+    when = workspace_time.fmt(r["at"], "%Y-%m-%dT%H:%M:%S%z", "-") if r["at"] else "-"
     return f"{when} {r['unit'] or '-'}: {r['text']}"

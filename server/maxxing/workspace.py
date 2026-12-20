@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import bus, config
+from . import bus, config, workspace_time
 
 log = logging.getLogger("maxxing.workspace")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}\Z")
@@ -931,7 +931,7 @@ def move_to_trash(src: Path, label: str | None = None, kind: str | None = None) 
     """Move a file/folder into state_dir('trash') with a `.json` sidecar keeping its origin
     (`kind` project / topic: only for a workspace delete, never from the name of a file)."""
     trash = config.state_dir("trash")
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = workspace_time.stamp()
     label = label or src.name
     raw = os.fsencode(label)
     if len(raw) > 200:                                   # room for the stamp, "-<n>" and ".sessions" (255 bytes)

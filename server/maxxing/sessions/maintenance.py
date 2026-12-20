@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from .. import config
+from .. import config, workspace_time
 from . import store
 
 log = logging.getLogger("maxxing.sessions.maintenance")
@@ -76,10 +76,13 @@ def run() -> dict:
 
 
 def _seconds_to_next(now: datetime) -> float:
+    """Seconds from `now` (aware, the workspace's clock) to the next RUN_AT there; real seconds, a clock change
+    between them included."""
     nxt = now.replace(hour=RUN_AT[0], minute=RUN_AT[1], second=0, microsecond=0)
     if nxt <= now:
-        nxt += timedelta(days=1)
-    return (nxt - now).total_seconds()
+        d = nxt.date() + timedelta(days=1)
+        nxt = nxt.replace(year=d.year, month=d.month, day=d.day)
+    return max(1.0, nxt.timestamp() - now.timestamp())
 
 
 def start_background() -> None:
@@ -91,7 +94,7 @@ def start_background() -> None:
 
     def loop() -> None:
         while True:
-            time.sleep(_seconds_to_next(datetime.now()))
+            time.sleep(_seconds_to_next(workspace_time.now()))     # the owner's night, not the server's
             try:
                 res = run()
                 if res["compacted"] or res["locks"] or res.get("archived_trashed"):

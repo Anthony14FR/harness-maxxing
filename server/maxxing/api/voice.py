@@ -116,22 +116,24 @@ def _save(up: UploadFile, dest: Path, limit: int = 0) -> int:
     return size
 
 
-def _topic_folder(topic: str) -> Path:
-    from .. import workspace
+def _topic_folder(topic: str, at: float | None = None) -> Path:
+    from .. import workspace, workspace_time
     try:
         p = workspace.normalize_path(topic)
         if not p:                                      # "", "/", ".", " " would be the workspace root, not a topic
             raise ValueError("path must be a topic")
-        return workspace.topic_dir(p) / "attachments" / "voice" / time.strftime("%Y-%m")
+        return workspace.topic_dir(p) / "attachments" / "voice" / workspace_time.month_key(at)
     except ValueError as e:
         raise VoiceError(400, "bad_path", str(e)) from None
 
 
 def _keep(tmp: Path, topic: str, ext: str) -> str:
     """Copy the original audio to <topic>/attachments/voice/YYYY-MM/voice-YYYYMMDD-HHMMSS<ext>."""
-    folder = _topic_folder(topic)
+    from .. import workspace_time
+    at = time.time()                                   # one instant for the month folder and the name
+    folder = _topic_folder(topic, at)
     folder.mkdir(parents=True, exist_ok=True)
-    base = f"voice-{time.strftime('%Y%m%d-%H%M%S')}"
+    base = f"voice-{workspace_time.stamp(at)}"
     dest, n = folder / f"{base}{ext}", 1
     while True:                                        # exclusive create: two recordings in the same second never share a file
         try:

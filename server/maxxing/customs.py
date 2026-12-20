@@ -18,7 +18,6 @@ conflict -> done; conflict -> nothing changes and the topic system/harness lets 
 """
 from __future__ import annotations
 
-import datetime as dt
 import fcntl
 import functools
 import json
@@ -28,10 +27,11 @@ import secrets as _secrets
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, workspace_time
 
 IDENT = ["-c", "user.name=Harness Maxxing", "-c", "user.email=customizations@localhost"]
 PREFIX = "custom: "
@@ -376,9 +376,10 @@ def save(title: str, why: str = "", files: list[str] | None = None, check: str =
                           "web/ and build them with `maxxing custom build`; put the shipped build back first: "
                           f"git -C {config.CODE} checkout -- web/dist && git -C {config.CODE} clean -fdq web/dist"
                           " (" + ", ".join(built[:3]) + ")")
-    cid = f"c-{dt.datetime.now():%Y%m%d}-{_secrets.token_hex(2)}"
+    now = workspace_time.now()                            # one instant, in the workspace zone, for the id and the date
+    cid = f"c-{now:%Y%m%d}-{_secrets.token_hex(2)}"
     msg = f"{PREFIX}{title}\n\nCustom-Id: {cid}\nWhy: {' '.join((why or '').split()) or '-'}\n" \
-          f"Saved: {dt.datetime.now():%Y-%m-%d %H:%M}\n" + \
+          f"Saved: {now:%Y-%m-%d %H:%M}\n" + \
           (f"Check: {' '.join(check.split())}\n" if (check or "").strip() else "")
     git("commit", "-q", "-m", msg, check=True)
     return {"id": cid, **export()}
@@ -485,7 +486,7 @@ def pending() -> dict[str, Any] | None:
 
 
 def set_pending(**info: Any) -> dict[str, Any]:
-    d = {"at": dt.datetime.now().timestamp(), **info}
+    d = {"at": time.time(), **info}
     config.write_json(pending_path(), d)
     return d
 

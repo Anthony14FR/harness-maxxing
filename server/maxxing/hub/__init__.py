@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterator
 
-from .. import __version__, config, managed
+from .. import __version__, config, managed, workspace_time
 from . import incus
 from .incus import IncusError
 
@@ -613,7 +613,7 @@ def provision(aid: str) -> dict:
             nonlocal step
             step = s
             _edit(aid, status="creating", step=s, error="")
-            log.write(f"\n[hub] {time.strftime('%Y-%m-%d %H:%M:%S')} {s}\n".encode())
+            log.write(f"\n[hub] {workspace_time.fmt(time.time(), '%Y-%m-%d %H:%M:%S')} {s}\n".encode())
             log.flush()
         try:
             say("container")
@@ -788,7 +788,7 @@ def update_account(aid: str) -> dict:
         return {"account": aid, "ok": False, "skipped": True, "message": "not running"}
     name = container(aid)
     with _busy(aid), open(log_path(aid), "ab") as log:
-        log.write(f"\n[hub] {time.strftime('%Y-%m-%d %H:%M:%S')} update to {__version__}\n".encode())
+        log.write(f"\n[hub] {workspace_time.fmt(time.time(), '%Y-%m-%d %H:%M:%S')} update to {__version__}\n".encode())
         log.flush()
         # the account's Harness is stopped first: nothing new is written in it during the update, so putting the
         # snapshot back after a failure loses nothing (install.sh starts it again; so does the restore)

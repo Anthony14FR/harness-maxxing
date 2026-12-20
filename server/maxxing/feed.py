@@ -27,7 +27,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import bus, config
+from . import bus, config, workspace_time
 
 log = logging.getLogger("maxxing.feed")
 
@@ -99,7 +99,7 @@ def _conn() -> sqlite3.Connection:
 
 def _set_aside(path: Path, key: str) -> None:
     """Move a broken feed.db (and its -wal / -shm) out of the way; the next open starts a fresh one. Under _aside_lock."""
-    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.monotonic_ns()}"   # never overwrites an older copy
+    stamp = f"{workspace_time.stamp()}-{os.getpid()}-{time.monotonic_ns()}"   # never overwrites an older copy
     for suffix in ("", "-wal", "-shm"):
         with contextlib.suppress(OSError):
             os.replace(f"{path}{suffix}", f"{path}.damaged-{stamp}{suffix}")

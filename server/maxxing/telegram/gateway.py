@@ -2081,7 +2081,8 @@ class Gateway:
             return []
         sub = "voice" if self._is_voice(msg) else "telegram"
         top = _topic_dir(path) / "attachments"
-        folder = top / sub / time.strftime("%Y-%m")
+        from .. import workspace_time
+        folder = top / sub / workspace_time.month_key()
         for x in (top, top / sub, folder):           # never through a link a session of the topic made there
             if x.is_symlink():
                 raise ValueError(f"{x.name} is a symbolic link")

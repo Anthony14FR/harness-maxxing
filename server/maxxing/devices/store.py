@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import config
+from .. import config, workspace_time
 from . import ID_RE, MODES, OS_NAMES, OSES, DevicesError, clean_scope, harness_functions, home, kind_of
 
 log = logging.getLogger("maxxing.devices")
@@ -65,7 +65,7 @@ def normalize_code(code: str) -> str:
 
 def _keep_copy() -> None:
     path = _path()
-    dest = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{time.monotonic_ns()}")
+    dest = path.with_name(f"{path.name}.damaged-{workspace_time.stamp()}-{time.monotonic_ns()}")
     try:
         shutil.copy2(path, dest)
         os.chmod(dest, 0o600)

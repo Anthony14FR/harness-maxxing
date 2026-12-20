@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import bus, config
+from . import bus, config, workspace_time
 from .deps import _size   # bytes an item takes: a link counts for itself, never for what it points to
 
 log = logging.getLogger("maxxing.trash")
@@ -570,7 +570,7 @@ def trash_session(sid: str, only_if=None) -> Path:
     from .sessions.service import _text
     meta = store.read(sid) or {}
     slug = re.sub(r"[^a-z0-9]+", "-", (_text(meta.get("title")) or "session").lower()).strip("-")[:40] or "session"
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = workspace_time.stamp()
     base = f"{stamp}-session-{slug}"
     dest, n = trash_dir() / base, 1
     # The name is reserved by creating its sidecar exclusively (as workspace.move_to_trash does): empty() or a second

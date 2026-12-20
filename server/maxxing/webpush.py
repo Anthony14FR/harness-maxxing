@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import config
+from . import config, workspace_time
 
 log = logging.getLogger("maxxing.webpush")
 
@@ -185,7 +185,7 @@ def _keep_damaged() -> None:
         return
     except (OSError, ValueError):
         pass
-    dest = f.with_name(f"{f.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+    dest = f.with_name(f"{f.name}.damaged-{workspace_time.stamp()}")
     try:
         shutil.copy2(f, dest)
         os.chmod(dest, 0o600)

@@ -325,9 +325,12 @@ def manifest_zip(app_id: str, site: str = "", channels: bool = False) -> bytes:
     color, outline = icons()
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(manifest(app_id, site, channels), indent=2))
-        z.writestr("color.png", color)
-        z.writestr("outline.png", outline)
+        # a fixed date (a bare name would take the server's clock): the same package for the same settings
+        for name, data in (("manifest.json", json.dumps(manifest(app_id, site, channels), indent=2)),
+                           ("color.png", color), ("outline.png", outline)):
+            zi = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            zi.external_attr = 0o600 << 16                 # as writestr gives a bare name
+            z.writestr(zi, data, zipfile.ZIP_DEFLATED)
     return buf.getvalue()
 
 

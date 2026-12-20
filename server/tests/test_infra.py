@@ -1493,7 +1493,10 @@ def test_a_failed_backup_in_the_same_minute_keeps_the_good_one(monkeypatch, tmp_
     monkeypatch.setenv("MAXXING_INFRA_BACKUP_DIR", str(bk))
     monkeypatch.setattr(actions, "pg_installed", lambda: True)
     monkeypatch.setattr(actions, "pg_databases", lambda: ["app"])
-    monkeypatch.setattr(actions.time, "strftime", lambda fmt: "20261215-0330")
+    from datetime import datetime, timezone
+
+    from maxxing import workspace_time
+    monkeypatch.setattr(workspace_time, "at", lambda ts=None: datetime(2026, 12, 15, 3, 30, tzinfo=timezone.utc))
     codes = [0, 1]
 
     def run(cmd, stdout=None, **kw):
@@ -1542,3 +1545,27 @@ def test_registry_writes_wait_for_another_process(org):
         assert not t.is_alive() and "example.org" in registry.load()["domains"]
     finally:
         os.close(fd)
+
+
+def test_db_backups_are_named_in_the_workspace_zone_and_the_repeated_hour_gets_its_own(org, monkeypatch, tmp_path):
+    import time as _time
+    from datetime import datetime, timezone
+    bk = tmp_path / "bk"
+    monkeypatch.setenv("MAXXING_INFRA_BACKUP_DIR", str(bk))
+    monkeypatch.setattr(actions, "pg_installed", lambda: True)
+    monkeypatch.setattr(actions, "pg_databases", lambda: ["app"])
+
+    def run(cmd, stdout=None, **kw):
+        stdout.write(b"PGDMP")
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+    monkeypatch.setattr(actions.subprocess, "run", run)
+    config.update_config(timezone="Europe/Paris")
+    for hh in (0, 1):            # 25 Oct 2026, 02:30 in Paris twice (summer time, then winter time)
+        at = datetime(2026, 10, 25, hh, 30, tzinfo=timezone.utc).timestamp()
+        monkeypatch.setattr(_time, "time", lambda at=at: at)
+        actions.backup_all()
+    assert sorted(p.name for p in bk.iterdir()) == ["pg-app-20261025-0230.dump", "pg-app-20261025-0230b.dump"]
+    (bk / "pg-app-20200101-0000.dump").write_bytes(b"old")              # names of before still rotate
+    monkeypatch.setattr(actions, "KEEP_BACKUPS", 2)
+    actions._rotate("pg-app")
+    assert len(list(bk.iterdir())) == 2

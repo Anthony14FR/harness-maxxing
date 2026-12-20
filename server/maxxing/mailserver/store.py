@@ -210,7 +210,8 @@ def dkim_public(domain: str, selector: str) -> str:
 
 def add_domain(name: str) -> dict:
     name = clean_domain(name)
-    selector = "mx" + time.strftime("%Y%m")
+    from .. import workspace_time
+    selector = "mx" + workspace_time.at().strftime("%Y%m")
     with tx() as c:
         if c.execute("SELECT 1 FROM domains WHERE name=?", (name,)).fetchone():
             raise MailServerError("exists", f"{name} is already a domain of this server", 409)

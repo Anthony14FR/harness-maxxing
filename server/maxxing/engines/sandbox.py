@@ -1183,8 +1183,8 @@ class Created:
             if not _links_on(os.path.dirname(p)) <= self.links:
                 continue                                     # a link the turn made: removing would act outside
             try:
-                from maxxing import config
-                dest = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                from maxxing import config, workspace_time
+                dest = Path(tempfile.mkdtemp(prefix=workspace_time.stamp() + "-",     # shown in the session
                                              dir=config.state_dir("engines", "swept"))) / os.path.basename(p)
                 shutil.move(p, dest)
                 self.moved[p] = str(dest)

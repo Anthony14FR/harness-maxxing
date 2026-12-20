@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import stat
-import time
 from pathlib import Path
 
 from . import config
@@ -84,6 +83,7 @@ def compact_prompt(limit: int) -> str:
 def start_compaction() -> dict:
     """Starts a Claude session at the workspace root that runs the skill now -> the Session."""
     from .sessions import service
-    when = time.strftime("%Y-%m-%d %H:%M")
+    from . import workspace_time
+    when = workspace_time.now().strftime("%Y-%m-%d %H:%M")
     return service.create_session("", message=compact_prompt(max_lines()), title=f"Memory clean - {when}",
                                   sender={"kind": "system"})

@@ -1435,15 +1435,14 @@ def data_stats(hid: str) -> dict:
     p = _dir("data") / f"{hid}.db"
     if not p.exists():
         return {"rows": 0, "today": 0, "days": [0] * 7, "last_id": 0}
-    from . import crons
-    zone = crons.tz()
-    today = dt.datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0)
-    starts = [(today - dt.timedelta(days=i)).timestamp() for i in range(6, -1, -1)]
+    from . import workspace_time
+    today = workspace_time.today()
+    # the workspace's 7 days, each from its midnight to the next (23 h or 25 h on a clock change)
+    spans = [workspace_time.day_bounds(today - dt.timedelta(days=i)) for i in range(6, -1, -1)]
     with contextlib.closing(_db(hid)) as c:
         rows, last = c.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM rows").fetchone()
-        days = [c.execute("SELECT COUNT(*) FROM rows WHERE at >= ? AND at < ?",
-                          (s, starts[i + 1] if i + 1 < len(starts) else s + 86400)).fetchone()[0]
-                for i, s in enumerate(starts)]
+        days = [c.execute("SELECT COUNT(*) FROM rows WHERE at >= ? AND at < ?", (s, e)).fetchone()[0]
+                for s, e in spans]
     return {"rows": rows, "today": days[-1], "days": days, "last_id": last}
 
 

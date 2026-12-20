@@ -177,7 +177,7 @@ def ensure_backup_job() -> dict | None:
 
 def _rotate(prefix: str) -> None:
     # exact names only: "pg-app-*" would also match pg-app-v2-…, and [ or * in a name are glob wildcards
-    own = re.compile(re.escape(prefix) + r"-\d{8}-\d{4}\.(dump|db)")
+    own = re.compile(re.escape(prefix) + r"-\d{8}-\d{4}b?\.(dump|db)")       # "b": the repeated hour of a clock change
     files = sorted((p for p in backup_dir().iterdir() if own.fullmatch(p.name)), key=lambda p: p.stat().st_mtime,
                    reverse=True)
     for old in files[KEEP_BACKUPS:]:
@@ -190,7 +190,10 @@ def backup_all() -> list[dict]:
     d = backup_dir()
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
-    stamp = time.strftime("%Y%m%d-%H%M")
+    from .. import workspace_time
+    now = workspace_time.at()
+    # the workspace's time; the second pass of the hour repeated in autumn gets "b" (never the first one's file)
+    stamp = now.strftime("%Y%m%d-%H%M") + ("b" if now.fold else "")
     results: list[dict] = []
     if pg_installed():
         for db in [x for x in pg_databases() if x != "postgres"]:

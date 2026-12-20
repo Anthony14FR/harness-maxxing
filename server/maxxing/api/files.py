@@ -22,6 +22,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import datetime
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -813,6 +814,15 @@ def _zip_directory(f, deadline: float):
         yield name, usize, name.endswith("/"), ((dt >> 9) + 1980, (dt >> 5) & 15, dt & 31, tm >> 11, (tm >> 5) & 63, (tm & 31) * 2)
 
 
+def _dos_ts(d: tuple) -> float | None:
+    """A zip entry's DOS date (no zone) read in the workspace zone; None when it is not a date (month 0...)."""
+    from .. import workspace_time
+    try:
+        return datetime.datetime(*d, tzinfo=workspace_time.zone()).timestamp()
+    except (ValueError, OverflowError):
+        return None
+
+
 _archive_cache: dict[tuple, dict] = {}
 
 
@@ -842,7 +852,7 @@ def _archive(p: Path) -> dict:
                         total += size
                         if len(entries) < ARCHIVE_MAX:
                             entries.append({"name": fname, "size": size, "dir": is_dir,
-                                            "mtime": time.mktime(dt + (0, 0, -1)) if dt[0] > 1980 else None})
+                                            "mtime": _dos_ts(dt) if dt[0] > 1980 else None})
                         else:
                             truncated = True
                 except _ReadCap:

@@ -9,7 +9,6 @@ and host a day.
 from __future__ import annotations
 
 import logging
-import time
 
 from . import rules
 
@@ -27,13 +26,13 @@ def blocked(owner: str, url: object, sites: list[str] | None) -> str | None:
         return None
     path = owner.split(":", 1)[1]
     try:
-        from .. import agents, feed
+        from .. import agents, feed, workspace_time
         name = agents.load(path).get("name") or path.rsplit("/", 1)[-1]
         feed.post(f"{name}: {host} is not one of its domains",
                   f"In its sandbox, its browser opens only {', '.join(sites) or 'no site yet'}. Add {host} to let its "
                   "next runs open it (its commands too).", "warning", "agents",
                   agents._page(path),
-                  dedupe=f"browsersite:{path}|{host}:{time.strftime('%Y-%m-%d')}",
+                  dedupe=f"browsersite:{workspace_time.day_key()}:{path}|{host}",    # once a day (the workspace's), the day first: never cut
                   ref=f"browsersite:{path}|{host}", agent=path,
                   actions=[{"id": ADD, "label": "Add this domain", "style": "primary"}])
     except Exception:  # noqa: BLE001

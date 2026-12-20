@@ -19,7 +19,6 @@ or commands (`.claude/commands/`). A report is written in imports/<stamp>/IMPORT
 from __future__ import annotations
 
 import contextlib
-import datetime as dt
 import lzma
 import re
 import secrets as _secrets
@@ -32,7 +31,7 @@ import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import bus, config
+from . import bus, config, workspace_time
 
 MAX_FILES = 20000
 MAX_TOTAL = 500 * 1024 * 1024          # uncompressed
@@ -218,7 +217,8 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
     entries, skipped = _entries(zf)
     scanned = 0
     root = workspace.root()
-    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + _secrets.token_hex(2)    # two imports in one second never share a folder
+    at = time.time()                    # one instant for the folder, the merged sections and the report
+    stamp = workspace_time.stamp(at) + "-" + _secrets.token_hex(2)    # two imports in one second never share a folder
     projects: dict[str, dict] = {}
     skills: dict[str, dict] = {}
     items: list[dict] = []
@@ -333,7 +333,7 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
     aside = sorted(str(PurePosixPath(i["dest"]).relative_to(PurePosixPath("imports", stamp)))
                    for i in items if i["kind"] == "aside")
     return {
-        "stamp": stamp,
+        "stamp": stamp, "at": at,
         "projects": [{"name": pr["name"], "exists": pr["exists"],
                       "topics": sorted(pr["topics"].values(), key=lambda t: t["name"])}
                      for pr in sorted(projects.values(), key=lambda x: x["name"])],
@@ -396,8 +396,9 @@ def inspect(path: Path) -> dict[str, Any]:
 
 
 # ---- applying ------------------------------------------------------------------------------
-def _section(title: str, body: str) -> str:
-    return f"\n\n## {title} ({dt.date.today().isoformat()})\n\n{body.strip()}\n"
+def _section(title: str, body: str, at: float | None = None) -> str:
+    """A merged block, dated with the workspace's day of the import."""
+    return f"\n\n## {title} ({workspace_time.day_key(at)})\n\n{body.strip()}\n"
 
 
 def _is_template(p: Path) -> bool:
@@ -639,12 +640,12 @@ def _write_items(plan: dict, zf, root: Path, new_levels: set[str], skill_dirs: d
                         body = head[0] + "\n\n" + body.lstrip()
                     dest.write_text(body)
                 else:
-                    dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported instructions", text.replace("@memory.md", "")))
+                    dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported instructions", text.replace("@memory.md", ""), plan.get("at")))
             elif fresh or _is_template(dest):
                 head = dest.read_text(errors="replace").strip()
                 dest.write_text((head + "\n\n" if head else "") + text.strip() + "\n")
             else:
-                dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported", text))
+                dest.write_text(dest.read_text(errors="replace").rstrip() + _section("Imported", text, plan.get("at")))
             (written if fresh else merged).append(item["dest"])
             continue
         if dest.exists():
@@ -660,7 +661,7 @@ def _write_items(plan: dict, zf, root: Path, new_levels: set[str], skill_dirs: d
 
 def _report(plan: dict, projects: list[str], topics: list[str], written: list[str], merged: list[str],
             renamed: list[dict], skills: dict[str, str]) -> str:
-    out = [f"# Import of {dt.datetime.now():%Y-%m-%d %H:%M}", "",
+    out = [f"# Import of {workspace_time.fmt(plan.get('at') or time.time(), '%Y-%m-%d %H:%M %Z')}", "",
            f"- Projects created: {', '.join(projects) or '-'}",
            f"- Topics created: {', '.join(topics) or '-'}",
            f"- Files written: {len(written)}",

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import stat
-import time
 import unicodedata
 import zipfile
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import quote
+
+from . import workspace_time
 
 NAME_MAX = 200                                   # characters kept of a name (extension included): browsers cut anyway
 _ATTR_SAFE = "!#$&+-.^_`|~"                      # RFC 5987 attr-char besides letters and digits
@@ -183,8 +184,14 @@ class _Sink:
 
 
 def _date(mtime: float) -> tuple[int, int, int, int, int, int]:
-    t = time.localtime(mtime)
-    return (1980, 1, 1, 0, 0, 0) if t.tm_year < 1980 else (min(t.tm_year, 2107), *t[1:6])
+    """The DOS date of an entry (no zone in it): the workspace's wall clock, as its owner reads it."""
+    try:
+        t = workspace_time.at(mtime)
+    except (OverflowError, OSError, ValueError):
+        return (1980, 1, 1, 0, 0, 0)
+    if t.year < 1980:
+        return (1980, 1, 1, 0, 0, 0)
+    return (2107, 12, 31, 23, 59, 58) if t.year > 2107 else (t.year, t.month, t.day, t.hour, t.minute, t.second)
 
 
 def zip_stream(plan: list[tuple[Path, str, os.stat_result | None]]) -> Iterator[bytes]:

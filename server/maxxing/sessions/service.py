@@ -2104,8 +2104,9 @@ def uploads_dir(path: str) -> Path:
 
 
 def month_dir(top: Path) -> Path:
-    """<top>/YYYY-MM/ (created), refused when <top> or the month folder is a symbolic link."""
-    d = top / time.strftime("%Y-%m")
+    """<top>/YYYY-MM/ (created; the workspace's month), refused when <top> or the month folder is a symbolic link."""
+    from .. import workspace_time
+    d = top / workspace_time.month_key()
     for x in (top, d):
         if x.is_symlink():
             raise SessionError(400, "bad_path", f"{x.name} is a symbolic link")
