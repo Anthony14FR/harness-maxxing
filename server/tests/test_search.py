@@ -660,3 +660,23 @@ def test_a_file_swapped_for_an_outside_link_after_its_check_is_not_indexed(clien
     os.symlink(d / "c.md", d / "inside.md")                  # a link inside the workspace is still read
     search.refresh(True, True)
     assert sorted(r["title"] for r in _q(client, "zqxswapsecret987")) == ["c.md", "inside.md"]
+
+
+def test_a_container_folder_linked_to_a_hidden_folder_is_not_indexed(client, mx):
+    ws = config.workspace()
+    (ws / ".private" / "x").mkdir(parents=True)
+    (ws / ".private" / "x" / "memory.md").write_text("zqxhiddenagent741\n")
+    (ws / ".private" / "x" / "notes.md").write_text("zqxhiddenagent741\n")
+    (ws / "node_modules" / "t").mkdir(parents=True)
+    (ws / "node_modules" / "t" / "memory.md").write_text("zqxhiddenagent741\n")
+    t = ws / "projects" / "p" / "topics" / "t"
+    t.mkdir(parents=True)
+    os.symlink(ws / ".private", t / "agents")
+    (ws / "projects" / "q").mkdir()
+    os.symlink(ws / "node_modules", ws / "projects" / "q" / "topics")
+    (t / "notes.md").write_text("zqxhiddenagent741 in a real note\n")
+    mem, buckets = search._layout(str(ws))                   # the walk never enters them (not only the read refusing)
+    assert not [d for d in mem + [b for b, _ in buckets] if "/agents/" in d or "/projects/q/" in d]
+    search.refresh(True, True)
+    hits = [r["path"] for r in _q(client, "zqxhiddenagent741")]
+    assert len(hits) == 1 and hits[0].endswith("projects/p/topics/t/notes.md")

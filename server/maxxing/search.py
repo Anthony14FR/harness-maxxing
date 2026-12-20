@@ -474,7 +474,11 @@ def _subdirs(d: str, base: str) -> list[str]:
     """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files)."""
     try:
         out, root = [], os.path.realpath(base)
-        if not _within(os.path.realpath(d), root):                       # projects/, topics/, agents/ linked outside
+        real = os.path.realpath(d)
+        if not _within(real, root):                                      # projects/, topics/, agents/ linked outside
+            return []
+        # projects/, topics/, agents/ linked to a folder the walk skips (.private, .git, node_modules): same rule as below
+        if os.path.islink(d) and any(n in SKIP_DIRS or n.startswith(".") for n in Path(os.path.relpath(real, root)).parts):
             return []
         for e in os.scandir(d):
             if not e.is_dir(follow_symlinks=True) or e.name in SKIP_DIRS or e.name.startswith("."):
