@@ -607,3 +607,33 @@ def test_an_engine_error_that_echoes_the_header_never_shows_the_key(mx, tmp_path
     with pytest.raises(voice.VoiceError) as e:
         voice.transcribe_file(make_audio(tmp_path / "v.ogg", 1.5, ["-c:a", "libopus"]))
     assert e.value.code == "engine_error" and "gsk-secret" not in str(e.value) and "***" in str(e.value)
+
+
+@pytest.mark.parametrize("lang", ["zz", "xyz"])
+def test_a_language_whisper_does_not_know_is_refused(client, lang):
+    r = client.put("/api/voice/settings", json={"engine": "local", "language": lang})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_language"
+    assert voice.settings()["language"] == "auto"
+    assert client.put("/api/voice/settings", json={"language": "yue"}).json()["settings"]["language"] == "yue"
+
+
+def test_a_saved_or_sent_unknown_language_is_not_a_500(client, mx, tmp_path, monkeypatch):
+    class Model:                                   # faster_whisper raises ValueError on a code it does not know
+        def transcribe(self, path, language=None, **kw):
+            if language not in (None, "en"):
+                raise ValueError(f"'{language}' is not a valid language code")
+            return iter([]), None
+
+    monkeypatch.setattr(voice, "local_installed", lambda: True)
+    monkeypatch.setattr(voice, "_load", lambda name: Model())
+    client.put("/api/voice/settings", json={"engine": "local"})
+    config.update_config(voice={**config.load_config()["voice"], "language": "zz"})    # hand-edited
+    assert voice.settings()["language"] == "auto"
+    audio = make_audio(tmp_path / "rec.webm", 1.2, ["-c:a", "libopus"])
+    files = {"audio": ("rec.webm", audio.read_bytes(), "audio/webm")}
+    assert client.post("/api/voice/transcribe", files=files).status_code == 200
+    r = client.post("/api/voice/transcribe", files=files, data={"language": "xx"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_language"
+    monkeypatch.setattr(voice, "WHISPER_LANGUAGES", voice.WHISPER_LANGUAGES | {"qq"})    # an older Whisper
+    r = client.post("/api/voice/transcribe", files=files, data={"language": "qq"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_language"
