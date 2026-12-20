@@ -1,0 +1,1 @@
+var e={"diagram.show":`図を表示`,"diagram.drawing":`描画中…`,"diagram.enlarge":`拡大`,"diagram.code":`コードを表示`,"diagram.title":`図`,"diagram.error":`この図を描画できませんでした。`,"diagram.gone":`この図は表示されなくなりました。`,"diagram.save":`ダウンロード`,"diagram.savePng":`画像 (PNG)`,"diagram.saveSvg":`画像 (SVG)`,"diagram.saveCode":`コード (.mmd)、再度開く用`,"diagram.saveFailed":`図を保存できませんでした。`};export{e as default};
