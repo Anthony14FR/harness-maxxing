@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `AgentsList.tsx`: the state filter moved from a `useState` (reset at each mount, and different between the desktop
+  and phone instances) to the persisted zustand store `useAgentsFilter` (localStorage `mx-agents-filter`); a stored
+  value no `STATE_GROUPS` id matches reads as `null`.
 - `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
   `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
   `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
