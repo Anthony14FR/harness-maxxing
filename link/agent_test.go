@@ -383,7 +383,7 @@ func TestProtocol(t *testing.T) {
 	closeOnce(c.done)
 	c = fs.next(t)
 	h2 := c.recv(t)
-	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute bundles local update follow settle modules banner autoupdate]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
+	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute bundles fm local update follow settle modules banner autoupdate]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
 		t.Fatalf("hello after reconnect %v", h2)
 	}
 
@@ -673,5 +673,5 @@ func wantHelloCaps() string {
 	if privateSupported {
 		bg = " bgapp"
 	}
-	return "[screen input apps" + bg + " relay exec files pty compute bundles local update follow settle modules banner autoupdate]"
+	return "[screen input apps" + bg + " relay exec files pty compute bundles fm local update follow settle modules banner autoupdate]"
 }
