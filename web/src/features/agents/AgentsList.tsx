@@ -79,7 +79,11 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
   const { data: ws } = useWorkspace()
   const { data: allGroups } = useAgentGroups()
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = React.useState<StateFilter | null>(null)
+  // kept in this browser: leaving the page (an agent opened full screen on a phone, another page) and coming back
+  // showed every agent again; a value no chip knows any more reads as no filter
+  const saved = useAgentsFilter((s) => s.filter)
+  const setFilter = useAgentsFilter((s) => s.setFilter)
+  const filter = STATE_GROUPS.some((g) => g.id === saved) ? saved : null
   // ?topic=<project>/<topic>: only the agents of that topic (the link from a topic's menu in Sessions).
   const onAgents = useLocation().pathname.startsWith('/agents')
   const topic = (onAgents && params.get('topic')) || ''
@@ -257,6 +261,14 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
 }
 
 type Rise = ReturnType<typeof rise>
+
+/** The state chip picked in the Agents list (this browser). */
+const useAgentsFilter = create<{ filter: StateFilter | null; setFilter: (f: StateFilter | null) => void }>()(
+  persist((set) => ({ filter: null, setFilter: (filter) => set({ filter }) }), {
+    name: 'mx-agents-filter',
+    partialize: (s) => ({ filter: s.filter }),
+  }),
+)
 
 /** Folded projects of the Agents list (this browser). */
 const useAgentsFold = create<{ folded: Record<string, boolean>; toggle: (p: string) => void }>()(
