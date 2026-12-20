@@ -122,7 +122,7 @@ def resume() -> int:
     """Startup: relaunch the jobs left pending by a restart, drop the stale ones. -> jobs relaunched."""
     n, now = 0, time.time()
     for sid in store.list_ids():
-        m = store.read(sid)
+        m = store.read_cached(sid)                     # the startup watcher's read too: parsed once (only read here)
         jobs = (m or {}).get("voice_jobs")
         if not isinstance(jobs, dict) or not jobs:
             continue

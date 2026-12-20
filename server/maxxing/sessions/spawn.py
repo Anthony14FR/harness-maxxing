@@ -251,7 +251,8 @@ def _start_direct(sid: str) -> str:
 
 
 UNIT_GONE_WAIT_S = 3.0          # the previous runner unit of the session still stopping: wait that long
-UNIT_POLL_S = 0.05
+UNIT_POLL_S = 0.05              # first look again after this, then twice as long each time, up to UNIT_POLL_MAX_S
+UNIT_POLL_MAX_S = 0.5
 
 
 def _unit_gone(unit: str) -> bool:
@@ -267,12 +268,15 @@ def _unit_gone(unit: str) -> bool:
 
 def _wait_unit_gone(unit: str, timeout: float = UNIT_GONE_WAIT_S) -> bool:
     end = time.monotonic() + timeout
+    delay = UNIT_POLL_S
     while True:
         if _unit_gone(unit):
             return True
-        if time.monotonic() >= end:
+        left = end - time.monotonic()
+        if left <= 0:
             return False
-        time.sleep(UNIT_POLL_S)
+        time.sleep(min(delay, left))                # the last look is at the deadline
+        delay = min(delay * 2, UNIT_POLL_MAX_S)
 
 
 _MEMORY_RE = re.compile(r"^\d+(\.\d+)?[%KMGT]?$")

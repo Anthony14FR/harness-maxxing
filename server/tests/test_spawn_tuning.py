@@ -80,6 +80,7 @@ def test_unit_still_stopping_is_awaited_by_polling(monkeypatch):
     then start under the same name; a unit that never goes away gets a suffixed name."""
     monkeypatch.setattr(spawn, "_runner_env", lambda: {})
     monkeypatch.setattr(spawn, "UNIT_POLL_S", 0.001)
+    monkeypatch.setattr(spawn, "UNIT_POLL_MAX_S", 0.001)
     states = iter(["active", "deactivating", "not-found"])
     calls = []
 
@@ -185,3 +186,18 @@ def test_settings_file_removed_by_another_turn_meanwhile_is_written_again(mx, mo
     monkeypatch.setattr(os, "utime", cleaned_first)
     assert claude_code._settings_file('{"a": 1}') == p
     assert p.read_text() == '{"a": 1}'
+
+
+def test_waiting_for_an_old_unit_looks_less_and_less_often(monkeypatch):
+    looks, slept = [], []
+    clock = {"t": 0.0}
+    monkeypatch.setattr(spawn, "_unit_gone", lambda unit: looks.append(clock["t"]) or False)
+    monkeypatch.setattr(spawn.time, "monotonic", lambda: clock["t"])
+
+    def sleep(s):
+        slept.append(round(s, 3))
+        clock["t"] += s
+    monkeypatch.setattr(spawn.time, "sleep", sleep)
+    assert spawn._wait_unit_gone("u", 3.0) is False
+    assert slept[:5] == [0.05, 0.1, 0.2, 0.4, 0.5] and max(slept) == 0.5
+    assert len(looks) <= 11 and looks[-1] == pytest.approx(3.0)        # ~10 looks, the last one at the deadline
