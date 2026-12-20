@@ -812,8 +812,8 @@ def test_check_cli_reads_the_turn_session_once(client, topic, mx, monkeypatch):
     monkeypatch.setenv("MAXXING_AGENT", A)
     monkeypatch.setenv("MAXXING_AGENT_DEPTH", str((store.read(sid).get("env") or {}).get("MAXXING_AGENT_DEPTH") or 0))
     calls = []
-    real = store.list_ids
-    monkeypatch.setattr(store, "list_ids", lambda *a, **k: calls.append(1) or real(*a, **k))
+    real = store.ids_with_prefix
+    monkeypatch.setattr(store, "ids_with_prefix", lambda *a, **k: calls.append(1) or real(*a, **k))
     assert agent_guard.check_cli(["cron", "add", "x"])
     assert len(calls) == 1
     assert agent_guard.check_cli(["status"]) is None
