@@ -426,6 +426,30 @@ def test_an_action_without_its_screenshot_never_lets_a_click_land_blind(dv):
         assert _call(dv, "sessbl", "click", {"device": did, "x": 1, "y": 1}, tok)["isError"]
 
 
+def test_view_only_set_during_the_settle_pause_stops_the_click(dv, monkeypatch):
+    """The checks hold after the pause of an action answered without its picture: the person switching the device to
+    View only (or taking it from this session) while the call waits is obeyed, the click never lands."""
+    monkeypatch.setattr("maxxing.devices.tools.SETTLE_S", 0.6)
+    p = _pair(dv, "linux", "laptop", CAPS_PC)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "linux", CAPS_PC, (1280, 720)).start()
+        _online(dv, did)
+        tok = turns.write_turn("sessvo", T)
+        _call(dv, "sessvo", "screenshot", {"device": did}, tok)
+        assert not _call(dv, "sessvo", "key", {"device": did, "keys": "tab", "look": False}, tok).get("isError")
+        n = len(dev.of("input"))
+        out = []
+        th = threading.Thread(target=lambda: out.append(
+            _call(dv, "sessvo", "key", {"device": did, "keys": "tab", "look": False}, tok)))
+        th.start()
+        time.sleep(0.2)                                                   # the call waits out the pause
+        store.update(did, mode="view")
+        th.join(10)
+        assert out and out[0].get("isError") and "view" in _text(out[0]).lower(), out
+        assert len(dev.of("input")) == n                                  # nothing reached the device
+
+
 def test_fewer_steps_wait_alias_key_limit_scroll_cap_and_no_pause_without_a_picture(dv, monkeypatch):
     """Seen in real sessions: `wait` called with `seconds` (it waited 2 s), keys cut at 60 characters without a word,
     scrolls of 2500 notches cut to 100 by the device; and an action without its picture needs no settle pause."""

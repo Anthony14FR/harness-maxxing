@@ -371,6 +371,20 @@ def _tree_text(nodes: list) -> str:
 Alive = Callable[[], Awaitable[bool]]
 
 
+def _may_use(dev: dict, name: str, screen: bool = True, mode: bool = True) -> None:
+    """The Screen function and the View only mode of `dev`: checked when the call starts and again after the pause."""
+    if screen and name not in NO_SCREEN:
+        st = hub().function(dev, "screen")
+        if st != "on":
+            raise Refused(f"{dev['name']}: the Screen function is " + (
+                "not in the mode of this device (the person changes it in Settings -> Devices)" if st == "harness_off" else
+                "turned off on the device itself (there: harness-link allow screen)") + ".")
+    if mode and name not in VIEW_TOOLS and mode_of(dev) != "control":
+        raise Refused(f"{dev['name']} is \"{MODE_NAMES[mode_of(dev)].lower()}\": you may look (screenshot, zoom, "
+                      "ui_tree) and guide the person, not click or type. The person can give you control in "
+                      "Settings -> Devices.")
+
+
 async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None = None) -> dict:
     """One tool call of a turn (`turn`: its file, {owner, path}). Never raises: an MCP tool result."""
     t0 = time.time()
@@ -397,12 +411,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     _session.set(sid)
     ok, error = False, ""
     try:
-        if name not in NO_SCREEN:
-            st = hub().function(dev, "screen")
-            if st != "on":
-                raise Refused(f"{dev['name']}: the Screen function is " + (
-                    "not in the mode of this device (the person changes it in Settings -> Devices)" if st == "harness_off" else
-                    "turned off on the device itself (there: harness-link allow screen)") + ".")
+        _may_use(dev, name, screen=True, mode=False)
         if name in TERMINAL_TOOLS:
             if not hub().online(did):
                 raise Refused(f"{dev['name']} is offline.")
@@ -415,10 +424,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             res = await _terminal(did, dev, name, args, path)
             ok = not res.get("isError")
             return res
-        if name not in VIEW_TOOLS and mode_of(dev) != "control":
-            raise Refused(f"{dev['name']} is \"{MODE_NAMES[mode_of(dev)].lower()}\": you may look (screenshot, zoom, "
-                          "ui_tree) and guide the person, not click or type. The person can give you control in "
-                          "Settings -> Devices.")
+        _may_use(dev, name, screen=False)
         if name == "ask_human":
             await hub().claude_acted(did, sid, owner)
             try:
@@ -438,6 +444,13 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
                     return {"content": await _picture(did, dev, f"Waited {s:g} s. Now: ")}
             return {"content": [_text(f"Waited {s:g} s. (no new screenshot: take one)")]}
         await _settle(did)                                     # before the checks: they hold after the pause
+        # the device as it is now: View only, the Screen function or this session's access changed during the pause
+        fresh = next((d for d in await asyncio.to_thread(visible, path) if d["id"] == did), None)
+        if fresh is None:
+            raise Refused(f"{dev['name']} is no longer available to this session: call `devices` to see the ones you "
+                          "may use.")
+        dev = fresh
+        _may_use(dev, name)
         if not hub().online(did):
             how = ("open the Harness Link app on it" if dev.get("os") == "android" else
                    "open a terminal on it and type harness-link (Harness Link only runs while that window is open)")
