@@ -10,7 +10,6 @@ import { fmtBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useMediaQuery } from '@/stores/media'
-import { canPrefetch } from '@/lib/prefetchIdle'
 import { useHotkey } from '@/commands/shortcuts'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
 import { useDiagramSvg } from '@/components/ui/diagram'
@@ -397,14 +396,8 @@ export function ImageView({ path, version, onPrev, onNext, position, className }
     }
     setZoom(toggleTarget(natural))
   }
-  // The original is fetched quietly once the preview is on screen, so zooming is instant (as before) while
-  // opening stays fast. It replaces the preview without any visible change.
-  React.useEffect(() => {
-    // not on a light connection (Save-Data, 2G / 3G): there the original comes with the first zoom
-    if (!loaded || previewFull || full || !canPrefetch()) return
-    const id = setTimeout(() => setFull(true), 150)
-    return () => clearTimeout(id)
-  }, [loaded, previewFull, full])
+  // The original (often several MB) comes with the first zoom only: a photo looked at and left never downloads it
+  // (the loading pill shows while it arrives). A failed original is not retried until the next zoom.
 
   const pz = usePanZoom(
     box,

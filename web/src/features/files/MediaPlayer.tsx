@@ -180,7 +180,10 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
   const origBad = decodable === false || origFailed
   // Auto makes its copy once the video is played, not for a video only opened to have a look.
   const vq = useVideoQuality(path, video, version, started, !origBad, net, cap)
-  usePreloadCopy(path, vq.info, video && !!preloadAll, version)
+  // the lighter copy ahead of Play only when Auto plays it and the pointer or the keyboard came to the player (an
+  // intent to play): a video only looked at, or played in its original, asks the server for nothing
+  const [intent, setIntent] = React.useState(false)
+  usePreloadCopy(path, vq.info, video && !!preloadAll && intent && vq.choice === 'auto', version)
   const gif = video && gifLike(info)
   React.useEffect(() => {
     if (gif) setIdle(true) // a GIF-like clip: controls only on hover / tap
@@ -928,6 +931,8 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
       data-media-player
       data-gif={gif || undefined}
       onPointerMove={poke}
+      onPointerEnter={() => setIntent(true)}
+      onFocus={() => setIntent(true)}
       onPointerLeave={() => gif && playing && setIdle(true)}
       style={{ width: boxW, aspectRatio: ratio }}
       className={cn(
