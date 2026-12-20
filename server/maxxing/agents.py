@@ -710,7 +710,13 @@ def _parse_file(f: Path) -> dict:
 def load(path: str) -> dict:
     """agent.json of an agent path (defaults when missing; switched off with `broken` when unreadable)."""
     from . import workspace
-    return json.loads(json.dumps(workspace._cached(folder(path) / AGENT_FILE, _parse_file)))
+    return json.loads(json.dumps(_load_ro(path)))
+
+
+def _load_ro(path: str) -> dict:
+    """load() without the copy, for the callers that only read it: the cached object itself, NEVER changed."""
+    from . import workspace
+    return workspace._cached(folder(path) / AGENT_FILE, _parse_file)
 
 
 def _save(path: str, data: dict) -> None:
@@ -1264,6 +1270,7 @@ LATER_TEXT_MAX = 2000
 _DELAY_RE = re.compile(r"(\d{1,6})\s*(s|m|min|h|d)", re.I)
 _later_waiting: set[str] = set()                         # agents with follow-ups (seeded by fire_later)
 _later_seen = -1                                         # mtime of the state folder when last seeded
+_later_sigs: dict[str, tuple] = {}                       # state file -> (ino, size, mtime, ctime) when last looked at
 
 
 def parse_delay(s: str) -> int:
@@ -1335,7 +1342,7 @@ def fire_later(now: float | None = None) -> int:
         mark = 0
     if mark != _later_seen:
         _later_seen = mark
-        _seed('"later"', _later_waiting)
+        _seed_later()
     n = 0
     for path in list(_later_waiting):
         try:
@@ -1345,15 +1352,48 @@ def fire_later(now: float | None = None) -> int:
     return n
 
 
+def _seed_later() -> None:
+    """_seed('"later"') reading only the state files that changed since the last pass (a save is an atomic rename:
+    any write changes the inode), not every agent's state each time one of them is written."""
+    global _later_sigs
+    seen: dict[str, tuple] = {}
+    try:
+        entries = list(os.scandir(config.state_dir("agents")))
+    except OSError:
+        return
+    for e in entries:
+        parts = e.name[:-5].split("__")
+        if not e.name.endswith(".json") or len(parts) != 3:
+            continue
+        try:
+            st = e.stat()
+            sig = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            seen[e.path] = sig
+            if _later_sigs.get(e.path) == sig:
+                continue
+            if '"later"' in Path(e.path).read_text(errors="replace"):
+                _later_waiting.add(agent_path(*parts))
+        except Exception:  # noqa: BLE001 - one unreadable state never stops the others
+            seen.pop(e.path, None)
+            log.exception("agent state %s", e.name)
+    _later_sigs = seen
+
+
+def _later_drop(path: str) -> None:
+    """Not waited for any more; its state file is looked at again at the next change of the folder (as before)."""
+    _later_waiting.discard(path)
+    _later_sigs.pop(str(_state_file(path, "json")), None)
+
+
 def _fire_later(path: str, now: float) -> int:
     n, changed = 0, False
     with _lock:
         if not exists(path):
-            _later_waiting.discard(path)
+            _later_drop(path)
             return 0
         items = _laters(_read_state(path))
         if not items:
-            _later_waiting.discard(path)
+            _later_drop(path)
             return 0
         for x in sorted(items, key=lambda x: float(x.get("at") or 0)):
             at = float(x.get("at") or 0)
@@ -1488,15 +1528,34 @@ def list_agents(with_status: bool = False, counts: bool = True) -> list[dict]:
         for t in workspace.topic_names(p):
             out.extend(list_in_topic(p, t, stats))
     if with_status:
+        ctx = _status_context()
         for a in out:
-            a.update(status(a["path"], by.get(a["path"], [])))
+            a.update(status(a["path"], by.get(a["path"], []), ctx, conf=a))
     return out
+
+
+def _status_context() -> dict:
+    """What status() would otherwise look up once per agent, gathered once for a whole list: the waiting settings
+    changes (one pass over the approvals) and the open alerts (one query) of every agent."""
+    from collections import Counter
+    ctx: dict = {}
+    try:
+        from . import approvals
+        ctx["changes"] = Counter(x.get("agent_path") for x in approvals.pending() if x.get("kind") == "agent_change")
+    except Exception:  # noqa: BLE001 - as pending_changes: each agent asks on its own
+        pass
+    try:
+        from . import feed
+        ctx["alerts"] = feed.agent_alerts_all()
+    except Exception:  # noqa: BLE001 - as _alert_count: each agent asks (and logs) on its own
+        pass
+    return ctx
 
 
 def get(path: str) -> dict:
     _must_exist(path)
-    by = _agent_metas()
-    return {**public(path, _session_stats(by)), **status(path, by.get(path, [])), "webhooks": hooks(path),
+    mine = _agent_metas().get(path, [])
+    return {**public(path, _session_stats({path: mine})), **status(path, mine), "webhooks": hooks(path),
             "trigger_stats": trigger_stats(path), "followups": later_list(path)}
 
 
@@ -1952,6 +2011,7 @@ def _invalidate_thread(path: str) -> None:
 
 _threads: dict[str, tuple[tuple[int, int], list[dict]]] = {}   # file -> ((mtime_ns, size), messages): the list
 THREADS_CACHED = 200                                           # reads every thread on each call otherwise
+_threads_mu = threading.Lock()                                 # the list and the agents loop read from threads
 
 
 def _thread_all(path: str) -> list[dict]:
@@ -1959,16 +2019,20 @@ def _thread_all(path: str) -> list[dict]:
     try:
         st = f.stat()
         sig = (st.st_mtime_ns, st.st_size)
-        hit = _threads.get(str(f))
-        if hit and hit[0] == sig:
-            return hit[1]
+        with _threads_mu:
+            hit = _threads.pop(str(f), None)          # LRU: a hit goes back at the end
+            if hit and hit[0] == sig:
+                _threads[str(f)] = hit
+                return hit[1]
         lines = f.read_text(errors="replace").split("\n")   # not splitlines: U+2028 stays inside a message
     except OSError:
         return []
     out = [m for _, m in _parsed(lines)]
-    if len(_threads) >= THREADS_CACHED:
-        _threads.clear()
-    _threads[str(f)] = (sig, out)
+    with _threads_mu:
+        _threads.pop(str(f), None)
+        while len(_threads) >= THREADS_CACHED:        # the least recently read goes, not every other thread
+            _threads.pop(next(iter(_threads)))
+        _threads[str(f)] = (sig, out)
     return out
 
 
@@ -2254,10 +2318,12 @@ def _runs_last_hour(path: str, msgs: list[dict] | None = None) -> int:
                and (m.get("at") or 0) > cutoff)
 
 
-def status(path: str, metas: list[dict] | None = None) -> dict:
+def status(path: str, metas: list[dict] | None = None, ctx: dict | None = None, conf: dict | None = None) -> dict:
     """{cost_today, runs_last_hour, last_run, failed_seen, running_now, running_sessions, thread_unread, waiting, alerts, chat_session}.
-    metas: the agent's session metas when the caller has them (list_agents: one pass for every agent)."""
+    metas: the agent's session metas when the caller has them (list_agents: one pass for every agent); ctx: the
+    counts gathered once for every agent (_status_context); conf: its settings already read (its `silent`, `limits`)."""
     metas = _metas(path) if metas is None else metas
+    ctx = ctx or {}
     msgs = thread(path, 500)
     last = next((m for m in reversed(msgs) if m.get("kind") in ("result", "skip")          # a line without a
                  and isinstance(m.get("at"), (int, float)) and math.isfinite(m["at"])), None)  # valid date: skipped
@@ -2273,31 +2339,39 @@ def status(path: str, metas: list[dict] | None = None) -> dict:
         from .devices import asks as device_asks             # and on its devices
         waiting = sum(approvals.waiting(m["id"]) + browser_asks.waiting(m["id"]) + device_asks.waiting(m["id"])
                       for m in running if m.get("id"))
-    waiting += pending_changes(path)                # the manager's settings changes outlive its turn
+    # the manager's settings changes outlive its turn
+    waiting += ctx["changes"].get(path, 0) if "changes" in ctx else pending_changes(path)
     from . import agent_reviews
     waiting += agent_reviews.pending_count(path)    # and its review requests (`maxxing agents ask`)
+    if conf is None:
+        try:
+            conf = _load_ro(path)
+        except Exception:  # noqa: BLE001 - a status never fails on it (not silenced, no open conversation)
+            conf = {}
+    quiet = _silent_of(conf)
     return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path, msgs),
             "last_run": last, "failed_seen": failed_seen, "running_now": len(running),
             "running_sessions": [{"id": m.get("id"), "title": m.get("title") or "",
                                   "started": m.get("spawned_at") or m.get("updated")} for m in running],
-            "thread_unread": 0 if silent(path) else sum(1 for m in msgs if m.get("kind") == "result"
-                                                        and (m.get("at") or 0) > seen),
-            "waiting": waiting, "alerts": _alert_count(path), "chat_session": _open_chat(path),
-            "last_chat_session": _last_chat(path)}
+            "thread_unread": 0 if quiet else sum(1 for m in msgs if m.get("kind") == "result"
+                                                 and (m.get("at") or 0) > seen),
+            "waiting": waiting, "alerts": ctx["alerts"].get(path, 0) if "alerts" in ctx else _alert_count(path),
+            "chat_session": _open_chat(path, conf, st), "last_chat_session": _last_chat(path, st)}
 
 
-def _open_chat(path: str) -> str | None:
-    """The conversation the owner's next message goes on in (None: the next one starts a new session)."""
+def _open_chat(path: str, a: dict | None = None, st: dict | None = None) -> str | None:
+    """The conversation the owner's next message goes on in (None: the next one starts a new session).
+    a, st: its settings and run-time state when the caller has them read already."""
     try:
-        return _chat_session(path, load(path))
+        return _chat_session(path, _load_ro(path) if a is None else a, st)
     except Exception:  # noqa: BLE001 - a status never fails on it
         return None
 
 
-def _last_chat(path: str) -> str | None:
+def _last_chat(path: str, st: dict | None = None) -> str | None:
     """The owner's last conversation, still there once a new one is due (idle, New conversation): to read it again."""
     from .sessions import service
-    st = _read_state(path)
+    st = _read_state(path) if st is None else st
     c = st.get("chat") or st.get("last_chat")
     sid = c.get("session") if isinstance(c, dict) else None
     return sid if sid and service.session_exists(sid) else None
@@ -2588,11 +2662,11 @@ def _owner_chat(trigger: str, source: str, text: str) -> bool:
     return trigger in CONVERSATIONAL and source in CHAT_SOURCES and not text
 
 
-def _chat_session(path: str, a: dict) -> str | None:
+def _chat_session(path: str, a: dict, st: dict | None = None) -> str | None:
     """The conversation the owner's next message goes on in, None = a new one: none yet, gone, failed,
-    or silent for longer than limits.chat_idle_h."""
+    or silent for longer than limits.chat_idle_h. st: its run-time state when the caller has it."""
     from .sessions import service, store
-    c = _read_state(path).get("chat")
+    c = (_read_state(path) if st is None else st).get("chat")
     sid = c.get("session") if isinstance(c, dict) else None
     if not (sid and service.session_exists(sid)):
         return None
@@ -3020,7 +3094,14 @@ def _alert(path: str, what: str, title: str, body: str, level: str, url: str, gr
 def silent(path: str) -> bool:
     """The agent works without calling the user (option `silent`)."""
     try:
-        return bool(load(path)["silent"])
+        return _silent_of(_load_ro(path))
+    except Exception:  # noqa: BLE001 - an unreadable agent is not silenced
+        return False
+
+
+def _silent_of(a: dict) -> bool:
+    try:
+        return bool(a["silent"])
     except Exception:  # noqa: BLE001 - an unreadable agent is not silenced
         return False
 
@@ -3074,6 +3155,7 @@ def check_alerts() -> int:
     from . import feed, feedhooks
     hooks = {h.get("id") for h in feedhooks.list_hooks()}
     n = 0
+    fixed: list[str] = []                               # refs to end if open: looked up in one query, not one each
     for a in list_agents(counts=False):
         ref = _ref(a["path"], "broken")
         if a["broken"]:
@@ -3084,7 +3166,7 @@ def check_alerts() -> int:
                           agent=a["path"], actions=OPEN)
                 n += 1
         else:
-            feed.resolve(ref, "Fixed")
+            fixed.append(ref)
         for t in a["triggers"]:
             ref = _ref(a["path"], f"trigger:{t['id']}")
             if t.get("hook_id") and t["hook_id"] not in hooks and a["enabled"] and t.get("enabled", True):
@@ -3095,7 +3177,11 @@ def check_alerts() -> int:
                               ALERT_SOURCE, _page(a["path"]), ref=ref, agent=a["path"], actions=OPEN)
                     n += 1
             else:
-                feed.resolve(ref, "Fixed")
+                fixed.append(ref)
+    still = feed.open_refs(fixed) if fixed else set()
+    for ref in fixed:
+        if ref in still:
+            feed.resolve(ref, "Fixed")
     return n
 
 
@@ -3454,6 +3540,7 @@ class Debouncer:
     def __init__(self) -> None:
         self.pending: dict[tuple[str, str], dict] = {}
         self._mu = threading.Lock()         # the agents loop and the end of a turn (chain_after) add from 2 threads
+        self._sizes: dict[tuple[str, str], tuple[dict, int]] = {}   # key -> (its batch, characters of its texts)
 
     def add(self, path: str, trigger: dict | str, text: str, source: str, debounce_s: float,
             prompt: str = "", depth: int = 0, fire_as: str = "") -> None:
@@ -3462,8 +3549,11 @@ class Debouncer:
         with self._mu:
             p = self.pending.setdefault(k, {"texts": [], "first": time.time(), "source": source, "prompt": prompt,
                                             "depth": 0, **({"fire_as": fire_as} if fire_as else {})})
-            if sum(len(t) for t in p["texts"]) < EVENT_MAX:   # the turn reads the first EVENT_MAX characters only
+            size = self._sizes.get(k)
+            size = size[1] if size is not None and size[0] is p else sum(len(t) for t in p["texts"])
+            if size < EVENT_MAX:                        # the turn reads the first EVENT_MAX characters only
                 p["texts"].append(text)
+                self._sizes[k] = (p, size + len(text))
             else:                                       # a busy agent: the rest is counted, not kept
                 p["dropped"] = int(p.get("dropped") or 0) + 1
             p["depth"] = max(p["depth"], depth)      # an event posted from an agent run: one hop of that chain
@@ -3472,10 +3562,19 @@ class Debouncer:
     def due(self, now: float | None = None) -> list[tuple[str, str, dict]]:
         now = now or time.time()
         with self._mu:
-            return [(k[0], k[1], self.pending.pop(k)) for k in [k for k, p in self.pending.items() if p["due"] <= now]]
+            keys = [k for k, p in self.pending.items() if p["due"] <= now]
+            for k in keys:
+                self._sizes.pop(k, None)
+            return [(k[0], k[1], self.pending.pop(k)) for k in keys]
+
+    def any_due(self, now: float | None = None) -> bool:
+        now = now or time.time()
+        with self._mu:
+            return any(p["due"] <= now for p in self.pending.values())
 
     def requeue(self, path: str, tid: str, p: dict) -> None:
         with self._mu:
+            self._sizes.pop((path, tid), None)              # its texts change below: counted again on the next add
             cur = self.pending.get((path, tid))
             if cur is None:
                 self.pending[(path, tid)] = p
@@ -3559,17 +3658,20 @@ def scan_feed() -> int:
     if top == last:
         return 0
     events = feed.events_after(last, 200)
-    agents = _feed_agents()
+    by_source: dict[str, list[tuple[dict, dict]]] = {}  # an event is only matched against its source's triggers
+    for a in _feed_agents():
+        for t in a["triggers"]:
+            if t["kind"] == "feed" and t.get("source"):
+                by_source.setdefault(t["source"], []).append((a, t))
     n = 0
     for ev in events:
         if ev.get("source") == ALERT_SOURCE:       # the agents' own alerts never start an agent (loops)
             continue
-        for a in agents:
-            for t in a["triggers"]:
-                if t["kind"] == "feed" and _matches(t, ev):
-                    debouncer.add(a["path"], t, _event_text(ev), f"feed ({ev.get('source')})",
-                                  a["limits"]["debounce_s"], t.get("prompt") or "", depth=ev.get("hops") or 0)
-                    n += 1
+        for a, t in by_source.get(ev.get("source"), ()) if isinstance(ev.get("source"), str) else ():
+            if _matches(t, ev):
+                debouncer.add(a["path"], t, _event_text(ev), f"feed ({ev.get('source')})",
+                              a["limits"]["debounce_s"], t.get("prompt") or "", depth=ev.get("hops") or 0)
+                n += 1
     _save_feed_pos(st_file, max([last] + [int(e["id"]) for e in events]))
     return n
 
@@ -3626,6 +3728,8 @@ def skip_backlog() -> int:
 
 
 def flush_due() -> int:
+    if _feed_loaded.get("file") == str(_feed_state()) and not debouncer.any_due():
+        return 0                                        # nothing due yet: _feed.json is not read every 2 s for it
     n = 0
     f, st = _read_feed_state()
     due = debouncer.due()
@@ -3734,4 +3838,4 @@ def cron_jobs(path: str | None = None) -> list[dict]:
 
 
 def feature_on() -> bool:
-    return bool(config.load_config().get("agents_page", False))
+    return bool(config._setting("agents_page"))          # noqa: SLF001 - asked every 2 s: no copy of the config

@@ -23,6 +23,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -356,6 +357,26 @@ def agent_alerts(path: str) -> int:
     with _conn() as c:
         return c.execute("SELECT COUNT(*) FROM events WHERE agent=? AND resolved IS NULL AND read=0 AND "
                          "level IN ('warning', 'error') AND " + _NOT_A_REQUEST, (path,)).fetchone()[0]
+
+
+def agent_alerts_all() -> dict[str, int]:
+    """agent_alerts() of every agent in one query: agent path -> its count (agents without any left out)."""
+    with _conn() as c:
+        return {r[0]: r[1] for r in c.execute(
+            "SELECT agent, COUNT(*) FROM events WHERE agent IS NOT NULL AND resolved IS NULL AND read=0 AND "
+            "level IN ('warning', 'error') AND " + _NOT_A_REQUEST + " GROUP BY agent")}
+
+
+def open_refs(refs: Iterable[str]) -> set[str]:
+    """The refs among `refs` that still have an open event (one query a chunk: SQLite's parameter limit)."""
+    refs = list(dict.fromkeys(str(r) for r in refs))
+    out: set[str] = set()
+    with _conn() as c:
+        for i in range(0, len(refs), 500):
+            part = refs[i:i + 500]
+            out.update(r[0] for r in c.execute("SELECT DISTINCT ref FROM events WHERE ref IS NOT NULL AND resolved IS NULL AND ref IN ("
+                                               + ",".join("?" * len(part)) + ")", part))
+    return out
 
 
 def read_agent_alerts(path: str) -> int:
