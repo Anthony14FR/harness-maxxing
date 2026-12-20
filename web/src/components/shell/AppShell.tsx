@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useThemeSync } from '@/features/themes/useThemeSync'
 import { useGlobalBus } from '@/lib/sse'
 import { api } from '@/lib/api'
-import { startIdlePrefetch } from '@/lib/prefetchIdle'
+import { canPrefetch, startIdlePrefetch } from '@/lib/prefetchIdle'
 import { ConnectionBanner } from './ConnectionBanner'
 import { useAuthState, useSettings } from '@/lib/queries'
 import { useDoneNotifier } from '@/features/notify/useDoneNotifier'
@@ -34,7 +34,8 @@ import { useDesktop } from '@/features/desktop/store'
 
 // Rarely-used overlays are separate chunks: they are fetched when the browser is idle (or at first use),
 // not before the first paint.
-const CommandPalette = React.lazy(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const loadPalette = () => import('./CommandPalette')
+const CommandPalette = React.lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })))
 const ShortcutsDialog = React.lazy(() => import('./ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog })))
 const TourHost = React.lazy(withGroups(['tour'], () => import('@/tour/Tour').then((m) => ({ default: m.TourHost }))))
 const GuideHost = React.lazy(withGroups(['tour'], () => import('@/guide/Guide').then((m) => ({ default: m.GuideHost }))))
@@ -71,6 +72,24 @@ const Desktop = React.lazy(withGroups(['desktop'], () => import('@/features/desk
 const ScreenshotTool = React.lazy(withGroups(['shot'], () => import('./ScreenshotTool').then((m) => ({ default: m.ScreenshotTool }))))
 const FeedbackDialog = React.lazy(withGroups(['feedback'], () => import('./FeedbackDialog').then((m) => ({ default: m.FeedbackDialog }))))
 
+/** The command palette: its code is fetched when the browser is idle (fast connection only), but it mounts at its first
+ *  opening: a palette never opened builds no command list and asks for no docs. */
+function PaletteHost() {
+  const open = useCommandStore((s) => s.open)
+  const [ever, setEver] = React.useState(open)
+  React.useEffect(() => {
+    if (open) setEver(true)
+  }, [open])
+  React.useEffect(() => {
+    if (canPrefetch()) loadPalette().catch(() => undefined)
+  }, [])
+  return ever ? (
+    <React.Suspense fallback={null}>
+      <CommandPalette />
+    </React.Suspense>
+  ) : null
+}
+
 const AppsPanel = React.lazy(withGroups(['apps'], () => import('./AppsPanel').then((m) => ({ default: m.AppsPanel }))))
 
 /** The Apps panel: its code (and words) load once the browser is idle after the first screen (or at the first opening,
@@ -83,6 +102,8 @@ function AppsHost() {
   }, [open])
   React.useEffect(() => {
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void }
+    // saving data or a slow connection: the panel loads at its first opening
+    if (!canPrefetch()) return
     const later = () => setEver(true)
     if (w.requestIdleCallback) {
       const h = w.requestIdleCallback(later, { timeout: 4000 })
@@ -348,7 +369,7 @@ export function AppShell() {
       <FileViewer />
       <MyBrowserHost />
       <WhenIdle>
-        <CommandPalette />
+        <PaletteHost />
         <ShortcutsDialog />
         <FeedbackHost />
         <ScreenshotHost />
