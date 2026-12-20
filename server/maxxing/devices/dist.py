@@ -361,7 +361,7 @@ def mac_app_zip(code: str, server_url: str) -> bytes:
     # the pairing code is a secret: it only goes to the file and the zip, never to a log or an error message
     pairing = json.dumps({"server": server_url, "code": store.normalize_code(code)}).encode()
     buf = io.BytesIO()
-    now = time.localtime()[:6]
+    now = time.gmtime()[:6]                 # zip entries: a fixed UTC stamp, no server clock zone
     # a fresh directory per call, always removed (it holds the pairing code)
     with tempfile.TemporaryDirectory(prefix="hl-macapp-") as tmp:
         app_dir = Path(tmp) / MAC_APP
