@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from maxxing.sessions import store, trace
 
@@ -165,6 +166,28 @@ def test_turns_are_cached_and_a_grown_log_is_read_from_its_last_turn(mx, monkeyp
     assert got == trace.turns(sid)
     assert [t["prompt"] for t in got[1:]] == ["again", "third", "fourth"]
     assert [t["n"] for t in got] == [1, 2, 3, 4] and got[2]["state"] == "done"
+
+
+def test_a_log_compacted_back_onto_the_same_inode_is_read_again_in_full(mx):
+    """Two compactions (temp file + os.replace) can give the log back its first inode: same key, a larger size, but
+    earlier lines shortened, so the cached offset of the last turn lands in the middle of another one - read it all."""
+    sid = _make()
+    assert [t["prompt"] for t in trace.turns(sid)][1:] == ["again", "third"]
+    lines = [ev if isinstance(ev, str) else json.dumps(ev) for ev in LOG]
+    lines[1] = json.dumps({**LOG[1], "text": "fix the bug"})        # an earlier line got shorter
+    more = [{"type": "mx_done", "code": 0, "stopped": False, "timed_out": False, "at": 302.0},
+            {"type": "mx_user", "text": "fourth " + "y" * 600, "at": 400.0},
+            _assistant("m6", 401.0, [{"type": "text", "text": "ok"}], _usage(1, 1, 0, 0))]
+    path = store.log_path(sid)
+    ino, size = os.stat(path).st_ino, os.stat(path).st_size
+    with open(path, "r+") as f:                                      # rewritten in place: the inode is kept
+        f.write("".join(x + "\n" for x in lines + [json.dumps(ev) for ev in more]))
+        f.truncate()
+    assert os.stat(path).st_ino == ino and os.stat(path).st_size > size
+    got = trace.turns(sid)
+    trace._cache.clear()
+    assert got == trace.turns(sid)
+    assert [t["n"] for t in got] == [1, 2, 3, 4] and got[3]["prompt"].startswith("fourth")
 
 
 def test_a_first_message_read_while_it_is_written_is_not_lost(mx):

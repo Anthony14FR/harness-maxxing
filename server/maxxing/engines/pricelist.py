@@ -150,8 +150,10 @@ def _priced(row: Any, usage: dict) -> float:
     p = _prices(row)
     if not p:
         return 0.0
-    return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
-                 + int(usage.get("cache_write") or 0) * p["cache_write"] + int(usage.get("output") or 0) * p["completion"], 6)
+    def n(k: str) -> int:                  # a negative count would lower the cost: never below 0
+        return max(int(usage.get(k) or 0), 0)
+    return round(n("input") * p["prompt"] + n("cache_read") * p["cache_read"]
+                 + n("cache_write") * p["cache_write"] + n("output") * p["completion"], 6)
 
 
 def _direct_ids() -> list[str]:

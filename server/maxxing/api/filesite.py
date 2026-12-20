@@ -146,7 +146,10 @@ async def site(token: str, rel: str, request: Request):
     if request.headers.get("sec-fetch-site") == "same-origin" and request.headers.get("sec-fetch-dest") in _RUNS:
         raise _err(403, "forbidden", "A preview's scripts run in its sandboxed page only")
     folder, only = tok
-    base = folder.resolve()
+    try:
+        base = folder.resolve()
+    except (OSError, RuntimeError):                # the page folder became a symlink loop after the link: was a 500
+        raise _err(404, "not_found", "File not found") from None
     root = _root()
     if "\x00" in rel:                                # resolve() raises ValueError on a NUL byte: a 500
         raise _err(404, "not_found", "File not found")
