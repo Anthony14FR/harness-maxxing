@@ -10,6 +10,7 @@ import { useLang, useT } from '@/i18n'
 import { useMediaQuery } from '@/stores/media'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { GitSessionDialog, type GitSessionTarget } from './NewSession'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 // row height: 30 px, 40 px on touch screens so a tap opens the intended commit
 const ROW_MOUSE = 30
@@ -197,6 +198,7 @@ type GitGraphProps = {
 
 export function GitGraph({ commits, selected, highlight, onSelect, compact, github, onGithub, clones, className }: GitGraphProps) {
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const t = useT()
   const remotes = React.useMemo(() => new Set(commits.flatMap((c) => c.refs.filter((r) => r.kind === 'remote').map((r) => r.name))), [commits])
   const pushed = React.useMemo(() => (onGithub ? null : pushedShas(commits)), [commits, onGithub])
@@ -375,7 +377,7 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
               {c.subject}
             </span>
             {!compact && <span className="hidden max-w-32 shrink-0 truncate text-xs text-muted-foreground sm:inline">{c.author}</span>}
-            <span className="w-20 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums" title={fmtDate(c.date, lang)}>
+            <span className="w-20 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums" title={fmtDate(c.date, lang, tz)}>
               {fmtRelative(c.date, lang, now)}
             </span>
             {url ? (

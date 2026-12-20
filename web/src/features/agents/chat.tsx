@@ -14,6 +14,7 @@ import { Button, EmptyState, Sensitive, Sheet, SheetBody, SheetContent, SheetDes
 import { Page } from '@/components/shell/Page'
 import { MessageMedia } from '@/pages/sessions/Items'
 import { AnswerText } from './answer'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** On a phone the page is full screen: back to the list (on a computer the list stays on the left). */
 export function useBack() {
@@ -63,8 +64,9 @@ export function PageFallback({ name, back, loading, head, icon, title, error, re
 
 export function When({ at }: { at: number }) {
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   return (
-    <time className="text-[11px] text-muted-foreground tabular-nums" dateTime={new Date(at * 1000).toISOString()} title={fmtDate(at, lang)}>
+    <time className="text-[11px] text-muted-foreground tabular-nums" dateTime={new Date(at * 1000).toISOString()} title={fmtDate(at, lang, tz)}>
       {fmtRelative(at, lang)}
     </time>
   )

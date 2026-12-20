@@ -5,6 +5,7 @@ import { fmtDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { CopyButton, Skeleton } from '@/components/ui'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** One commit: full message, author, date, files touched with +/- (the diff stays in git / GitHub). `url`: the commit
  *  on GitHub for a clone of the server (a repository read from GitHub brings its own). */
@@ -12,6 +13,7 @@ export function CommitDetail({ repo, sha, url, className }: { repo: string; sha:
   const t = useT()
   const lang = useLang()
   const { data, isLoading, error } = useGitCommit(repo, sha)
+  const { timezone: tz } = useWorkspaceTime()
   if (isLoading) return <Skeleton className={cn('h-28 rounded-lg', className)} />
   if (error || !data) return <p className={cn('text-[13px] text-destructive', className)}>{errorMessage(error)}</p>
   const [title, ...body] = data.message.split('\n')
@@ -26,7 +28,7 @@ export function CommitDetail({ repo, sha, url, className }: { repo: string; sha:
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="min-w-0 [overflow-wrap:anywhere]">{data.author}</span>
-        <span>{fmtDate(data.date, lang)}</span>
+        <span>{fmtDate(data.date, lang, tz)}</span>
         <span className="inline-flex items-center gap-1 font-mono">
           {data.sha.slice(0, 10)}
           <CopyButton text={data.sha} className="size-5" />

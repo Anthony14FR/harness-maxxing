@@ -5,6 +5,7 @@ import { useLang, useT } from '@/i18n'
 import { fmtDate } from '@/lib/format'
 import { Badge, FormField, Select, Skeleton, Switch } from '@/components/ui'
 import { OptionCard, SettingRow } from '../common'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 const CLI_DEFAULT = '__cli_default__'
 /** Automatic compaction thresholds offered (tokens of context at the end of a turn); 0 = off. */
@@ -26,6 +27,7 @@ export function ClaudeDefaults({ part = 'all', unsupported }: { part?: 'all' | '
   const t = useT()
   const lang = useLang()
   const { data: s } = useClaudeStatus()
+  const { timezone: tz } = useWorkspaceTime()
   const save = useClaudeSettings()
   if (!s)
     return (
@@ -153,7 +155,7 @@ export function ClaudeDefaults({ part = 'all', unsupported }: { part?: 'all' | '
                       {t(s.auto_update.last.ok ? 'cdef.autoUpdateLast' : 'cdef.autoUpdateFailed', {
                         from: s.auto_update.last.from,
                         to: s.auto_update.last.to,
-                        date: fmtDate(s.auto_update.last.at, lang),
+                        date: fmtDate(s.auto_update.last.at, lang, tz),
                       })}
                       {!s.auto_update.last.ok && s.auto_update.last.error ? ` - ${s.auto_update.last.error}` : ''}
                     </span>

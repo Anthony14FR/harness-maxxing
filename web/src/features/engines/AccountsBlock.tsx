@@ -14,8 +14,8 @@ import { cn } from '@/lib/utils'
 import { Badge, Button, Checkbox, Input, confirm } from '@/components/ui'
 import { ENGINE_UI } from '@/engines'
 import { DeviceSignIn } from './EnginesSettings'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
-const clock = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 /** An engine signs in to its subscription here, in the page: its own form, or its device code. */
 export const canSignInHere = (e: Engine) => !!e.installed && (!!ENGINE_UI[e.id]?.addAccount || e.login === 'device')
@@ -48,6 +48,7 @@ export function AccountsBlock({ e }: { e: Engine }) {
   const t = useT()
   const { data } = useEngineAccounts(e.id, !!e.signed_in || !!e.account_count)
   const act = useAccountAction(e.id)
+  const wt = useWorkspaceTime() // dates of the workspace zone, in the interface language
   const [adding, setAdding] = React.useState<null | 'name' | 'signin'>(null)
   const [name, setName] = React.useState('')
   const [editing, setEditing] = React.useState<{ id: string; label: string } | null>(null)
@@ -92,8 +93,8 @@ export function AccountsBlock({ e }: { e: Engine }) {
                     {a.active && <Badge variant="success">{t(list.length > 1 ? 'providers.accounts.active' : 'providers.connected')}</Badge>}
                   </span>
                 )}
-                {a.added > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.since', { date: new Date(a.added * 1000).toLocaleDateString() })}</span>}
-                {a.limited_until > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.limited', { time: clock(a.limited_until) })}</span>}
+                {a.added > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.since', { date: wt.format(a.added, { dateStyle: 'medium' }) })}</span>}
+                {a.limited_until > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.limited', { time: wt.format(a.limited_until, { hour: '2-digit', minute: '2-digit' }) })}</span>}
               </div>
               </div>
               <div className="flex flex-wrap gap-1">

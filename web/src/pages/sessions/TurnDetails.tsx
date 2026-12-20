@@ -11,6 +11,7 @@ import { useLang, useT } from '@/i18n'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Sensitive, Skeleton } from '@/components/ui'
 import { fmtCost, fmtMs, fmtTokens, modelLabel } from './util'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** The turn a result line belongs to: the last one started before the line was written. */
 function turnAt(turns: TurnInfo[], at: number): number | null {
@@ -73,6 +74,7 @@ function StepRow({ s, start }: { s: TurnStep; start: number | null }) {
 export default function TurnDetails({ sid, at, onClose }: { sid: string; at: number; onClose: () => void }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const list = useQuery({ queryKey: ['sessions', sid, 'turns'], queryFn: () => api.get<{ turns: TurnInfo[] }>(`/api/sessions/${seg(sid)}/turns`), staleTime: 0 })
   const turns = list.data?.turns
   const [picked, setPicked] = React.useState<number | null>(null)
@@ -109,7 +111,7 @@ export default function TurnDetails({ sid, at, onClose }: { sid: string; at: num
               <Fact label={t('trace.cost')} value={turn.cost_usd != null ? <Sensitive length={4}>{fmtCost(turn.cost_usd)}</Sensitive> : '–'} />
             </div>
             <p className="text-xs text-muted-foreground">
-              {[turn.at != null ? fmtDate(turn.at, lang) : '', state, turn.model ? modelLabel(turn.model, []) : '', turn.errors ? t('trace.errors', { count: turn.errors }) : '']
+              {[turn.at != null ? fmtDate(turn.at, lang, tz) : '', state, turn.model ? modelLabel(turn.model, []) : '', turn.errors ? t('trace.errors', { count: turn.errors }) : '']
                 .filter(Boolean)
                 .join(' · ')}
             </p>

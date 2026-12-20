@@ -7,7 +7,7 @@ import { RefreshCw, Sparkles, Wrench, GitBranch } from 'lucide-react'
 import { useWhatsNew } from '@/features/whatsnew/store'
 import { applyUpdate } from '@/pwa'
 import { useCheckVersion, useUpdate, useAutoUpdate, useVersion } from '@/lib/queries'
-import { fmtRelative } from '@/lib/format'
+import { fmtDate, fmtRelative } from '@/lib/format'
 import { api } from '@/lib/api'
 import type { AuthState, VersionInfo } from '@/lib/types'
 import { tDyn, useLang, useT } from '@/i18n'
@@ -16,6 +16,7 @@ import { Callout, SettingRow } from '@/features/common'
 import { SettingsCard } from './ui'
 import { UpdatePlan, UpdateReportView } from './UpdatePlan'
 import { useHarnessTopic } from './harnessTopic'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** No result after this long: the update is shown as stopped, with its button again. */
 const UPDATE_TIMEOUT_MS = 15 * 60_000
@@ -28,6 +29,7 @@ export function VersionCard() {
   const autoUpdate = useAutoUpdate()
   const check = useCheckVersion()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   // the topic that handles updates: system/harness (system/update on workspaces installed before 2.0.0a33)
   const updateTopic = useHarnessTopic()
   const [phase, setPhase] = React.useState<'idle' | 'running' | 'restarting' | 'done' | 'blocked' | 'unknown'>('idle')
@@ -126,7 +128,7 @@ export function VersionCard() {
         {!v.license?.enabled && !!v.license?.moved_to_git && (
           <p className="text-[13px] text-muted-foreground">
             <GitBranch className="mr-1.5 inline size-3.5 align-[-2px]" />
-            {t('system.movedToGit', { date: new Date(v.license.moved_to_git * 1000).toLocaleDateString(lang) })}
+            {t('system.movedToGit', { date: fmtDate(v.license.moved_to_git, lang, tz, { timeStyle: undefined }) })}
           </p>
         )}
         {!!v.custom?.count && (
