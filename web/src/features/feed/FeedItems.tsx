@@ -5,11 +5,12 @@ import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowUpRight, Bell, Check, CheckCheck, CheckCircle2, CircleAlert, Eye, Info, MoreHorizontal, Settings2, Trash2, TriangleAlert, X } from 'lucide-react'
 import { feedReadUpto, useAgentReviews, useDeleteFeedEvent, useFeed, useFeedAct, useMarkFeedRead } from '@/lib/queries'
-import { ReviewCard } from '@/features/agents/review'
 import type { FeedAction, FeedEvent, FeedLevel } from '@/lib/types'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
+
+const ReviewCard = React.lazy(() => import('@/features/agents/review').then((m) => ({ default: m.ReviewCard })))
 import {
   Button,
   CountBadge,
@@ -85,7 +86,13 @@ function FeedReview({ ev, onOpen, compact }: { ev: FeedEvent; onOpen: () => void
   const { data } = useAgentReviews(ev.agent || null, !ev.resolved)
   const r = data?.find((x) => x.id === id)
   if (ev.resolved || !ev.agent || !r || r.status !== 'pending') return <FeedActions ev={ev} onOpen={onOpen} />
-  return <ReviewCard path={ev.agent} r={r} compact={compact} showQuestion={false} />
+  // the card (its files come with the conversation's components) loads only for a review still waiting; meanwhile the
+  // event's own buttons answer it
+  return (
+    <React.Suspense fallback={<FeedActions ev={ev} onOpen={onOpen} />}>
+      <ReviewCard path={ev.agent} r={r} compact={compact} showQuestion={false} />
+    </React.Suspense>
+  )
 }
 
 /** `compact`: the dashboard panel; `roomy`: a row of the Notifications page (in a day's card), its text folded to three
