@@ -24,11 +24,13 @@ session's queue turn after turn, then exits:
 SIGTERM aborts the CURRENT turn only (the server clears the queue before signalling), so a
 message sent right after "stop" is still processed. SIGUSR1 (steer) also ends the current turn but
 keeps the queue: its head - the steered message, `steer: true` - runs next in the same thread
-with a preface telling the engine to go on with it. While the process's stdin is still open, the steer does not
-kill anything: the driver's interrupt line stops the current step, and the steered message is
-written to the SAME process, so background commands and sub-agents keep running. Otherwise (stdin
-already closed, no answer to the interrupt) the process group is killed as before. `timeout_s` (meta)
-caps a turn.
+with a preface telling the engine to go on with it. A steer never kills anything: the driver's interrupt line stops
+the current step, and the steered message is written to the SAME process, so background commands and sub-agents
+keep running. A message never stops protected work (B2.15: sub-agents, background tasks, launches not confirmed): while
+it runs, a steer is added to the turn instead of interrupting it (or waits), and a message that needs a new process
+(settings, MCP servers, a new thread) waits for that work to end (`_drain`, meta `turn_wait`); stdin closed or no
+answer to the interrupt: the message waits for the turn's end. Only Stop (SIGTERM) and the time limit kill.
+`timeout_s` (meta) caps a turn.
 
 SIGUSR2 (inject, POST /inject) ends nothing: the message at the head of the queue (`inject`: the id of the turn it
 targets) is written to the stdin of the process running that turn, and the engine reads it at its next step
@@ -346,6 +348,7 @@ class Runner:
         self.warm_proc = False                         # self.proc is kept for the next message (_wait_warm)
         self.proc_tokens: dict = {}                    # the browser / devices tokens of this turn (kept process)
         self.turn_key: str | None = None               # _settings_key of the meta the running process serves
+        self.proc_csid = ""                            # the thread the running process works in
         self.res_left: dict = {}                       # approvals / browser / devices of turns whose process lives on
 
     # ---- signals -------------------------------------------------------------------------
@@ -468,7 +471,7 @@ class Runner:
         self.keep_proc = False
         if pr is None:
             return
-        a = self._read(pr, Attempt(csid="", t0=time.time(), saw_init=True), None, hold=False)
+        a = self._read(pr, self._side(), None, hold=False)
         self._account(a)
         if a.handover:
             self.keep_proc = True
@@ -484,7 +487,7 @@ class Runner:
             self.note(why, wait="tasks")
             store.update(self.sid, turn_wait="tasks")
         try:
-            a = self._read(pr, Attempt(csid="", t0=time.time(), saw_init=True), None, hold=False, drain=True)
+            a = self._read(pr, self._side(), None, hold=False, drain=True)
         finally:
             if why:
                 try:
@@ -495,6 +498,14 @@ class Runner:
         self._account(a)
         return a
 
+    def _side(self) -> Attempt:
+        """The reading of a process while no message of its own runs (watched, drained): its thread's running cost
+        so far, so that only what it spends now counts."""
+        m = store.read(self.sid) or {}
+        csid = self.proc_csid or m.get("csid") or self.sid
+        return Attempt(csid=csid, t0=time.time(), saw_init=True, prev_total=store.thread_prev_cost(m, csid),
+                       prev_est=store.thread_estimated(m, csid))
+
     def _account(self, a: Attempt) -> None:
         """What a process did while no message of its own ran (Claude's own turns when a background task ended,
         watched or drained): its cost and tokens counted in the session, never a turn of its own."""
@@ -502,9 +513,9 @@ class Runner:
             return
         try:
             with store.edit(self.sid) as m:
-                if a.thread_total is not None and m.get("csid"):
-                    m["thread_cost"] = {"csid": m.get("csid"), "total": a.thread_total}
-                cost = float(a.turn_cost or 0) if a.thread_total is None else 0.0
+                if a.thread_total is not None and a.csid:
+                    m["thread_cost"] = {"csid": a.csid, "total": a.thread_total}
+                cost = float(a.turn_cost or 0)
                 m["cost_usd"] = round(float(m.get("cost_usd") or 0) + cost, 6)
                 if a.result is not None:
                     store.add_usage(m, a.usage or (a.result or {}).get("usage"), cost, time.time(), self.engine,
@@ -935,16 +946,18 @@ class Runner:
             a = self._attempt_in(live, prompt, timeout_s, csid, store.thread_prev_cost(meta, csid))
             a.prev_est = store.thread_estimated(meta, csid)
         else:
+            now = meta
             if live is not None:                       # its protected work ends first: never cut by a message (B2.3)
-                self._drain(live, TASKS_WAIT.format(label=engines.caps(eng)["label"], why=why or "a new process"))
+                if self._drain(live, TASKS_WAIT.format(label=engines.caps(eng)["label"], why=why or "a new process")):
+                    now = store.read(self.sid) or meta     # what the thread spent meanwhile is counted already
             self._end_proc()
             self.proc_launch, self.proc_core, self.proc_plan = launch, core, mcp_plan
             if self.stop_flag.is_set():                # Stop while it waited: this message never runs
                 a = Attempt(rc=1, csid=csid, stopped=True)
             else:
                 a = self.attempt(spec, prompt, timeout_s, hold=not fresh,
-                                 prev_total=0.0 if fresh else store.thread_prev_cost(meta, csid),
-                                 prev_est=0.0 if fresh else store.thread_estimated(meta, csid))
+                                 prev_total=0.0 if fresh else store.thread_prev_cost(now, csid),
+                                 prev_est=0.0 if fresh else store.thread_estimated(now, csid))
         a.fresh = fresh
         if fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover \
                 and self._start_failure(a) == "thread_exists":
@@ -1302,6 +1315,7 @@ class Runner:
         if not spec.fresh:
             self.driver.release_thread(spec.thread, plan.env)   # what a killed process left on the thread
         a = Attempt(csid=spec.thread, prev_total=prev_total, prev_est=prev_est, t0=time.time())
+        self.proc_csid = spec.thread
         if self.remote:                                # the same process, on the topic's server (remote_run.py)
             try:
                 plan = remote_run.wrap(plan, self.remote, self.remote.get("engine") or "")

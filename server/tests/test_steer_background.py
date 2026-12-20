@@ -195,6 +195,8 @@ def test_a_message_after_a_settings_change_waits_for_the_background_task(client,
     assert any(e["type"] == "note" and "waits for that work to end" in e["text"] for e in evs)
     assert not any(e["type"] == "note" and "were stopped" in e["text"] for e in evs)
     assert "turn_wait" not in store.read(sid)
+    # the old process's own turn (the task ended) is counted once, the new turn only for itself: 3 x 0.0123
+    assert s["cost_usd"] == pytest.approx(0.0369) and s["turns"] == 2
 
 
 def test_a_steer_after_a_settings_change_waits_and_starts_a_new_process(client, topic, mx, monkeypatch):
