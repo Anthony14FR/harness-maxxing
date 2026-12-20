@@ -42,15 +42,6 @@ export function projectColor(c: string | undefined | null): string {
 }
 
 /* ------------------------------------------------------------------ dates */
-/** YYYY-MM-DD of "now" in the given time zone. */
-export function todayISO(tz?: string, offsetDays = 0): string {
-  const d = new Date(Date.now() + offsetDays * 86400_000)
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-  } catch {
-    return d.toISOString().slice(0, 10)
-  }
-}
 export function addDays(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + n)

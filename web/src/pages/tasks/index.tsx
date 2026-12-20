@@ -11,7 +11,8 @@ import { PageList } from '@/components/shell/PageList'
 import { useLang, useT } from '@/i18n'
 import { toast } from '@/components/ui/toast'
 import { isApiError } from '@/lib/api'
-import { useBulkTasks, useCreateTask, useDeleteTask, usePatchTask, useSettings, useTasks, useWorkspace } from '@/lib/queries'
+import { useBulkTasks, useCreateTask, useDeleteTask, usePatchTask, useTasks, useWorkspace } from '@/lib/queries'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import type { Task, TaskProject, TaskStatus } from '@/lib/types'
 import { useHotkey } from '@/commands/shortcuts'
 import { useRegisterCommands } from '@/commands/registry'
@@ -40,7 +41,6 @@ import {
   parseQuickAdd,
   projectStats,
   statsOf,
-  todayISO,
   withKnownProjects,
   type QuickParse,
   type SortKey,
@@ -92,14 +92,9 @@ export default function TasksPage() {
   const openId = params.get('task')
   const q = useTasks()
   const ws = useWorkspace()
-  const { data: settings } = useSettings()
-  const tz = settings?.timezone
-  const [today, setToday] = React.useState(() => todayISO(tz))
-  React.useEffect(() => {
-    setToday(todayISO(tz))
-    const id = setInterval(() => setToday(todayISO(tz)), 60_000)
-    return () => clearInterval(id)
-  }, [tz])
+  // Today of the workspace zone (refreshed at its midnight); the board waits for the settings so that "today" and
+  // "tomorrow" are never the browser's day.
+  const { today, ready } = useWorkspaceTime()
   const [prefs, setPrefs] = usePrefs()
   const [search, setSearch] = React.useState<Omit<TaskFilters, 'project'>>(EMPTY_FILTERS)
   const [projectsOpen, setProjectsOpen] = React.useState(false)
@@ -110,7 +105,7 @@ export default function TasksPage() {
   const del = useDeleteTask()
   const bulk = useBulkTasks()
 
-  const data = q.data
+  const data = ready ? q.data : undefined
   const corrupt = isApiError(q.error, 'corrupt_file') ? q.error : null
   const tasks = React.useMemo(() => withKnownProjects(data?.tasks ?? [], data?.projects ?? []), [data])
   const wsOrder = React.useMemo(() => ws.data?.projects.map((p) => p.name) ?? [], [ws.data])
