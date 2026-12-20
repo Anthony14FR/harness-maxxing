@@ -12,10 +12,8 @@ import { useT } from '@/i18n'
 import { useMediaQuery } from '@/stores/media'
 import { useHotkey } from '@/commands/shortcuts'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
-import { useDiagramSvg } from '@/components/ui/diagram'
 import { basename, CONVERTED_IMAGE, dirname, extOf, resolvePath } from './kinds'
 import type { CodeEditorProps } from './CodeEditor'
-import { MediaPlayer } from './MediaPlayer'
 import { downloadProps, inIosApp, openRawProps } from './download'
 import { CodeSkeleton, PageSkeleton, ProseSkeleton } from './skeletons'
 import { PdfPages } from './pdfPages'
@@ -47,11 +45,13 @@ function warmLazy<P extends object>(load: () => Promise<{ default: React.Compone
 
 const codeEditor = warmLazy<CodeEditorProps>(() => import('./CodeEditor'))
 const markdown = warmLazy<React.ComponentProps<typeof import('@/components/ui/markdown').Markdown>>(() => import('@/components/ui/markdown').then((m) => ({ default: m.Markdown })))
+const mediaPlayer = warmLazy<React.ComponentProps<typeof import('./MediaPlayer').MediaPlayer>>(() => import('./MediaPlayer').then((m) => ({ default: m.MediaPlayer })))
 const CodeEditorChunk = codeEditor.Chunk
 const MarkdownChunk = markdown.Chunk
 /** Start loading the chunk a file will be drawn with, while its content is still on its way. */
 export const warmCodeEditor = codeEditor.warm
 export const warmMarkdown = markdown.warm
+export const warmMediaPlayer = mediaPlayer.warm
 
 /** CodeMirror, loaded on demand. Fills its parent (give the parent a height). */
 export function LazyCodeEditor(props: CodeEditorProps) {
@@ -122,11 +122,11 @@ export function MarkdownView({ content, path, className, image }: { content: str
 }
 
 /* ------------------------------------------------------------------ image */
-const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]
+export const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 8
 /** One wheel notch: the next multiple of 5 % up or down (from a fitted 63 %: 65 %, then 70 %...). */
-const wheelZoom = (from: number, dir: 1 | -1) =>
+export const wheelZoom = (from: number, dir: 1 | -1) =>
   Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, dir > 0 ? Math.floor(from * 20 + 1e-6) / 20 + 0.05 : Math.ceil(from * 20 - 1e-6) / 20 - 0.05))
 
 /** What the fingers need: the zoom shown now (a number, also when fitted), the fitted zoom, how to set it, what a
@@ -150,7 +150,7 @@ const pinchSettle = (z: number, fit: number): 'fit' | number => {
  * moves a zoomed view (with a glide), a double tap toggles. A fitted view leaves one finger alone (swipe to the next
  * file, scrolling around).
  */
-function usePanZoom(
+export function usePanZoom(
   box: React.RefObject<HTMLDivElement | null>,
   zoom: 'fit' | number,
   onWheel: (dir: 1 | -1) => void,
@@ -567,7 +567,7 @@ export function ImageView({ path, version, onPrev, onNext, position, className }
 }
 
 /** Zoom out / current zoom (a click toggles fit) / zoom in / fit: the toolbar of an image and of a diagram. */
-function ZoomButtons({ fit, current, step, fitLabel, onToggle, onFit }: { fit: boolean; current: number; step: (dir: 1 | -1) => void; fitLabel: string; onToggle: () => void; onFit: () => void }) {
+export function ZoomButtons({ fit, current, step, fitLabel, onToggle, onFit }: { fit: boolean; current: number; step: (dir: 1 | -1) => void; fitLabel: string; onToggle: () => void; onFit: () => void }) {
   const t = useT()
   return (
     <>
@@ -594,88 +594,6 @@ function ZoomButtons({ fit, current, step, fitLabel, onToggle, onFit }: { fit: b
   )
 }
 
-/* ------------------------------------------------------------------ diagram */
-/** A ```mermaid diagram of a conversation, opened like an image: fitted (up to 2x), zoom, drag to pan. */
-export function DiagramView({ code, className }: { code: string; className?: string }) {
-  const t = useT()
-  const { svg, failed } = useDiagramSvg(code, 0)
-  const [zoom, setZoom] = React.useState<'fit' | number>('fit')
-  const box = React.useRef<HTMLDivElement>(null)
-  const [boxSize, setBoxSize] = React.useState<{ w: number; h: number } | null>(null)
-  React.useLayoutEffect(() => {
-    const b = box.current
-    if (!b) return
-    const ro = new ResizeObserver(() => setBoxSize({ w: b.clientWidth, h: b.clientHeight }))
-    ro.observe(b)
-    return () => ro.disconnect()
-  }, [])
-  // Mermaid gives the drawing its size in the viewBox and caps it with an inline max-width: the viewer sizes it.
-  const natural = React.useMemo(() => {
-    const m = svg && /viewBox="[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)"/.exec(svg)
-    return m ? { w: +m[1], h: +m[2] } : null
-  }, [svg])
-  const html = React.useMemo(() => svg?.replace(/max-width:\s*[\d.]+px;?/, ''), [svg])
-  const fit = natural && boxSize ? Math.min(2, (boxSize.w - 32) / natural.w, (boxSize.h - 32) / natural.h) : 1
-  const current = zoom === 'fit' ? fit : zoom
-  const pz = usePanZoom(box, zoom, (dir) => setZoom(wheelZoom(current, dir)), null, {
-    current,
-    fit,
-    set: setZoom,
-    toggle: (p) => toggle(p),
-    ready: () => !!natural,
-  })
-  const step = (dir: 1 | -1) => {
-    pz.capture()
-    const next = dir > 0 ? ZOOMS.find((x) => x > current + 0.001) : [...ZOOMS].reverse().find((x) => x < current - 0.001)
-    if (next) setZoom(next)
-  }
-  const toggle = (point?: { x: number; y: number }) => {
-    if (zoom === 'fit') pz.capture(point)
-    setZoom(zoom === 'fit' ? Math.min(8, Math.max(1, fit * 2)) : 'fit')
-  }
-  useHotkey('+', () => step(1))
-  useHotkey('=', () => step(1))
-  useHotkey('-', () => step(-1))
-  useHotkey('0', () => toggle())
-
-  const size = natural ? { width: natural.w * current, height: natural.h * current } : undefined
-  return (
-    <div className={cn('relative flex min-h-0 flex-1 flex-col', className)} data-testid="diagram-view">
-      <div
-        ref={box}
-        className={cn(
-          'relative min-h-0 flex-1 bg-card',
-          zoom === 'fit' ? 'flex items-center justify-center overflow-hidden p-4' : 'flex overflow-auto p-4',
-          pz.cursor,
-        )}
-        data-zoomed={zoom !== 'fit' || undefined}
-        onDoubleClick={(e) => toggle({ x: e.clientX, y: e.clientY })}
-        {...pz.pan}
-      >
-        <Sensitive placeholder={<div className="size-full rounded-lg bg-muted" aria-label={t('presentation.hidden')} />}>
-          {html ? (
-            <div
-              data-zoomable
-              className={cn('shrink-0 select-none animate-in [&_svg]:size-full', zoom !== 'fit' && 'm-auto', failed && 'opacity-70')}
-              style={size}
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
-          ) : failed ? (
-            <span className="text-sm text-muted-foreground">{t('diagram.error')}</span>
-          ) : (
-            <Spinner className="size-5 text-primary" />
-          )}
-        </Sensitive>
-      </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
-        <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border bg-popover p-1 shadow-pop">
-          <ZoomButtons fit={zoom === 'fit'} current={current} step={step} fitLabel={t('files.zoomIn')} onToggle={() => toggle()} onFit={() => setZoom('fit')} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ video / audio / pdf */
 /** The player in the space it is given. A size container (`cqw` / `cqh`): the video box fits it with the video's shape
  *  before anything loads. Only a file this browser cannot play at all (no copy possible) ends in the info card - a
@@ -689,7 +607,9 @@ export function MediaView({ path, kind, version, className }: { path: string; ki
   return (
     <div className={cn('flex min-h-40 flex-1 items-center justify-center p-4 [container-type:size] md:p-6', className)}>
       <Sensitive placeholder={<div className="aspect-video w-full max-w-3xl rounded-lg bg-muted" aria-label={t('presentation.hidden')} />}>
-        <MediaPlayer key={path} path={path} kind={kind} version={version} onError={fail} preloadAll />
+        <React.Suspense fallback={<div className="aspect-video w-full max-w-3xl rounded-lg bg-muted" />}>
+          <mediaPlayer.Chunk key={path} path={path} kind={kind} version={version} onError={fail} preloadAll />
+        </React.Suspense>
       </Sensitive>
     </div>
   )

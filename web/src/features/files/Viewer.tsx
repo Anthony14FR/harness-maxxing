@@ -22,7 +22,8 @@ import { basename, dirname, iconFor, isRendered, isTextDoc, isTextual, kindOf, t
 import { PreviewBody } from './FilePreview'
 import { TextZoomControl, zoomsText } from './textZoom'
 import { FolderView } from './rich'
-import { DiagramView, warmCodeEditor, warmMarkdown } from './viewers'
+import { warmCodeEditor, warmMarkdown, warmMediaPlayer } from './viewers'
+import { DiagramView } from './DiagramView'
 import { canPrefetch } from '@/lib/prefetchIdle'
 import { FileSkeleton } from './skeletons'
 import { videoInfoQuery } from './videoQuality'
@@ -313,6 +314,7 @@ function useWarmKind(path: string, kind: FileKind, eager: boolean) {
     // when asked), an unknown file waits until it reads as text
     if (kind === 'markdown') warmMarkdown()
     else if (kind === 'code' || kind === 'text') warmCodeEditor()
+    else if (kind === 'video' || kind === 'audio') warmMediaPlayer()
     if (!eager) return
     if (kind === 'document') void qc.prefetchQuery(fileDocQuery(path))
     else if (kind === 'pdf' && paged) void qc.prefetchQuery(filePdfQuery(path))
