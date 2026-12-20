@@ -753,3 +753,14 @@ def test_a_written_skill_is_dated_in_the_workspace_time_zone(mx, utc_server):
     config.update_config(timezone=zone)
     text = mr.write_skill(T, {"name": "x", "steps": ["a"]}).read_text()
     assert f"on {day}.)" in text
+
+
+def test_only_a_date_at_the_start_or_the_end_says_when_a_bullet_was_written(mx, utc_server):
+    import calendar
+    config.update_config(timezone="Asia/Tokyo")
+    at = calendar.timegm((2026, 11, 28, 20, 0, 0))
+    assert mr.dated("- Deliver before 2027-03-01.", at) == "- Deliver before 2027-03-01. (2026-11-29)"
+    assert mr.dated("- 2026-11-02: the export takes 30 s", at) == "- 2026-11-02: the export takes 30 s"
+    assert mr.dated("- The export takes 30 s (2026-11-02)", at) == "- The export takes 30 s (2026-11-02)"
+    # a session date that cannot be one (never set, milliseconds) is not a 1970 day nor an error
+    assert mr._day(0) == mr._day(1_800_000_000_000) == "unknown date"

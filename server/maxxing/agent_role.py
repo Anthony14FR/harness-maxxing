@@ -137,10 +137,8 @@ def _section_name(section: str | None) -> str:
 
 def _today() -> str:
     """"2026-12-03" in the workspace time zone (Settings -> General), not the server's clock."""
-    import datetime as dt
-
-    from . import crons
-    return dt.datetime.fromtimestamp(time.time(), crons.tz()).strftime("%Y-%m-%d")
+    from . import workspace_time
+    return workspace_time.day_key()
 
 
 def with_rule(role: str, rule: str, section: str, day: str) -> str:

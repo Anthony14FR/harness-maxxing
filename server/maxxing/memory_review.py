@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import config
+from . import config, workspace_time
 
 log = logging.getLogger("maxxing.memory_review")
 TRANSCRIPT_MAX = 40_000        # characters of the conversation sent (the start and the end are kept)
@@ -456,20 +456,27 @@ def _old_line(lines: list[str], old: str) -> str:
         or next((ln for ln in lines if old in ln), old)
 
 
-_DATED = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+# the date a bullet was written: at its start ("- 2026-11-28: ...") or at its end (" (2026-11-28)"); a date inside
+# the text ("deliver before 2027-03-01") is what the fact says, not when it was written
+_DATED = re.compile(r"^\s*(?:-\s*)?\**\s*\d{4}-\d{2}-\d{2}\b|\(\d{4}-\d{2}-\d{2}\)\W*$")
 
 
 def _day(at: float | None = None) -> str:
-    """"2026-11-28" in the workspace time zone (Settings -> General), not the server's clock."""
-    import datetime as dt
-
-    from . import crons
-    return dt.datetime.fromtimestamp(time.time() if at is None else at, crons.tz()).strftime("%Y-%m-%d")
+    """"2026-11-28" in the workspace time zone (Settings -> General), not the server's clock. A date that cannot be
+    one (0 = never set, milliseconds, out of range) reads "unknown date"."""
+    if at is None:
+        return workspace_time.day_key()
+    try:
+        ok = 0 < float(at) < 253402300800                   # up to 9999-12-31
+    except (TypeError, ValueError):
+        ok = False
+    return workspace_time.fmt(at, "%Y-%m-%d", "unknown date") if ok else "unknown date"
 
 
 def dated(line: str, at: float | None = None) -> str:
-    """A bullet written by the review says when: " (2026-11-28)" at its end, unless it already carries a date. Which
-    of two bullets is the newer one is then read in the memory itself; the session it comes from is in history()."""
+    """A bullet written by the review says when: " (2026-11-28)" at its end, unless it already starts or ends with a
+    date. Which of two bullets is the newer one is then read in the memory itself; the session it comes from is in
+    history()."""
     return line if _DATED.search(line) else f"{line} ({_day(at)})"
 
 
