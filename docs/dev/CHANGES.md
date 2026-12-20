@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `agent_role.teach()` dates the rule with `_today()` (`crons.tz()`, workspace zone) instead of `time.strftime` (server's local zone).
 - `AgentsList.tsx`: `useAgentsFold.setAll(projects, folded)` sets the fold of the listed projects only (the others, e.g.
   out of the focused project, are kept); button `agents-fold-all` (hidden while a filter, a search or `?topic=`
   narrows the list), texts `agents.side.expandAll` / `collapseAll` in every language (`translated.json` updated with
