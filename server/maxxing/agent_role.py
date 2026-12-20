@@ -135,6 +135,14 @@ def _section_name(section: str | None) -> str:
     return s or SECTION_DEFAULT
 
 
+def _today() -> str:
+    """"2026-12-03" in the workspace time zone (Settings -> General), not the server's clock."""
+    import datetime as dt
+
+    from . import crons
+    return dt.datetime.fromtimestamp(time.time(), crons.tz()).strftime("%Y-%m-%d")
+
+
 def with_rule(role: str, rule: str, section: str, day: str) -> str:
     """The role with `- <day>: <rule>` at the end of `## <section>` (made before the `@memory.md` line, else at the
     end, when missing)."""
@@ -180,7 +188,7 @@ def teach(path: str, rule: str, section: str | None = None, by: str = "owner") -
                                          "short, or change the role itself")
     _scan(rule)
     sec = _section_name(section)
-    day = time.strftime("%Y-%m-%d")
+    day = _today()
     with _lock:
         n = _write(path, with_rule(read(path), rule, sec, day), by=by, why=f"taught: {rule}")
     _posted(path, rule, n)
