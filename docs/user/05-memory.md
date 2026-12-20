@@ -91,7 +91,7 @@ Harness also looks at the work itself, and keeps what is worth keeping. It write
   a faster option a tool pointed to, something not to try again. A run with nothing new writes nothing.
 - **Once a day, for the topics you work in**: when you asked for the same procedure in three sessions, a
   [skill](skills) written from them into the topic's `.claude/skills/` (its steps say which ones come from your
-  corrections); when you gave the same correction twice, a rule in the topic's `memory.md`. A skill of yours with
+  corrections; a note under its title gives the day it was written, in the time zone of Settings -> General); when you gave the same correction twice, a rule in the topic's `memory.md`. A skill of yours with
   the same name is never replaced.
 
 - **Once a day, for the sessions you worked in**: a session with at least three new turns that has been quiet for
