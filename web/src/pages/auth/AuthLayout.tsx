@@ -16,7 +16,7 @@ function LanguageMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t('settings.language')}>
+        <Button variant="ghost" size="sm" aria-label={t('voice.language')}>
           <Languages /> {LANGUAGES.find((l) => l.id === lang)?.label}
         </Button>
       </DropdownMenuTrigger>

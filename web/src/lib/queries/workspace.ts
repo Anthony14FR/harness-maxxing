@@ -4,7 +4,7 @@ import type { NameBody, Ok, PatchNameBody, Project, Topic, WorkspaceTree } from 
 import { qk } from './keys'
 import { useMut } from './util'
 
-export const workspaceQuery = () => ({ queryKey: qk.workspace, queryFn: () => api.get<WorkspaceTree>('/api/workspace/tree') })
+export const workspaceQuery = () => ({ queryKey: qk.workspace, queryFn: ({ signal }: { signal: AbortSignal }) => api.get<WorkspaceTree>('/api/workspace/tree', undefined, { signal }) })
 export function useWorkspace() {
   return useQuery(workspaceQuery())
 }

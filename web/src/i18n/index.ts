@@ -33,6 +33,18 @@ const subscribe = (cb: () => void) => {
   return () => listeners.delete(cb)
 }
 
+/** Chunks arriving together (a page's groups, core + a group) tell the screen once (one microtask later). */
+let queued = false
+function changed() {
+  if (queued) return
+  queued = true
+  queueMicrotask(() => {
+    queued = false
+    version++
+    listeners.forEach((cb) => cb())
+  })
+}
+
 /** Loads one chunk of a language (once); `useT` re-renders when it arrives. Never rejects: when it cannot be
  * loaded, the English one is loaded instead (retried on a call 30 s later at the earliest). */
 function loadPart(lang: Language, part: Part): Promise<void> {
@@ -48,8 +60,7 @@ function loadPart(lang: Language, part: Part): Promise<void> {
         dicts[lang] = Object.assign(dicts[lang] ?? {}, m.default)
         loaded.add(id)
         failed.delete(id)
-        version++
-        listeners.forEach((cb) => cb())
+        changed()
       })
       .catch(() => {
         pending.delete(id)
@@ -75,6 +86,14 @@ export function loadGroups(groups: readonly Group[]): Promise<void> {
 /** Wraps a lazy import so that it resolves once the dictionary groups it needs are there too. */
 export function withGroups<T>(groups: readonly Group[], load: () => Promise<T>): () => Promise<T> {
   return () => Promise.all([load(), loadGroups(groups)]).then(([m]) => m)
+}
+
+/** Suspends (React.Suspense) until these dictionary groups are there in the current language: for a part whose first
+ *  paint must show its texts (a section of the settings) rather than fill them in on their first text asked. */
+export function useGroups(groups: readonly Group[]): void {
+  const lang = useLang()
+  if (groups.every((g) => loaded.has(`${lang}:${g}`) || failed.has(`${lang}:${g}`))) return
+  throw loadGroups(groups)
 }
 
 export function translate(lang: Language, key: TKey, vars?: TVars): string {

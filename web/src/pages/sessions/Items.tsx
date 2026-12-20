@@ -2,8 +2,6 @@
 // when the log grows, see log.ts), so appending events only renders the new rows.
 import * as React from 'react'
 import { authServer as authServerOf, legacyKind, ownCostTexts } from '@/engines'
-import { useActiveEngine } from '@/lib/queries/engines'
-import { useAnsweredBy } from '@/lib/queries/sessions'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, useLang, withGroups } from '@/i18n'
@@ -15,12 +13,11 @@ import { Thumb } from '@/features/files/Thumb'
 import type { ChangesEvent, ClaudeModel, MessageFrom, ResultField, SentMention, ToolKind } from '@/lib/types'
 import { MessageCard, messageFrom } from './MessageCard'
 import { ChipText } from './mentions'
-import { costTip, ResultLineMenu, useCostIsBilled, useResultLine } from './resultLine'
+import { costTip, ResultFactsContext, ResultFactsProvider, ResultLineMenu, type ResultFacts } from './resultLine'
 import { isShownTask, taskStatus, type Item } from './log'
 import { TaskDetails, TaskElapsed, TaskStatusIcon, useOpenTaskLine } from './Tasks'
 import type { Seed } from './store'
 import { useOpenPreview } from './FilePreview'
-import { MediaPlayer } from '@/features/files/MediaPlayer'
 import { QuotedFile } from './QuotedFile'
 import { ChangesChip } from './ChangesChip'
 import { CutCard } from './Cut'
@@ -32,10 +29,22 @@ import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
 import { artifactPaths, audioPaths, claudeArtifactFile, claudeArtifactLink, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
+// The audio player: loaded with the first audio file a thread shows (most threads have none)
+const LazyMediaPlayer = React.lazy(() => import('@/features/files/MediaPlayer').then((m) => ({ default: m.MediaPlayer })))
+function MediaPlayer(props: React.ComponentProps<typeof LazyMediaPlayer>) {
+  return (
+    <React.Suspense fallback={<div className={cn('h-[60px] rounded-lg border bg-card', props.className)} />}>
+      <LazyMediaPlayer {...props} />
+    </React.Suspense>
+  )
+}
+
 export type ItemCtx = {
   filesRoot: string | null
   models: ClaudeModel[] | undefined
   running: boolean
+  /** false while the session itself is loading: its tasks are not judged by `running` yet */
+  known?: boolean
   tz?: string
   /** Absolute topic folder of the session and workspace root: tool cards show paths relative to them. */
   topicDir?: string | null
@@ -732,10 +741,10 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const [open, setOpen] = useCardOpen(use.id)
   const kind = kindOf(use)
   const Icon = toolIcon(use.name, kind)
-  const { running } = React.useContext(ItemContext)
+  const { running, known } = React.useContext(ItemContext)
   // A sub-agent or a background command: its own state, not its tool result ("launched" comes back at once).
   const task = isShownTask(item.task) ? item.task : undefined
-  const status = task ? taskStatus(task, running) : null
+  const status = task ? taskStatus(task, known === false ? undefined : running) : null
   const pendingNow = status ? status === 'running' : !result && live
   const err = status ? status === 'failed' : result?.is_error
   const root = React.useRef<HTMLDivElement>(null)
@@ -743,8 +752,9 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const input = (use.input && typeof use.input === 'object' ? use.input : {}) as Record<string, unknown>
   // A long Write comes clipped: the server sends the file's real line count.
   const writeLines = kind === 'write' ? (use.input_lines?.content ?? (typeof input.content === 'string' ? input.content.split('\n').length : 0)) : 0
-  const diff = React.useMemo(() => (open || kind === 'edit' || kind === 'write' ? toolDiff(use.name, input, writeLines, false, kind) : null), [open, use.name, kind, input, writeLines])
-  const stats = diff ? (kind === 'write' ? { add: writeLines, del: 0 } : diffStats(diff)) : null
+  // an Edit's +/- counts need its diff; a Write's are its line count: its diff is built only when opened
+  const diff = React.useMemo(() => (open || kind === 'edit' ? toolDiff(use.name, input, writeLines, false, kind) : null), [open, use.name, kind, input, writeLines])
+  const stats = kind === 'write' ? { add: writeLines, del: 0 } : diff ? diffStats(diff) : null
   const authServer = authServerOf(use)
   const name = toolName(use.name, kind, use.server)
   const { topicDir = null, wsRoot = null, path: sessionPath } = React.useContext(ItemContext)
@@ -1024,16 +1034,26 @@ function LoneChanges({ ev }: { ev: ChangesEvent }) {
   ) : null
 }
 
-function ResultRow({ ev, ms, changes, stopped }: { ev: Extract<Item, { kind: 'result' }>['ev']; ms?: number; changes?: ChangesEvent; stopped?: boolean }) {
+type ResultRowProps = { ev: Extract<Item, { kind: 'result' }>['ev']; ms?: number; changes?: ChangesEvent; stopped?: boolean }
+
+/** A session column provides the facts once (ResultFactsProvider); elsewhere (previews) the row reads them itself. */
+function ResultRow(props: ResultRowProps) {
+  const facts = React.useContext(ResultFactsContext)
+  if (facts) return <ResultLine {...props} facts={facts} />
+  return (
+    <ResultFactsProvider>
+      <ResultFactsContext.Consumer>{(f) => f && <ResultLine {...props} facts={f} />}</ResultFactsContext.Consumer>
+    </ResultFactsProvider>
+  )
+}
+
+function ResultLine({ ev, ms, changes, stopped, facts }: ResultRowProps & { facts: ResultFacts }) {
   const took = ms ?? ev.duration_ms
   const t = useT()
   const lang = useLang()
   const { models, sid } = React.useContext(ItemContext)
-  const { hidden } = useResultLine()
-  const billed = useCostIsBilled()
-  const active = useActiveEngine().id
-  const answered = useAnsweredBy(sid)
-  const ownCost = ownCostTexts(ev.engine || answered || active) // the engine of this answer (older lines: the session's last, else Harness's)
+  const { hidden, billed } = facts
+  const ownCost = ownCostTexts(ev.engine || facts.engine) // the engine of this answer (older lines: the session's last, else Harness's)
   const [details, setDetails] = React.useState(false)
   const show = (f: ResultField) => !hidden.includes(f)
   const u = ev.usage

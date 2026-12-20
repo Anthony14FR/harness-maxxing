@@ -22,7 +22,9 @@ import { basename, dirname, iconFor, isRendered, isTextDoc, isTextual, kindOf, t
 import { PreviewBody } from './FilePreview'
 import { TextZoomControl, zoomsText } from './textZoom'
 import { FolderView } from './rich'
-import { DiagramView, warmCodeEditor, warmMarkdown } from './viewers'
+import { warmCodeEditor, warmMarkdown, warmMediaPlayer } from './viewers'
+import { DiagramView } from './DiagramView'
+import { canPrefetch } from '@/lib/prefetchIdle'
 import { FileSkeleton } from './skeletons'
 import { videoInfoQuery } from './videoQuality'
 import { CodeBlock, CopyButton } from '@/components/ui/code-block'
@@ -308,8 +310,11 @@ function useWarmKind(path: string, kind: FileKind, eager: boolean) {
   const qc = useQueryClient()
   const paged = useMediaQuery('(pointer: coarse)') || !navigator.pdfViewerEnabled
   React.useEffect(() => {
+    // the editor only for what opens in it: a web page or a table preview does not need it (its source view loads it
+    // when asked), an unknown file waits until it reads as text
     if (kind === 'markdown') warmMarkdown()
-    else if (isTextual(kind)) warmCodeEditor()
+    else if (kind === 'code' || kind === 'text') warmCodeEditor()
+    else if (kind === 'video' || kind === 'audio') warmMediaPlayer()
     if (!eager) return
     if (kind === 'document') void qc.prefetchQuery(fileDocQuery(path))
     else if (kind === 'pdf' && paged) void qc.prefetchQuery(filePdfQuery(path))
@@ -407,7 +412,8 @@ function useSwipe(onSwipe: (dir: 1 | -1) => void, enabled: boolean) {
 function usePrefetchNeighbours(list: string[], index: number) {
   const qc = useQueryClient()
   React.useEffect(() => {
-    if (list.length < 2) return
+    // not on a light connection (Save-Data, 2G / 3G): the neighbours load when shown
+    if (list.length < 2 || !canPrefetch()) return
     const id = setTimeout(() => {
       for (const d of [1, -1]) {
         const p = list[(index + d + list.length) % list.length]

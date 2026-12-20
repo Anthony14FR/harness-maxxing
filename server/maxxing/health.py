@@ -340,7 +340,12 @@ def issue_id(issue: dict, ref: bool = True) -> str:
     text = "".join(part if i % 2 else "".join(c for c in part if not c.isdigit())
                    for i, part in enumerate(re.split(r'("[^"]*")', issue["text"])))
     key = issue["code"] + ":" + text + (f":{issue['ref']}" if ref and issue.get("ref") else "")
+    if issue["code"] in ESCALATES and issue.get("level") == "error":
+        key += ":error"                              # a warning seen that turns critical is a new issue (red again, in the feed)
     return hashlib.sha1(key.encode()).hexdigest()[:12]
+
+
+ESCALATES = {"disk_full"}            # codes whose level changes with the measure (warn -> error)
 
 
 def _read_seen() -> dict[str, float]:
@@ -447,70 +452,168 @@ def _down_for_real(name: str, state: str, now: float | None = None) -> bool:
     return now - since >= TRANSIENT_S
 
 
+# ---- per-check status: green only for a recent successful check -----------------------------------------------
+RANK = {"ok": 0, "unknown": 1, "warn": 2, "error": 3}
+TELEGRAM_STALE_S = 300              # no answer from Telegram for this long: the poller is stuck (as `maxxing telegram test`)
+
+
+def _check(status: str, reason: str = "", checked_at: float | None = None, enabled: bool = True) -> dict:
+    """One entry of `checks`: ok (a recent check succeeded), warn (degraded), error (a real failure), unknown (not
+    measured, never verified, or the feature is off: `enabled` False)."""
+    return {"status": status, "checked_at": checked_at, "reason": reason, "enabled": enabled}
+
+
+def overall(checks: dict[str, dict]) -> str:
+    """The worst status of the enabled checks (the sidebar dot): error > warn > unknown > ok."""
+    worst = "ok"
+    for c in checks.values():
+        if c.get("enabled") and RANK.get(c.get("status"), 1) > RANK[worst]:
+            worst = c["status"]
+    return worst
+
+
+def _telegram_check(now: float) -> tuple[dict, dict | None]:
+    """The Telegram poller when a bot is configured: stopped -> error, a polling error or no answer for 5 min -> warn."""
+    try:
+        from .telegram import gateway
+        st = gateway.status()
+    except Exception as e:  # noqa: BLE001 - unreadable: unknown, never a crash of the health
+        return _check("unknown", f"unreadable: {str(e)[:120]}", now), None
+    if not st.get("configured"):
+        return _check("unknown", "not configured", None, enabled=False), None
+    last_ok = st.get("last_poll_ok")
+    if not st.get("running"):
+        why = st.get("poll_error") or "the poller is stopped"
+        return (_check("error", why, now),
+                _issue("error", "telegram_down", "Telegram is not reading messages", detail=str(why)[:300]))
+    if st.get("poll_error"):
+        lvl = "error" if st.get("poll_error_code") == "token_rejected" else "warn"
+        return (_check(lvl, st["poll_error"], now),
+                _issue("error" if lvl == "error" else "warn", "telegram_poll", "Telegram polling fails", detail=str(st["poll_error"])[:300]))
+    age = st.get("last_poll_age")
+    if age is not None and age > TELEGRAM_STALE_S:
+        return (_check("warn", f"no answer for {int(age // 60)} min", last_ok),
+                _issue("warn", "telegram_poll", "No answer from Telegram"))
+    if last_ok is None:
+        return _check("unknown", "no poll yet", None), None
+    return _check("ok", "", last_ok), None
+
+
 def _collect() -> dict:
     issues: list[dict] = []
+    checks: dict[str, dict] = {}
+    now = time.time()
     mem = meminfo()
     dsk = disk()
-    if dsk["pct"] >= DISK_WARN:
-        issues.append(_issue("error" if dsk["pct"] >= DISK_ERROR else "warn", "disk_full",
-                             f"Disk {dsk['pct']:.0f} % full ({dsk['free'] / 1e9:.1f} GB free)"))
-    if mem["total"] and mem["avail"] < MEM_MIN:
+    if not dsk["total"]:
+        checks["disk"] = _check("unknown", "unreadable", now)
+    elif dsk["pct"] >= DISK_WARN:
+        lvl = "error" if dsk["pct"] >= DISK_ERROR else "warn"
+        issues.append(_issue("error" if lvl == "error" else "warn", "disk_full", f"Disk {dsk['pct']:.0f} % full ({dsk['free'] / 1e9:.1f} GB free)"))
+        checks["disk"] = _check(lvl, f"{dsk['pct']:.0f} % full", now)
+    else:
+        checks["disk"] = _check("ok", "", now)
+    if not mem["total"]:
+        checks["memory"] = _check("unknown", "unreadable", now)
+    elif mem["avail"] < MEM_MIN:
         issues.append(_issue("warn", "low_memory", f"Only {mem['avail'] // (1024 * 1024)} MB of RAM available"))
+        checks["memory"] = _check("warn", "low available memory", now)
+    else:
+        checks["memory"] = _check("ok", "", now)
     watched = [pkg.cron_service() if n == "cron" else n for n in WATCHED]
     infos = _systemctl_show_all(watched)
+    down: list[str] = []
     for name in watched:
         st = _state(name, infos.get(name, {}))
         if st and st["active"]:
             _transient.pop(name, None)
         if st and st["enabled"] and not st["active"] and _down_for_real(name, st["state"]):
             issues.append(_issue("error", "service_down", f"Service {st['label']} is {st['state'] or 'inactive'}"))
-    for r in failed_crons():
+            down.append(st["label"])
+    checks["services"] = (_check("error", ", ".join(down), now) if down
+                          else _check("ok", "", now) if infos
+                          else _check("unknown", "systemctl unreadable", now, enabled=mac.is_mac() or bool(shutil.which("systemctl"))))
+    failed = failed_crons()
+    for r in failed:
         issues.append(_issue("warn", "cron_failed", f"Scheduled job \"{r.get('name', r.get('cron_id'))}\" failed "
                                                      f"(code {r.get('code')})", str(r.get("cron_id") or "")))
+    checks["crons"] = _check("warn" if failed else "ok", f"{len(failed)} failed" if failed else "", now)
     from . import security                        # imports FastAPI: not at module level (CLI `maxxing status`)
     fails = security.failures_last_hour()
     if fails >= security.FAIL_MAX:
         issues.append(_issue("warn", "login_failures", f"{fails} failed sign-ins in the last hour"))
+    checks["logins"] = _check("warn" if fails >= security.FAIL_MAX else "ok", f"{fails} failed" if fails else "", now)
     from . import engines                         # the account of the engine that runs the turns, whichever it is
     eng = engines.active(config.load_config())
-    name = engines.caps(eng)["label"].removesuffix(" Code")
+    label = engines.caps(eng)["label"]
+    name = label.removesuffix(" Code")
     acct = engines.driver(eng).account()
     auth = bool(acct["ok"])
     ast = {"error": (acct["error"] if not auth else None), "checked_at": acct.get("checked_at")}
+    if auth and eng == "claude-code":             # a sign-in whose end has passed is expired, not "ending soon"
+        ends_at = claude_auth_state().get("ends_at")
+        if isinstance(ends_at, (int, float)) and ends_at <= now:
+            auth, ast["error"] = False, "its sign-in expired"
     if not auth and not acct["method"]:
         issues.append(_issue("error", "claude_auth", f"{name} is not connected",
                              detail=f"Settings > Engine. {(acct['error'] or '')[:300]}".strip()))
+        checks["engine"] = _check("error", "not connected", ast["checked_at"])
     elif not auth:
+        err = ast["error"] or ""
         issues.append(_issue("error", "claude_auth", f"{name} sign-in expired",
-                             detail="Sign in again in Settings > Engine." + (f" {acct['error'][:300]}" if acct["error"] else "")))
+                             detail="Sign in again in Settings > Engine." + (f" {err[:300]}" if err else "")))
+        checks["engine"] = _check("error", "sign-in expired", ast["checked_at"])
     elif acct["ends"]:
         issues.append(_issue("warn", "claude_login_ends", f"{name} sign-in ends on {acct['ends']}",
                              detail="Sign in again or paste a long-lived token in Settings > Engine."))
+        checks["engine"] = _check("warn", f"sign-in ends on {acct['ends']}", ast["checked_at"])
+    elif not ast["checked_at"]:                   # configured, never verified by a real call: not green yet
+        checks["engine"] = _check("unknown", "not verified yet", None)
+    else:
+        checks["engine"] = _check("ok", "", ast["checked_at"])
     age_h = None
     if backup_configured():
         last = last_backup()
         if last is None:
             issues.append(_issue("warn", "backup_never", "The memory backup has never run"))
+            checks["backup"] = _check("warn", "never run", now)
         else:
-            age_h = round((time.time() - float(last["at"])) / 3600, 1)
+            age_h = round((now - float(last["at"])) / 3600, 1)
             if age_h > BACKUP_MAX_AGE_H:
                 issues.append(_issue("warn", "backup_old", f"Last memory backup is {age_h:.0f} h old"))
+                checks["backup"] = _check("warn", f"{age_h:.0f} h old", float(last["at"]))
             elif last.get("ok") is False:
                 issues.append(_issue("warn", "backup_failed", "The last memory backup failed"))
+                checks["backup"] = _check("warn", "last run failed", float(last["at"]))
+            else:
+                checks["backup"] = _check("ok", "", float(last["at"]))
+    else:
+        checks["backup"] = _check("unknown", "not configured", None, enabled=False)
     from . import cpu                             # processor full for a while: programs wait (CPU priorities)
     pressure = cpu.pressure()                     # the machine's (shown); what waits for real: felt (the alert)
     felt = cpu.felt_pressure()
     high_s = cpu.note_pressure(felt)
+    waiting = bool(felt and felt["avg10"] >= cpu.WAITING_PCT)
     if high_s >= cpu.ALERT_S:
         top = cpu.snapshot()["top"]
         issues.append(_issue("warn", "cpu_pressure", f"Processor full for {int(high_s // 60)} min",
                              detail="Sessions, agents or the UI wait their turn." + (f" Most of it: {top[0]['label']}." if top else "")))
+        checks["cpu"] = _check("warn", f"full for {int(high_s // 60)} min", now)
+    elif waiting:                                 # programs wait right now: a degradation, not yet the alert
+        checks["cpu"] = _check("warn", "programs wait for the processor", now)
+    else:
+        checks["cpu"] = _check("ok", "", now)
+    tg_check, tg_issue = _telegram_check(now)
+    checks["telegram"] = tg_check
+    if tg_issue:
+        issues.append(tg_issue)
     _apply_seen(issues)
-    return {"ok": not issues, "issues": issues, "cpu_pct": cpu_pct(), "load": loadavg(), "mem": mem,
-            "cpu_pressure": pressure, "cpu_waiting": bool(felt and felt["avg10"] >= cpu.WAITING_PCT),
-            "disk": dsk, "uptime_s": uptime_s(), "claude_auth": auth, "claude_auth_error": ast.get("error"),
+    return {"ok": not issues, "status": overall(checks), "checks": checks, "issues": issues, "cpu_pct": cpu_pct(),
+            "load": loadavg(), "mem": mem, "cpu_pressure": pressure, "cpu_waiting": waiting,
+            "disk": dsk, "uptime_s": uptime_s(), "engine_id": eng, "engine_label": label,
+            "claude_auth": auth, "claude_auth_error": ast.get("error"),
             "claude_checked_at": ast.get("checked_at"), "backup_age_h": age_h,
-            "failed_logins_1h": fails, "at": time.time()}
+            "failed_logins_1h": fails, "at": now}
 
 
 # ---- Claude plan usage (experimental, undocumented endpoint) --------------------------------

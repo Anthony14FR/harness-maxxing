@@ -12,19 +12,10 @@ import { iconBtn } from './nav'
 import { MeterBar, MeterIcon, MeterValue, MiniMeter, type MeterTone } from './Meter'
 import { ClaudeStatus } from './UsageIndicator'
 import { useMood } from './mood'
+import { checkTone, healthSeverity, useHealthState, worstTone, type HealthTone } from './healthState'
 
-/** Issues not marked as seen: the ones the dot and the count are about. */
-function openIssues(h: Health): Health['issues'] {
-  return h.issues.filter((i) => !i.seen)
-}
-
-export function healthTone(h: Health | undefined): 'ok' | 'warn' | 'error' | 'idle' {
-  if (!h) return 'idle'
-  const open = openIssues(h)
-  if (open.some((i) => i.level === 'error')) return 'error'
-  if (open.some((i) => i.level === 'warn')) return 'warn'
-  return 'ok'
-}
+/** How many problems the title counts: those not marked as seen, else all of them (seen ones are still there). */
+const issueCount = (h: Health) => h.issues.filter((i) => !i.seen).length || h.issues.length
 
 /** Health summary with the CPU / RAM / disk bars (Settings -> System). */
 export function HealthSummary({ compact, metrics = true }: { compact?: boolean; metrics?: boolean }) {
@@ -41,20 +32,24 @@ export function HealthSummary({ compact, metrics = true }: { compact?: boolean; 
     )
   const memUsed = h.mem.total - h.mem.avail
   const memPct = h.mem.total ? (memUsed / h.mem.total) * 100 : 0
-  const tone = healthTone(h)
+  const tone = healthSeverity(h)
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-2">
-        {tone === 'ok' ? <CheckCircle2 className="size-4 text-success" /> : <AlertTriangle className={cn('size-4', tone === 'error' ? 'text-destructive' : 'text-warning')} />}
-        <span className="text-sm font-semibold">{tone === 'ok' ? t('health.allGood') : t('health.issues', { count: openIssues(h).length })}</span>
+        {tone === 'ok' || (tone === 'idle' && !h.issues.length) ? (
+          <CheckCircle2 className={cn('size-4', tone === 'ok' ? 'text-success' : 'text-muted-foreground')} />
+        ) : (
+          <AlertTriangle className={cn('size-4', tone === 'error' ? 'text-destructive' : 'text-warning')} />
+        )}
+        <span className="text-sm font-semibold">{h.issues.length ? t('health.issues', { count: issueCount(h) }) : tone === 'ok' ? t('health.allGood') : t('health.checking')}</span>
       </div>
       {h.issues.length > 0 && <IssueList issues={h.issues} />}
       <div className={cn('grid gap-2.5 border-t pt-3', compact && 'text-[13px]')}>
         {metrics && (
           <>
-            <Metric label={t('health.cpu')} value={h.cpu_pct == null ? '–' : `${Math.round(h.cpu_pct)}%`} pct={h.cpu_pct ?? 0} />
-            <Metric label={t('health.memory')} value={`${fmtBytes(memUsed)} / ${fmtBytes(h.mem.total)}`} pct={memPct} />
-            <Metric label={t('health.disk')} value={`${fmtBytes(h.disk.total - h.disk.free)} / ${fmtBytes(h.disk.total)}`} pct={h.disk.pct} />
+            <Metric label={t('health.cpu')} value={h.cpu_pct == null ? '–' : `${Math.round(h.cpu_pct)}%`} pct={h.cpu_pct ?? 0} tone={checkTone(h, 'cpu')} />
+            <Metric label={t('health.memory')} value={h.mem.total ? `${fmtBytes(memUsed)} / ${fmtBytes(h.mem.total)}` : '–'} pct={memPct} tone={checkTone(h, 'memory')} />
+            <Metric label={t('health.disk')} value={h.disk.total ? `${fmtBytes(h.disk.total - h.disk.free)} / ${fmtBytes(h.disk.total)}` : '–'} pct={h.disk.pct} tone={checkTone(h, 'disk')} />
           </>
         )}
         <div className="flex justify-between text-[13px] text-muted-foreground">
@@ -96,10 +91,7 @@ function IssueList({ issues }: { issues: Health['issues'] }) {
   )
 }
 
-const meterTone = (pct: number): MeterTone => (pct >= 90 ? 'error' : pct >= 75 ? 'warn' : undefined)
-
-function Metric({ label, value, pct }: { label: string; value: string; pct: number }) {
-  const tone = meterTone(pct)
+function Metric({ label, value, pct, tone }: { label: string; value: string; pct: number; tone: MeterTone }) {
   return (
     <div className="grid gap-1">
       <div className="flex justify-between text-[13px]">
@@ -116,9 +108,12 @@ function Metric({ label, value, pct }: { label: string; value: string; pct: numb
 /** The status line: one short sentence about the server (`mood.ts`: a problem, the quota that will not last until its
  *  reset, a busy CPU, things left unread... or that all is well), its dot, and where it leads. */
 function useStatusLine() {
-  const m = useMood()
-  const tone = m.level === 'note' ? 'warn' : m.level
-  return { tone, health: m.text, alert: m.level === 'error' || m.level === 'warn' ? m.level : null, issues: !!m.issues, to: m.to, figures: !!(m.vars || m.when) } as const
+  const { tone: severity, stale } = useHealthState()
+  const m = useMood(stale)
+  // the dot: the server's checks (shared with the touch and desktop bars), raised by what the line warns about (the quota)
+  const tone: HealthTone = worstTone(severity, m.level === 'note' || m.level === 'warn' ? 'warn' : m.level === 'error' ? 'error' : 'ok')
+  const alert = tone === 'error' || tone === 'warn' ? (m.level === 'error' || m.level === 'warn' ? m.level : null) : null
+  return { tone, health: m.text, alert, issues: !!m.issues, to: m.to, figures: !!(m.vars || m.when) } as const
 }
 
 /** CPU / RAM / disk as the meters need them (null while the health loads; the CPU's `pct` null when the server could
@@ -128,14 +123,14 @@ export function useHealthRows() {
   const t = useT()
   const { data: h } = useHealth()
   if (!h) return null
-  const mem = h.mem.total ? ((h.mem.total - h.mem.avail) / h.mem.total) * 100 : 0
-  const waiting = !!h.cpu_waiting
-  const rows: { key: string; label: string; pct: number | null; icon: typeof Cpu; waiting: boolean }[] = [
-    { key: 'cpu', label: t('health.cpu'), pct: h.cpu_pct ?? null, icon: Cpu, waiting },
-    { key: 'mem', label: t('health.ram'), pct: mem, icon: MemoryStick, waiting: false },
-    { key: 'disk', label: t('health.disk'), pct: h.disk.pct, icon: HardDrive, waiting: false },
+  // a measure the server could not read: null (shown as "–", no colour), never a fake 0 %
+  const mem = h.mem.total ? ((h.mem.total - h.mem.avail) / h.mem.total) * 100 : null
+  const rows: { key: string; label: string; pct: number | null; icon: typeof Cpu; waiting: boolean; tone: MeterTone }[] = [
+    { key: 'cpu', label: t('health.cpu'), pct: h.cpu_pct ?? null, icon: Cpu, waiting: !!h.cpu_waiting, tone: checkTone(h, 'cpu') },
+    { key: 'mem', label: t('health.ram'), pct: mem, icon: MemoryStick, waiting: false, tone: checkTone(h, 'memory') },
+    { key: 'disk', label: t('health.disk'), pct: h.disk.total ? h.disk.pct : null, icon: HardDrive, waiting: false, tone: checkTone(h, 'disk') },
   ]
-  return rows.map((r) => ({ ...r, tone: (r.pct == null ? undefined : meterTone(r.pct)) ?? (r.waiting ? ('warn' as const) : undefined) }))
+  return rows
 }
 
 const alertBg = { error: 'bg-destructive/10 text-destructive', warn: 'bg-warning/10 text-warning' } as const
@@ -188,19 +183,19 @@ export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /*
         ) : collapsed ? (
           <>
             {/* folded: the CPU mini meter opens who takes the processor, RAM / disk lead to Settings -> System, the
-                health dot (only when something is wrong) to the problems */}
+                health dot (always: green too) to the problems while one is there, else where the line leads */}
             <Tooltip content={tip} side="right">
               <div aria-label={metersLabel} data-testid="status-system" className="grid w-11 justify-items-center gap-0.5">
                 {rows.map((r) =>
                   r.key === 'cpu' ? (
                     <CpuWho key={r.key} side="right">
                       <button type="button" aria-label={`${r.label} ${pct(r.pct)} · ${t('health.cpuOpen')}`} data-testid="status-cpu" className={cn(link, 'flex w-11 justify-center rounded-md py-0.5 hover:bg-accent data-[state=open]:bg-accent')}>
-                        <MiniMeter icon={r.icon} pct={r.pct ?? 0} tone={r.tone} label={r.label} />
+                        <MiniMeter icon={r.icon} pct={r.pct} tone={r.tone} label={r.label} />
                       </button>
                     </CpuWho>
                   ) : (
                     <Link key={r.key} to="/settings/system" aria-label={`${r.label} ${pct(r.pct)}`} className={cn(link, 'flex w-11 justify-center rounded-md py-0.5 hover:bg-accent')}>
-                      <MiniMeter icon={r.icon} pct={r.pct ?? 0} tone={r.tone} label={r.label} />
+                      <MiniMeter icon={r.icon} pct={r.pct} tone={r.tone} label={r.label} />
                     </Link>
                   ),
                 )}
@@ -213,13 +208,13 @@ export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /*
                     <LiveDot tone={s.tone} />
                   </button>
                 </Tooltip>
-              ) : s.tone === 'warn' ? (
+              ) : (
                 <Tooltip content={s.health} side="right">
                   <Link to={issuesTo} aria-label={s.health} data-testid="status-issues" className={cn(link, 'flex size-3 items-center justify-center rounded-full')}>
                     <LiveDot tone={s.tone} />
                   </Link>
                 </Tooltip>
-              ) : null}
+              )}
             </span>
           </>
         ) : (
@@ -271,7 +266,7 @@ export function StatusBlock({ collapsed, lead, tail }: { collapsed?: boolean; /*
                         </>
                       )}
                     </span>
-                    <MeterBar pct={r.pct ?? 0} tone={r.tone} label={r.label} className="h-1" />
+                    <MeterBar pct={r.pct} tone={r.tone} label={r.label} className="h-1" />
                   </>
                 )
                 const cell = cn(link, 'grid min-w-0 gap-1 rounded-md px-1.5 py-1.5 text-left hover:bg-accent')
@@ -435,6 +430,8 @@ const ISSUE_TO: Record<string, string> = {
   backup_old: '/settings/backup',
   backup_failed: '/settings/backup',
   cpu_pressure: '/settings/system',
+  telegram_down: '/settings/telegram',
+  telegram_poll: '/settings/telegram',
 }
 
 const issueLook = {
@@ -453,7 +450,8 @@ function IssuesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
   const issues = h?.issues || []
   const openOnes = issues.filter((i) => !i.seen)
   const seen = issues.filter((i) => i.seen)
-  const worst = openOnes.some((i) => i.level === 'error') ? 'error' : 'warn'
+  // the real severity of what is still there (seen ones included: seen only quiets the notifications)
+  const worst = issues.some((i) => i.level === 'error') ? 'error' : 'warn'
   const card = (i: HealthIssue) => {
     const look = i.seen ? { icon: Check, ring: 'bg-muted text-muted-foreground', card: '' } : issueLook[i.level] || issueLook.info
     const Icon = look.icon
@@ -496,12 +494,12 @@ function IssuesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
       <DialogContent data-testid="status-panel" className="md:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {openOnes.length ? (
+            {issues.length ? (
               <AlertTriangle className={cn('size-5 shrink-0', worst === 'error' ? 'text-destructive' : 'text-warning')} />
             ) : (
               <CheckCircle2 className="size-5 shrink-0 text-success" />
             )}
-            {openOnes.length ? t('health.issues', { count: openOnes.length }) : t('health.allGood')}
+            {issues.length ? t('health.issues', { count: openOnes.length || issues.length }) : t('health.allGood')}
           </DialogTitle>
           <DialogDescription>{t('health.windowHint')}</DialogDescription>
         </DialogHeader>

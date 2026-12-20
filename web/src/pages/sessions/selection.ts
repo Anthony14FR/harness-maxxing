@@ -7,6 +7,13 @@ import { loadGroups } from '@/i18n'
 type Sel = { ids: string[]; anchor: string | null }
 export const useSessionSelection = create<Sel>(() => ({ ids: [], anchor: null }))
 
+/** The picked ids as a Set, built once per selection (every row asks whether it is in it). */
+let setOf: { ids: string[]; set: Set<string> } = { ids: [], set: new Set() }
+export function pickedSet(ids: string[]): Set<string> {
+  if (setOf.ids !== ids) setOf = { ids, set: new Set(ids) }
+  return setOf.set
+}
+
 /** The last click: only the last Ctrl / Shift + click applies once the texts are loaded, and none after a plain one. */
 let picks = 0
 

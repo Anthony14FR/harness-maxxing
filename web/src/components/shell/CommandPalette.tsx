@@ -49,7 +49,7 @@ export function CommandPalette() {
   const openShortcuts = useShortcutsDialog((s) => s.setOpen)
   const { data: ws } = useWorkspace()
   const tutorialPath = TUTORIAL_PATHS.find((tp) => ws?.projects.some((p) => p.topics.some((x) => x.path === tp))) || null
-  const { data: docs } = useDocs()
+  const { data: docs } = useDocs(open)
   const install = useInstallMode()
   // Agents on: every agent and every group can be opened from here (lists loaded once the palette opens)
   const { data: st } = useSettings()
@@ -63,8 +63,8 @@ export function CommandPalette() {
   // it finds by their content, under them.
   const { data: sessionList } = useSessions(undefined, false, open)
   const sessionsG = t('palette.sessions')
-  // sorted and folded once per list, not on every key
-  const sessionCmds = React.useMemo(() => [...(sessionList || [])].sort((a, b) => b.updated - a.updated).map((x) => ({ x, folded: fold(x.title) })), [sessionList])
+  // sorted and folded once per list, not on every key (closed: not at each change of the list)
+  const sessionCmds = React.useMemo(() => (open ? [...(sessionList || [])].sort((a, b) => b.updated - a.updated).map((x) => ({ x, folded: fold(x.title) })) : []), [sessionList, open])
   const byTitle = React.useMemo<Command[]>(() => {
     const words = fold(q).trim().split(/\s+/).filter(Boolean)
     const hits = words.length ? sessionCmds.filter((s) => words.every((w) => s.folded.includes(w))) : sessionCmds.slice(0, RECENT)
@@ -92,6 +92,25 @@ export function CommandPalette() {
   const [loading, setLoading] = React.useState(false)
   /** The files, sessions, tasks... and the providers' commands `text` finds; `kind`, a chip of a type the full-text
    *  index holds, asks for that type only, and more of it. */
+  // The raw answers, shared by text (and `kinds`) while that text is typed: the chip's list and the counts over every
+  // type ask for the same file names, and a dictionary arriving re-draws the results without asking again.
+  const shared = React.useRef(new Map<string, { text: string; ctrl: AbortController; p: Promise<unknown> }>())
+  const once = React.useCallback(<T,>(key: string, text: string, get: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    let e = shared.current.get(key)
+    if (!e) {
+      const ctrl = new AbortController()
+      e = { text, ctrl, p: get(ctrl.signal) }
+      shared.current.set(key, e)
+    }
+    return e.p as Promise<T>
+  }, [])
+  React.useEffect(() => {
+    for (const [k, e] of shared.current)
+      if (!open || e.text !== dq) {
+        e.ctrl.abort()
+        shared.current.delete(k)
+      }
+  }, [dq, open])
   const search = React.useCallback((text: string, kind: Chip, signal: AbortSignal) => {
     const kinds = CHIPS.find((c) => c.key === kind)?.kinds
     const query = kinds ? { q: text, limit: 60, kinds: kinds.join(',') } : { q: text, limit: 36 }
@@ -105,8 +124,7 @@ export function CommandPalette() {
       const m = GROUP_PATH_RE.exec(path)
       return m ? groupRoute({ project: m[1], name: m[2] }) : '/agents'
     }
-    const content = api
-      .get<SearchResult>('/api/search', query, { signal })
+    const content = once(`c:${query.kinds ?? ''}:${text}`, text, (sig) => api.get<SearchResult>('/api/search', query, { signal: sig }))
       .then((r) =>
         r.results.map<Command>((h) => ({
           // a run of an agent goes with the agents (its chip), the other sessions with the sessions
@@ -132,8 +150,7 @@ export function CommandPalette() {
         })),
       )
       .catch(() => [] as Command[])
-    const names = api
-      .get<FileSearchHit[]>('/api/files/search', { q: text }, { signal })
+    const names = once(`n:${text}`, text, (sig) => api.get<FileSearchHit[]>('/api/files/search', { q: text }, { signal: sig }))
       .then((hits) =>
         hits.slice(0, kind === 'files' ? 40 : 8).map<Command>((h) => ({
           id: `name:${h.path}`,
@@ -151,12 +168,12 @@ export function CommandPalette() {
         const paths = new Set(c.filter((x) => x.hint).map((x) => x.hint))
         return [...c, ...n.filter((x) => !paths.has(x.hint))]
       }),
-      ...Object.values(providers)
-        .filter((p) => text.length >= (p.minQuery ?? 2))
-        .map((p) => Promise.resolve(p.search(text, signal)).catch(() => [] as Command[])),
+      ...Object.entries(providers)
+        .filter(([, p]) => text.length >= (p.minQuery ?? 2))
+        .map(([id, p]) => once(`p:${id}:${text}`, text, (sig) => Promise.resolve(p.search(text, sig))).catch(() => [] as Command[])),
     ]
-    return Promise.all(tasks).then((all) => all.flat())
-  }, [providers, t])
+    return Promise.all(tasks).then((all) => (signal.aborted ? [] : all.flat()))
+  }, [providers, t, once])
   React.useEffect(() => {
     if (!open || dq.length < 2) {
       setAsync({ q: '', cmds: [] })

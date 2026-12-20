@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryKey, type UseMutationOptions } from '@tanstack/react-query'
+import { hashKey, useMutation, useQueryClient, type Query, type QueryKey, type UseMutationOptions } from '@tanstack/react-query'
 import { toast } from '@/components/ui/toast'
 import { errorMessage } from '../api'
 
@@ -32,14 +32,35 @@ export function useMut<TData, TVars = void>(fn: (vars: TVars) => Promise<TData>,
     ...rest,
     ...(optimistic && {
       onMutate: async (vars: TVars) => {
-        const patches = optimistic(vars)
-        await Promise.all(patches.map((o) => qc.cancelQueries({ queryKey: o.key })))
-        const snapshot: Snapshot = []
-        for (const o of patches) {
-          for (const [key, data] of qc.getQueriesData({ queryKey: o.key })) {
-            snapshot.push([key, data])
-            if (data !== undefined) qc.setQueryData(key, o.update(data))
+        const patchEach = async (patches: Optimistic[]) => {
+          await Promise.all(patches.map((o) => qc.cancelQueries({ queryKey: o.key })))
+          const snapshot: Snapshot = []
+          for (const o of patches) {
+            for (const [key, data] of qc.getQueriesData({ queryKey: o.key })) {
+              snapshot.push([key, data])
+              if (data !== undefined) qc.setQueryData(key, o.update(data))
+            }
           }
+          return { snapshot }
+        }
+        const patches = optimistic(vars)
+        if (patches.some((o) => o.key.some((k) => k !== null && typeof k === 'object'))) return patchEach(patches) // partial object match: React Query's own
+        // One pass over the cache for all the patches (a "mark all as read" makes ~100): the queries under each
+        // prefix, found by the hashes of their own prefixes, each patched in the patches' order, snapshot once.
+        const byPrefix = new Map<string, number[]>()
+        patches.forEach((o, i) => byPrefix.set(hashKey(o.key), [...(byPrefix.get(hashKey(o.key)) || []), i]))
+        const hit = new Map<Query, number[]>()
+        for (const q of qc.getQueryCache().getAll()) {
+          const idx: number[] = []
+          for (let n = 1; n <= q.queryKey.length; n++) idx.push(...(byPrefix.get(hashKey(q.queryKey.slice(0, n))) || []))
+          if (idx.length) hit.set(q, idx.sort((a, b) => a - b))
+        }
+        await qc.cancelQueries({ predicate: (q) => hit.has(q) })
+        const snapshot: Snapshot = []
+        for (const [q, idx] of hit) {
+          const data = q.state.data
+          snapshot.push([q.queryKey, data])
+          if (data !== undefined) qc.setQueryData(q.queryKey, idx.reduce((d, i) => patches[i].update(d), data))
         }
         return { snapshot }
       },

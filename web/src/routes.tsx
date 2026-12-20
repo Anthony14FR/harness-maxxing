@@ -1,7 +1,8 @@
 // THE route table. To add a page:
 //   1. create src/pages/<name>/index.tsx with `export default function XxxPage()` rendering <Page …>
 //   2. add an entry below with `lazy: page(() => import('./pages/<name>'))` (code-split chunk); add the dictionary
-//      groups it shows (i18n/groups.ts) as a 2nd argument, e.g. `page(() => import('./pages/tasks'), ['tasks'])`
+//      groups it shows (i18n/groups.ts) as a 2nd argument, listed in pages/routeGroups.ts:
+//      `page(() => import('./pages/tasks'), ROUTE_GROUPS.tasks)` (pages/prefetch.ts warms the same list)
 //   3. if it belongs in the primary nav, add it to components/shell/nav.ts (sidebar, tab bar, palette, g-shortcut)
 // Feature pages own their sub-paths (`sessions/*`): use nested <Routes> inside the page or add `children` here.
 import * as React from 'react'
@@ -13,9 +14,10 @@ import { Root, AuthLayoutFallback } from '@/pages/Root'
 import { prefetchPageData } from '@/pages/pageData'
 import { withGroups } from '@/i18n'
 import type { Group } from '@/i18n/groups'
+import { ROUTE_GROUPS } from '@/pages/routeGroups'
 
 type PageModule = { default: React.ComponentType }
-const page = (load: () => Promise<PageModule>, groups: Group[] = []) => async () => ({ Component: (await withGroups(groups, load)()).default })
+const page = (load: () => Promise<PageModule>, groups: readonly Group[] = []) => async () => ({ Component: (await withGroups(groups, load)()).default })
 
 let client: QueryClient | null = null
 
@@ -25,9 +27,9 @@ const routes: RouteObject[] = [
     errorElement: <RouteError />,
     HydrateFallback: AuthLayoutFallback,
     children: [
-      { path: 'setup', lazy: page(() => import('./pages/auth/Setup'), ['auth']) },
-      { path: 'login', lazy: page(() => import('./pages/auth/Login'), ['auth']) },
-      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ['auth', 'settings', 'engines']) },
+      { path: 'setup', lazy: page(() => import('./pages/auth/Setup'), ROUTE_GROUPS.auth) },
+      { path: 'login', lazy: page(() => import('./pages/auth/Login'), ROUTE_GROUPS.auth) },
+      { path: 'welcome', lazy: page(() => import('./pages/onboarding'), ROUTE_GROUPS.welcome) },
       {
         Component: AppShell,
         errorElement: <RouteError />,
@@ -43,26 +45,25 @@ const routes: RouteObject[] = [
         children: [
           { index: true, lazy: page(() => import('./pages/dashboard')) },
           // Feature pages — implemented in src/pages/<name>/index.tsx
-          { path: 'jarvis', lazy: page(() => import('./pages/jarvis'), ['jarvis', 'files']) },
-          { path: 'sessions/*', lazy: page(() => import('./pages/sessions'), ['files', 'engoff', 'pcolor']) },
-          { path: 'files/*', lazy: page(() => import('./pages/files'), ['files', 'media', 'ctext', 'docs']) },
-          { path: 'tasks/*', lazy: page(() => import('./pages/tasks'), ['tasks']) },
+          { path: 'jarvis', lazy: page(() => import('./pages/jarvis'), ROUTE_GROUPS.jarvis) },
+          { path: 'sessions/*', lazy: page(() => import('./pages/sessions'), ROUTE_GROUPS.sessions) },
+          { path: 'files/*', lazy: page(() => import('./pages/files'), ROUTE_GROUPS.files) },
+          { path: 'tasks/*', lazy: page(() => import('./pages/tasks'), ROUTE_GROUPS.tasks) },
           // Crons moved into Settings (links in old notifications, Telegram reports and bookmarks keep working)
           { path: 'crons/*', Component: CronsMoved },
-          { path: 'feed', lazy: page(() => import('./pages/feed'), ['team']) },
+          { path: 'feed', lazy: page(() => import('./pages/feed'), ROUTE_GROUPS.feed) },
           // Optional feature pages (Settings -> Features)
-          { path: 'git', lazy: page(() => import('./features/git/GitPage'), ['git']) },
-          // the list of agents + the selected agent / one of its runs (the session column needs the files texts)
-          { path: 'agents/*', lazy: page(() => import('./features/agents/AgentsLayout'), ['agents', 'tasks', 'files']) },
-          { path: 'team', lazy: page(() => import('./features/team/TeamPage'), ['team']) },
-          { path: 'infra', lazy: page(() => import('./features/infra/InfraPage'), ['infra']) },
-          { path: 'mail/server', lazy: page(() => import('./features/mail/server/MailServerPage'), ['mail']) },
-          { path: 'mail', lazy: page(() => import('./features/mail/MailPage'), ['mail']) },
-          { path: 'accounts', lazy: page(() => import('./features/accounts/AccountsPage'), ['accounts']) },
-          { path: 'local-models', lazy: page(() => import('./features/localModels/LocalModelsPage'), ['local']) },
+          { path: 'git', lazy: page(() => import('./features/git/GitPage'), ROUTE_GROUPS.git) },
+          { path: 'agents/*', lazy: page(() => import('./features/agents/AgentsLayout'), ROUTE_GROUPS.agents) },
+          { path: 'team', lazy: page(() => import('./features/team/TeamPage'), ROUTE_GROUPS.team) },
+          { path: 'infra', lazy: page(() => import('./features/infra/InfraPage'), ROUTE_GROUPS.infra) },
+          { path: 'mail/server', lazy: page(() => import('./features/mail/server/MailServerPage'), ROUTE_GROUPS.mail) },
+          { path: 'mail', lazy: page(() => import('./features/mail/MailPage'), ROUTE_GROUPS.mail) },
+          { path: 'accounts', lazy: page(() => import('./features/accounts/AccountsPage'), ROUTE_GROUPS.accounts) },
+          { path: 'local-models', lazy: page(() => import('./features/localModels/LocalModelsPage'), ROUTE_GROUPS.localModels) },
           { path: 'browser', element: <BrowserMoved /> },
           // Settings & docs
-          { path: 'settings/:section?', lazy: page(() => import('./pages/settings'), ['settings', 'auth', 'show', 'tasks', 'team', 'vmode', 'engines', 'listen']) },
+          { path: 'settings/:section?', lazy: page(() => import('./pages/settings'), ROUTE_GROUPS.settings) },
           { path: 'docs', lazy: page(() => import('./pages/docs')) },
           { path: 'docs/:slug', lazy: page(() => import('./pages/docs')) },
           // Extension pages: /x/<id> loads /ext/<id>/page.js

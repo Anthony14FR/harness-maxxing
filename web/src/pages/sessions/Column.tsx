@@ -27,8 +27,8 @@ import { cn } from '@/lib/utils'
 import { TouchSessionsButton } from '@/components/shell/TouchNav'
 import { Logo } from '@/components/shell/Logo'
 import { useQueryClient } from '@tanstack/react-query'
-import { costTip, useCostIsBilled, useResultLine } from './resultLine'
-import { loadGroups, useT, withGroups } from '@/i18n'
+import { costTip, ResultFactsProvider, useCostIsBilled, useResultLine } from './resultLine'
+import { loadGroups, useT, withGroups, type TKey } from '@/i18n'
 import {
   useClaudeStatus,
   useClearQueue,
@@ -422,8 +422,8 @@ function DragGrip({ colKey }: { colKey: string }) {
 // Memo: a column re-renders when it gains or loses the focus (and on every session poll); its thread only when its own
 // props change (callbacks below are stable per session).
 const LiveThread = React.memo(
-  React.forwardRef<ThreadHandle, Omit<React.ComponentProps<typeof Thread>, 'log'> & { sid: string }>(function LiveThread({ sid, ...props }, ref) {
-    return <Thread ref={ref} log={useSessionLog(sid, false)} {...props} />
+  React.forwardRef<ThreadHandle, Omit<React.ComponentProps<typeof Thread>, 'log'> & { sid: string; hidden?: boolean }>(function LiveThread({ sid, hidden, ...props }, ref) {
+    return <Thread ref={ref} log={useSessionLog(sid, false, !hidden)} {...props} />
   }),
 )
 
@@ -468,7 +468,10 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   })
   const t = useT()
   const navigate = useNavigate()
-  const { data: session, isError, error } = useSessionSeeded(sid)
+  // A hidden tab neither refetches its session on each change nor loads its thread: both come when it is shown (the
+  // stream resumes from the last event). Without any cached copy (not in a list), it still asks once.
+  const hiddenTab = !!place?.hidden
+  const { data: session, isError, error } = useSessionSeeded(sid, !hiddenTab)
   const deleted = useLogSelect(sid, (st) => st.deleted)
   const pending = usePendingFor(sid)
   const { data: ws } = useWorkspace()
@@ -880,7 +883,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             </Button>
           </div>
         )}
-        <ItemContext.Provider value={React.useMemo(() => ({ filesRoot: settings?.files_root || null, models: claude?.models, running, tz: settings?.timezone, topicDir: dir, wsRoot: ws?.root || null, sid, path }), [settings?.files_root, settings?.timezone, claude?.models, running, dir, ws?.root, sid, path])}>
+        <ItemContext.Provider value={React.useMemo(() => ({ filesRoot: settings?.files_root || null, models: claude?.models, running, known: !!session, tz: settings?.timezone, topicDir: dir, wsRoot: ws?.root || null, sid, path }), [settings?.files_root, settings?.timezone, claude?.models, running, !!session, dir, ws?.root, sid, path])}>
           {notFound ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
               {t('sessions.deleted')}
@@ -890,7 +893,9 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             </div>
           ) : (
             <CutContext.Provider value={cut}>
-              <LiveThread ref={thread} sid={sid} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
+              <ResultFactsProvider engine={session?.engine}>
+                <LiveThread ref={thread} sid={sid} hidden={hiddenTab} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
+              </ResultFactsProvider>
             </CutContext.Provider>
           )}
         </ItemContext.Provider>
@@ -1260,9 +1265,11 @@ function MoveSessionPicker({ session, rootLabel, locked }: { session: Session; r
   const topic = m?.[2] ? project?.topics.find((tp) => tp.name === m[2]) : undefined
   const agent = m?.[3] ? findAgent(ws, session.path) : undefined
   // Topics only: an agent's folder is the agent's (its runs live on the Agents page).
-  const options = placeOptions(ws, false, (l) => mask(l, 10))
+  // built when the picker opens (Combobox calls it then), not on every header render
+  const options = () => placeOptions(ws, false, (l) => mask(l, 10))
   const busy = !!locked || session.state === 'running' || session.queue > 0
-  const hint = t(locked ? 'sessions.move.agentRun' : busy ? 'sessions.move.busy' : 'where.move')
+  // the key, translated in the tooltip (the `where` texts load on its first hover, not with the header)
+  const hint: TKey = locked ? 'sessions.move.agentRun' : busy ? 'sessions.move.busy' : 'where.move'
   const label = m ? (
     <>
       <WhereBadge kind="project" name={m[1]} description={project?.description} dir={absTopicDir(ws, `projects/${m[1]}`)} hint={hint}>
@@ -1327,13 +1334,15 @@ function MoveSessionPicker({ session, rootLabel, locked }: { session: Session; r
   )
 }
 
+const warmWhere = () => void loadGroups(['where'])
+
 /** One part of the session's place (project or topic) as a badge; hovering it explains what it is. */
-function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'project' | 'topic' | 'agent'; name: string; description?: string; dir?: string | null; hint: string; children?: React.ReactNode }) {
+function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'project' | 'topic' | 'agent'; name: string; description?: string; dir?: string | null; hint: TKey; children?: React.ReactNode }) {
   const t = useT()
   return (
     <TooltipRoot delayDuration={350}>
       <TooltipTrigger asChild>
-        <span className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border bg-muted px-1.5 text-[11px] font-medium text-foreground/80 max-md:h-5 max-md:text-xs" data-testid={`where-${kind}`}>
+        <span onPointerEnter={warmWhere} onFocus={warmWhere} className="inline-flex h-[18px] min-w-0 items-center gap-1 rounded-md border bg-muted px-1.5 text-[11px] font-medium text-foreground/80 max-md:h-5 max-md:text-xs" data-testid={`where-${kind}`}>
           {children}
           <span className="truncate"><Sensitive length={8}>{name}</Sensitive></span>
         </span>
@@ -1349,7 +1358,7 @@ function WhereBadge({ kind, name, description, dir, hint, children }: { kind: 'p
         {description && <span className="mt-0.5 block text-xs text-muted-foreground"><Sensitive length={20}>{description.replace(/[*`_]+/g, '')}</Sensitive></span>}
         <span className="mt-2 block text-xs leading-relaxed">{t(kind === 'project' ? 'where.projectHelp' : kind === 'agent' ? 'where.agentHelp' : 'where.topicHelp')}</span>
         {dir && <span className="mt-2 block truncate font-mono text-[11px] text-muted-foreground"><Sensitive length={16}>{dir}</Sensitive></span>}
-        <span className="mt-2 block border-t pt-2 text-[11px] text-muted-foreground">{hint}</span>
+        <span className="mt-2 block border-t pt-2 text-[11px] text-muted-foreground">{t(hint)}</span>
       </TooltipContent>
     </TooltipRoot>
   )

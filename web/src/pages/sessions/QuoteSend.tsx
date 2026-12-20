@@ -17,7 +17,9 @@ export function QuoteSendDialog({ text, from, onClose, onSent }: { text: string 
   const t = useT()
   const navigate = useNavigate()
   const { data: sessions } = useSessions(undefined, false, text != null)
-  const recent = React.useMemo(() => [...(sessions || [])].filter((s) => s.id !== from).sort((a, b) => b.updated - a.updated), [sessions, from])
+  // sorted only while the dialog is open (a closed one keeps the cached list: one per column would sort it on every change)
+  const open = text != null
+  const recent = React.useMemo(() => (open ? [...(sessions || [])].filter((s) => s.id !== from).sort((a, b) => b.updated - a.updated) : []), [open, sessions, from])
   const [target, setTarget] = React.useState('')
   React.useEffect(() => {
     if (text == null) setTarget('')

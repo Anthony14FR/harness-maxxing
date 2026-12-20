@@ -340,7 +340,8 @@ export function FolderView({ path, onOpen, onOpenInFiles, className }: { path: s
           }
           qc.removeQueries({ queryKey: qk.files.read(e.path) })
           qc.removeQueries({ queryKey: ['files', 'kind', e.path] })
-          await Promise.all([qc.invalidateQueries({ queryKey: qk.files.list(path) }), qc.invalidateQueries({ queryKey: qk.files.list(dirname(to)) })])
+          // a rename in place: one folder to read again, not twice
+          await Promise.all([...new Set([path, dirname(to)])].map((d) => qc.invalidateQueries({ queryKey: qk.files.list(d) })))
           toast.success(t('files.renamed'))
           return null
         },

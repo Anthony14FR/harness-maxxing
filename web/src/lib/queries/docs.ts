@@ -7,8 +7,8 @@ const fetchDoc = (slug: string) => api.get<DocPage>(`/api/docs/${seg(slug)}`)
 
 export const docsQuery = () => ({ queryKey: qk.docs.list, queryFn: () => api.get<DocMeta[]>('/api/docs'), staleTime: 5 * 60_000 })
 export const docQuery = (slug: string) => ({ queryKey: qk.docs.page(slug), queryFn: () => fetchDoc(slug), staleTime: 5 * 60_000 })
-export function useDocs() {
-  return useQuery(docsQuery())
+export function useDocs(enabled = true) {
+  return useQuery({ ...docsQuery(), enabled })
 }
 export function useDoc(slug: string | undefined) {
   return useQuery({ ...docQuery(slug || ''), enabled: !!slug })

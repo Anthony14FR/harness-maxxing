@@ -23,19 +23,9 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { pcGroup } from '@/features/pcolor'
 import { useFold } from '@/pages/sessions/fold'
+import { agentState, failedUnseen, type AgentState } from './agentState'
 
-export type AgentState = 'waiting' | 'unread' | 'running' | 'failed' | 'active' | 'off'
-/** Its last run failed and that was not marked as read. */
-export const failedUnseen = (a: Agent) => a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen
-/** One state per agent, the most pressing first. */
-export function agentState(a: Agent): AgentState {
-  if ((a.waiting || 0) > 0) return 'waiting'
-  if ((a.thread_unread || 0) > 0) return 'unread'
-  if ((a.running_now || 0) > 0) return 'running'
-  if (!a.enabled) return 'off'
-  if (failedUnseen(a)) return 'failed'
-  return 'active'
-}
+export { agentState, failedUnseen, type AgentState }
 
 /** The state filter: waiting for you, to read, running, active (failed included), off. */
 type StateFilter = 'waiting' | 'unread' | 'running' | 'active' | 'off'

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { ListTree, SlidersHorizontal } from 'lucide-react'
 import { loadGroups, useT, type TKey } from '@/i18n'
-import { useClaudeStatus, useSaveSettings, useSettings } from '@/lib/queries'
+import { useActiveEngine, useClaudeStatus, useSaveSettings, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { ClaudeAuthMethod, ResultField } from '@/lib/types'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui'
@@ -36,6 +36,20 @@ export function useCostIsBilled(): boolean {
   return (data?.auth.method as ClaudeAuthMethod) === 'api_key'
 }
 
+/** What every result line of a thread reads (the fields shown, how the cost is counted, the engine of lines that do
+ *  not name theirs: the session's last, else Harness's): read once by the column, not by each answer. */
+export type ResultFacts = { hidden: readonly ResultField[]; billed: boolean; engine: string }
+export const ResultFactsContext = React.createContext<ResultFacts | null>(null)
+
+export function ResultFactsProvider({ engine, children }: { engine?: string | null; children: React.ReactNode }) {
+  const { hidden } = useResultLine()
+  const billed = useCostIsBilled()
+  const active = useActiveEngine().id
+  const fallback = engine || active
+  const value = React.useMemo(() => ({ hidden, billed, engine: fallback }), [hidden, billed, fallback])
+  return <ResultFactsContext.Provider value={value}>{children}</ResultFactsContext.Provider>
+}
+
 /** `kind`: what the engine said of this cost (`cost_kind` of the result): Claude Code's own figures keep their
  *  texts (billed with an API key, an estimate on a subscription); an engine that reports dollars: billed by its
  *  provider; one whose tokens Harness prices: an estimate at list prices. */
@@ -54,7 +68,6 @@ export function costTip(t: ReturnType<typeof useT>, billed: boolean, turns?: num
 export function ResultLineMenu({ onDetails }: { onDetails?: () => void }) {
   const t = useT()
   const warm = onDetails ? () => void loadGroups(['trace']) : undefined
-  const { hidden, toggle } = useResultLine()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -81,13 +94,24 @@ export function ResultLineMenu({ onDetails }: { onDetails?: () => void }) {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuLabel>{t('sessions.result.show')}</DropdownMenuLabel>
-        {RESULT_FIELDS.map((f) => (
-          <DropdownMenuCheckboxItem key={f.id} checked={!hidden.includes(f.id)} onCheckedChange={(c) => toggle(f.id, !!c)} onSelect={(e) => e.preventDefault()}>
-            {t(f.label)}
-          </DropdownMenuCheckboxItem>
-        ))}
+        <ResultFieldItems />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** The menu's checkboxes: the setting and its save are only observed while the menu is open (one per answer otherwise). */
+function ResultFieldItems() {
+  const t = useT()
+  const { hidden, toggle } = useResultLine()
+  return (
+    <>
+      <DropdownMenuLabel>{t('sessions.result.show')}</DropdownMenuLabel>
+      {RESULT_FIELDS.map((f) => (
+        <DropdownMenuCheckboxItem key={f.id} checked={!hidden.includes(f.id)} onCheckedChange={(c) => toggle(f.id, !!c)} onSelect={(e) => e.preventDefault()}>
+          {t(f.label)}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </>
   )
 }

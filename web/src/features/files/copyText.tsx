@@ -3,7 +3,7 @@
 // and CSV have one text; a workbook gives its cells, a PDF the words the server reads in it.
 import { useQueryClient } from '@tanstack/react-query'
 import { Code2, Copy, TextInitial, type LucideIcon } from 'lucide-react'
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, toast, Tooltip } from '@/components/ui'
+import { DropdownMenuItem, toast } from '@/components/ui'
 import { api } from '@/lib/api'
 import { fileDocQuery } from '@/lib/queries/files'
 import { qk } from '@/lib/queries/keys'
@@ -103,35 +103,5 @@ export function CopyTextItems(props: Props) {
         </DropdownMenuItem>
       ))}
     </>
-  )
-}
-
-/** The button of a title bar: copies at once when the file has one text, else opens the two choices. */
-export function CopyTextButton({ className, ...props }: Props & { className?: string }) {
-  const t = useT()
-  const list = useCopyChoices(props)
-  const copy = useCopy()
-  if (!list.length) return null
-  if (list.length === 1)
-    return (
-      <Tooltip content={list[0].label}>
-        <Button variant="ghost" size="icon-sm" onClick={() => void copy(list[0])} aria-label={list[0].label} className={className} data-testid="copy-text">
-          <Copy />
-        </Button>
-      </Tooltip>
-    )
-  return (
-    <DropdownMenu>
-      <Tooltip content={t('ctext.copy')}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t('ctext.copy')} className={className} data-testid="copy-text">
-            <Copy />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="w-56">
-        <CopyTextItems {...props} />
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

@@ -141,9 +141,9 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               role="tab"
               aria-selected={on}
               className={cn(
-                // computer: the chips share the bar with the page's actions - they narrow (a long title down to 6rem, a short one
-                // never below its own width) before the bar scrolls
-                'group flex h-8 max-w-48 max-md:max-w-40 max-md:shrink-0 items-center gap-1 rounded-md border pr-0.5 pl-2 pointer-coarse:h-9 pointer-coarse:pr-0 text-[13px] transition-colors',
+                // computer: the chips grow into the free width of the bar (longer titles readable) up to 17rem, and narrow
+                // (a long title down to 6rem, a short one never below its own width) before the bar scrolls
+                'group flex h-8 max-md:max-w-40 max-md:shrink-0 md:max-w-[17rem] md:flex-[1_1_auto] items-center gap-1 rounded-md border pr-0.5 pl-2 pointer-coarse:h-9 pointer-coarse:pr-0 text-[13px] transition-colors',
                 'relative z-10 border-transparent mx-tab',
                 title.length > 8 && 'md:min-w-24',
                 on ? 'font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -156,7 +156,7 @@ export function TabsBar({ sessions, onPick, className, compact, edge }: { sessio
               style={drag?.key === c.key ? { transform: `translateX(${drag.dx}px)`, zIndex: 30 } : undefined}
             >
               {drag?.over?.key === c.key && <span aria-hidden className={cn('pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary', drag.over.side === 'left' ? '-left-[3px]' : '-right-[3px]')} />}
-              <button type="button" className="flex min-w-0 items-center gap-1 outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => !dragged() && onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-1 text-left outline-none pointer-coarse:self-stretch focus-visible:underline" onClick={() => !dragged() && onPick(c)} title={s ? topicLabel(s.path, t('sessions.root')) : undefined}>
                 {s?.state === 'running' ? (
                   <StatusDot tone="running" pulse label={t('sessions.state.running')} />
                 ) : s?.state === 'error' ? (

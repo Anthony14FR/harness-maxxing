@@ -4,7 +4,7 @@
 //   the latest offset (e.g. () => `/api/sessions/${id}/stream?from=${nextRef.current}`).
 // - useGlobalBus(): connects /api/stream once and invalidates React Query keys by topic.
 import { useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { partialMatchKey, useQueryClient, type Query } from '@tanstack/react-query'
 import { BUS_KEYS, BUS_TURN_KEYS, LIVE_KEYS, busKeysOf, busSkips, liveStreams } from './queries/keys'
 import type { BusTopic, InvalidatePayload } from './types'
 import { checkForUpdate } from '@/pwa'
@@ -136,14 +136,28 @@ export function useGlobalBus(enabled: boolean): SSEStatus {
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [enabled, qc])
+  // A query already on its way when its data changes is not cancelled and asked anew at each batch (a long list
+  // under a streaming turn started up to 4 times a second): it finishes, then is asked once more (`again`).
+  const again = useRef(new Set<Query>())
+  useEffect(
+    () =>
+      qc.getQueryCache().subscribe((e) => {
+        if (!again.current.has(e.query)) return
+        if (e.type === 'removed') return void again.current.delete(e.query)
+        if (e.type !== 'updated' || e.query.state.fetchStatus !== 'idle') return
+        again.current.delete(e.query)
+        void qc.invalidateQueries({ queryKey: e.query.queryKey, exact: true })
+      }),
+    [qc],
+  )
+  // One pass over the cache for the whole batch (not two per key prefix).
   const invalidate = (keys: readonly (readonly unknown[])[], skip?: (key: readonly unknown[]) => boolean) => {
-    const seen = new Set<string>()
-    for (const k of keys) {
-      const id = JSON.stringify(k)
-      if (seen.has(id)) continue
-      seen.add(id)
-      qc.invalidateQueries({ queryKey: k, predicate: skip && ((q) => !skip(q.queryKey)) })
-    }
+    const uniq = [...new Map(keys.map((k) => [JSON.stringify(k), k])).values()]
+    if (!uniq.length) return
+    const hit = new Set(qc.getQueryCache().findAll({ predicate: (q) => uniq.some((k) => partialMatchKey(q.queryKey, k)) && !skip?.(q.queryKey) }))
+    if (!hit.size) return
+    for (const q of hit) if (q.state.fetchStatus === 'fetching') again.current.add(q)
+    void qc.invalidateQueries({ predicate: (q) => hit.has(q) }, { cancelRefetch: false })
   }
   const status = useEventSource(
     '/api/stream',

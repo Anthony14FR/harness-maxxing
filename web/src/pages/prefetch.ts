@@ -1,25 +1,26 @@
 // Warm-up of the lazy page chunks (the same modules routes.tsx loads on navigation): in the background once the
 // shell is idle (most used first, one at a time, see AppShell), and for one page when its nav link is hovered.
 import { withGroups } from '@/i18n'
+import { ROUTE_GROUPS as RG } from './routeGroups'
 
-// Each with the dictionary groups its route waits for (routes.tsx), so a warmed page opens without a fetch.
+// Each with the dictionary groups its route waits for (routeGroups.ts), so a warmed page opens without a fetch.
 const PAGE_LOADERS: Record<string, () => Promise<unknown>> = {
-  sessions: withGroups(['files'], () => import('./sessions')),
+  sessions: withGroups(RG.sessions, () => import('./sessions')),
   '': () => import('./dashboard'),
-  files: withGroups(['files', 'media'], () => import('./files')),
-  tasks: withGroups(['tasks'], () => import('./tasks')),
-  settings: withGroups(['settings', 'auth', 'show', 'tasks'], () => import('./settings')),
-  feed: () => import('./feed'),
+  files: withGroups(RG.files, () => import('./files')),
+  tasks: withGroups(RG.tasks, () => import('./tasks')),
+  settings: withGroups(RG.settings, () => import('./settings')),
+  feed: withGroups(RG.feed, () => import('./feed')),
   docs: () => import('./docs'),
   // optional pages (Settings -> Features): warmed only when switched on (see lib/prefetchIdle.ts)
-  agents: withGroups(['agents', 'tasks', 'files'], () => import('../features/agents/AgentsLayout')),
-  team: withGroups(['team'], () => import('../features/team/TeamPage')),
-  jarvis: withGroups(['jarvis', 'files'], () => import('./jarvis')),
-  infra: withGroups(['infra'], () => import('../features/infra/InfraPage')),
-  accounts: withGroups(['accounts'], () => import('../features/accounts/AccountsPage')),
-  'local-models': withGroups(['local'], () => import('../features/localModels/LocalModelsPage')),
-  mail: withGroups(['mail'], () => import('../features/mail/MailPage')),
-  git: withGroups(['git'], () => import('../features/git/GitPage')),
+  agents: withGroups(RG.agents, () => import('../features/agents/AgentsLayout')),
+  team: withGroups(RG.team, () => import('../features/team/TeamPage')),
+  jarvis: withGroups(RG.jarvis, () => import('./jarvis')),
+  infra: withGroups(RG.infra, () => import('../features/infra/InfraPage')),
+  accounts: withGroups(RG.accounts, () => import('../features/accounts/AccountsPage')),
+  'local-models': withGroups(RG.localModels, () => import('../features/localModels/LocalModelsPage')),
+  mail: withGroups(RG.mail, () => import('../features/mail/MailPage')),
+  git: withGroups(RG.git, () => import('../features/git/GitPage')),
 }
 /** The pages every install has, warmed when no list is given. */
 const ALWAYS = ['sessions', '', 'files', 'tasks', 'settings', 'feed', 'docs']

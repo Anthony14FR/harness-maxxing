@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-import type { ChatModels, EngineAccounts, EngineLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
+import type { ChatModels, EngineAccounts, EngineLogin, EngineCatalog, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
 // Engines (api/engines.py): ONE active engine for the whole of Harness; a session may run on another one it chose
@@ -11,7 +11,6 @@ const engineKeys = {
   state: ['engines', 'state'] as const,
   models: (id: string) => ['engines', 'models', id] as const,
   catalog: (id: string) => ['engines', 'catalog', id] as const,
-  impact: (id: string) => ['engines', 'impact', id] as const,
   providers: ['engines', 'providers'] as const,
 }
 
@@ -67,10 +66,6 @@ export function useEngineCatalog(engine: string, enabled: boolean) {
     enabled,
     staleTime: 10 * 60_000,
   })
-}
-
-export function useEngineImpact(engine: string, enabled: boolean) {
-  return useQuery({ queryKey: engineKeys.impact(engine), queryFn: () => api.get<EngineImpact>(`/api/engines/${encodeURIComponent(engine)}/impact`), enabled })
 }
 
 export function useProviders(usage = false) {

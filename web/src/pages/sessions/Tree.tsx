@@ -76,8 +76,7 @@ import {
 } from '@/lib/queries'
 import type { Agent, PermissionMode, Project, Session, Topic } from '@/lib/types'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
-import { agentState, type AgentState } from '@/features/agents/AgentsList'
-import { OptionCard } from '@/features/common'
+import { agentState, type AgentState } from '@/features/agents/agentState'
 import {
   Button,
   confirm,
@@ -111,7 +110,7 @@ import { SlugPreview } from '@/features/workspace/CreateProjectTopic'
 import { ColorPickerHost, pcGroup, ProjectStyleSub, useProjectColorOf } from '@/features/pcolor'
 import { useFold } from './fold'
 import { forgetLog } from './log'
-import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
+import { clearSelection, pickAll, pickedSet, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
 
 // the browser settings of a project or a topic (Settings -> Features -> browser on): loaded when its dialog opens
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
@@ -217,8 +216,11 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     }
     setExpanded(nodes)
   }
-  const rootSessions = (byPath.get('') || []).filter((s) => !narrowing || shows(s))
-  const shown = React.useMemo(() => (narrowing ? (liveData || []).filter(shows).sort((a, b) => b.updated - a.updated) : []), [show, shows, liveData])
+  // The filter runs once: the chip's list, its count and the narrowed tree all read these.
+  const matching = React.useMemo(() => (narrowing ? (liveData || []).filter(shows) : []), [narrowing, shows, liveData])
+  const matchByPath = React.useMemo(() => group(matching), [matching])
+  const rootSessions = (narrowing ? matchByPath : byPath).get('') || []
+  const shown = React.useMemo(() => [...matching].sort((a, b) => b.updated - a.updated), [matching])
   /** "acme › blog", with the project's emoji in front when it has one (Favorites, Recent, flat layout). */
   const emojiOf = React.useMemo(() => new Map(projects.map((p) => [p.name, p.emoji || ''])), [projects])
   const rootLabel = t('sessions.root')
@@ -238,14 +240,16 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     if (narrowing) {
       const out: { p: Project; topics: { tp: Topic; sessions: Session[] }[] }[] = []
       for (const p of projects) {
-        const topics = p.topics.map((tp) => ({ tp, sessions: inOrder((byPath.get(tp.path) || []).filter(shows), tp.session_order) })).filter((x) => x.sessions.length)
+        const topics = p.topics.map((tp) => ({ tp, sessions: inOrder(matchByPath.get(tp.path) || [], tp.session_order) })).filter((x) => x.sessions.length)
         if (topics.length) out.push({ p, topics })
       }
       return out
     }
     return projects.map((p) => ({ p, topics: p.topics.map((tp) => ({ tp, sessions: inOrder(byPath.get(tp.path) || [], tp.session_order) })) }))
-  }, [projects, byPath, narrowing, shows])
-  const rowAt = filtered.reduce<number[]>((at, _x, i) => [...at, i ? at[i - 1] + 1 + filtered[i - 1].topics.length : 0], [])
+  }, [projects, byPath, narrowing, matchByPath])
+  // the row of each project (its topics before the next one): where its rows' staggered intro starts
+  const rowAt: number[] = []
+  for (let i = 0, at = 0; i < filtered.length; at += 1 + filtered[i].topics.length, i++) rowAt.push(at)
 
   const header = (
     <ListHeader
@@ -306,7 +310,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
             {show ? (
               // A chip: only those sessions, one list (Favorites A -> Z; the others the latest first; Recent 20 at a time)
               <FlatView
-                sessions={(liveData || []).filter(shows)}
+                sessions={shown}
                 openIds={openIds}
                 focusedId={focusedId}
                 onOpen={onOpenSession}
@@ -875,6 +879,23 @@ function NameParts({ parts: [head, rest] }: { parts: [string, string] }) {
   )
 }
 
+/** The agents of each topic (`project/topic`), indexed once per agents list instead of filtered by every topic row. */
+const agentsIndex = new WeakMap<Agent[], Map<string, Agent[]>>()
+function agentsOf(all: Agent[], project: string, topic: string): Agent[] {
+  let idx = agentsIndex.get(all)
+  if (!idx) {
+    idx = new Map()
+    for (const a of all) {
+      const k = `${a.project}\u0000${a.topic}`
+      const l = idx.get(k)
+      if (l) l.push(a)
+      else idx.set(k, [a])
+    }
+    agentsIndex.set(all, idx)
+  }
+  return idx.get(`${project}\u0000${topic}`) || []
+}
+
 function TopicAgents({ topic, className }: { topic: Topic; className?: string }) {
   const t = useT()
   const { data: settings } = useSettings()
@@ -882,7 +903,7 @@ function TopicAgents({ topic, className }: { topic: Topic; className?: string })
   const { data } = useAgents(on)
   const list = React.useMemo(() => {
     if (!on) return []
-    const own: Agent[] = data ? data.agents.filter((a) => a.project === topic.project && a.topic === topic.name) : topic.agents || []
+    const own: Agent[] = data ? agentsOf(data.agents, topic.project, topic.name) : topic.agents || []
     return [...own].sort((x, y) => AGENT_RANK[agentState(x)] - AGENT_RANK[agentState(y)] || x.display_name.localeCompare(y.display_name))
   }, [on, data, topic])
   if (!list.length) return null
@@ -1206,13 +1227,15 @@ function SessionRows({
     'y',
     ms,
   )
-  // Read once per list, not once per row (each reader subscribes to the media queries).
+  // Read once per list, not once per row (each reader subscribes to the media queries; the models' names to the
+  // Claude status).
   const touchLayout = useCompact()
+  const models = useClaudeStatus().data?.models
   return (
     <div ref={box} className="relative">
       {rows.map((p, i) => (
         <RowPresence key={p.key} id={p.key} leaving={p.leaving} appear={p.appear} rise={rise ? Math.min(i, 10) : undefined}>
-          <SessionRow s={p.item} open={openIds.has(p.item.id)} focused={focusedId === p.item.id} onOpen={onOpen} depth={depth} label={labelOf?.(p.item)} compact={compact} touchLayout={touchLayout} onPlace={onPlace} />
+          <SessionRow s={p.item} open={openIds.has(p.item.id)} focused={focusedId === p.item.id} onOpen={onOpen} depth={depth} label={labelOf?.(p.item)} compact={compact} touchLayout={touchLayout} models={models} onPlace={onPlace} />
         </RowPresence>
       ))}
     </div>
@@ -1246,6 +1269,7 @@ const SessionRow = React.memo(function SessionRow({
   label,
   compact,
   touchLayout,
+  models,
   onPlace,
 }: {
   s: Session
@@ -1257,11 +1281,11 @@ const SessionRow = React.memo(function SessionRow({
   compact?: boolean
   /** Touch layout: two lines (title, then where and when) even in the Favorites / Recent blocks. */
   touchLayout: boolean
+  models: Parameters<typeof modelLabel>[1]
   onPlace?: (dragged: string, target: string, before: boolean) => void
 }) {
   const t = useT()
   const lang = useLang()
-  const { data: claude } = useClaudeStatus()
   const [menu, setMenu] = React.useState(false)
   const [rename, setRename] = React.useState(false)
   const patch = usePatchSession()
@@ -1275,7 +1299,7 @@ const SessionRow = React.memo(function SessionRow({
   const sort = useSessionSort(s, onPlace)
   const press = useLongPress(() => setMenu(true))
   const oneLine = compact && !touchLayout
-  const picked = useSessionSelection((x) => x.ids.includes(s.id))
+  const picked = useSessionSelection((x) => pickedSet(x.ids).has(s.id))
   return (
     <div
       role="treeitem"
@@ -1363,7 +1387,7 @@ const SessionRow = React.memo(function SessionRow({
                 <span className="truncate"><Sensitive length={8}>{s.worktree.branch}</Sensitive></span>
               </span>
             ) : (
-              model && !label && <span className="truncate">· {modelLabel(model, claude?.models)}</span>
+              model && !label && <span className="truncate">· {modelLabel(model, models)}</span>
             )}
             {s.queue > 0 && <span className="shrink-0">· {t('sessions.queue.short', { count: s.queue })}</span>}
           </span>
@@ -1626,7 +1650,7 @@ function MarkAllReadItem({ under }: { under: (s: Session) => boolean }) {
   )
 }
 
-function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; onDialog: (d: DialogState) => void; /** In the tree: rename in place (else a dialog). */ onRename?: () => void }) {
+function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; onDialog: (d: DialogState) => void; /** Rename in place, in the tree. */ onRename: () => void }) {
   const t = useT()
   const { data: settings } = useSettings()
   const { data: all } = useSessions(undefined, false)
@@ -1643,7 +1667,7 @@ function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; o
       <DropdownMenuItem onSelect={() => onDialog({ kind: 'project' })} data-testid="project-new">
         <FolderPlus /> {t('sessions.tree.newProject')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => (onRename ? onRename() : onDialog({ kind: 'rename-project', project }))} data-testid="project-rename">
+      <DropdownMenuItem onSelect={onRename} data-testid="project-rename">
         <Pencil /> {t('sessions.tree.rename')}
       </DropdownMenuItem>
       <ProjectStyleSub project={project} onMoreEmoji={() => onDialog({ kind: 'emoji-project', project })} />
@@ -1662,7 +1686,7 @@ function ProjectMenuItems({ project, onDialog, onRename }: { project: Project; o
   )
 }
 
-function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { topic: Topic; rootDir: string | null; onNewSession: (path: string) => void; onDialog: (d: DialogState) => void; /** In the tree: rename in place (else a dialog). */ onRename?: () => void }) {
+function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { topic: Topic; rootDir: string | null; onNewSession: (path: string) => void; onDialog: (d: DialogState) => void; /** Rename in place, in the tree. */ onRename: () => void }) {
   const t = useT()
   const navigate = useNavigate()
   // Agents live on their own page (Settings -> Features -> agents_page): the topic only points to them.
@@ -1678,7 +1702,7 @@ function TopicMenuItems({ topic, rootDir, onNewSession, onDialog, onRename }: { 
       <DropdownMenuItem onSelect={() => onNewSession(topic.path)}>
         <Plus /> {t('sessions.newSession')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => (onRename ? onRename() : onDialog({ kind: 'rename-topic', topic }))} data-testid="topic-rename">
+      <DropdownMenuItem onSelect={onRename} data-testid="topic-rename">
         <Pencil /> {t('sessions.tree.rename')}
       </DropdownMenuItem>
       <DropdownMenuItem disabled={!rootDir} onSelect={() => rootDir && navigate(`/files?path=${encodeURIComponent(rootDir)}`)}>
@@ -1775,10 +1799,7 @@ type DialogState =
   | null
   | { kind: 'project' }
   | { kind: 'topic'; project: string }
-  | { kind: 'rename-project'; project: Project }
   | { kind: 'emoji-project'; project: Project }
-  | { kind: 'rename-topic'; topic: Topic }
-  | { kind: 'permission-topic'; topic: Topic }
   | { kind: 'browser-topic'; topic: Topic }
   | { kind: 'remote-topic'; topic: Topic }
   | { kind: 'browser-project'; project: Project }
@@ -1789,9 +1810,7 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
   const t = useT()
   const createProject = useCreateProject()
   const createTopic = useCreateTopic()
-  const patchProject = usePatchProject()
   const setEmoji = useSetProjectEmoji()
-  const patchTopic = usePatchTopic()
   const delProject = useDeleteProject()
   const delTopic = useDeleteTopic()
   const mask = useMask()
@@ -1870,18 +1889,6 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
         </DialogContent>
       </Dialog>
     )
-  if (state.kind === 'permission-topic')
-    return (
-      <PermissionDialog
-        topic={state.topic}
-        onClose={onClose}
-        onSelect={(mode) => {
-          patchTopic.mutate({ project: state.topic.project, topic: state.topic.name, permission_mode: mode })
-          onClose()
-        }}
-        onRules={(rules) => patchTopic.mutateAsync({ project: state.topic.project, topic: state.topic.name, allowed_tools: rules })}
-      />
-    )
   if (state.kind === 'project' || state.kind === 'topic')
     return (
       <CreateDialog
@@ -1899,22 +1906,7 @@ function TreeDialogs({ state, onClose, onTopicCreated }: { state: DialogState; o
         }}
       />
     )
-  const isP = state.kind === 'rename-project'
-  return (
-    <RenameDialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={isP ? t('sessions.tree.renameProject') : t('sessions.tree.renameTopic')}
-      description={t('sessions.tree.renameDesc')}
-      initial={isP ? state.project.name : state.topic.name}
-      slug
-      prefix={isP ? 'projects/' : `projects/${state.topic.project}/topics/`}
-      onSubmit={async (v) => {
-        if (isP) await patchProject.mutateAsync({ project: state.project.name, name: v })
-        else await patchTopic.mutateAsync({ project: state.topic.project, topic: state.topic.name, name: v })
-      }}
-    />
-  )
+  return null
 }
 
 /** Common picks; any other emoji can be typed or pasted (phone keyboards have an emoji key). */
@@ -1930,54 +1922,6 @@ function permissionModes(t: ReturnType<typeof useT>): { id: '' | PermissionMode;
     { id: 'ask', icon: ShieldQuestion, title: t('claude.mode.ask'), desc: t('claude.mode.askDesc') },
     { id: 'default', icon: ShieldCheck, title: t('claude.mode.default'), desc: t('claude.mode.defaultDesc') },
   ]
-}
-
-/** The topic's own permission mode for Claude turns ("" = the global setting); saved on click. */
-function PermissionDialog({ topic, onClose, onSelect, onRules }: { topic: Topic; onClose: () => void; onSelect: (mode: '' | PermissionMode) => void; onRules: (rules: string[]) => Promise<unknown> }) {
-  const t = useT()
-  const cur = topic.permission_mode || ''
-  const [rules, setRules] = React.useState(topic.allowed_tools || [])
-  const [busy, setBusy] = React.useState<string | null>(null)
-  const remove = async (rule: string) => {
-    const next = rules.filter((r) => r !== rule)
-    setBusy(rule)
-    try {
-      await onRules(next)
-      setRules(next)
-    } finally {
-      setBusy(null)
-    }
-  }
-  const modes = permissionModes(t)
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-testid="permission-dialog" className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t('sessions.permission.title', { name: topic.name })}</DialogTitle>
-          <DialogDescription>{t('sessions.permission.desc')}</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2" role="radiogroup">
-          {modes.map((m) => (
-            <OptionCard key={m.id || 'inherit'} name="topic-permission" value={m.id || 'inherit'} selected={cur === m.id} onSelect={() => onSelect(m.id)} icon={m.icon} title={m.title} description={m.desc} />
-          ))}
-        </div>
-        {(rules.length > 0 || cur === 'ask') && (
-          <div className="grid gap-1.5" data-testid="topic-allowed-rules">
-            <p className="text-[13px] font-medium">{t('approval.rules')}</p>
-            {rules.length === 0 && <p className="text-xs text-muted-foreground">{t('approval.rulesNone')}</p>}
-            {rules.map((r) => (
-              <div key={r} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1">
-                <code className="min-w-0 flex-1 truncate font-mono text-[12px]" title={r}>{r}</code>
-                <Button size="icon-sm" variant="ghost" aria-label={t('approval.ruleRemove')} title={t('approval.ruleRemove')} loading={busy === r} disabled={!!busy} onClick={() => void remove(r)}>
-                  <X className="size-3.5" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
 }
 
 function EmojiDialog({ project, onClose, onSubmit }: { project: Project; onClose: () => void; onSubmit: (emoji: string) => Promise<void> }) {

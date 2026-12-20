@@ -51,7 +51,7 @@ function elapsed(tk: Task, status: TaskStatus, now: number): number {
 export function TaskElapsed({ task, status, className }: { task: Task; status: TaskStatus; className?: string }) {
   const now = useNow(status === 'running')
   const sec = elapsed(task, status, now)
-  if (status === 'interrupted' && sec < 1) return null           // no sign of it after its start: duration unknown
+  if ((status === 'interrupted' || status === 'unknown') && sec < 1) return null           // no sign of it after its start: duration unknown
   return <span className={cn('shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums', className)}>{fmtElapsed(sec)}</span>
 }
 
@@ -72,7 +72,7 @@ function Facts({ task, status }: { task: Task; status: TaskStatus }) {
       .join(' '),
     task.tools ? t('tasks.tools', { count: task.tools }) : '',
     task.tokens ? t('tasks.tokens', { count: fmtTokens(task.tokens) }) : '',
-    sec >= 1 || status !== 'interrupted' ? fmtElapsed(sec) : '',
+    sec >= 1 || (status !== 'interrupted' && status !== 'unknown') ? fmtElapsed(sec) : '',
   ].filter(Boolean)
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -105,6 +105,7 @@ export function TaskDetails({ task, status }: { task: Task; status: TaskStatus }
       <Facts task={task} status={status} />
       {status === 'running' && <LastAction task={task} />}
       {status === 'interrupted' && <p className="text-xs text-muted-foreground">{t('tasks.interruptedHint')}</p>}
+      {status === 'unknown' && <p className="text-xs text-muted-foreground">{t('tasks.unknownHint')}</p>}
       {report && (
         <div className="grid gap-1">
           <span className="text-xs font-medium text-muted-foreground">{t('tasks.report')}</span>

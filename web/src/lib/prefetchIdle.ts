@@ -55,15 +55,30 @@ function whenIdle(cb: () => void, timeout = 2000): () => void {
   return () => window.clearTimeout(h)
 }
 
-/** The sessions open on the Sessions page of this browser (its saved columns, pages/sessions/store.ts), the focused
- *  one first. Read from storage: the page's store lives in the page's chunk. */
+type SavedSessions = { cols?: { key: string; kind: string; id?: string }[]; focused?: string; tabs?: boolean }
+function savedSessions(): SavedSessions | undefined {
+  try {
+    return JSON.parse(localStorage.getItem('mx-sessions') || '{}')?.state as SavedSessions | undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The Sessions page shows its sessions as tabs (one on screen, the others load when shown): saved by its store. */
+export function sessionTabsView(): boolean {
+  return savedSessions()?.tabs === true
+}
+
+/** The sessions on screen on the Sessions page of this browser (its saved columns, pages/sessions/store.ts), the
+ *  focused one first; in the tabs view only that one (a hidden tab loads its thread when shown). Read from storage:
+ *  the page's store lives in the page's chunk. */
 export function openSessionIds(max = 3): string[] {
   try {
-    const st = JSON.parse(localStorage.getItem('mx-sessions') || '{}')?.state as { cols?: { key: string; kind: string; id?: string }[]; focused?: string } | undefined
+    const st = savedSessions()
     const cols = (st?.cols || []).filter((c) => c.kind === 'session' && typeof c.id === 'string')
     const f = cols.findIndex((c) => c.key === st?.focused)
     if (f > 0) cols.unshift(...cols.splice(f, 1))
-    return cols.slice(0, max).map((c) => c.id as string)
+    return cols.slice(0, st?.tabs === true ? 1 : max).map((c) => c.id as string)
   } catch {
     return []
   }

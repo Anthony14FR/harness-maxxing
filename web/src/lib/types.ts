@@ -1186,8 +1186,18 @@ export type SecretPutBody = { value?: string; note?: string; expose?: boolean; t
 /** `seen`: marked as seen - it does not count in the sidebar until it changes or for 24 h. */
 /** `text`: one short sentence; `detail`: the rest (a raw error, what to do), folded under it. */
 export type HealthIssue = { level: 'info' | 'warn' | 'error'; code: string; text: string; detail?: string; id?: string; seen?: boolean }
+/** One measure of the health: ok = a recent check succeeded, warn = degraded, error = a real failure, unknown = not
+ *  measured, never verified, or off (`enabled` false: it does not count). */
+export type HealthCheck = { status: 'ok' | 'warn' | 'error' | 'unknown'; checked_at: number | null; reason: string; enabled: boolean }
+export type HealthCheckId = 'disk' | 'memory' | 'cpu' | 'services' | 'engine' | 'telegram' | 'backup' | 'crons' | 'logins'
 export type Health = {
   ok: boolean
+  /** the worst of the enabled checks (error > warn > unknown > ok), seen issues included; absent on older servers */
+  status?: HealthCheck['status']
+  checks?: Partial<Record<HealthCheckId, HealthCheck>>
+  /** the engine whose sign-in `claude_auth` is about (its historical name) */
+  engine_id?: string
+  engine_label?: string
   issues: HealthIssue[]
   /** null when the server could not read /proc/stat */
   cpu_pct: number | null

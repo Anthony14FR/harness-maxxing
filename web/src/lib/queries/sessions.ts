@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, networkError, seg } from '../api'
+import { api, seg } from '../api'
+import { xhrUpload } from '../xhrUpload'
 import { forgetDraft } from '../drafts'
 import type {
   WorkspaceTree,
@@ -19,9 +20,9 @@ import { useMut } from './util'
 
 export const sessionsQuery = (path?: string | null, archived = false) => ({
   queryKey: qk.sessions.list(path, archived),
-  queryFn: () => api.get<Session[]>('/api/sessions', { path: path ?? undefined, archived }),
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Session[]>('/api/sessions', { path: path ?? undefined, archived }, { signal }),
 })
-export const sessionQuery = (id: string) => ({ queryKey: qk.sessions.one(id), queryFn: () => api.get<Session>(`/api/sessions/${seg(id)}`) })
+export const sessionQuery = (id: string) => ({ queryKey: qk.sessions.one(id), queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Session>(`/api/sessions/${seg(id)}`, undefined, { signal }) })
 
 
 /** The user's sessions: the runs of agents are left out (they live on the Agents page, see agents.ts). */
@@ -33,10 +34,6 @@ export function useSessions(path?: string | null, archived = false, enabled = tr
 
 export function useSession(id: string | null | undefined) {
   return useQuery({ ...sessionQuery(id || ''), enabled: !!id })
-}
-/** The engine that answered a session last (Session.engine), without drawing again when its other fields move. */
-export function useAnsweredBy(id: string | null | undefined): string {
-  return useQuery({ ...sessionQuery(id || ''), enabled: !!id, select: (s: Session) => s.engine || '' }).data || ''
 }
 
 /** Fields that move on every metadata write of a running turn (tokens, cost, preview text, timestamps). */
@@ -243,8 +240,15 @@ export function useMarkAllRead() {
   return useMut((list: ReadMark[]) => Promise.all(list.map((s) => api.post<Ok>(`/api/sessions/${seg(s.id)}/seen`))), {
     optimistic: (list) => {
       const ids = new Set(list.map((s) => s.id))
-      const live = list.filter((s) => s.unread && !s.archived)
-      const by = (path: string, err?: boolean) => live.filter((s) => s.path === path && (!err || s.state === 'error')).length
+      // per topic: how many unread sessions (and failed ones among them) are marked
+      const counts = new Map<string, { n: number; err: number }>()
+      for (const s of list) {
+        if (!s.unread || s.archived) continue
+        const c = counts.get(s.path) || { n: 0, err: 0 }
+        c.n++
+        if (s.state === 'error') c.err++
+        counts.set(s.path, c)
+      }
       return [
         ...list.map((s) => ({ key: qk.sessions.one(s.id), update: (x: Session) => ({ ...x, unread: false }) })),
         { key: ['sessions', 'list'], update: (l: Session[]) => l.map((x) => (ids.has(x.id) && x.unread ? { ...x, unread: false } : x)) },
@@ -254,7 +258,10 @@ export function useMarkAllRead() {
             ...w,
             projects: w.projects.map((p) => ({
               ...p,
-              topics: p.topics.map((t) => (by(t.path) ? { ...t, unread: Math.max(0, t.unread - by(t.path)), errors: Math.max(0, (t.errors || 0) - by(t.path, true)) } : t)),
+              topics: p.topics.map((t) => {
+                const c = counts.get(t.path)
+                return c ? { ...t, unread: Math.max(0, t.unread - c.n), errors: Math.max(0, (t.errors || 0) - c.err) } : t
+              }),
             })),
           }),
         },
@@ -310,52 +317,37 @@ export function fetchBefore(id: string, before: number, limit = 200, signal?: Ab
 
 /** Upload one attachment with progress (XHR: fetch has no upload progress). Resolves to the saved file.
  *  `url`: another upload route (an agent group's `/api/agent-groups/<p>/<g>/uploads`). */
-export function uploadAttachment(
+export async function uploadAttachment(
   topicPath: string,
   file: File,
   onProgress?: (loaded: number, total: number) => void,
   signal?: AbortSignal,
   url?: string,
 ): Promise<UploadResult['files'][number]> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', url || `/api/uploads?path=${encodeURIComponent(topicPath)}`)
-    xhr.setRequestHeader('X-Maxxing', '1')
-    xhr.withCredentials = true
-    xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.total || file.size)
-    xhr.onload = () => {
-      let data: { files?: UploadResult['files']; message?: string; error?: string } = {}
-      try {
-        data = JSON.parse(xhr.responseText || '{}')
-      } catch {
-        /* ignore */
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data.files?.[0]) resolve(data.files[0])
-      else reject(new Error(data.message || data.error || `HTTP ${xhr.status}`))
-    }
-    xhr.onerror = () => reject(networkError())
-    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
-    signal?.addEventListener('abort', () => xhr.abort())
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    xhr.send(fd)
-  })
+  const r = await xhrUpload(url || `/api/uploads?path=${encodeURIComponent(topicPath)}`, file, { onProgress, signal })
+  const data = (r.data || {}) as { files?: UploadResult['files']; message?: string; error?: string }
+  if (r.status >= 200 && r.status < 300 && data.files?.[0]) return data.files[0]
+  throw new Error(data.message || data.error || `HTTP ${r.status}`)
 }
 
-/** useSession seeded from any cached list (instant header, refreshed in the background). */
-export function useSessionSeeded(id: string | null | undefined) {
+function listedSession(qc: QueryClient, id: string): Session | undefined {
+  for (const [, list] of qc.getQueriesData<Session[]>({ queryKey: ['sessions', 'list'] })) {
+    const hit = list?.find((s) => s.id === id)
+    if (hit) return hit
+  }
+  return undefined
+}
+
+/** useSession seeded from any cached list (instant header, refreshed in the background). `active` false (a hidden
+ *  tab): what is cached stays, without refetching on each invalidation (asked once when nothing is cached); active
+ *  again, it refreshes if stale. */
+export function useSessionSeeded(id: string | null | undefined, active = true) {
   const qc = useQueryClient()
+  const known = !active && !!id && (qc.getQueryData(qk.sessions.one(id)) !== undefined || !!listedSession(qc, id))
   return useQuery({
     ...sessionQuery(id || ''),
-    enabled: !!id,
-    initialData: () => {
-      if (!id) return undefined
-      for (const [, list] of qc.getQueriesData<Session[]>({ queryKey: ['sessions', 'list'] })) {
-        const hit = list?.find((s) => s.id === id)
-        if (hit) return hit
-      }
-      return undefined
-    },
+    enabled: !!id && (active || !known),
+    initialData: () => (id ? listedSession(qc, id) : undefined),
     initialDataUpdatedAt: 0,
   })
 }
