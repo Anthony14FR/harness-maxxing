@@ -36,6 +36,7 @@ import { AllMailboxes } from './AllMailboxes'
 import { OutboxBanner, SeenByAvatars, Verified } from './agents'
 import { clean, depth, folderIcon, folderLabel, leaf, shortDate, who } from './shared'
 import { composeHeldElsewhere, loadCompose, loadFiles, replyOf } from './localDraft'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** The message list's width (px) beside the reader: its bounds and where it is kept. */
 const LIST_MIN = 280
@@ -282,6 +283,7 @@ const Row = React.memo(function Row({ m, selected, checked, onOpen: openRow, onC
   const onCheck = (v: boolean) => checkRow(m.uid, v)
   const menu = () => menuOf(m)
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const t = useT()
   const ctx = useContextMenu()
   return (
@@ -329,7 +331,7 @@ const Row = React.memo(function Row({ m, selected, checked, onOpen: openRow, onC
           {m.answered && <Reply className="mx-pop size-3 shrink-0 text-muted-foreground" aria-label={t('mail.answered')} />}
           {m.flagged && <Flag className="mx-pop size-3 shrink-0 fill-amber-400 text-amber-500" />}
           {m.attachments && <Paperclip className="size-3 shrink-0 text-muted-foreground" />}
-          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date, lang)}</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date, lang, tz)}</span>
         </div>
         <span className={cn('truncate text-[13px]', !m.seen ? 'font-medium' : 'text-muted-foreground')}>
           <Sensitive length={10}>{m.subject ? <bdi>{clean(m.subject)}</bdi> : t('mail.noSubject')}</Sensitive>

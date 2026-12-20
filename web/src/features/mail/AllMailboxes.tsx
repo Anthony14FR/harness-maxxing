@@ -10,10 +10,12 @@ import { rise, useEnter } from '@/lib/presence'
 import { useLang, useT } from '@/i18n'
 import { SeenByAvatars, Verified } from './agents'
 import { clean, shortDate, who } from './shared'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 export function AllMailboxes({ accounts, onOpen }: { accounts: MailAccount[]; onOpen: (r: MailAllRow) => void }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const { data, isLoading, error, refetch } = useMailAll()
   const label = new Map(accounts.map((a) => [a.id, a.label || a.address]))
   const rows = data?.messages || []
@@ -68,7 +70,7 @@ export function AllMailboxes({ accounts, onOpen }: { accounts: MailAccount[]; on
                 <Badge variant="muted" className="max-w-40 shrink-0 self-center truncate px-1.5 py-0 text-[10px] font-normal max-sm:max-w-24">
                   <Sensitive length={6}>{label.get(m.account) || m.address}</Sensitive>
                 </Badge>
-                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date, lang)}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date, lang, tz)}</span>
               </div>
               <span className={cn('truncate text-[13px]', !m.seen ? 'font-medium' : 'text-muted-foreground')}>
                 <Sensitive length={10}>{m.subject ? <bdi>{clean(m.subject)}</bdi> : t('mail.noSubject')}</Sensitive>

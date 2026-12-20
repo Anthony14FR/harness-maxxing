@@ -61,6 +61,8 @@ import { ReviewCard } from './review'
 import { FoldedAnswer, PageFallback, RunLink, SideSheet, When, useBack, useBoxInput, useFold, useLatest, useMarkSeen } from './chat'
 import { useSessionLog } from '@/pages/sessions/log'
 import { startUpload } from '@/pages/sessions/uploads'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { dayLabel } from '@/lib/workspaceTime'
 
 /** The memory is the agent's own writing: no picture of this site loads without a click (Markdown localImage). */
 const clickToLoad = () => null
@@ -309,21 +311,12 @@ function AgentCenter({ agent: a }: { agent: AgentDetail }) {
   )
 }
 
-const dayOf = (at: number) => new Date(at * 1000).toDateString()
-
+/** The day a message falls on, in the workspace zone: "Today", "Yesterday", else its date. */
 function DayLine({ at }: { at: number }) {
   const t = useT()
   const lang = useLang()
-  const d = new Date(at * 1000)
-  const today = new Date()
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  const label =
-    d.toDateString() === today.toDateString()
-      ? t('agents.flow.today')
-      : d.toDateString() === yesterday.toDateString()
-        ? t('agents.flow.yesterday')
-        : d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })
-  return <Divider>{label}</Divider>
+  const { timezone } = useWorkspaceTime() // also re-renders at the workspace's midnight
+  return <Divider>{dayLabel(at, lang, timezone, { today: t('agents.flow.today'), yesterday: t('agents.flow.yesterday') })}</Divider>
 }
 
 function Divider({ children, testid }: { children: React.ReactNode; testid?: string }) {
@@ -345,6 +338,7 @@ type FlowApi = { toBottom: () => void }
 
 function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onReply: (m: AgentMessage) => void; onSuggest?: (text: string) => void; ref?: React.Ref<FlowApi> }) {
   const t = useT()
+  const wt = useWorkspaceTime() // day separators: days of the workspace zone
   const { data, isLoading, error } = useAgentThread(a.path, THREAD_PAGE)
   const latest = React.useMemo(() => data?.messages || [], [data])
   // Older messages, loaded when scrolled to the top (the newest page stays live).
@@ -451,8 +445,8 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
   let talked = false
   for (const m of msgs) {
     if (asks.merged(m)) continue
-    if (dayOf(m.at) !== day) {
-      day = dayOf(m.at)
+    if (wt.dayKey(m.at) !== day) {
+      day = wt.dayKey(m.at)
       rows.push({ key: `day:${day}`, node: <DayLine at={m.at} /> })
     }
     let node: React.ReactNode

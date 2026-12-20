@@ -10,7 +10,10 @@ export type TeamFile = { path: string; name: string; size: number; mime: string 
 export type TeamMessage = {
   id: string
   author: string
+  /** when its author sent it (their clock) */
   at: number
+  /** when it reached this server (messages of others): unread counts and summaries go by it */
+  recv?: number
   text: string
   /** info: a local line ("Léa left the group"), never sent */
   kind: 'text' | 'summary' | 'poll' | 'info'

@@ -12,7 +12,9 @@ import {
 } from '@/lib/queries'
 import { cn, store as ls } from '@/lib/utils'
 import { enter, rise, useEnter, useListIntro } from '@/lib/presence'
-import { fmtBytes, fmtDate } from '@/lib/format'
+import { fmtBytes } from '@/lib/format'
+import { dayKey, dayLabel, formatIn, todayIn } from '@/lib/workspaceTime'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { useLang, useT } from '@/i18n'
 import {
   Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, Input, Popover, PopoverContent, PopoverTrigger, Skeleton, Spinner,
@@ -34,20 +36,15 @@ import { ChatAvatar, chatTitle, friendsOf, nameOf, PersonAvatar, personOf, Tick,
 import { copyText, linkParts } from './text'
 import { PinBar, PinMark, usePins } from './Pins'
 
-/** fmtDate with only the given parts (its default date/time styles cannot be mixed with them). */
-const fmt = (at: number, lang: string, opts: Intl.DateTimeFormatOptions) => fmtDate(at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, ...opts })
-const day = (at: number) => new Date(at * 1000).toDateString()
-const clock = (at: number, lang: string) => fmt(at, lang, { hour: '2-digit', minute: '2-digit' })
-function when(at: number, lang: string) {
-  if (day(at) === day(Date.now() / 1000)) return clock(at, lang)
-  return fmt(at, lang, Date.now() / 1000 - at < 6 * 86400 ? { weekday: 'short' } : { day: 'numeric', month: 'short' })
+// Times and days of the workspace zone (Settings -> General), not the browser's.
+const fmt = (at: number, lang: string, tz: string, opts: Intl.DateTimeFormatOptions) => formatIn(at, lang, tz, opts)
+const clock = (at: number, lang: string, tz: string) => fmt(at, lang, tz, { hour: '2-digit', minute: '2-digit' })
+function when(at: number, lang: string, tz: string) {
+  if (dayKey(at, tz) === todayIn(tz)) return clock(at, lang, tz)
+  return fmt(at, lang, tz, Date.now() / 1000 - at < 6 * 86400 ? { weekday: 'short' } : { day: 'numeric', month: 'short' })
 }
-function dayLabel(at: number, lang: string, t: ReturnType<typeof useT>) {
-  const now = Date.now() / 1000
-  if (day(at) === day(now)) return t('team.today')
-  if (day(at) === day(now - 86400)) return t('team.yesterday')
-  return fmt(at, lang, { weekday: 'long', day: 'numeric', month: 'long' })
-}
+/** When a message reached this server: what the summary presets compare (the server's rule, team.py `recv`). */
+export const arrival = (m: Pick<TeamMessage, 'at' | 'recv'>) => m.recv ?? m.at
 
 /* ------------------------------------------------------------------------------------------------ list */
 export function ChatList({
@@ -59,6 +56,7 @@ export function ChatList({
 }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const typingLabel = useTypingLabel()
   const page = query !== undefined
   const [own, setQ] = React.useState('')
@@ -146,7 +144,7 @@ export function ChatList({
                   <span className="flex items-baseline gap-2">
                     <span className={cn('truncate text-[14px] max-md:text-[15px]', c.unread && !c.muted ? 'font-semibold' : 'font-medium')}>{chatTitle(team, c)}</span>
                     {c.muted && <BellOff className="size-3 shrink-0 text-muted-foreground" />}
-                    {last && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">{when(last.at, lang)}</span>}
+                    {last && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">{when(last.at, lang, tz)}</span>}
                   </span>
                   <span className="flex items-center gap-2">
                     {writing.length ? (
@@ -211,6 +209,7 @@ type Preset = 'hour' | 'two' | 'day' | 'last' | 'all'
 
 export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }: { team: TeamState | undefined; chatId: string; onBack?: () => void; compact?: boolean; headerExtra?: React.ReactNode; /** the Team page: its header is the page's (☰ on touch before the chat's name) */ leading?: React.ReactNode }) {
   const t = useT()
+  const { timezone: tz } = useWorkspaceTime()
   const { data, isLoading, isError, isFetching, refetch } = useTeamChat(chatId)
   const failed = isError && !data
   const read = useTeamRead()
@@ -251,10 +250,12 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
 
   const choose = (p: Preset) => {
     const now = Date.now() / 1000
-    const lastSummary = [...msgs].reverse().find((m) => m.kind === 'summary')?.at || 0
+    // By arrival on this server, as the server picks them: a peer whose clock is late does not hide its messages, and
+    // the newest summary is the last one that arrived (summaries of others are sorted by their own clock).
+    const lastSummary = Math.max(0, ...msgs.filter((m) => m.kind === 'summary').map(arrival))
     const from = p === 'hour' ? now - 3600 : p === 'two' ? now - 7200 : p === 'day' ? now - 86400 : p === 'last' ? lastSummary : 0
     setPreset(p)
-    setSel(new Set(pickable.filter((m) => m.at > from).map((m) => m.id)))
+    setSel(new Set(pickable.filter((m) => arrival(m) > from).map((m) => m.id)))
   }
   const toggle = (id: string, range: boolean) => {
     if (!sel) return
@@ -346,14 +347,15 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
           {msgs.map((m, i) => {
             const prev = msgs[i - 1]
             const next = msgs[i + 1]
-            const newDay = !prev || day(prev.at) !== day(m.at)
+            const newDay = !prev || dayKey(prev.at, tz) !== dayKey(m.at, tz)
             const card = m.kind !== 'text'
             const joinPrev = !newDay && !card && prev && prev.kind === 'text' && prev.author === m.author && m.at - prev.at < 300
-            const joinNext = !card && next && next.kind === 'text' && next.author === m.author && next.at - m.at < 300 && day(next.at) === day(m.at)
+            const joinNext = !card && next && next.kind === 'text' && next.author === m.author && next.at - m.at < 300 && dayKey(next.at, tz) === dayKey(m.at, tz)
             return (
               <React.Fragment key={m.id}>
                 {newDay && <DaySeparator at={m.at} />}
                 {m.kind === 'info' ? <InfoLine team={team} m={m} /> : <MessageRow
+                  tz={tz}
                   team={team}
                   chat={chat}
                   m={m}
@@ -582,10 +584,11 @@ function TypingRow({ team, ids }: { team: TeamState | undefined; ids: string[] }
 function DaySeparator({ at }: { at: number }) {
   const t = useT()
   const lang = useLang()
+  const { timezone } = useWorkspaceTime() // also re-renders at the workspace's midnight
   return (
     <div className="my-3 flex items-center gap-3 text-[11.5px] font-medium text-muted-foreground first:mt-0">
       <span className="h-px flex-1 bg-border" />
-      {dayLabel(at, lang, t)}
+      {dayLabel(at, lang, timezone, { today: t('team.today'), yesterday: t('team.yesterday') })}
       <span className="h-px flex-1 bg-border" />
     </div>
   )
@@ -639,8 +642,10 @@ function SelectBar({
 /** What can be done to a message (Reply: not in a group the user left). */
 type Acts = { onReply?: () => void; onEdit: () => void; onDelete: () => void; /** pin / unpin (not in a group the user left) */ onPin?: () => void; pinned?: boolean }
 function MessageRow({
-  team, chat, m, mine, showName, showAvatar, tight, compact, selecting, selected, onSelect, onForward, quoted, onReply, onEdit, onDelete, onPin, pinned,
+  tz, team, chat, m, mine, showName, showAvatar, tight, compact, selecting, selected, onSelect, onForward, quoted, onReply, onEdit, onDelete, onPin, pinned,
 }: Acts & {
+  /** the workspace zone of the times shown */
+  tz: string
   team: TeamState | undefined; chat: TeamChat; m: TeamMessage; mine: boolean; showName: boolean; showAvatar: boolean; tight: boolean; compact?: boolean
   selecting: boolean; selected: boolean; onSelect: (range: boolean) => void; onForward: (m: TeamMessage) => void; quoted?: TeamMessage
 }) {
@@ -680,7 +685,7 @@ function MessageRow({
               {!mine && author.peer && !author.contact && (
                 <span className="shrink-0 text-muted-foreground" title={t('team.notContactHint')}>{t('team.notContact')}</span>
               )}
-              {card && <span className="shrink-0 text-muted-foreground tabular-nums">{clock(m.at, lang)}</span>}
+              {card && <span className="shrink-0 text-muted-foreground tabular-nums">{clock(m.at, lang, tz)}</span>}
             </span>
           )}
           <div className={cn('relative flex max-w-full min-w-0 flex-col gap-1', right && 'items-end', selecting && 'pointer-events-none')}>
@@ -720,7 +725,7 @@ function MessageRow({
                 <span className={cn('ml-2 inline-flex translate-y-0.5 items-center gap-1 text-[10.5px] tabular-nums', mine ? 'text-primary-foreground/70' : 'text-muted-foreground')}>
                   {pinned && <PinMark mine={mine} />}
                   {!!m.edited && <span>{t('team.msg.edited')}</span>}
-                  {clock(m.at, lang)}
+                  {clock(m.at, lang, tz)}
                   {mine && !!m.pending?.length && (
                     <span title={t('team.notDelivered', { names: m.pending.map((p) => personOf(team, p).name).join(', ') })}>
                       <Clock className="size-3" />

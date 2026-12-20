@@ -1006,14 +1006,20 @@ def test_the_branch_name_preview_is_the_name_the_server_gives(tmp_path):
 def test_a_grouped_alert_repeated_today_is_shown_under_today(tmp_path):
     src = (WEB / "pages" / "feed" / "index.tsx").read_text(encoding="utf-8")
     a = src.index("function byDay(")
-    (tmp_path / "days.ts").write_text("type FeedEvent = { id: number; at: number }\nexport "
+    # the days are those of the workspace zone (lib/workspaceTime.ts dayKey), inlined with byDay
+    (tmp_path / "days.ts").write_text((WEB / "lib" / "workspaceTime.ts").read_text(encoding="utf-8")
+                                      + "\ntype FeedEvent = { id: number; at: number }\nexport "
                                       + src[a:src.index("\n}\n", a) + 3], encoding="utf-8")
     day = 86400
     # ids newest first, as the server sends them: id 1 is an alert of yesterday repeated now (its date moved)
     events = [{"id": 3, "at": 10 * day + 100}, {"id": 2, "at": 9 * day + 100}, {"id": 1, "at": 10 * day + 200}]
     out = _run_ts(tmp_path, tmp_path / "days.ts",
-                  f"return m.byDay({json.dumps(events)}).map((d) => d.events.map((e) => e.id))")
-    assert out == [[1, 3], [2]]
+                  f"return ['UTC', 'Europe/Paris'].map((z) => m.byDay({json.dumps(events)}, z).map((d) => d.events.map((e) => e.id)))")
+    assert out == [[[1, 3], [2]], [[1, 3], [2]]]
+    late = [{"id": 2, "at": 10 * day - 1800}, {"id": 1, "at": 10 * day - 5400}]       # 23:30 and 22:30 UTC
+    out = _run_ts(tmp_path, tmp_path / "days.ts",
+                  f"return ['UTC', 'Europe/Paris'].map((z) => m.byDay({json.dumps(late)}, z).map((d) => d.events.map((e) => e.id)))")
+    assert out == [[[2, 1]], [[2], [1]]]
 
 
 def test_an_agent_menu_item_held_down_never_reaches_the_long_press_of_the_card():

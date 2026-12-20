@@ -2,7 +2,7 @@
 import { Archive, FileText, Flag, Folder, Inbox, Mails, Send, ShieldAlert, Trash2, type LucideIcon } from 'lucide-react'
 import type { MailAddress, MailFolder, MailRole } from '@/lib/types'
 import type { TKey } from '@/i18n'
-import { fmtDate } from '@/lib/format'
+import { dayKey, formatIn, todayIn } from '@/lib/workspaceTime'
 
 const ROLE_ICON: Record<MailRole, LucideIcon> = {
   inbox: Inbox,
@@ -47,14 +47,14 @@ export const clean = (s: string | null | undefined) => (s || '').replace(CONTROL
 export const who = (a: MailAddress | undefined) => (a ? clean(a.name) || clean(a.email) : '')
 export const whoFull = (a: MailAddress) => (a.name ? `${clean(a.name)} <${clean(a.email)}>` : clean(a.email))
 
-/** "14:32" today, "12 oct." this year, "12/10/2025" before. */
-export function shortDate(ts: number | null, lang: string): string {
+/** "14:32" today, "12 oct." this year, "12/10/2025" before: days and years of the workspace zone `tz`. */
+export function shortDate(ts: number | null, lang: string, tz: string): string {
   if (!ts) return ''
-  const d = new Date(ts * 1000)
-  const now = new Date()
-  if (d.toDateString() === now.toDateString()) return fmtDate(ts, lang, undefined, { dateStyle: undefined, timeStyle: undefined, hour: '2-digit', minute: '2-digit' })
-  if (d.getFullYear() === now.getFullYear()) return fmtDate(ts, lang, undefined, { dateStyle: undefined, timeStyle: undefined, day: 'numeric', month: 'short' })
-  return fmtDate(ts, lang, undefined, { dateStyle: 'short', timeStyle: undefined })
+  const day = dayKey(ts, tz)
+  const today = todayIn(tz)
+  if (day === today) return formatIn(ts, lang, tz, { hour: '2-digit', minute: '2-digit' })
+  if (day.slice(0, 4) === today.slice(0, 4)) return formatIn(ts, lang, tz, { day: 'numeric', month: 'short' })
+  return formatIn(ts, lang, tz, { dateStyle: 'short' })
 }
 
 export function initials(a: MailAddress | undefined): string {

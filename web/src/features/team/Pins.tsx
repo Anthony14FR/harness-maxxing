@@ -5,21 +5,18 @@ import * as React from 'react'
 import { List, Pin, PinOff } from 'lucide-react'
 import { useTeamPin, type TeamChat, type TeamMessage, type TeamPin, type TeamState } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { fmtDate } from '@/lib/format'
+import { dayLabel, formatIn } from '@/lib/workspaceTime'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { useLang, useT } from '@/i18n'
 import { Button, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui'
 import { Avatar } from '@/features/profile/Avatar'
 import { projectColor } from '@/features/tasks/model'
 import { nameOf, personOf } from './people'
 
-const fmt = (at: number, lang: string, opts: Intl.DateTimeFormatOptions) => fmtDate(at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, ...opts })
-const dayOf = (at: number) => new Date(at * 1000).toDateString()
-/** "Today · 14:02", "Yesterday · 11:30", "Monday 3 December · 09:12" */
-function stamp(at: number, lang: string, t: ReturnType<typeof useT>) {
-  const now = Date.now() / 1000
-  const day =
-    dayOf(at) === dayOf(now) ? t('team.today') : dayOf(at) === dayOf(now - 86400) ? t('team.yesterday') : fmt(at, lang, { weekday: 'long', day: 'numeric', month: 'long' })
-  return `${day} · ${fmt(at, lang, { hour: '2-digit', minute: '2-digit' })}`
+/** "Today · 14:02", "Yesterday · 11:30", "Monday 3 December · 09:12": day and time of the workspace zone. */
+function stamp(at: number, lang: string, tz: string, t: ReturnType<typeof useT>) {
+  const day = dayLabel(at, lang, tz, { today: t('team.today'), yesterday: t('team.yesterday') })
+  return `${day} · ${formatIn(at, lang, tz, { hour: '2-digit', minute: '2-digit' })}`
 }
 
 export type Pins = {
@@ -74,6 +71,7 @@ export function PinMark({ mine }: { mine: boolean }) {
 
 /** The bar under the chat's header: one pin (the newest first), a click shows its message and moves to the next. */
 export function PinBar({ team, pins, compact }: { team: TeamState | undefined; pins: Pins; compact?: boolean }) {
+  const { timezone: tz } = useWorkspaceTime()
   const t = useT()
   const lang = useLang()
   const [at, setAt] = React.useState(0)
@@ -144,7 +142,7 @@ export function PinBar({ team, pins, compact }: { team: TeamState | undefined; p
                       <span className="truncate font-semibold" style={{ color: x.author === team?.me ? undefined : projectColor(who.color || 'zinc') }}>
                         {nameOf(team, x.author, t('team.you'))}
                       </span>
-                      <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{stamp(x.at, lang, t)}</span>
+                      <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{stamp(x.at, lang, tz, t)}</span>
                     </span>
                     <span className="mt-0.5 line-clamp-2 text-[13px] text-foreground/90 [overflow-wrap:anywhere]">{excerpt(x)}</span>
                   </button>
