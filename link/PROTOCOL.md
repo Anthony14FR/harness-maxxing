@@ -197,7 +197,10 @@ answered on the connection it came on, only once the device is accepted (`refuse
 - `{"t":"job","id","job","kind","args","version","timeout"}` (`compute`) -> `{code, out, err, ms}`. In the job's folder
   (`<user cache>/HarnessLink/jobs/<job>`). `kind` `remotion`: `node <toolkit>/remotion-cli.js render <args>` with
   `@remotion/cli@<version>` installed once by `npm install --ignore-scripts` in `<user cache>/HarnessLink/compute/
-  remotion-<version>`; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
+  remotion-<version>`; `fm` (cap `fm`, 0.4+, needs `terminal` too): `node <toolkit>/harness-render.mjs <project> <video>` (two
+  arguments, the video ends in .mp4/.webm/.mov/.gif) with the Frame Maxxing release `v<version>` downloaded once from
+  GitHub (makushingu/frame-maxxing) into `compute/fm-<version>`: the film as the server prepared it (no soundtrack
+  rebuilt), `FM_ON_RENDER` removed; Node.js 22+, ffmpeg and ffprobe needed; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
   refused if it holds `/`, `\`, `..`, `~`, a drive, or `ladspa`, `frei0r`, `lv2`, `--config`, `--env-file`,
   `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. Harness Link writes `jobs/package.json` (job ids
   `node_modules` and `public` are refused): Remotion keeps its Chrome in `jobs/node_modules/.remotion`, downloaded once

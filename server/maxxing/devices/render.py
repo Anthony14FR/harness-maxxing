@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -176,6 +177,36 @@ async def _fetch(h, did: str, job: str, rel: str, dest: Path) -> None:
         raise RuntimeError(f"the device sent {off} of {size} bytes of the video")
 
 
+async def _ship(h, did: str, name: str, job: str, base: Path, files: list[Path], dest: str,
+                tmp: Path) -> AsyncIterator[str]:
+    """Copy files (under base) into the folder dest of the job: with the `bundles` capability, only the files the
+    device does not keep yet, in one .tar.gz named by SHA-256; else file by file."""
+    sem = asyncio.Semaphore(WINDOW)
+    total = sum(p.stat().st_size for p in files)
+    c = h.conn(did)
+    if "bundles" in ((c.hello.get("caps") if c else None) or []):
+        names = {p.relative_to(base).as_posix(): p for p in files}
+        shas = {rel: await asyncio.to_thread(_sha256, p) for rel, p in names.items()}
+        r = await h.request(did, {"t": "blobs_have", "hashes": sorted(set(shas.values()))})
+        missing = set(r.get("missing") or [])
+        msg = {"t": "bundle_build", "job": job, "dir": dest, "files": shas}
+        if missing:
+            blobs = {sha: names[rel] for rel, sha in shas.items() if sha in missing}
+            arc = tmp / "blobs.tar.gz"
+            await asyncio.to_thread(_pack, blobs, arc)
+            yield f"sending {len(blobs)} of {len(files)} files to {name} " \
+                  f"({arc.stat().st_size / 1e6:.1f} MB compressed, the others are already there)"
+            await _send(h, did, job, "blobs.tar.gz", arc, sem)
+            msg["path"] = "blobs.tar.gz"
+        else:
+            yield f"{name} already has every file ({len(files)} files)"
+        await h.request(did, msg, timeout=600)
+    else:
+        yield f"sending {len(files)} files to {name} ({total / 1e6:.1f} MB)"
+        await asyncio.gather(*(_send(h, did, job, dest + "/" + p.relative_to(base).as_posix(), p, sem)
+                               for p in files))
+
+
 async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncIterator[str]:
     """Render on a device, as lines of progress; the last one starts with `done ` (the output path) or `error `."""
     h = hub()
@@ -193,9 +224,13 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
     if not h.online(did):
         yield f"error {dev['name']} is offline"
         return
+    if is_fm(project):
+        async for line in _render_fm(h, dev, project, out_rel):
+            yield line
+        return
     entry = next((e for e in ENTRIES if (project / e).is_file()), None)
     if entry is None:
-        yield f"error {project} is not a video project (no src/index.jsx)"
+        yield f"error {project} is not a video project (no src/index.jsx, no index.html)"
         return
     version = remotion_version(project)
     if not version:
@@ -216,29 +251,8 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         if total > BUNDLE_MAX:
             yield "error the bundle is larger than 2 GB"
             return
-        sem = asyncio.Semaphore(WINDOW)
-        c = h.conn(did)
-        if "bundles" in ((c.hello.get("caps") if c else None) or []):
-            names = {p.relative_to(tmp / "bundle").as_posix(): p for p in files}
-            shas = {rel: await asyncio.to_thread(_sha256, p) for rel, p in names.items()}
-            r = await h.request(did, {"t": "blobs_have", "hashes": sorted(set(shas.values()))})
-            missing = set(r.get("missing") or [])
-            msg = {"t": "bundle_build", "job": job, "dir": "bundle", "files": shas}
-            if missing:
-                blobs = {sha: names[rel] for rel, sha in shas.items() if sha in missing}
-                arc = tmp / "blobs.tar.gz"
-                await asyncio.to_thread(_pack, blobs, arc)
-                yield f"sending {len(blobs)} of {len(files)} files to {dev['name']} " \
-                      f"({arc.stat().st_size / 1e6:.1f} MB compressed, the others are already there)"
-                await _send(h, did, job, "blobs.tar.gz", arc, sem)
-                msg["path"] = "blobs.tar.gz"
-            else:
-                yield f"{dev['name']} already has every file of the bundle ({len(files)} files)"
-            await h.request(did, msg, timeout=600)
-        else:
-            yield f"sending the bundle to {dev['name']} ({len(files)} files, {total / 1e6:.1f} MB)"
-            await asyncio.gather(*(_send(h, did, job, "bundle/" + p.relative_to(tmp / "bundle").as_posix(), p, sem)
-                                   for p in files))
+        async for line in _ship(h, did, dev["name"], job, tmp / "bundle", files, "bundle", tmp):
+            yield line
         yield f"rendering {comp} on {dev['name']} (the first time it downloads Remotion {version} and its browser there)"
         r = await h.request(did, {"t": "job", "job": job, "kind": "remotion", "version": version,
                                   "args": ["bundle", comp, "out.mp4"], "timeout": RENDER_TIMEOUT_S},
@@ -258,6 +272,139 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
     except RuntimeError as e:
         yield f"error {e}"
     except Exception as e:                      # a malformed answer of the device, a full disk...: say it, never cut
+        yield f"error {type(e).__name__}: {e}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        with contextlib.suppress(Exception):
+            if h.online(did):
+                await h.request(did, {"t": "job_clean", "job": job})
+
+
+# ---- Frame Maxxing: the server makes the soundtrack, the device takes the pictures and encodes -----------------------
+FM_SOUND = re.compile(r"""<audio\b[^>]*\sid\s*=\s*["']fm-sound["']""", re.I)
+FM_FORMATS = ("mp4", "webm", "mov", "gif")
+FM_SKIP = {"out", "node_modules", "package.json"}
+FM_SOUND_TIMEOUT_S = 15 * 60
+
+
+def is_fm(project: Path) -> bool:
+    """A Frame Maxxing film (index.html made by `fm new`), not a Remotion project."""
+    from ..cmd_video import is_remotion
+    return (project / "index.html").is_file() and not is_remotion(project)
+
+
+def fm_version() -> str:
+    """The version of the server's Frame Maxxing (its package.json): the device downloads that release."""
+    from .. import deps
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        v = json.loads((deps.fm_dir() / "package.json").read_text()).get("version")
+        if isinstance(v, str) and re.fullmatch(r"\d{1,3}\.\d{1,3}\.\d{1,3}", v):
+            return v
+    return ""
+
+
+def fm_files(project: Path) -> tuple[list[Path], list[str]]:
+    """The files of a film sent to the device: no hidden file (.fm, .git), no out/, node_modules or package.json; a
+    link only when it stays inside the project. Returns (files, skipped links)."""
+    root = project.resolve()
+    files, skipped = [], []
+    for p in sorted(project.rglob("*")):
+        rel = p.relative_to(project)
+        if any(part.startswith(".") for part in rel.parts) or rel.parts[0] in FM_SKIP or "node_modules" in rel.parts:
+            continue
+        if p.is_symlink():
+            real = p.resolve()
+            if root not in real.parents or not real.is_file():
+                skipped.append(rel.as_posix())
+                continue
+        if p.is_file():
+            files.append(p)
+    return files, skipped
+
+
+async def _fm_sound(project: Path) -> None:
+    """`fm sound` here: the soundtrack (music, effects, voice levels) is made with the server's sample pack."""
+    from ..cmd_video import fm_bin
+    fm = fm_bin()
+    if fm is None:
+        raise RuntimeError("Frame Maxxing is not installed on this server")
+    p = await asyncio.create_subprocess_exec("nice", "-n", "10", str(fm), "sound", str(project), cwd=project,
+                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                                             start_new_session=True)
+    try:
+        data, _ = await asyncio.wait_for(p.communicate(), FM_SOUND_TIMEOUT_S)
+    except BaseException as e:
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        await p.wait()
+        if isinstance(e, asyncio.TimeoutError):
+            raise RuntimeError(f"fm sound took more than {FM_SOUND_TIMEOUT_S // 60} minutes") from None
+        raise
+    if p.returncode != 0:
+        raise RuntimeError("fm sound failed: " + data.decode(errors="replace").strip()[-600:])
+
+
+async def _render_fm(h, dev: dict, project: Path, out_rel: str) -> AsyncIterator[str]:
+    did, name = dev["id"], dev["name"]
+    c = h.conn(did)
+    if "fm" not in ((c.hello.get("caps") if c else None) or []):
+        yield f"error {name}: this Harness Link cannot render Frame Maxxing films: update it (Settings -> Devices)"
+        return
+    try:
+        await h.need(did, "terminal")
+    except DeviceError as e:
+        yield f"error {name}: a Frame Maxxing render also needs the Terminal function (the film's page reads " \
+              f"files there): {e.message}"
+        return
+    version = fm_version()
+    if not version:
+        yield "error Frame Maxxing is not installed on this server: run `maxxing deps update frame-maxxing`"
+        return
+    out = (project / out_rel).resolve()
+    ext = out.suffix.lower().lstrip(".")
+    if project.resolve() not in out.parents:
+        yield "error --out must stay inside the project"
+        return
+    if ext not in FM_FORMATS:
+        yield "error --out must end in .mp4, .webm, .mov or .gif"
+        return
+    job = "f" + secrets.token_hex(6)
+    tmp = Path(tempfile.mkdtemp(prefix="maxxing-render-"))
+    part = out.with_name(f".{out.name}.{job}.part")
+    try:
+        html = (project / "index.html").read_text(errors="replace")
+        if FM_SOUND.search(re.sub(r"<!--.*?-->", "", html, flags=re.S)):
+            yield "making the soundtrack here (fm sound)"
+            await _fm_sound(project)
+        files, skipped = await asyncio.to_thread(fm_files, project)
+        if skipped:
+            yield f"not sent (links outside the project): {', '.join(skipped[:5])}"
+        if sum(p.stat().st_size for p in files) > BUNDLE_MAX:
+            yield "error the film's files are larger than 2 GB"
+            return
+        async for line in _ship(h, did, name, job, project, files, "film", tmp):
+            yield line
+        yield f"rendering {project.name} on {name} (the first time it downloads Frame Maxxing {version} there)"
+        r = await h.request(did, {"t": "job", "job": job, "kind": "fm", "version": version,
+                                  "args": ["film", "film." + ext], "timeout": RENDER_TIMEOUT_S},
+                            timeout=RENDER_TIMEOUT_S + 60)
+        if r.get("code") != 0:
+            yield "error the render failed on the device: " + str(r.get("err") or r.get("out") or "")[-800:]
+            return
+        yield f"copying the video back from {name}"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        await _fetch(h, did, job, "film." + ext, part)
+        os.replace(part, out)
+        yield f"done {out}"
+    except (Offline, asyncio.TimeoutError):
+        yield f"error {name} went offline or did not answer"
+    except DeviceError as e:
+        yield f"error {name}: {e.message}"
+    except RuntimeError as e:
+        yield f"error {e}"
+    except Exception as e:                      # noqa: BLE001 - said, never cut
         yield f"error {type(e).__name__}: {e}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -177,7 +177,13 @@ function that is off on the device, Settings -> Devices says what to type there.
   Remotion (installed the first time, about a minute; Node.js 18 or newer must be installed), then copies the video
   back (32 GB at most, and never more than the server's free disk space minus 1 GB). It needs no shell: only the render runs, in a folder of its own. `maxxing video render DIR --device NAME`
   picks a device, `--device server` renders on the server; without the option, an online computer with Compute on is
-  used, else the server.
+  used, else the server (Remotion projects).
+  A **Frame Maxxing** film renders on a computer only when you ask for it (`--device NAME` or `--device auto`): the
+  server makes its soundtrack (`fm sound`: music, effects and voice stay on the server), sends the film, and the
+  computer takes the pictures in its Chrome or Edge and encodes them with its ffmpeg, through the same Frame Maxxing
+  release as the server (downloaded once from GitHub). It needs Node.js 22 or newer, Chrome or Edge, ffmpeg, Harness
+  Link 0.4 and the **Terminal** function too: the film's page is opened from disk and could read the computer's files.
+  The finished video goes to `out/` and to the feed, like a render on the server.
 - **Models**: Harness Link looks for model servers on the computer itself (only there: never another machine of your
   network) every 30 seconds. They appear in Local models and in its address and keys, like the server's own.
 

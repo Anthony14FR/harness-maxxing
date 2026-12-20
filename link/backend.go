@@ -89,7 +89,7 @@ func (i backendInfo) capsList() []string {
 	if privateSupported && i.Screen != nil { // `app` (an app not in front) and private mode: Mac, Windows, Linux X11 (apptarget_*.go)
 		l = append(l, "bgapp")
 	}
-	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow",
+	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "fm", "local", "update", "follow",
 		"settle", "modules", "banner", "autoupdate")
 }
 
