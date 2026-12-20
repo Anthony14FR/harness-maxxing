@@ -26,7 +26,6 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
-import io
 import json
 import logging
 import os
@@ -461,13 +460,16 @@ def collect(root: Path | None = None, include: list[str] | None = None) -> dict[
         for fn in sorted(filenames):
             p = base / fn
             rel = p.relative_to(root).as_posix()
-            if p.is_symlink() or not p.is_file() or denied(rel) or not any(r.match(rel) for r in pats):
+            if denied(rel) or not any(r.match(rel) for r in pats):   # the names first: most files go here
                 continue
             try:
-                if p.stat().st_size > MAX_FILE:
-                    log.warning("backup: %s skipped (larger than 5 MB)", rel)
-                    continue
+                st = os.lstat(p)                    # one look: a regular file (never a link) and its size
             except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if st.st_size > MAX_FILE:
+                log.warning("backup: %s skipped (larger than 5 MB)", rel)
                 continue
             out[rel] = p
     return out
@@ -624,29 +626,68 @@ def _cron_jobs_file() -> Path:
     return crons.jobs_path()
 
 
+def _read_capped(p: Path) -> bytes:
+    """A file's bytes, at most MAX_FILE + 1 of them: one byte more says it is too large, without reading it all."""
+    with open(p, "rb") as f:
+        return f.read(MAX_FILE + 1)
+
+
+def _too_large(big: list[str]) -> BackupError:
+    if big:
+        return BackupError(f"{', '.join(big[:5])} is larger than {MAX_FILE // 2**20} MB, the most a restore "
+                           "reads - nothing was pushed.", "too_large")
+    return BackupError(f"The backup would be larger than {MAX_RESTORE // 2**20} MB, the most a restore "
+                       "reads - nothing was pushed. Remove large files from the whitelist.", "too_large")
+
+
 def snapshot() -> dict[str, bytes]:
-    """Everything that goes into the repo: whitelisted files + `_maxxing/` exports."""
+    """Everything that goes into the repo: whitelisted files + `_maxxing/` exports. Raises BackupError `too_large`
+    (what a restore would refuse: a file larger than MAX_FILE, more than MAX_RESTORE in all) as soon as it is known:
+    past the total, the other files are only looked at for their size, never read."""
     files: dict[str, bytes] = {}
+    big: list[str] = []
+    total = 0
+
+    def add(rel: str, data: bytes) -> None:
+        nonlocal total
+        files[rel] = data
+        if len(data) > MAX_FILE:
+            big.append(rel)
+        else:
+            total += len(data)
+
     for rel, p in collect().items():
+        if total > MAX_RESTORE:                 # refused already: only a file too large would change the message
+            try:
+                if os.stat(p).st_size > MAX_FILE:
+                    big.append(rel)
+            except OSError:
+                pass
+            continue
         try:
-            files[rel] = p.read_bytes()
+            add(rel, _read_capped(p))
         except OSError as e:
             log.warning("backup: cannot read %s: %s", rel, e)
-    files[f"{META_DIR}/config.json"] = (json.dumps(sanitized_config(), indent=2, ensure_ascii=False)
-                                        + "\n").encode()
+    add(f"{META_DIR}/config.json", (json.dumps(sanitized_config(), indent=2, ensure_ascii=False) + "\n").encode())
     jobs = _cron_jobs_file()
     if jobs.is_file():
-        files[f"{META_DIR}/crons/jobs.json"] = jobs.read_bytes()
+        if total > MAX_RESTORE:
+            if jobs.stat().st_size > MAX_FILE:
+                big.append(f"{META_DIR}/crons/jobs.json")
+        else:
+            add(f"{META_DIR}/crons/jobs.json", _read_capped(jobs))
     try:
         from . import mcp
         servers = mcp.export()
         if servers:
-            files[f"{META_DIR}/mcp.json"] = (json.dumps(servers, indent=2, ensure_ascii=False) + "\n").encode()
+            add(f"{META_DIR}/mcp.json", (json.dumps(servers, indent=2, ensure_ascii=False) + "\n").encode())
     except Exception as e:                                         # noqa: BLE001
         log.warning("backup: MCP servers not exported: %s", e)
-    files[f"{META_DIR}/README.md"] = (b"# Harness Maxxing memory backup\n\nPrivate backup of the workspace memory "
+    add(f"{META_DIR}/README.md", (b"# Harness Maxxing memory backup\n\nPrivate backup of the workspace memory "
                           b"(CLAUDE.md, memory.md, tasks, extensions, skills) made by Harness Maxxing.\n"
-                          b"Restore: Settings > Backup > Restore, or `maxxing backup restore`.\n")
+                          b"Restore: Settings > Backup > Restore, or `maxxing backup restore`.\n"))
+    if big or total > MAX_RESTORE:
+        raise _too_large(big)
     return files
 
 
@@ -743,18 +784,52 @@ def _executables(files: dict[str, bytes]) -> set[str]:
 
 
 def _materialize(wc: Path, files: dict[str, bytes], executables: set[str] | frozenset[str] = frozenset()) -> None:
-    for child in wc.iterdir():
-        if child.name == ".git":
-            continue
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
+    """The working copy (all but `.git`) made exactly `files`: what is not in it goes (links never followed, a file
+    where a folder goes and the reverse), a file already there with the same bytes and executable bit is left as is
+    (most of a backup is unchanged since the last one), any other is written anew."""
+    dirs = {rel.rsplit("/", 1)[0] for rel in files if "/" in rel}
+    for d in list(dirs):
+        while "/" in d:
+            d = d.rsplit("/", 1)[0]
+            dirs.add(d)
+    for dirpath, dirnames, filenames in os.walk(wc, followlinks=False):
+        here = os.path.relpath(dirpath, wc)
+        pre = "" if here == "." else here.replace(os.sep, "/") + "/"
+        keep = []
+        for d in dirnames:
+            if not pre and d == ".git":
+                continue
+            p = os.path.join(dirpath, d)
+            if os.path.islink(p):                  # a link to a folder: os.walk lists it here, never entered
+                os.unlink(p)
+            elif pre + d in dirs:
+                keep.append(d)
+            else:
+                shutil.rmtree(p)
+        dirnames[:] = keep
+        for f in filenames:
+            if not pre and f == ".git":
+                continue
+            p = os.path.join(dirpath, f)
+            if pre + f not in files or os.path.islink(p):
+                os.unlink(p)
     for rel, data in files.items():
         dest = wc / rel
+        exe = rel in executables
+        try:
+            st = os.lstat(dest)
+        except FileNotFoundError:
+            st = None
+        if st is not None:
+            if (stat.S_ISREG(st.st_mode) and st.st_size == len(data) and bool(st.st_mode & 0o111) == exe
+                    and dest.read_bytes() == data):
+                if exe and stat.S_IMODE(st.st_mode) != 0o755:
+                    dest.chmod(0o755)
+                continue
+            dest.unlink()                          # written anew: the mode a new file gets
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
-        if rel in executables:
+        if exe:
             dest.chmod(0o755)
 
 
@@ -798,19 +873,26 @@ def _record(entry: dict) -> None:
 
 
 def history(limit: int = 100) -> list[dict]:
-    """Most recent first."""
-    out = []
+    """Most recent first. Decoded from the end: `status()` asks for the last entry only."""
+    out: list[dict] = []
+    if limit < 0:                                        # all but the oldest -limit, as a slice gives
+        return history(1 << 62)[:limit]
+    if limit == 0:
+        return out
     try:
-        for ln in _history_path().read_text(encoding="utf-8", errors="replace").split("\n"):   # not splitlines: U+2028
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(e, dict):                      # null / 5 / [] from a hand edit are skipped like garbage
-                out.append(e)
+        lines = _history_path().read_text(encoding="utf-8", errors="replace").split("\n")   # not splitlines: U+2028
     except OSError:
-        pass
-    return list(reversed(out))[:limit]
+        return out
+    for ln in reversed(lines):
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(e, dict):                          # null / 5 / [] from a hand edit are skipped like garbage
+            out.append(e)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _stamp() -> str:
@@ -838,14 +920,7 @@ def run() -> dict:
         with _flock():
             repo, tok = _repo_and_token()
             check_private(repo, tok)
-            files = snapshot()
-            big = [rel for rel, b in files.items() if len(b) > MAX_FILE]   # a restore skips them (`_extract`)
-            if big:
-                raise BackupError(f"{', '.join(big[:5])} is larger than {MAX_FILE // 2**20} MB, the most a restore "
-                                  "reads - nothing was pushed.", "too_large")
-            if sum(len(b) for b in files.values() if len(b) <= MAX_FILE) > MAX_RESTORE:   # what `_extract` counts
-                raise BackupError(f"The backup would be larger than {MAX_RESTORE // 2**20} MB, the most a restore "
-                                  "reads - nothing was pushed. Remove large files from the whitelist.", "too_large")
+            files = snapshot()      # raises `too_large` on what a restore skips or refuses (`_extract`)
             leaks = scan(files)
             if leaks:
                 raise BackupError("Secret-looking content found - nothing was committed or pushed. "
@@ -912,25 +987,68 @@ def _utf8(rel: str) -> bool:
     return True
 
 
-def _extract(wc: Path, rev: str) -> tuple[dict[str, bytes], set[str]]:
-    """The backup's files at `rev` and the names of those saved executable (git mode 100755)."""
-    data = git("archive", "--format=tar", rev, cwd=wc).stdout
+def _extract(wc: Path, rev: str, timeout: int = 300) -> tuple[dict[str, bytes], set[str]]:
+    """The backup's files at `rev` and the names of those saved executable (git mode 100755). The archive is read as
+    git writes it (never held whole in memory): a file too large is skipped unread, the total stops it early."""
     out: dict[str, bytes] = {}
     executables: set[str] = set()
     total = 0
-    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-        for m in tf.getmembers():
-            rel = _safe_rel(m.name)
-            if not m.isfile() or rel is None or not _utf8(rel) or m.size > MAX_FILE:   # a backup never has more
-                continue
-            total += m.size
-            if total > MAX_RESTORE:
-                raise BackupError(f"The backup is larger than {MAX_RESTORE // 2**20} MB.", "too_large")
-            f = tf.extractfile(m)
-            if f is not None:
-                out[rel] = f.read()
-                if m.mode & stat.S_IXUSR:
-                    executables.add(rel)
+    with tempfile.TemporaryFile() as err:
+        try:
+            proc = subprocess.Popen(["git", "archive", "--format=tar", rev], cwd=wc, env=_auth_env(None),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err)
+        except FileNotFoundError:
+            raise BackupError("git is not installed on this server", "no_git") from None
+        except ValueError:                             # NUL or lone surrogate in an argument
+            raise BackupError("git archive: invalid argument", "git_failed") from None
+        expired = threading.Event()
+
+        def expire() -> None:
+            expired.set()
+            with contextlib.suppress(OSError):
+                proc.kill()
+        timer = threading.Timer(timeout, expire)
+        timer.daemon = True
+        timer.start()
+        broken: tarfile.TarError | None = None
+        done = False
+        try:
+            assert proc.stdout is not None
+            try:
+                with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+                    for m in tf:
+                        rel = _safe_rel(m.name)
+                        if not m.isfile() or rel is None or not _utf8(rel) or m.size > MAX_FILE:   # a backup never has more
+                            continue
+                        total += m.size
+                        if total > MAX_RESTORE:
+                            raise BackupError(f"The backup is larger than {MAX_RESTORE // 2**20} MB.", "too_large")
+                        f = tf.extractfile(m)
+                        if f is not None:
+                            out[rel] = f.read()
+                            if m.mode & stat.S_IXUSR:
+                                executables.add(rel)
+            except tarfile.TarError as e:              # checked after git's own status (a failed git: no archive)
+                broken = e
+            while proc.stdout.read(1 << 16):           # the end padding: git ends as it would have
+                pass
+            done = True
+        finally:
+            if not done:
+                with contextlib.suppress(OSError):
+                    proc.kill()
+            with contextlib.suppress(OSError):
+                proc.stdout.close()                    # type: ignore[union-attr]
+            proc.wait()
+            timer.cancel()
+        if expired.is_set():
+            raise BackupError("git archive timed out", "git_timeout")
+        if proc.returncode != 0:
+            err.seek(0)
+            msg = _scrub(err.read().decode(errors="replace").strip(), None)[-600:]
+            raise BackupError(f"git archive failed: {msg}", "git_failed")
+    if broken is not None:
+        raise broken
     return out, executables
 
 
@@ -1062,7 +1180,8 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
     # running meanwhile (hot reload, another request, the server while the CLI restores) never imports it.
     with extensions.publishing():
         if hold:
-            ext_held = _hold_new_extension_code([rel for rel, dest, data in todo if _differs(dest, data)])
+            ext_held = _hold_new_extension_code([rel for rel, dest, data in todo
+                                                 if _ext_code(rel) and _differs(dest, data)])
         for rel, dest, data in todo:
             if hold:
                 data, stripped = _strip_hooks(rel, data)
@@ -1274,12 +1393,16 @@ def _current_jobs() -> list[dict]:
 _EXT_CODE = (".py", ".js", ".mjs", ".html", ".htm")
 
 
+def _ext_code(rel: str) -> bool:
+    """A code file of an extension (what a restore on a server in use keeps the extension off for)."""
+    return rel.startswith("extensions/") and rel.count("/") >= 2 and rel.lower().endswith(_EXT_CODE)
+
+
 def _hold_new_extension_code(restored: list[str]) -> list[str]:
     """Extensions any of whose code files the restore is about to write are disabled (Python runs inside the
     server - an api.py imports its sibling modules -, scripts and HTML inside the signed-in app). Called before the
     files are written, under `extensions.publishing()`."""
-    ids = sorted({rel.split("/")[1] for rel in restored
-                  if rel.startswith("extensions/") and rel.count("/") >= 2 and rel.lower().endswith(_EXT_CODE)})
+    ids = sorted({rel.split("/")[1] for rel in restored if _ext_code(rel)})
     if ids:
         with config._lock:                                           # noqa: SLF001
             cfg = config.load_config()
@@ -1479,13 +1602,17 @@ def release_held() -> dict:
     if not m or m.get("released"):
         return {**out, "nothing": True}
     from . import crons
-    for cid in m.get("cron_ids") or []:
-        try:
-            if crons.update_job(cid, {"enabled": True}):
-                out["crons"].append(cid)
-        except Exception as e:                                     # noqa: BLE001
-            log.warning("release: job %s not enabled: %s", cid, e)
-            out["ok"], out["error"] = False, f"cron job {cid} not enabled: {e}"
+    cids = list(m.get("cron_ids") or [])
+    try:                                                           # one write of jobs.json and of the crontab
+        res: list = crons.update_jobs([(cid, {"enabled": True}) for cid in cids]) if cids else []
+    except Exception as e:                                         # noqa: BLE001
+        res = [e] * len(cids)
+    for cid, r in zip(cids, res):
+        if isinstance(r, Exception):
+            log.warning("release: job %s not enabled: %s", cid, r)
+            out["ok"], out["error"] = False, f"cron job {cid} not enabled: {r}"
+        elif r:
+            out["crons"].append(cid)
     ids = set(m.get("extensions") or [])
     if ids:
         with config._lock:                                           # noqa: SLF001

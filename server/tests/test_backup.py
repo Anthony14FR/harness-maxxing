@@ -1258,3 +1258,58 @@ def test_the_last_backup_of_the_health_check_holds_a_line_separator(mx_state):
     backup._record({"at": 2, "ok": False, "error": "secret found in notes\u2028draft.md"})
     last = health.last_backup()
     assert last["at"] == 2 and last["ok"] is False
+
+
+def test_materialize_keeps_unchanged_files_and_fixes_the_rest(tmp_path):
+    """The working copy becomes exactly the snapshot: unchanged files stay (same inode), gone ones go, a file where
+    a folder goes (and the reverse) is replaced, links are removed and never followed, the executable bit follows."""
+    import os
+    wc, outside = tmp_path / "wc", tmp_path / "outside"
+    (wc / ".git").mkdir(parents=True)
+    (wc / ".git" / "HEAD").write_text("ref")
+    outside.mkdir()
+    (outside / "x").write_text("keep me")
+    backup._materialize(wc, {"a.md": b"same", "gone.md": b"x", "dir/f": b"1", "file": b"2", "run.sh": b"#!"},
+                        {"run.sh"})
+    ino = os.stat(wc / "a.md").st_ino
+    (wc / "linked").symlink_to(outside, target_is_directory=True)
+    (wc / "lnk.md").symlink_to(outside / "x")
+    files = {"a.md": b"same", "dir": b"now a file", "file/inner": b"now a folder", "linked/x": b"mine",
+             "lnk.md": b"real", "run.sh": b"#!"}
+    backup._materialize(wc, files)
+    assert os.stat(wc / "a.md").st_ino == ino
+    assert not (wc / "gone.md").exists() and (wc / ".git" / "HEAD").read_text() == "ref"
+    assert (wc / "dir").read_bytes() == b"now a file" and (wc / "file" / "inner").read_bytes() == b"now a folder"
+    assert not (wc / "linked").is_symlink() and (wc / "linked" / "x").read_bytes() == b"mine"
+    assert not (wc / "lnk.md").is_symlink() and (wc / "lnk.md").read_bytes() == b"real"
+    assert (outside / "x").read_text() == "keep me"
+    assert not os.stat(wc / "run.sh").st_mode & 0o111
+    backup._materialize(wc, files, {"run.sh"})
+    assert os.stat(wc / "run.sh").st_mode & 0o777 == 0o755
+    assert sorted(p.relative_to(wc).as_posix() for p in wc.rglob("*") if ".git" not in p.parts and p.is_file()) \
+        == sorted(files)
+
+
+def test_history_reads_the_last_entries_first(mx_state):
+    p = backup._history_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("".join(f'{{"at": {i}}}\n' for i in range(5)) + "garbage\n", encoding="utf-8")
+    assert backup.history(1) == [{"at": 4}]
+    assert [e["at"] for e in backup.history(3)] == [4, 3, 2]
+    assert [e["at"] for e in backup.history(-2)] == [4, 3, 2]
+    assert backup.history(0) == []
+
+
+def test_snapshot_stops_reading_past_the_restore_limit(ws, monkeypatch):
+    """Over MAX_RESTORE the other files are not read (only their size is looked at): refused as before."""
+    for i in range(5):
+        (ws / "projects" / f"p{i}").mkdir(parents=True, exist_ok=True)
+        (ws / "projects" / f"p{i}" / "CLAUDE.md").write_bytes(b"x" * 400)
+    monkeypatch.setattr(backup, "MAX_RESTORE", 500)
+    read = []
+    real = backup._read_capped
+    monkeypatch.setattr(backup, "_read_capped", lambda p: read.append(p) or real(p))
+    with pytest.raises(backup.BackupError) as e:
+        backup.snapshot()
+    assert e.value.code == "too_large" and "would be larger" in str(e.value)
+    assert len([p for p in read if p.parent.name.startswith("p") and p.parent.name[1:].isdigit()]) == 2
