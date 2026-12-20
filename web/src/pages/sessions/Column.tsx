@@ -880,7 +880,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             </Button>
           </div>
         )}
-        <ItemContext.Provider value={React.useMemo(() => ({ filesRoot: settings?.files_root || null, models: claude?.models, running, tz: settings?.timezone, topicDir: dir, wsRoot: ws?.root || null, sid, path }), [settings?.files_root, settings?.timezone, claude?.models, running, dir, ws?.root, sid, path])}>
+        <ItemContext.Provider value={React.useMemo(() => ({ filesRoot: settings?.files_root || null, models: claude?.models, running, known: !!session, tz: settings?.timezone, topicDir: dir, wsRoot: ws?.root || null, sid, path }), [settings?.files_root, settings?.timezone, claude?.models, running, !!session, dir, ws?.root, sid, path])}>
           {notFound ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
               {t('sessions.deleted')}

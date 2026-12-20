@@ -324,18 +324,25 @@ function taskOfTool(tasks: Record<string, Task>, taskOf: Record<string, string>,
   return id != null ? tasks[id] : undefined
 }
 
-/** Tasks the thread shows (a live line, the bar above the composer): sub-agents, and commands sent to the
- *  background; a command run in the foreground is already its own tool line. */
+/** Tasks the thread shows (a live line, the bar above the composer): sub-agents, commands sent to the background
+ *  and the engine's other background work (a Monitor, a workflow: kind `other`); a command run in the foreground is
+ *  already its own tool line. A task whose start is on a page not loaded (no kind) shows once it says what it does. */
 export function isShownTask(tk: Task | undefined): tk is Task {
-  return !!tk && (tk.kind === 'agent' || (tk.kind === 'shell' && !!tk.background))
+  if (!tk) return false
+  if (tk.kind === 'agent' || tk.kind === 'other') return true
+  if (tk.kind === 'shell') return !!tk.background
+  return !!(tk.description || tk.activity)
 }
 
-export type TaskStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted'
-/** What a task shows: one still "running" after its session stopped (or a newer turn started in a new Claude
- *  process) was interrupted. */
-export function taskStatus(tk: Task, sessionRunning: boolean): TaskStatus {
+export type TaskStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted' | 'unknown'
+/** What a task shows: its own end when the engine said it; interrupted when a newer turn started in a new process
+ *  (the process that owned it is gone); still "running" after its session stopped: its end is unknown (the session
+ *  may have stopped without the engine reporting it), never a made-up interruption. `sessionRunning` undefined: the
+ *  session is not known yet (loading) - running as far as the log says. */
+export function taskStatus(tk: Task, sessionRunning: boolean | undefined): TaskStatus {
   if (tk.state && tk.state !== 'running') return tk.state
-  return tk.interrupted || !sessionRunning ? 'interrupted' : 'running'
+  if (tk.interrupted) return 'interrupted'
+  return sessionRunning === false ? 'unknown' : 'running'
 }
 
 /** Prepend an older page (events strictly before `st.start`): existing items keep their identity. */

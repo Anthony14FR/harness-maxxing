@@ -36,6 +36,8 @@ export type ItemCtx = {
   filesRoot: string | null
   models: ClaudeModel[] | undefined
   running: boolean
+  /** false while the session itself is loading: its tasks are not judged by `running` yet */
+  known?: boolean
   tz?: string
   /** Absolute topic folder of the session and workspace root: tool cards show paths relative to them. */
   topicDir?: string | null
@@ -732,10 +734,10 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const [open, setOpen] = useCardOpen(use.id)
   const kind = kindOf(use)
   const Icon = toolIcon(use.name, kind)
-  const { running } = React.useContext(ItemContext)
+  const { running, known } = React.useContext(ItemContext)
   // A sub-agent or a background command: its own state, not its tool result ("launched" comes back at once).
   const task = isShownTask(item.task) ? item.task : undefined
-  const status = task ? taskStatus(task, running) : null
+  const status = task ? taskStatus(task, known === false ? undefined : running) : null
   const pendingNow = status ? status === 'running' : !result && live
   const err = status ? status === 'failed' : result?.is_error
   const root = React.useRef<HTMLDivElement>(null)
