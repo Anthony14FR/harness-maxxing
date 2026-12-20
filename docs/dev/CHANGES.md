@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Tests: `engine_boundary.json` now counts the `hub claude` sub-command in `cmd_hub.py` and one fewer match in
+  `deps.py` after the installer change. The total stays at 64.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

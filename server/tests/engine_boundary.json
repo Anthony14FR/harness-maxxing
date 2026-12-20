@@ -43,6 +43,10 @@
   "n": 4,
   "why": "Not the engine: `kind: \"claude\"` is the stored name of a prompt job, and `claude` the name of a program in the list of dependencies."
  },
+ "server/maxxing/cmd_hub.py": {
+  "n": 1,
+  "why": "The name of the `maxxing hub claude` sub-command, which sets the organization's Claude connection for its accounts. A Harness command name, not Claude Code's CLI."
+ },
  "server/maxxing/config.py": {
   "n": 3,
   "why": "The default engine's id, and comments that name the variables two of Claude Code's own settings set."
@@ -52,7 +56,7 @@
   "why": "A script job may call the reference engine's CLI: its environment comes from that engine's module. To go through the driver."
  },
  "server/maxxing/deps.py": {
-  "n": 2,
+  "n": 1,
   "why": "Not the engine: `claude` is the name of a program in the list of dependencies the installer keeps up to date."
  },
  "server/maxxing/health.py": {
