@@ -8,7 +8,7 @@ import { ArrowLeft, ArrowUpRight, FolderGit2, Link2, ListChecks, MessageSquarePl
 import { useCreateSession, useInfraAnnotate, useWorkspace } from '@/lib/queries'
 import type { InfraResource, InfraView } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
-import { fmtBytes, fmtRelative } from '@/lib/format'
+import { fmtBytes, fmtDate, fmtRelative } from '@/lib/format'
 import { tDyn, useLang, useT, type TFn } from '@/i18n'
 import { Badge, Button, Card, Input, Select, Sensitive, StatusDot, Switch, Textarea, useMask, usePresentation } from '@/components/ui'
 import { KIND_ICON, STATUS_TONE, locationLabel, providerName, statusText } from './shared'
@@ -16,6 +16,7 @@ import { PlaceName } from './TypeView'
 import { placeInfo } from './places'
 import { ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
 import { AppPanel } from './AppPanel'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 function KV({ k, children }: { k: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -26,7 +27,7 @@ function KV({ k, children }: { k: React.ReactNode; children: React.ReactNode }) 
   )
 }
 
-function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
+function Details({ r, t, lang, tz }: { r: InfraResource; t: TFn; lang: string; tz: string }) {
   const d = r.details
   const rows: [React.ReactNode, React.ReactNode][] = []
   const add = (k: React.ReactNode, v: React.ReactNode) => v !== undefined && v !== null && v !== '' && rows.push([k, v])
@@ -56,7 +57,7 @@ function Details({ r, t, lang }: { r: InfraResource; t: TFn; lang: string }) {
   }
   if (r.kind === 'domain') {
     add(t('infra.d.registrar'), providerName(d.registrar, t))
-    add(t('infra.d.expires'), d.expires ? `${new Date(d.expires * 1000).toLocaleDateString(lang)}${d.auto_renew ? ` · ${t('infra.autoRenew')}` : ''}` : null)
+    add(t('infra.d.expires'), d.expires ? `${fmtDate(d.expires, lang, tz, { timeStyle: undefined })}${d.auto_renew ? ` · ${t('infra.autoRenew')}` : ''}` : null)
     add('DNS', providerName(d.dns, t))
     add(t('infra.d.ns'), (d.name_servers || []).join(', '))
     add(t('infra.d.hostedBy'), providerName(d.hosted_by, t))
@@ -242,6 +243,7 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
   const hide = usePresentation()
   const mask = useMask()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const annotate = useInfraAnnotate()
   const [note, setNote] = React.useState(r.note)
   React.useEffect(() => setNote(r.note), [r.id, r.note])
@@ -266,7 +268,7 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
       <RemoveDomain name={r.name} />
     ) : null
   // a plain function (no hooks): null when the type has no facts to show
-  const facts = Details({ r, t, lang })
+  const facts = Details({ r, t, lang, tz })
   return (
     <div ref={root} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]" data-testid="infra-detail">
       <DetailHead r={r} v={v} onBack={onBack} backLabel={backLabel} />

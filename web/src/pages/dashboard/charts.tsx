@@ -5,6 +5,8 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/i18n'
 import { chartScale, chartValue, tipValue } from './chartScale'
+import { formatCivil, formatIn } from '@/lib/workspaceTime'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 type Series = { name: string; points: [number | string, number][] }
 
@@ -27,8 +29,11 @@ export function compact(v: number, lang: string) {
   return new Intl.NumberFormat(lang, { notation: Math.abs(v) >= 10000 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 }).format(v)
 }
 
-function fmtX(x: number | string, lang: string) {
-  if (typeof x === 'number' && x > 1e9) return new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date(x * 1000))
+/** An abscissa: an instant (Unix seconds) is a day of the workspace zone `tz`; a civil date ("2026-12-03", a day
+ *  already counted by the server) is that day everywhere, never moved by a zone. */
+function fmtX(x: number | string, lang: string, tz: string) {
+  if (typeof x === 'number' && x > 1e9) return formatIn(x, lang, tz, { day: 'numeric', month: 'short' })
+  if (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) return formatCivil(x, lang, { day: 'numeric', month: 'short' }) || x
   return String(x)
 }
 
@@ -38,6 +43,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
   // values sent as text ("40") are drawn like numbers; the others are points without a value
   const series = React.useMemo(() => raw.map((s) => ({ ...s, points: s.points.map((p) => [p[0], chartValue(p[1])] as [number | string, number]) })), [raw])
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = React.useState<number | null>(null)
   const id = React.useId().replace(/:/g, '')
@@ -78,7 +84,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
             height={H}
             className="block overflow-visible outline-none"
             role="img"
-            aria-label={series.map((s) => `${s.name}: ${s.points.map((p) => `${fmtX(p[0], lang)} ${p[1]}`).join(', ')}`).join('; ')}
+            aria-label={series.map((s) => `${s.name}: ${s.points.map((p) => `${fmtX(p[0], lang, tz)} ${p[1]}`).join(', ')}`).join('; ')}
             tabIndex={0}
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
@@ -107,7 +113,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
             {xs.map((x, i) =>
               (i % labelEvery === 0 && n - 1 - i >= labelEvery) || i === n - 1 ? (
                 <text key={i} x={kind === 'bar' ? xc(i) : xl(i)} y={H - 4} textAnchor={kind === 'line' && i === 0 ? 'start' : kind === 'line' && i === n - 1 ? 'end' : 'middle'} className="fill-muted-foreground text-[10px]">
-                  {fmtX(x, lang)}
+                  {fmtX(x, lang, tz)}
                 </text>
               ) : null,
             )}
@@ -162,7 +168,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
             className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2.5 py-1.5 text-xs shadow-pop"
             style={{ left: Math.min(Math.max(hx - 70, 0), W - 140), minWidth: 120 }}
           >
-            <div className="mb-1 font-medium">{fmtX(xs[hover], lang)}</div>
+            <div className="mb-1 font-medium">{fmtX(xs[hover], lang, tz)}</div>
             {series.map((s, si) => (
               <div key={si} className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-muted-foreground">

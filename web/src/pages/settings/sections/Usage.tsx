@@ -12,7 +12,8 @@ import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, S
 import { Callout, SettingRow } from '@/features/common'
 import { compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
-import { DayBars, PeriodBar, fmtShort, localToday, resolve, usePeriod, useRolling } from './UsagePeriod'
+import { DayBars, PeriodBar, fmtShort, resolve, usePeriod, useRolling } from './UsagePeriod'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 type Group = 'projects' | 'topics' | 'agents' | 'sessions'
 const GROUP_KEY = { projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
@@ -22,6 +23,7 @@ const cost = (v: number) => `$${v.toFixed(v < 10 ? 2 : 0)}`
 function QuotaRow({ label, w }: { label: string; w: UsageWindow | null }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   if (!w || w.pct == null || !Number.isFinite(w.pct)) return null      // no percentage: no row (not "0 %")
   const pct = Math.min(100, Math.max(0, w.pct))
   return (
@@ -30,7 +32,7 @@ function QuotaRow({ label, w }: { label: string; w: UsageWindow | null }) {
         <span className="font-medium">{label}</span>
         <span className="tabular-nums">
           {Math.round(pct)} %
-          {w.resets_at && <span className="ml-2 text-xs text-muted-foreground">{t('stats.resets', { at: fmtDate(w.resets_at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}</span>}
+          {w.resets_at && <span className="ml-2 text-xs text-muted-foreground">{t('stats.resets', { at: fmtDate(w.resets_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}</span>}
         </span>
       </div>
       <ProgressBar value={pct} tone={pct >= 90 ? 'error' : pct >= 70 ? 'warn' : undefined} label={label} />
@@ -45,7 +47,8 @@ function QuotaCard() {
   const on = !!settings?.usage_widget
   const usage = useUsage(on)
   const lang = useLang()
-  const fmtRelativeFuture = (at: number) => new Date(at * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })
+  const { timezone: tz } = useWorkspaceTime()
+  const fmtRelativeFuture = (at: number) => fmtDate(at, lang, tz, { dateStyle: undefined, timeStyle: undefined, hour: '2-digit', minute: '2-digit' })
   /** A sentence for why the plan usage is missing (never a bare error code). */
   const usageReason = (reason: string | undefined, retryAt: number | undefined) => {
     if (!reason) return t('stats.quotaUnavailable')
@@ -343,13 +346,14 @@ function TokensCard() {
   const lang = useLang()
   const qc = useQueryClient()
   const [period, setPeriod] = usePeriod()
+  const wt = useWorkspaceTime() // the first request waits for the workspace's day, never the browser's
   const [serverToday, setServerToday] = React.useState<string | null>(null)
-  const today = serverToday || localToday() // the server's day (its time zone) once it answered
+  const today = serverToday || wt.today // the workspace's day; the server's own once it answered
   const range = resolve(period, today)
   const params = range ? { from: range.from, to: range.to } : {}
   const key = [...qk.stats.tokens, range?.from ?? '', range?.to ?? '']
   // (qk.stats.tokens as a prefix: a turn's end still refreshes it; the previous period stays shown while loading)
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<TokenStats>('/api/stats/tokens', params), staleTime: 30_000, placeholderData: keepPreviousData })
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<TokenStats>('/api/stats/tokens', params), staleTime: 30_000, placeholderData: keepPreviousData, enabled: wt.ready || !!serverToday })
   React.useEffect(() => {
     if (q.data?.today && q.data.today !== serverToday) setServerToday(q.data.today)
   }, [q.data?.today, serverToday])

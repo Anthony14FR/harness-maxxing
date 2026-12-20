@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { useAgentsWithNews, useFeed, useHealth, useTeam, useUsage, useWorkspace } from '@/lib/queries'
-import { fmtDate } from '@/lib/format'
-import { loadGroups, useLang, useT, type TKey, type TVars } from '@/i18n'
+import { loadGroups, useT, type TKey, type TVars } from '@/i18n'
 import type { Health, UsagePayload, UsageWindow } from '@/lib/types'
 import { useNav } from './nav'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** What the status line says is picked from these (everything the shell already loads). */
 type MoodFacts = {
@@ -133,7 +133,7 @@ function pickMood(f: MoodFacts): Mood {
 /** The status line of the sidebar (and of the touch menu): the mood, its text in the user's language. */
 export function useMood(stale = false): Mood & { text: string } {
   const t = useT()
-  const lang = useLang()
+  const wt = useWorkspaceTime()
   const pages = useNav()
   const has = (to: string) => pages.some((p) => p.to === to)
   const { data: health } = useHealth()
@@ -151,8 +151,7 @@ export function useMood(stale = false): Mood & { text: string } {
       sessionsUnread += tp.unread
       running += tp.running
     }
-  const date = new Date()
-  const now = date.getTime() / 1000
+  const now = Date.now() / 1000
   const mood = pickMood({
     health,
     stale,
@@ -163,13 +162,13 @@ export function useMood(stale = false): Mood & { text: string } {
     teamUnread: team?.chats.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0) || 0,
     agents,
     now,
-    hour: date.getHours(),
+    hour: wt.parts(now).hour, // the night of the workspace zone, not the browser's
   })
   // "16:40" today, "Fri 16:40" another day ("Friday" when the text names days)
   const at = (ts: number) => {
-    const today = new Date(ts * 1000).toDateString() === date.toDateString()
-    if (!today && mood.when?.days) return fmtDate(ts, lang, undefined, { dateStyle: undefined, timeStyle: undefined, weekday: 'long' })
-    return fmtDate(ts, lang, undefined, { dateStyle: undefined, timeStyle: undefined, weekday: today ? undefined : 'short', hour: '2-digit', minute: '2-digit' })
+    const today = wt.dayKey(ts) === wt.today
+    if (!today && mood.when?.days) return wt.format(ts, { weekday: 'long' })
+    return wt.format(ts, { weekday: today ? undefined : 'short', hour: '2-digit', minute: '2-digit' })
   }
   const vars: TVars = { ...mood.vars }
   if (mood.when?.hit) vars.hit = at(mood.when.hit)
