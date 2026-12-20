@@ -33,6 +33,7 @@ Stdlib only (the runner imports the drivers; the helpers run without the server'
 """
 from __future__ import annotations
 
+import collections
 import ctypes
 import fcntl
 import json
@@ -47,6 +48,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 from maxxing.engines import contract, mcp_bridge, sandbox
 
@@ -180,9 +182,13 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
     when the turn itself could read the file: a regular file inside the workspace or the turn's folder (links
     resolved), that the turn's `policy` neither hides nor forbids to read (`sandbox.unreadable`). The others are
     left out and named on stderr."""
-    out: list[str] = []
     md = Path(cwd) / "CLAUDE.md"
-    text = own_text(str(md), cwd, policy)
+    return _imports_of(own_text(str(md), cwd, policy), md, cwd, policy)
+
+
+def _imports_of(text: str | None, md: Path, cwd: str, policy: "contract.Policy | None") -> list[str]:
+    """imported_files() of a CLAUDE.md text already read (instructions(): one read of it, not two)."""
+    out: list[str] = []
     if text is None:
         return out
     roots = _roots(cwd)
@@ -279,10 +285,11 @@ def instructions(run: Run) -> str:
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        own = own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)     # (not a file the turn may not read)
+        md = Path(cwd) / "CLAUDE.md"
+        own = own_text(str(md), cwd, spec.policy)                # (not a file the turn may not read)
         if own is not None:
             parts.append(own)
-        for f in imported_files(cwd, spec.policy):
+        for f in _imports_of(own, md, cwd, spec.policy):
             text = read_import(f)                                # never through a link put there since the check
             if text is not None:
                 parts.append(f"<!-- {f} -->\n" + text)
@@ -415,7 +422,7 @@ def engine_pids(proc: subprocess.Popen, binary: str) -> list[int]:
 ERROR_LINE = re.compile(r"\b(error|fatal|panicked|denied|refused|unauthorized|forbidden)\b", re.I)
 
 
-def stderr_error(lines: list[str]) -> str:
+def stderr_error(lines: Iterable[str]) -> str:
     """What the engine said before failing: its error lines (`Error: ...`, `ERROR codex_core: ...`), else its last
     lines without the warnings."""
     lines = [ln.strip() for ln in lines if ln.strip() and not ln.strip().upper().startswith("WARN")]
@@ -439,7 +446,7 @@ class Turn:
         self.cost = 0.0                       # this turn's
         self.usage = contract.usage()         # this turn's tokens
         self.errors: list[str] = []
-        self.stderr: list[str] = []
+        self.stderr: collections.deque[str] = collections.deque(maxlen=STDERR_KEEP)   # its last lines (N29)
         self.proc: subprocess.Popen | None = None
         self.binary = ""
         self.interrupted = False
@@ -534,7 +541,6 @@ class Turn:
             try:
                 for ln in self.proc.stderr:
                     self.stderr.append(ln)
-                    del self.stderr[:-STDERR_KEEP]
             except (OSError, ValueError):
                 pass
         t = threading.Thread(target=errs, daemon=True)
@@ -900,7 +906,8 @@ def fill(ns: dict) -> None:
     """The functions most engine modules write the same way, given to a module that did not write them
     (`helper.fill(globals())` at its end): `home`, `binary` (BIN_ENV, else BIN_PATH under its home), `version`,
     `model_setting`, `model_of`, `models` (vendor_models: its VENDOR_MODELS, then its vendor's own API),
-    `info` and `main`. A module keeps its own version of any of them by defining it first."""
+    `info`, `main` and, for an npm package (PACKAGE, NODE_MIN), `install`. A module keeps its own version of any of
+    them by defining it first."""
     eid, mod = ns["ID"], sys.modules[ns["__name__"]]
 
     def home() -> Path:
@@ -945,8 +952,20 @@ def fill(ns: dict) -> None:
     def main_(argv: list[str]) -> int:
         return main(argv, mod)
 
-    for name, fn in (("home", home), ("binary", binary), ("version", version), ("model_setting", model_setting),
-                     ("model_of", model_of), ("models", models), ("info", info), ("main", main_)):
+    def install(version: str | None = None) -> tuple[bool, str]:
+        """Install the pinned PACKAGE (npm, no install scripts); a Node.js program: Node NODE_MIN at least."""
+        version = version or ns["PIN"]
+        have = node_version(node())
+        if have < ns["NODE_MIN"]:
+            need = ".".join(map(str, ns["NODE_MIN"]))
+            return False, f"{ns['LABEL']} needs Node.js {need} or newer (found: {'.'.join(map(str, have)) or 'none'})"
+        return npm_install(mod, f"{ns['PACKAGE']}@{version}", version)
+
+    std = [("home", home), ("binary", binary), ("version", version), ("model_setting", model_setting),
+           ("model_of", model_of), ("models", models), ("info", info), ("main", main_)]
+    if "PACKAGE" in ns and "NODE_MIN" in ns:          # an npm package run by Node.js: the standard install
+        std.append(("install", install))
+    for name, fn in std:
         if name not in ns:
             fn.__name__ = name
             ns[name] = fn

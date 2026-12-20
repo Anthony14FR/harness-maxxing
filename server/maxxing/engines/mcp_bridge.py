@@ -59,25 +59,37 @@ def marks() -> dict[str, dict[str, float]]:
 
 
 def _mark(engine: str, name: str, on: bool) -> None:
-    """Mark (or clear) a server to reconnect for an engine: read-modify-write under a machine-wide lock (two turns at
-    once), atomic write (unique temp file)."""
+    """Mark (or clear) a server to reconnect for an engine."""
+    _mark_all(engine, {name: on})
+
+
+def _mark_all(engine: str, changes: dict[str, bool]) -> None:
+    """Mark (or clear) servers to reconnect for an engine, all at once: read-modify-write under a machine-wide lock
+    (two turns at once), one atomic write (unique temp file) - none when nothing changes."""
     from maxxing import config
-    if on == (engine in (marks().get(name) or {})):
+    now = marks()
+    if all(on == (engine in (now.get(name) or {})) for name, on in changes.items()):
         return
     try:
         with config.ProcessLock("mcp-auth"):
             d = marks()
-            cur = d.get(name) or {}
-            if on:
-                cur[engine] = time.time()
-            else:
-                cur.pop(engine, None)
-            if cur:
-                d[name] = cur
-            else:
-                d.pop(name, None)
-            _marks_file().parent.mkdir(parents=True, exist_ok=True)
-            config.write_json(_marks_file(), d)
+            changed = False
+            for name, on in changes.items():
+                cur = d.get(name) or {}
+                if on == (engine in cur):
+                    continue                     # (another turn did it meanwhile: its date kept)
+                changed = True
+                if on:
+                    cur[engine] = time.time()
+                else:
+                    cur.pop(engine, None)
+                if cur:
+                    d[name] = cur
+                else:
+                    d.pop(name, None)
+            if changed:
+                _marks_file().parent.mkdir(parents=True, exist_ok=True)
+                config.write_json(_marks_file(), d)
     except OSError:
         pass
 
@@ -109,6 +121,7 @@ def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
     out = {n: _expand(s) for n, s in sandbox.mcp_allowed(spec, out).items()}
     tokens = _tokens()
     stale: list[str] = []
+    changes: dict[str, bool] = {}
     now = time.time() * 1000
     for name, s in list(out.items()):
         if not s.get("url") or any(k.lower() == "authorization" for k in (s.get("headers") or {})):
@@ -118,11 +131,13 @@ def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
             continue                                     # a server without sign-in
         if t.get("token") and float(t.get("expires_ms") or 0) > now + 60_000:
             s["headers"] = {**(s.get("headers") or {}), "Authorization": f"Bearer {t['token']}"}
-            _mark(engine, name, False)
+            changes[name] = False
         else:
             out.pop(name)
             stale.append(name)
-            _mark(engine, name, True)
+            changes[name] = True
+    if changes:
+        _mark_all(engine, changes)
     return out, stale
 
 

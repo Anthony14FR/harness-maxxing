@@ -364,11 +364,6 @@ def _free(rec: dict, now: float, besides: str) -> dict | None:
     return next((i for i in rec["items"] if i["id"] != besides and not _limited(i, now)), None)
 
 
-def label_of(engine: str, aid: str) -> str:
-    it = _item(_rec(engine), aid)
-    return it["label"] if it else ""
-
-
 def pre_launch(engine: str, now: float | None = None) -> dict | None:
     """Before a turn starts: capture the live credential (`ensure`), then - when the automatic switch is on and the
     active account is marked limited with a reset in the future while another is free - switch first. Returns

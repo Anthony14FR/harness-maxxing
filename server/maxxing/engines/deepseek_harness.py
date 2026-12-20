@@ -162,37 +162,6 @@ def install(version: str = PIN) -> tuple[bool, str]:
 
 # -- model, state ------------------------------------------------------------------------------------------------
 
-def model_setting(cfg: dict) -> str:
-    from maxxing import engines
-    return engines.settings_of(cfg, ID)["model"] or DEFAULT_MODEL
-
-
-def model_of(spec) -> str:
-    """`provider/model` asked by Harness, else the engine's default model (Settings -> Engine)."""
-    m = (spec.model or "").strip()
-    if m and "/" in m:
-        return m
-    try:
-        from maxxing import config
-        return model_setting(config.load_config())
-    except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
-        return DEFAULT_MODEL
-
-
-def models(max_age_s: float = 3600) -> list[str]:
-    """The chat's list: its vendor's models in the provider's catalogue (any other `provider/model` can be typed)."""
-    return helper.vendor_models(DEFAULT_MODEL, VENDOR_MODELS, PROVIDERS, max_age_s)
-
-
-def info(cfg: dict, keys: set[str]) -> dict:
-    """Its state for the API: installed / pinned version, whether the provider of its model has its key."""
-    from maxxing import providers
-    installed = version()
-    ok = providers.connected(cfg, model_setting(cfg).split("/", 1)[0])
-    return {"installed": installed, "pinned": PIN,
-            "needs": [n for n, missing in (("install", not installed), ("key", not ok)) if missing]}
-
-
 def dsh_home(tid: str) -> Path:
     return home() / "homes" / helper.safe_name(tid)
 
@@ -341,9 +310,8 @@ class Driver(helper.HelperEngine):
         return pricelist.cost_of(model, usage)
 
 
-def main(argv: list[str]) -> int:
-    return helper.main(argv, sys.modules[__name__])
+helper.fill(globals())                       # model_setting, model_of, models, info, main
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))             # noqa: F821 - given by helper.fill

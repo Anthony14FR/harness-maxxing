@@ -72,15 +72,6 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
 }
 
 
-def install(version: str = PIN) -> tuple[bool, str]:
-    """Install the pinned Copilot CLI (npm, no install scripts: its native program is an optional package)."""
-    have = helper.node_version(helper.node())
-    if have < NODE_MIN:
-        need = ".".join(map(str, NODE_MIN))
-        return False, f"{LABEL} needs Node.js {need} or newer (found: {'.'.join(map(str, have)) or 'none'})"
-    return helper.npm_install(sys.modules[__name__], f"{PACKAGE}@{version}", version)
-
-
 def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
     """The model of the turn, as its "bring your own key" mode reads one from the environment."""
     from maxxing import providers

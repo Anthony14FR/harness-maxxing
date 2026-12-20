@@ -198,19 +198,6 @@ def config_for(run: "helper.Run") -> dict:
     return cfg
 
 
-def model_of(spec) -> str:
-    """`provider/model` asked by Harness, else the engine's default model (Settings -> Engine). A Claude alias
-    (haiku, sonnet, claude-…) is never an OpenCode model."""
-    m = (spec.model or "").strip()
-    if m and "/" in m:
-        return m
-    try:
-        from maxxing import config
-        return model_setting(config.load_config())
-    except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
-        return DEFAULT_MODEL
-
-
 # -- output ----------------------------------------------------------------------------------------------------
 
 def tool_events(part: dict, servers: set[str]) -> list[dict]:
@@ -400,9 +387,8 @@ def version() -> str | None:
     return helper.version_of(binary())
 
 
-def main(argv: list[str]) -> int:
-    return helper.main(argv, sys.modules[__name__])
+helper.fill(globals())                       # model_of (a Claude alias is never an OpenCode model: "/" asked)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))             # noqa: F821 - given by helper.fill

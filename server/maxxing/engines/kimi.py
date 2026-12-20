@@ -36,6 +36,7 @@ CAPS: dict = {
     "agents": True, "oneshot": True, "via": [], "subagents": False, "ask_user": False, "voice": True,
 }
 FORWARDED_ENV = ("MAXXING_KIMI_BIN", "FAKE_KIMI_DIR")    # what the runner unit receives (the binary, the test double)
+BIN_ENV, BIN_PATH = "MAXXING_KIMI_BIN", "npm/node_modules/.bin/kimi"   # (helper.fill: home, binary...)
 PIN = "2.8.1"                                # the Kimi Code version Harness was tested with
 PACKAGE = "@moonshot-ai/kimi-code"
 NODE_MIN = (22, 19, 0)                       # what that version asks of Node.js
@@ -67,67 +68,8 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
 }
 
 
-def home() -> Path:
-    from maxxing import config
-    return config.state_dir("engines", ID)
-
-
-def binary() -> str | None:
-    """The pinned Kimi Code (installed by Harness), MAXXING_KIMI_BIN (tests), else None."""
-    explicit = os.environ.get("MAXXING_KIMI_BIN")
-    if explicit:
-        return explicit
-    b = home() / "npm" / "node_modules" / ".bin" / "kimi"
-    return str(b) if b.exists() else None
-
-
-def version() -> str | None:
-    return helper.version_of(binary())
-
-
-def install(version: str = PIN) -> tuple[bool, str]:
-    """Install the pinned Kimi Code (npm, no install scripts). It is a Node.js program: Node NODE_MIN at least."""
-    have = helper.node_version(helper.node())
-    if have < NODE_MIN:
-        need = ".".join(map(str, NODE_MIN))
-        return False, f"{LABEL} needs Node.js {need} or newer (found: {'.'.join(map(str, have)) or 'none'})"
-    return helper.npm_install(sys.modules[__name__], f"{PACKAGE}@{version}", version)
-
-
-def model_setting(cfg: dict) -> str:
-    from maxxing import engines
-    return engines.settings_of(cfg, ID)["model"] or DEFAULT_MODEL
-
-
-def model_of(spec) -> str:
-    """`provider/model` asked by Harness, else the engine's default model (Settings -> Engine)."""
-    m = (spec.model or "").strip()
-    if m and "/" in m:
-        return m
-    try:
-        from maxxing import config
-        return model_setting(config.load_config())
-    except Exception:  # noqa: BLE001 - the helper must run even if the config cannot be read
-        return DEFAULT_MODEL
-
-
-def models(max_age_s: float = 3600) -> list[str]:
-    """The chat's list: its vendor's models in the provider's catalogue (any other `provider/model` can be typed)."""
-    return helper.vendor_models(DEFAULT_MODEL, VENDOR_MODELS, PROVIDERS, max_age_s)
-
-
-def info(cfg: dict, keys: set[str]) -> dict:
-    """Its state for the API: installed / pinned version, whether the provider of its model has its key."""
-    from maxxing import providers
-    installed = version()
-    provider = model_setting(cfg).split("/", 1)[0]
-    ok = providers.connected(cfg, provider)
-    return {"installed": installed, "pinned": PIN,
-            "needs": [n for n, missing in (("install", not installed), ("key", not ok)) if missing]}
-
-
 def kimi_home(tid: str) -> Path:
-    return home() / "homes" / helper.safe_name(tid)
+    return home() / "homes" / helper.safe_name(tid)                 # noqa: F821 - given by helper.fill
 
 
 def model_env(model: str, env: dict[str, str]) -> dict[str, str]:
@@ -174,9 +116,8 @@ class Driver(helper.HelperEngine):
     id, label = ID, LABEL
 
 
-def main(argv: list[str]) -> int:
-    return helper.main(argv, sys.modules[__name__])
+helper.fill(globals())
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))             # noqa: F821 - given by helper.fill

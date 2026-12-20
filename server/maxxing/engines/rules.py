@@ -45,10 +45,6 @@ def parse(rule: str) -> tuple[str, str, bool]:
     return NATIVE_KIND.get(name, "other"), arg, True
 
 
-def is_native(rule: str) -> bool:
-    return parse(rule)[2]
-
-
 def rule(kind: str, pattern: str = "") -> str:
     return f"{kind}({pattern})" if pattern else kind
 
