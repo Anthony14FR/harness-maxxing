@@ -156,7 +156,7 @@ lines after it are kept.
 A one-time job's line names its date (`30 9 8 11 *`); it is removed once the job ran.
 From a terminal: `maxxing cron list`, `maxxing cron run <id>` (runs it in your terminal and waits),
 `maxxing cron sync` (rewrites the block), `maxxing cron tick` (starts the missed runs and the retries that are due,
-what the server does every 5 minutes), `maxxing cron deleted` (the removed jobs kept) and
+what the server does every 5 minutes), `maxxing cron deleted` (the last 200 removals, most recent first) and
 `maxxing cron restore <id>` (puts one back), `maxxing cron show|edit|delete <id>` (change only the fields given:
 Claude uses it instead of rewriting jobs.json, where two sessions at once would lose a change). Two runs of the same job never overlap.
 

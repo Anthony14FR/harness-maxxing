@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from .. import vault
@@ -28,7 +28,8 @@ class SecretIn(BaseModel):
 
 
 @router.get("")
-def list_secrets():
+def list_secrets(response: Response):
+    response.headers["Cache-Control"] = "no-store"
     return vault.list_secrets()
 
 
@@ -44,7 +45,8 @@ def put_secret(name: str, body: SecretIn):
 
 
 @router.get("/{name}/reveal")
-def reveal(name: str):
+def reveal(name: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"        # never kept by the browser or a proxy
     v = vault.get(name)
     if v is None:
         raise HTTPException(404, detail={"error": "not_found", "message": f"no secret {name}"})

@@ -6,6 +6,8 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
+- Crons: `_remember()` splits `deleted.jsonl` on `\n` like `deleted_jobs()`. U+2028, U+2029 and U+0085 inside a job no longer count against the 200-entry limit. Test: `test_crons.py::test_deleted_job_limit_counts_jobs_not_line_separators`.
+- `vault.preview()` gives only a public kind marker (`PUBLIC_PREFIXES`, at least `MIN_PRIVATE_CHARS` after it) or `…`, never `value[:4]`; `/api/secrets` and `/reveal` answer `Cache-Control: no-store`; Keys.tsx hides a revealed value on `visibilitychange`. Test `test_the_list_never_shows_a_slice_of_a_value`. globals.css: `.mx-nav-row > svg` transition, sonner toasts on `cubic-bezier(0.22, 1, 0.36, 1)` + `mx-toast-rise` (reduced motion: none).
 
 - Tests: `systemctl()` checks the existing `SYSTEMD_DIR` so `test_install_user.py` can simulate both states under any uid. `test_engine_maxxing_code.py` reads only new fake CLI calls, checks mode selection separately and checks that missing bwrap or socat stops the turn before the first prompt.
 
