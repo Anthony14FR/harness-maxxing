@@ -123,7 +123,7 @@ def _cached(path: Path, parse: Callable[[Path], Any]) -> Any:
         return hit[1]
     value = parse(path)
     if settled:
-        if len(_files) >= _FILES_MAX:
+        if key not in _files and len(_files) >= _FILES_MAX:    # a changed file keeps the others' entries
             _files.clear()
         _files[key] = (ident, value)
     else:
@@ -253,20 +253,37 @@ def ensure_root() -> Path:
 # ---- tree ----------------------------------------------------------------------------------
 def _session_stats() -> dict[str, dict[str, int]]:
     """path -> {sessions, archived, running, unread, errors} (archived sessions excluded from sessions/unread/errors;
-    errors = the unread ones whose last turn failed: the counter turns red)."""
+    errors = the unread ones whose last turn failed: the counter turns red).
+    From the few fields the counters need (the same rules as service.public: its `path`, `state`, `unread`, after the
+    repair of a dead runner), not from whole public Sessions sorted by date: no queue previews, approvals, browser
+    and device asks per session."""
     try:
-        from .sessions import service
-        sessions = service.list_sessions(archived=None)
+        from .sessions import service, store
+        ids = store.list_ids()
+        store.forget_cached(set(ids))
     except Exception:
         log.exception("session stats failed")
         return {}
     stats: dict[str, dict[str, int]] = {}
-    for s in sessions:
-        st = stats.setdefault(s["path"], {"sessions": 0, "archived": 0, "running": 0, "unread": 0, "errors": 0})
-        st["archived" if s["archived"] else "sessions"] += 1
-        st["running"] += s["state"] == "running"
-        st["unread"] += bool(s["unread"]) and not s["archived"]
-        st["errors"] += bool(s["unread"]) and not s["archived"] and s["state"] == "error"
+    for sid in ids:
+        try:
+            meta = store.read_cached(sid)
+            if meta is None:
+                continue
+            m = service._effective(meta)                                     # noqa: SLF001 - as public() does
+            path, archived = m.get("path"), bool(m.get("archived"))
+            state = m.get("state") if isinstance(m.get("state"), str) and m.get("state") else "idle"
+            finished, seen = service._num(m.get("finished_at")), service._num(m.get("seen_at"))   # noqa: SLF001
+            unread = (bool(finished) and finished > seen or bool(m.get("marked_unread"))) and m.get("state") != "running"
+        except Exception:  # noqa: BLE001 - a damaged file: left out, as in the list
+            log.exception("session %s left out of the counters: unreadable metadata", sid)
+            continue
+        st = stats.setdefault(path if isinstance(path, str) else "",
+                              {"sessions": 0, "archived": 0, "running": 0, "unread": 0, "errors": 0})
+        st["archived" if archived else "sessions"] += 1
+        st["running"] += state == "running"
+        st["unread"] += unread and not archived
+        st["errors"] += unread and not archived and state == "error"
     return stats
 
 
@@ -275,12 +292,13 @@ def _topic_obj(project: str, name: str, stats: dict, threads: dict) -> dict:
     st = stats.get(path, {})
     thread = threads.get(path)
     folder = project_dir(project) / "topics" / name
-    mode = _folder_meta(folder).get("permission_mode")
+    meta = _folder_meta_shared(folder)              # read once for the mode, the rules and the order (never changed)
+    mode = meta.get("permission_mode")
     return {"name": name, "project": project, "path": path,
             "description": read_description(folder),
             "permission_mode": mode if mode in PERMISSION_MODES else "",
-            "allowed_tools": topic_allowed_tools(path),
-            "session_order": topic_session_order(path),
+            "allowed_tools": _allowed_of(meta),
+            "session_order": _session_order_of(meta),
             "session_count": st.get("sessions", 0), "archived_count": st.get("archived", 0), "running": st.get("running", 0),
             "unread": st.get("unread", 0), "errors": st.get("errors", 0), "telegram_thread": thread if isinstance(thread, int) else None,
             "agents": _agents_of(project, name, stats)}
@@ -296,8 +314,9 @@ def _agents_of(project: str, topic: str, stats: dict) -> list[dict]:
 
 
 def _dirs(folder: Path) -> list[str]:
+    """Names of the sub-folders, in no particular order (_ordered sorts them; the other callers make a set)."""
     try:
-        return sorted(p.name for p in folder.iterdir() if p.is_dir() and SLUG_RE.match(p.name))
+        return [p.name for p in folder.iterdir() if p.is_dir() and SLUG_RE.match(p.name)]
     except OSError:
         return []
 
@@ -325,8 +344,9 @@ def project_names() -> list[str]:
     return _ordered(_dirs(root() / "projects"), _cached(root() / "projects" / ORDER_FILE, _parse_order))
 
 
-def topic_names(project: str) -> list[str]:
-    return _ordered(_dirs(project_dir(project) / "topics"), _meta(project).get("topics"))
+def topic_names(project: str, meta: dict | None = None) -> list[str]:
+    """`meta`: the project's .maxxing.json when the caller already has it."""
+    return _ordered(_dirs(project_dir(project) / "topics"), (_meta(project) if meta is None else meta).get("topics"))
 
 
 def set_project_order(names: list[str]) -> list[str]:
@@ -359,9 +379,14 @@ def topic_session_order(path: str) -> list[str]:
     """Sessions of a topic in the order chosen by drag and drop (ids; "sessions" in the topic's .maxxing.json). The
     tree shows the sessions not listed (new ones) first, by activity, then these in this order."""
     try:
-        ids = _folder_meta(topic_dir(path)).get("sessions")
+        meta = _folder_meta_shared(topic_dir(path))
     except (ValueError, OSError):
         return []
+    return _session_order_of(meta)
+
+
+def _session_order_of(meta: dict) -> list[str]:
+    ids = meta.get("sessions")
     return [i for i in ids if isinstance(i, str) and _SESSION_ID_RE.fullmatch(i)][:SESSION_ORDER_MAX] if isinstance(ids, list) else []
 
 
@@ -398,7 +423,13 @@ def _parse_meta(f: Path) -> dict:
 
 def _folder_meta(folder: Path) -> dict:
     """<folder>/.maxxing.json - a copy the caller may change."""
-    return copy.deepcopy(_cached(folder / META_FILE, _parse_meta))
+    return copy.deepcopy(_folder_meta_shared(folder))
+
+
+def _folder_meta_shared(folder: Path) -> dict:
+    """<folder>/.maxxing.json as cached: shared between callers, never change it (no copy: the tree reads it for
+    every project and topic)."""
+    return _cached(folder / META_FILE, _parse_meta)
 
 
 # Every read-modify-write of a .maxxing.json (two writers at once - an "Always allow" and the browser setting of the
@@ -489,9 +520,14 @@ def topic_allowed_tools(path: str) -> list[str]:
     if agents.is_agent_path(path):
         return []
     try:
-        rules = _folder_meta(topic_dir(path)).get("allowed_tools")
+        meta = _folder_meta_shared(topic_dir(path))
     except (ValueError, OSError):
         return []
+    return _allowed_of(meta)
+
+
+def _allowed_of(meta: dict) -> list[str]:
+    rules = meta.get("allowed_tools")
     return [r for r in rules if isinstance(r, str) and r][:ALLOWED_MAX] if isinstance(rules, list) else []
 
 
@@ -562,7 +598,11 @@ def check_permission_mode(value: str) -> str:
 
 def project_emoji(project: str) -> str:
     """The emoji the user chose for a project ("" when none)."""
-    e = _meta(project).get("emoji")
+    return _emoji_of(_folder_meta_shared(project_dir(project)))
+
+
+def _emoji_of(meta: dict) -> str:
+    e = meta.get("emoji")
     return e if isinstance(e, str) else ""
 
 
@@ -624,7 +664,7 @@ def _parse_color(value: object) -> str | None:
 
 def project_color(project: str) -> str:
     """The color the user chose for a project ("hue/chroma" in OKLCH, "" when none or not understood)."""
-    return _parse_color(_meta(project).get("color")) or ""
+    return _parse_color(_folder_meta_shared(project_dir(project)).get("color")) or ""
 
 
 def check_color(value: str) -> str:
@@ -639,11 +679,13 @@ def check_color(value: str) -> str:
 
 
 def _project_obj(name: str, stats: dict, threads: dict) -> dict:
-    topics = [_topic_obj(name, t, stats, threads) for t in topic_names(name)]
+    meta = _folder_meta_shared(project_dir(name))      # read once for the topics' order, the emoji and the color
+    topics = [_topic_obj(name, t, stats, threads) for t in topic_names(name, meta)]
     own = stats.get(topic_path(name), {}).get("sessions", 0)
     count = own + sum(t["session_count"] + sum(a["session_count"] for a in t["agents"]) for t in topics)
     return {"name": name, "path": topic_path(name), "description": read_description(project_dir(name)),
-            "emoji": project_emoji(name), "color": project_color(name), "topics": topics, "session_count": count}
+            "emoji": _emoji_of(meta), "color": _parse_color(meta.get("color")) or "", "topics": topics,
+            "session_count": count}
 
 
 def _threads() -> dict:

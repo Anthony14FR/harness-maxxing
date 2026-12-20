@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -69,14 +70,15 @@ def test_rename_remaps_sessions_and_telegram(client, topic, mx):
     assert wait_idle(client, s["id"])["state"] == "idle"
 
 
-def test_a_topic_rename_reads_the_session_store_twice_not_three_times(client, topic, monkeypatch):
+def test_a_topic_rename_lists_the_sessions_once(client, topic, monkeypatch):
     from maxxing.sessions import service
     calls = []
     real = service.list_sessions
     monkeypatch.setattr(service, "list_sessions", lambda *a, **k: calls.append(1) or real(*a, **k))
     r = client.patch("/api/workspace/projects/acme/topics/blog", json={"name": "news"})
     assert r.status_code == 200, r.text
-    assert len(calls) == 2                      # one to check and move, one for the counters of the answer
+    # one to check and move; the counters of the answer come from the session files, not from the list
+    assert len(calls) == 1
 
 
 def test_rename_keeps_the_scheduled_jobs_of_the_topic(client, topic, mx):
@@ -265,16 +267,74 @@ def test_concurrent_writes_to_a_topics_settings_keep_every_change(client, monkey
     assert workspace.topic_permission_mode(path) == "ask"
 
 
-def test_an_unread_session_that_failed_is_counted_as_an_error(monkeypatch):
+def test_an_unread_session_that_failed_is_counted_as_an_error(mx):
     """The tree's counter turns red: `errors` = the unread sessions whose last turn failed (not archived)."""
-    from maxxing.sessions import service
+    from maxxing.sessions import service, store
     p = "projects/acme/topics/blog"
-    rows = [{"path": p, "archived": False, "state": "error", "unread": True},
-            {"path": p, "archived": False, "state": "idle", "unread": True},
-            {"path": p, "archived": False, "state": "error", "unread": False},
-            {"path": p, "archived": True, "state": "error", "unread": True}]
-    monkeypatch.setattr(service, "list_sessions", lambda archived=None: rows)
-    assert workspace._session_stats()[p] == {"sessions": 3, "archived": 1, "running": 0, "unread": 2, "errors": 1}
+    unread, read = {"finished_at": 200.0, "seen_at": 100.0}, {"finished_at": 100.0, "seen_at": 200.0}
+    for state, seen, archived in (("error", unread, False), ("idle", unread, False), ("error", read, False),
+                                  ("error", unread, True), ("idle", {"marked_unread": True}, False)):
+        store.create({**store.new_meta(p, "s"), "state": state, "archived": archived, **seen})
+    store.create({**store.new_meta("projects/acme", "other"), "finished_at": 5.0})
+    want = {"sessions": 4, "archived": 1, "running": 0, "unread": 3, "errors": 1}
+    assert workspace._session_stats()[p] == want
+    assert workspace._session_stats()["projects/acme"]["unread"] == 1
+    # the same counters as from the public Sessions of the list (what they were computed from before)
+    stats: dict = {}
+    for s in service.list_sessions(archived=None):
+        st = stats.setdefault(s["path"], {"sessions": 0, "archived": 0, "running": 0, "unread": 0, "errors": 0})
+        st["archived" if s["archived"] else "sessions"] += 1
+        st["running"] += s["state"] == "running"
+        st["unread"] += bool(s["unread"]) and not s["archived"]
+        st["errors"] += bool(s["unread"]) and not s["archived"] and s["state"] == "error"
+    assert workspace._session_stats() == stats
+
+
+def test_a_changed_settings_file_keeps_the_rest_of_the_full_cache(mx, monkeypatch):
+    """The cache of small files is full: a file that changed replaces its own entry, the others stay."""
+    monkeypatch.setattr(workspace, "RACY_S", 0.0)
+    monkeypatch.setattr(workspace, "_FILES_MAX", 3)
+    workspace._files.clear()
+    d = workspace.root()
+    files = [d / f"f{i}.json" for i in range(3)]
+    for f in files:
+        f.write_text("{}")
+        os.utime(f, (1000, 1000))
+        workspace._cached(f, workspace._parse_meta)
+    assert len(workspace._files) == 3
+    files[0].write_text('{"a": 1}')
+    os.utime(files[0], (2000, 2000))
+    assert workspace._cached(files[0], workspace._parse_meta) == {"a": 1}
+    assert len(workspace._files) == 3                                  # not emptied for an update
+    extra = d / "f3.json"
+    extra.write_text("{}")
+    os.utime(extra, (1000, 1000))
+    workspace._cached(extra, workspace._parse_meta)
+    assert len(workspace._files) == 1                                  # a new key past the cap: emptied first
+
+
+def test_tree_reads_each_folder_settings_once(mx, monkeypatch):
+    workspace.create_project("acme")
+    for t in ("blog", "shop"):
+        workspace.create_topic("acme", t)
+    workspace.update_topic("acme", "blog", permission_mode="ask")
+    workspace.add_topic_allowed_tool("projects/acme/topics/blog", "shell(ls)")
+    workspace.set_project_emoji("acme", "\U0001f680")
+    workspace.set_topic_order("acme", ["shop", "blog"])
+    reads = {"n": 0}
+    real = workspace._cached
+
+    def counting(path, parse):
+        reads["n"] += path.name == workspace.META_FILE
+        return real(path, parse)
+    monkeypatch.setattr(workspace, "_cached", counting)
+    monkeypatch.setattr(workspace.copy, "deepcopy", lambda v: (_ for _ in ()).throw(AssertionError("copied")))
+    tree = workspace.tree()
+    prj = next(p for p in tree["projects"] if p["name"] == "acme")
+    assert [t["name"] for t in prj["topics"]] == ["shop", "blog"] and prj["emoji"] == "\U0001f680"
+    blog = prj["topics"][1]
+    assert blog["permission_mode"] == "ask" and blog["allowed_tools"] == ["shell(ls)"]
+    assert reads["n"] == len(tree["projects"]) + sum(len(p["topics"]) for p in tree["projects"])
 
 
 def test_updating_a_project_keeps_the_bytes_of_the_rest_of_claude_md(client, mx):
