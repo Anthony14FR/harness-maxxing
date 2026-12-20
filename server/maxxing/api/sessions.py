@@ -18,7 +18,7 @@ from .. import media, security, streamcap
 from .. import uploads as upload_limits
 from ..security import require_auth
 from ..engines import claude_costfix as costfix
-from ..sessions import limitretry, maintenance, opened, service, wake
+from ..sessions import limitretry, maintenance, normalize, opened, service, store, wake
 from ..sessions.service import SessionError
 
 router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(require_auth)])
@@ -347,20 +347,45 @@ async def events(sid: str, from_: int | None = Query(None, alias="from", ge=0),
                  limit: int = Query(200, ge=1, le=5000)):
     """Forward (`from`), last events (`tail`) or backward paging (`before` + `limit`)."""
     if tail is not None or before is not None:
-        page = await _call(service.read_back, sid, before, tail if tail is not None else limit)
-        s = _found(await _call(service.get_session, sid))
+        page = await _call(_page_back, sid, before, tail if tail is not None else limit)
         if page.get("reset"):
-            return {"events": [], "reset": True, "state": s["state"]}
+            return page
         media.warm_events(page.get("events") or [])
-        return JSONResponse({**page, "state": s["state"]})
-    from_ = from_ or 0
-    if not await asyncio.to_thread(service.offset_valid, sid, from_):
-        s = _found(await _call(service.get_session, sid))
-        return {"events": [], "next": from_, "state": s["state"], "more": False, "reset": True}
-    evs, nxt = await _call(service.read_events, sid, from_)
-    s = _found(await _call(service.get_session, sid))
-    more = await asyncio.to_thread(service.has_more, sid, nxt)
-    return JSONResponse({"events": evs, "next": nxt, "state": s["state"], "more": more})
+        return JSONResponse(page)
+    return JSONResponse(await _call(_page_forward, sid, from_ or 0))
+
+
+def _state(sid: str) -> str:
+    s = service.get_session(sid)
+    if s is None:
+        raise SessionError(404, "not_found", "Session not found")
+    return s["state"]
+
+
+def _new_events(sid: str, offset: int) -> tuple[list[dict], int]:
+    """service.read_events, the session checked on its cached meta (a stream reads this at every append: the meta,
+    up to megabytes of JSON, is not parsed again while it did not change)."""
+    if store.read_cached(sid) is None:
+        raise SessionError(404, "not_found", "Session not found")
+    lines, nxt = service.read_raw(sid, offset)
+    return normalize.normalize_lines(lines), nxt
+
+
+def _page_back(sid: str, before: int | None, limit: int) -> dict:
+    """GET events backwards, its reads in one thread hop."""
+    page = service.read_back(sid, before, limit)
+    state = _state(sid)
+    if page.get("reset"):
+        return {"events": [], "reset": True, "state": state}
+    return {**page, "state": state}
+
+
+def _page_forward(sid: str, offset: int) -> dict:
+    """GET events forward, its reads in one thread hop (not four)."""
+    if not service.offset_valid(sid, offset):
+        return {"events": [], "next": offset, "state": _state(sid), "more": False, "reset": True}
+    evs, nxt = _new_events(sid, offset)
+    return {"events": evs, "next": nxt, "state": _state(sid), "more": service.has_more(sid, nxt)}
 
 
 @router.get("/sessions/{sid}/stream")
@@ -376,7 +401,19 @@ def _frame(event: str, data: Any) -> str:
 
 
 def _probe(sid: str) -> tuple[tuple[int, int] | None, tuple[int, int, int] | None]:
-    return service.log_ident(sid), service.meta_ident(sid)
+    """service.log_ident and service.meta_ident, the sessions folder checked once for both."""
+    d = store.sessions_dir()
+    try:
+        st = os.stat(d / f"{sid}.log")
+        log_id: tuple[int, int] | None = (st.st_ino, st.st_size)
+    except OSError:
+        log_id = None
+    try:
+        st = os.stat(d / f"{sid}.json")
+        meta_id: tuple[int, int, int] | None = (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        meta_id = None
+    return log_id, meta_id
 
 
 def _read_tick(sid: str, offset: int | None, session: bool) -> tuple[list[dict], int | None, bool, dict | None]:
@@ -384,8 +421,9 @@ def _read_tick(sid: str, offset: int | None, session: bool) -> tuple[list[dict],
     asked). Raises SessionError when the session is gone."""
     evs, nxt, more = [], offset, False
     if offset is not None:
-        evs, nxt = service.read_events(sid, offset)
-        more = bool(evs) and service.has_more(sid, nxt)
+        evs, nxt = _new_events(sid, offset)
+        # moved on (even past lines that show nothing: usage, a sub-agent's) and more is written: read on now
+        more = nxt > offset and service.has_more(sid, nxt)
     return evs, nxt, more, (service.get_session(sid) if session else None)
 
 
@@ -406,6 +444,8 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
     seen_meta: tuple[int, int, int] | None = None      # meta file stat when `s` was read
     read_at = 0.0
     changed_at = time.monotonic()                      # last new event or state frame
+    stuck: tuple[int, int] | None = None               # log (inode, size) where only a part of a line was there
+    stuck_at = 0.0
     while True:
         if await request.is_disconnected():
             return
@@ -420,7 +460,9 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
         if meta is None:
             yield _frame("state", None)                # deleted
             return
-        grew = cur is not None and cur[1] > offset
+        # a line cut short (a runner killed in the middle of it) is not read again until the log changes
+        # (or every HEARTBEAT_S)
+        grew = cur is not None and cur[1] > offset and (cur != stuck or time.monotonic() - stuck_at >= HEARTBEAT_S)
         stale = s is None or meta != seen_meta or (
             s["state"] == "running" and time.monotonic() - read_at >= POLL_IDLE_S)
         evs: list[dict] = []
@@ -432,6 +474,8 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
                 yield _frame("state", None)
                 return
             media.warm_events(evs)
+            if grew and nxt == offset:
+                stuck, stuck_at = cur, time.monotonic()
             if nxt is not None and nxt != offset:
                 offset = nxt
                 if evs:
@@ -442,10 +486,10 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
                     yield _frame("state", None)
                     return
                 s, seen_meta, read_at = fresh, meta, time.monotonic()
-                sig = json.dumps(s, sort_keys=True)
+                sig = json.dumps(s, ensure_ascii=False, sort_keys=True)   # the frame's data too: dumped once
                 if sig != last_state:
                     last_state = sig
-                    yield _frame("state", s)
+                    yield f"event: state\ndata: {sig}\n\n"
                     last_out = changed_at = time.monotonic()
         if more:
             continue                                   # a long backlog: keep reading

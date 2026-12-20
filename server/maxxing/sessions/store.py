@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import stat
 import time
 import uuid
 from contextlib import contextmanager
@@ -60,6 +61,24 @@ def sessions_dir() -> Path:
         pass
     _dir = (config.STATE, d, str(d))
     return d
+
+
+def sessions_dir_ident() -> tuple[Path, tuple[int, int] | None]:
+    """sessions_dir() and the folder's (st_dev, st_ino) (None: gone), one stat for both while the folder is there:
+    the session streams check both on every wake-up (wake.active)."""
+    if _dir is not None and _dir[0] is config.STATE:
+        try:
+            st = os.stat(_dir[2])
+        except OSError:
+            st = None
+        if st is not None and stat.S_ISDIR(st.st_mode):
+            return _dir[1], (st.st_dev, st.st_ino)
+    d = sessions_dir()
+    try:
+        st = os.stat(d)
+    except OSError:
+        return d, None
+    return d, (st.st_dev, st.st_ino)
 
 
 def is_valid_id(sid: str) -> bool:

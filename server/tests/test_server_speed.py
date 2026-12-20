@@ -503,3 +503,94 @@ def test_forget_cached_drops_only_the_sessions_that_are_gone(mx):
     assert store.read_cached(a) and store.read_cached(b)
     store.forget_cached({a})
     assert str(store.meta_path(a)) in store._cache and str(store.meta_path(b)) not in store._cache
+
+
+def test_stream_reads_on_past_a_block_that_shows_nothing(mx, monkeypatch):
+    sid, _ = _stream_session()
+    with open(store.log_path(sid), "a") as f:                          # usage lines only: no visible event
+        for _ in range(3):
+            f.write(json.dumps({"type": "mx_usage_only_xyz", "at": 1}) + "\n")
+    size = store.log_path(sid).stat().st_size
+    evs, nxt, more, _ = sessions_api._read_tick(sid, 0, False)
+    assert nxt == size and more is False                               # nothing after it
+    monkeypatch.setattr(service.read_raw, "__defaults__", (0, 10))   # one line per read
+    evs, nxt, more, _ = sessions_api._read_tick(sid, 0, False)
+    assert evs == [] and 0 < nxt < size and more is True              # moved on: read on at once, no 2 s wait
+
+
+def test_stream_does_not_read_a_cut_line_again_until_the_log_changes(mx, monkeypatch):
+    sid, cookie = _stream_session()
+    monkeypatch.setattr(wake, "ENABLED", False)
+    monkeypatch.setattr(sessions_api, "POLL_IDLE_S", 0.01)
+    with open(store.log_path(sid), "a") as f:
+        f.write('{"type": "mx_user", "text": "cut sho')                 # a runner killed mid-line
+    reads = {"n": 0}
+    real = sessions_api._read_tick
+
+    def counting(sid_, off, session):
+        if off is not None:
+            reads["n"] += 1
+        return real(sid_, off, session)
+    monkeypatch.setattr(sessions_api, "_read_tick", counting)
+
+    async def run():
+        gen = sessions_api._sse(sid, 0, _Req(cookie))
+        await gen.__anext__()
+        await gen.__anext__()                                          # first state frame
+
+        async def drain():
+            async for _ in gen:
+                pass
+        task = asyncio.ensure_future(drain())
+        await asyncio.sleep(0.3)
+        first = reads["n"]
+        _append(sid, "next")                                           # the log changes: read again
+        await asyncio.sleep(0.3)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return first, reads["n"]
+    first, after = asyncio.run(run())
+    assert first == 1 and after >= 2, (first, after)
+
+
+def test_wake_forgets_the_event_of_a_closed_stream(mx):
+    import gc
+
+    async def run():
+        assert wake.start()
+        for _ in range(100):
+            if wake.active():
+                break
+            await asyncio.sleep(0.02)
+        ev = wake.mark("k")
+        assert ev is not None and wake.mark("k") is ev and "k" in wake._hub.events
+        del ev
+        gc.collect()
+        gone = "k" not in wake._hub.events
+        wake.stop()
+        return gone
+    assert asyncio.run(run())
+
+
+def test_events_route_answers_in_one_thread_hop(mx, monkeypatch):
+    sid, _ = _stream_session()
+    _append(sid, "hello")
+    hops = {"n": 0}
+    real = asyncio.to_thread
+
+    async def counting(fn, *a, **kw):
+        hops["n"] += 1
+        return await real(fn, *a, **kw)
+    monkeypatch.setattr(sessions_api.asyncio, "to_thread", counting)
+    r = asyncio.run(sessions_api.events(sid, from_=0, tail=None, before=None, limit=200))
+    body = json.loads(r.body)
+    assert hops["n"] == 1 and body["next"] == store.log_path(sid).stat().st_size and body["more"] is False
+    assert "hello" in json.dumps(body["events"])
+    hops["n"] = 0
+    r = asyncio.run(sessions_api.events(sid, from_=None, tail=50, before=None, limit=200))
+    assert hops["n"] == 1 and json.loads(r.body)["state"] == "idle"
+    r = asyncio.run(sessions_api.events(sid, from_=3, tail=None, before=None, limit=200))
+    assert json.loads(r.body)["reset"] is True
