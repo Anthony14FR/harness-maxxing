@@ -14,6 +14,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pickle
 import sys
 import platform
 import pwd
@@ -48,8 +49,24 @@ class DepError(Exception):
 
 
 # ---- manifest ------------------------------------------------------------------------------------------------
+_decoded: dict[str, Any] = {"key": None, "blob": b""}
+
+
+def _manifest() -> dict:
+    """deps.toml decoded, kept while the file stays the same (path, inode, size, mtime): a status or a doctor asks
+    for it some 50 times. Each caller gets its own copy."""
+    try:
+        st = MANIFEST.stat()
+        key: tuple | None = (str(MANIFEST), st.st_ino, st.st_size, st.st_mtime_ns)
+    except OSError:
+        key = None
+    if key is None or _decoded["key"] != key:
+        _decoded.update(key=key, blob=pickle.dumps(tomllib.loads(MANIFEST.read_text())))
+    return pickle.loads(_decoded["blob"])
+
+
 def load() -> dict[str, dict]:
-    data = tomllib.loads(MANIFEST.read_text())
+    data = _manifest()
     comps = {k: v for k, v in data.items() if isinstance(v, dict)}
     if "garage" in comps:
         comps["garage"] = {**comps["garage"], **_garage_pins()}
@@ -1361,7 +1378,19 @@ def _in_use(roots: list[Path]) -> set[Path]:
         for link in ("cwd", "exe"):
             with contextlib.suppress(OSError):
                 seen.add(os.readlink(d / link))
-    return {r for r in roots if any(s == str(r) or s.startswith(str(r).rstrip("/") + "/") for s in seen)}
+    exact: dict[str, set[Path]] = {}
+    under: dict[str, set[Path]] = {}               # a root without its trailing "/" ("" for "/") -> its roots
+    for r in roots:
+        exact.setdefault(str(r), set()).add(r)
+        under.setdefault(str(r).rstrip("/"), set()).add(r)
+    found: set[Path] = set()
+    for s in seen:                                  # a path is in use under a root when it is that root, or one of
+        found |= exact.get(s, set())                # its "/"-delimited prefixes is
+        i = s.find("/")
+        while i >= 0:
+            found |= under.get(s[:i], set())
+            i = s.find("/", i + 1)
+    return found
 
 
 def clean(dry: bool = False, caches: bool = False, leftovers: bool = True) -> list[dict]:
@@ -1416,7 +1445,7 @@ def _clean(dry: bool, caches: bool, leftovers: bool) -> list[dict]:
         for d in browsers_dir().iterdir():
             if d.is_dir() and d.name.startswith(("chromium-", "chromium_headless_shell-")) and d.name.split("-", 1)[1] not in revs:
                 _drop(d, "browser no longer used", out, dry)
-            if d.is_dir() and d.name.startswith("chromium_headless_shell-"):
+            elif d.is_dir() and d.name.startswith("chromium_headless_shell-"):   # once (a dry run keeps the folder)
                 _drop(d, "headless shell (the full Chromium is used)", out, dry)
     if chromium_bin():
         _drop(expand(get("remotion")["path"]) / "node_modules" / ".remotion", "Remotion's own browser (renders use Chromium)", out, dry)

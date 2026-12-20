@@ -429,6 +429,21 @@ def list_ids() -> list[str]:
     return list(ids)
 
 
+def ids_with_prefix(prefix: str) -> list[str]:
+    """The session ids starting with `prefix` (a turn's unit name has the first 8 characters), validating only those:
+    no full listing."""
+    out: list[str] = []
+    try:
+        with os.scandir(sessions_dir()) as it:
+            for e in it:
+                n = e.name
+                if n.startswith(prefix) and n.endswith(".json") and is_valid_id(n[:-5]):
+                    out.append(n[:-5])
+    except OSError:
+        pass
+    return out
+
+
 def remove(sid: str) -> None:
     for ext in (".json", ".log", ".lock", ".run", ".live"):
         try:

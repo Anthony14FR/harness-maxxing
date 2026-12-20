@@ -21,6 +21,7 @@ from .base import ChannelError
 Sleep = Callable[[float], Awaitable[Any]]
 DOWNLOAD_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 REDIRECTS = 5
+WRITE_BLOCK = 1024 * 1024        # save(): the body is written by blocks of this size, off the loop
 
 
 # ---- HTTP --------------------------------------------------------------------------------------
@@ -108,8 +109,8 @@ async def stream(client: httpx.AsyncClient, url: str, *, headers: dict | None = 
 
 async def save(resp: httpx.Response, dest: Path, max_bytes: int, too_big: str = "file is too big") -> Path:
     """Write a streamed body to `dest` through `dest.part` (renamed at the end: never half a file under the real
-    name), stopping at `max_bytes` (ChannelError "too_big"). File writes are short and local: on the loop, as the
-    adapters always did."""
+    name), stopping at `max_bytes` (ChannelError "too_big"). The writes are gathered by WRITE_BLOCK and made in a
+    thread, in order: a big file never blocks the loop."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     # a name of its own, made here (O_EXCL, 0600): never a file or link already there
     fd, name = tempfile.mkstemp(prefix=f".{dest.name[:60]}.", suffix=".part", dir=dest.parent)
@@ -117,15 +118,42 @@ async def save(resp: httpx.Response, dest: Path, max_bytes: int, too_big: str = 
     try:
         size = 0
         with os.fdopen(fd, "wb") as out:
+            buf = bytearray()
             async for chunk in resp.aiter_bytes():
                 size += len(chunk)
                 if size > max_bytes:
                     raise ChannelError(too_big, "too_big")
-                out.write(chunk)
+                buf += chunk
+                if len(buf) >= WRITE_BLOCK:
+                    data, buf = buf, bytearray()
+                    await asyncio.to_thread(out.write, data)
+            if buf:
+                await asyncio.to_thread(out.write, buf)
         os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
     return dest
+
+
+class FileBody:
+    """A file as a request body, read by blocks in a thread (never whole in memory, never on the loop): `size` bytes
+    at most (give it as Content-Length). Iterable again: a request retried after a 429 sends it whole again."""
+
+    def __init__(self, path: Path, size: int, block: int = WRITE_BLOCK) -> None:
+        self.path, self.size, self.block = path, size, block
+
+    async def __aiter__(self):
+        f = await asyncio.to_thread(open, self.path, "rb")
+        try:
+            left = self.size
+            while left > 0:
+                data = await asyncio.to_thread(f.read, min(self.block, left))
+                if not data:
+                    break
+                left -= len(data)
+                yield data
+        finally:
+            f.close()
 
 
 async def read_capped(resp: httpx.Response, max_bytes: int, too_big: str = "file is too big") -> bytes:

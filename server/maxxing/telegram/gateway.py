@@ -59,6 +59,7 @@ State files (state_dir('telegram')):
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import hashlib
 import hmac
@@ -78,6 +79,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .. import bus, config
+from ..messaging import shared
 from . import format as fmt
 from .texts import (AGENT_REASONS, COMMANDS, CONFLICT_HELP, LINK_WORDS, STATUS_WORDS, TOPICS_HELP,  # noqa: F401
                     WORDS)
@@ -97,9 +99,6 @@ TYPING_EVERY = 4.0             # Telegram shows "typing…" for ~5 s
 PROGRESS_EVERY = 3.0           # the live status message is edited at most this often
 PROGRESS_DELAY = 4.0           # quick answers get no status message
 TICK = 1.0
-STATUS_STEPS = 3               # last steps shown while running
-STATUS_STEPS_FINAL = 12        # in the folded summary
-STEP_CHARS = 42                # each step of the status message is cut to its first characters
 TYPING_MAX = 3 * 3600
 RECHECK_EVERY = 5.0            # the typing loop checks that its messages are still queued or running
 REF_GRACE = 5.0                # a message missing that long from the queue (stop, steer, cleared) is dropped
@@ -153,39 +152,18 @@ def live_status() -> bool:
     return reply_mode() == "progress"
 
 
-def _clock(secs: float) -> str:
-    s = int(secs)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-def render_status(steps: list[dict], todos: list[dict], elapsed: float, final: str | None = None,
+def render_status(steps: list[dict] | shared.Trail, todos: list[dict], elapsed: float, final: str | None = None,
                   lang: str = "en") -> str:
     """HTML of the live status message - compact: one header line, then a quote with the current
     task and the last few steps cut to their first characters. final: None | "ok" | "error"."""
     w = STATUS_WORDS.get(lang) or STATUS_WORDS["en"]
     n = len(steps)
-
-    def short(text: str) -> str:
-        text = " ".join(str(text).split())
-        return fmt.escape(text if len(text) <= STEP_CHARS else text[:STEP_CHARS - 1].rstrip() + "…")
-
     if final is None:
-        head = f"⏳ <b>{w['working']}</b> · {_clock(elapsed)}"
+        head = f"⏳ <b>{w['working']}</b> · {shared.clock(elapsed)}"
     else:
         head = f"{'✅' if final == 'ok' else '⚠️'} <b>{w['done'] if final == 'ok' else w['failed']}</b> · " \
-               f"{_clock(elapsed)}" + (f" · {n} {w['steps'] if n > 1 else w['step']}" if n else "")
-    lines: list[str] = []
-    if todos and final is None:
-        done = sum(1 for t in todos if t.get("status") == "completed")
-        cur = next((t for t in todos if t.get("status") == "in_progress"), None)
-        label = (cur.get("activeForm") or cur.get("content")) if cur else ""
-        lines.append(f"◐ {done}/{len(todos)}" + (f" {short(label)}" if label else ""))
-    shown = steps[-(STATUS_STEPS if final is None else STATUS_STEPS_FINAL):]
-    if n > len(shown) and final is not None:
-        lines.append(f"… +{n - len(shown)}")
-    for st in shown:
-        mark = {"ok": "✓", "error": "✗"}.get(st.get("state"), "⋯")
-        lines.append(f"{mark} {short(st.get('text', ''))}")
+               f"{shared.clock(elapsed)}" + (f" · {n} {w['steps'] if n > 1 else w['step']}" if n else "")
+    lines = shared.lines(steps, todos, final, lambda t: fmt.escape(shared.cut(t)))
     if not lines:
         return head
     quote = "<blockquote expandable>" if final is not None else "<blockquote>"
@@ -209,7 +187,7 @@ SYNC_DEBOUNCE = 3.0            # session changes come in bursts
 RECONCILE_EVERY = 600          # periodic sync (idle sessions leaving the thread_days window)
 SHOWN_TOPICS = 6               # topic buttons before "More…"
 CREATE_PAUSE = 1.0             # between thread creations after the first few
-TITLE_WAIT = 60.0              # a new session's thread waits (at most) this long for its short title
+TITLE_WAIT = shared.TITLE_WAIT  # a new session's thread waits (at most) this long for its short title
 RENAME_QUIET = 120.0           # one rename at most in a session's first seconds (each one posts a notice)
 _early_renames: set[str] = set()
 
@@ -272,6 +250,24 @@ def _save(p: Path, data: Any, what: str) -> bool:
     except OSError:
         log.warning("telegram %s not saved", what, exc_info=True)
         return False
+
+
+class _Writer:
+    """State files written off the loop by one thread, in the order asked: each write gets its own copy of the data
+    (taken by the caller), so a later change never slips into an earlier write."""
+
+    def __init__(self) -> None:
+        self._pool: concurrent.futures.ThreadPoolExecutor | None = None
+
+    def put(self, p: Path, data: Any, what: str) -> concurrent.futures.Future:
+        if self._pool is None:
+            self._pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="telegram-state")
+        return self._pool.submit(_save, p, data, what)
+
+    async def flush(self) -> None:
+        """Wait for every write asked so far."""
+        if self._pool is not None:
+            await asyncio.wrap_future(self._pool.submit(lambda: None))
 
 
 _state_cache: tuple[Any, bytes] = (None, b"")
@@ -661,9 +657,7 @@ def _note_set(key: str, value: list | None) -> None:
         _save(config.state_dir("telegram") / "notes.json", dict(list(d.items())[-500:]), "notes")
 
 
-def is_human(s: dict) -> bool:
-    """Sessions mirrored on Telegram: not started by a scheduled job."""
-    return s.get("source") != "cron" and not s.get("cron")
+is_human = shared.is_human
 
 
 def topic_name(path: str) -> str:
@@ -965,6 +959,8 @@ class Gateway:
         self._edits_told: dict[str, None] = {}            # chat:message of edits already answered (bounded)
         self._sync_lock: asyncio.Lock | None = None
         self._sync_handle: asyncio.TimerHandle | None = None
+        self._sync_running = False                         # a scheduled sync runs (see schedule_sync)
+        self._sync_again = False                           # ...and another change asked for one more pass after it
         self._new: dict[int, dict] = {}                   # thread id (0 = main chat) -> session to create (_new_path)
         self._new_taken = False
         self._lanes: dict[str, asyncio.Task] = {}         # session/topic -> its slow messages (files, voice), in order
@@ -974,6 +970,8 @@ class Gateway:
         self._inflight_lock = threading.Lock()              # also dropped from the worker thread of send_message
         self._left: dict[str, dict] = {}                   # replies a previous process still owed (_replies_path)
         self._replies_saved = ""
+        self._replies_failed = False                       # the last write of the replies list failed: try again
+        self._writer = _Writer()                           # inflight, replies and offset files, in order, off the loop
         self._beat = 0.0                                   # last heartbeat written (see _poll_ok)
         self._poll_err = bool(load_state().get("poll_error"))
 
@@ -1003,6 +1001,7 @@ class Gateway:
         self._new.clear()
         self._lanes.clear()
         self.running = False
+        await self._writer.flush()                         # a next gateway reads these files: all written first
         await self.client.aclose()
 
     def spawn(self, coro: Awaitable[Any], name: str = "telegram") -> asyncio.Task:
@@ -1142,7 +1141,7 @@ class Gateway:
             except OSError:
                 pass
 
-    def _poll_ok(self) -> None:
+    async def _poll_ok(self) -> None:
         """A getUpdates answered: heartbeat (at most every HEARTBEAT_EVERY s) and the poll error cleared."""
         now = time.time()
         if not self._poll_err and now - self._beat < HEARTBEAT_EVERY:
@@ -1152,7 +1151,7 @@ class Gateway:
         if self._poll_err:
             changes.update(poll_error=None, poll_error_code=None)
         try:
-            update_state(**changes)
+            await asyncio.to_thread(update_state, **changes)
         except OSError:
             return
         if self._poll_err:
@@ -1194,7 +1193,7 @@ class Gateway:
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 60.0)
                 continue
-            self._poll_ok()
+            await self._poll_ok()
             backoff = 1.0
             for u in updates or []:
                 offset = self._offset = max(offset, int(u.get("update_id", 0)) + 1)
@@ -1204,11 +1203,9 @@ class Gateway:
                     raise
                 except Exception:
                     log.exception("telegram update failed")
-                # saved after each update: a restart in the middle of a batch must not run the handled ones again
-                try:
-                    await asyncio.to_thread(config.write_json, _offset_path(), {"offset": offset})
-                except OSError:
-                    log.warning("telegram offset not saved", exc_info=True)
+                # saved after each update: a restart in the middle of a batch must not run the handled ones again.
+                # Same writer as the in-flight marks: the update's marks are on disk before its offset.
+                await asyncio.wrap_future(self._writer.put(_offset_path(), {"offset": offset}, "offset"))
 
     # ---- sending -------------------------------------------------------------------------------
     async def send_html(self, chat: int, thread: int | None, html: str, silent: bool = False,
@@ -1480,8 +1477,7 @@ class Gateway:
             raise
         finally:
             if not cancelled:
-                for m in marks:
-                    self._inflight_drop(m)
+                self._inflight_drop(*marks)
 
     async def _agent_command(self, msg: dict, path: str, cmd: str = "") -> None:
         name = await asyncio.to_thread(_agent_display, path)
@@ -1576,7 +1572,8 @@ class Gateway:
             gid = str(msg["media_group_id"])
             first = gid not in self._groups
             self._groups.setdefault(gid, []).append(msg)
-            self._inflight_add(msg, "message")           # a restart before the flush: asked again at the next start
+            if not first:                                 # a restart before the flush: asked again at the next start
+                self._inflight_add(msg, "message")       # (the first item is marked by its lane below)
             now = time.monotonic()
             self._group_seen[gid] = ((self._group_seen.get(gid) or (now, now))[0], now)
             if first:
@@ -1651,9 +1648,10 @@ class Gateway:
             self._inflight_save()
         return mark
 
-    def _inflight_drop(self, mark: str) -> None:
+    def _inflight_drop(self, *marks: str) -> None:
+        """One write for all `marks` (the items of an album)."""
         with self._inflight_lock:
-            if self._inflight.pop(mark, None) is not None:
+            if [m for m in marks if self._inflight.pop(m, None) is not None]:
                 self._inflight_save()
 
     def _replies_load(self) -> None:
@@ -1678,11 +1676,18 @@ class Gateway:
                 out[sid] = {"chat": p["chat"], "thread": p["thread"], "refs": list(p["refs"]),
                             "at": p.get("since") or time.time(), "reply_to": p.get("reply_to")}
         data = json.dumps(out, sort_keys=True)
-        if data != self._replies_saved and _save(_replies_path(), out, "replies list"):
-            self._replies_saved = data
+        if data == self._replies_saved and not self._replies_failed:
+            return
+        self._replies_saved, self._replies_failed = data, False
+
+        def written(f: concurrent.futures.Future) -> None:
+            if not f.result() and self._replies_saved == data:    # not saved (disk full): the next call writes it
+                self._replies_failed = True
+        self._writer.put(_replies_path(), out, "replies list").add_done_callback(written)
 
     def _inflight_save(self) -> None:
-        _save(_inflight_path(), self._inflight, "inflight list")
+        """Under _inflight_lock: a copy of the marks, written in order (the marks themselves are never changed)."""
+        self._writer.put(_inflight_path(), dict(self._inflight), "inflight list")
 
     def _inflight_take(self) -> dict:
         """Once per process, before the first update: what the previous process left running."""
@@ -1997,6 +2002,19 @@ class Gateway:
         async with self._sync_lock:
             return await sync_threads_with(self.client.call)
 
+    async def _scheduled_sync(self) -> None:
+        try:
+            while True:
+                self._sync_again = False
+                try:
+                    await self.sync_threads()
+                except Exception:  # noqa: BLE001 - logged, the pass asked meanwhile still runs
+                    log.exception("telegram thread sync failed")
+                if not self._sync_again or self._stopping:
+                    return
+        finally:
+            self._sync_running = False
+
     def schedule_sync(self, delay: float = 2.0) -> None:
         """Throttled sync: changes come in bursts (and continuously while a turn streams), so the first
         one arms a timer and the next ones ride along until it fires."""
@@ -2005,7 +2023,11 @@ class Gateway:
 
         def go() -> None:
             self._sync_handle = None
-            self.spawn(self.sync_threads(), "sync")
+            if self._sync_running:                    # one more pass after it, never a pile of syncs waiting
+                self._sync_again = True
+                return
+            self._sync_running = True
+            self.spawn(self._scheduled_sync(), "sync")
 
         def arm() -> None:
             if not self._sync_handle:
@@ -2039,8 +2061,7 @@ class Gateway:
             raise
         finally:
             if not self._stopping:
-                for m in msgs:
-                    self._inflight_drop(self._inflight_mark(m))
+                self._inflight_drop(*map(self._inflight_mark, msgs))
 
     async def _download(self, msg: dict, path: str) -> list[str]:
         """Save the photo/document of a message under <topic>/attachments/telegram/YYYY-MM/."""
@@ -2156,8 +2177,7 @@ class Gateway:
                     res = _send(*a, **kw)
                     # handed to the session (in the worker thread: a stop cancelling the await does not stop it):
                     # from now on a restart must not ask for these messages again
-                    for m in msgs:
-                        self._inflight_drop(self._inflight_mark(m))
+                    self._inflight_drop(*map(self._inflight_mark, msgs))
                     return res
             kw = {"ref": ref} if _takes(svc.send_message, "ref") else {}
             res = await _svc(send, sid, text, attachments or None, source="telegram", **kw)
@@ -2211,7 +2231,7 @@ class Gateway:
 
     @staticmethod
     def _reset_status(p: dict) -> None:
-        p.update(steps=[], todos=[], msg_id=None, shown="", started=time.monotonic(), edited=0.0)
+        p.update(steps=shared.Trail(), todos=[], msg_id=None, shown="", started=time.monotonic(), edited=0.0)
 
     def _untrack(self, sid: str, ref: str | None = None) -> dict | None:
         """Forget the message `ref` (None: all of them); no message left -> no more 'typing'."""
@@ -2244,6 +2264,7 @@ class Gateway:
         except Exception:  # noqa: BLE001
             return
         now = time.monotonic()
+        before = len(p["refs"])
         for r in list(p["refs"]):
             if r in live or r in p["sending"]:
                 p["dead"].pop(r, None)
@@ -2252,7 +2273,7 @@ class Gateway:
                 p["refs"].remove(r)
         if not p["refs"] and self._pending.get(sid) is p:
             self._untrack(sid)
-        else:
+        elif len(p["refs"]) != before or self._replies_failed:   # unchanged: nothing to write (again)
             self._replies_save()
 
     async def _typing(self, sid: str) -> None:
@@ -2301,34 +2322,22 @@ class Gateway:
         # read_events stops after READ_CHUNK (4 MB): the log is read less often now, so a big backlog (screenshots,
         # long tool outputs) is read in several calls - else the final status misses the last steps
         chunk = getattr(svc, "READ_CHUNK", 4 * 1024 * 1024)
-        events = []
-        for _ in range(16):
+        if not isinstance(p.get("steps"), shared.Trail):
+            p["steps"] = shared.Trail(p.get("steps") or [])
+        for _ in range(16):                             # each chunk is noted as soon as read: one held at a time
             off = p.get("offset", 0)
             try:
                 got, nxt = await _svc(svc.read_events, sid, off)
             except Exception:
                 break
             p["offset"] = nxt
-            events += got or []
+            todos = shared.note(p["steps"], got or [], todo_steps=True)
+            if todos is not None:
+                p["todos"] = todos
             if not isinstance(nxt, int) or nxt - off <= chunk // 2:
                 break
-        for ev in events:
-            if ev.get("type") == "tool_use":
-                inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
-                if ev.get("kind") == "todo" and isinstance(inp.get("todos"), list):
-                    p["todos"] = [t for t in inp["todos"] if isinstance(t, dict)]
-                    continue
-                p["steps"].append({"id": ev.get("id"), "state": "run",
-                                   "text": str(ev.get("summary") or ev.get("name") or "tool")})
-            elif ev.get("type") == "tool_result":
-                for st in reversed(p["steps"]):
-                    if st.get("id") and st["id"] == ev.get("tool_use_id"):
-                        st["state"] = "error" if ev.get("is_error") else "ok"
-                        break
         if final is not None:
-            for st in p["steps"]:
-                if st["state"] == "run":
-                    st["state"] = "ok" if final == "ok" else "error"
+            p["steps"].finish(final != "ok")
         now = time.monotonic()
         elapsed = now - p["started"]
         if not p["msg_id"] and not p["steps"] and not p["todos"]:
@@ -3097,17 +3106,7 @@ def _age(s: dict) -> float:
         return float("inf")
 
 
-def _title_wait(s: dict) -> float:
-    """Seconds to wait before creating the thread of a new session whose short title is not known yet
-    (0 = now): the thread is named once instead of "Bot changed topic name to …" right after."""
-    left = TITLE_WAIT - _age(s)
-    if left <= 0:
-        return 0
-    try:
-        from ..sessions import titles
-        return left if titles.pending(s["id"]) else 0
-    except Exception:  # noqa: BLE001 - never blocks a thread
-        return 0
+_title_wait = shared.title_wait
 
 
 _EMOJI_CATS = {"So", "Sk", "Cn", "Cf", "Mn", "Me"}

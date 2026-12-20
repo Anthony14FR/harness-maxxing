@@ -202,3 +202,55 @@ def test_splits_on_the_edges():
     code = "```py\n" + "\n".join("<" * 100 for _ in range(200)) + "\n```"
     parts = fmt.render(code)
     assert len(parts) > 1 and all(x.startswith("<pre>") and x.endswith("</pre>") and fmt._u16(x) <= 4096 for x in parts)
+
+
+# ---- writes off the loop ------------------------------------------------------------------------------------------
+def test_recheck_writes_the_replies_only_when_a_message_was_dropped(mx_state, monkeypatch):
+    gw = gateway.Gateway("1:AAA")
+    saves = []
+    monkeypatch.setattr(gw, "_replies_save", lambda: saves.append(1))
+    svc = types.SimpleNamespace(live_refs=lambda sid: {"r1"})
+    monkeypatch.setattr(gateway, "_service", lambda: svc)
+    p = {"refs": ["r1", "r2"], "sending": set(), "dead": {}}
+    gw._pending["s1"] = p
+    asyncio.run(gw._recheck("s1", p))                    # r2 missing, not for long enough: nothing changes
+    assert saves == [] and p["refs"] == ["r1", "r2"]
+    p["dead"]["r2"] = time.monotonic() - gateway.REF_GRACE - 1
+    asyncio.run(gw._recheck("s1", p))
+    assert saves == [1] and p["refs"] == ["r1"]
+
+
+def test_inflight_marks_are_written_in_order_and_once_for_an_album(mx_state):
+    gw = gateway.Gateway("1:AAA")
+    msgs = [{"chat": {"id": 7}, "message_id": i} for i in range(5)]
+    writes = []
+    real = gw._writer.put
+    gw._writer.put = lambda p, data, what: writes.append(dict(data)) or real(p, data, what)
+    marks = [gw._inflight_add(m, "message") for m in msgs]
+    gw._inflight_drop(*marks)
+    asyncio.run(gw._writer.flush())
+    assert len(writes) == 6 and writes[-1] == {} and len(writes[-2]) == 5
+    assert gateway._read_dict(gateway._inflight_path()) == {}
+
+
+def test_scheduled_syncs_never_pile_up(mx_state, monkeypatch):
+    async def go():
+        gw = gateway.Gateway("1:AAA")
+        gw.loop = asyncio.get_running_loop()
+        gw._on_loop = lambda fn: fn()
+        runs, gate = [], asyncio.Event()
+
+        async def slow():
+            runs.append(1)
+            await gate.wait()
+            return {}
+        monkeypatch.setattr(gw, "sync_threads", slow)
+        gw.schedule_sync(0)
+        await asyncio.sleep(0.02)
+        for _ in range(5):                               # changes while the sync runs: one more pass, not five
+            gw.schedule_sync(0)
+            await asyncio.sleep(0.02)
+        gate.set()
+        await asyncio.sleep(0.05)
+        return runs
+    assert asyncio.run(go()) == [1, 1]

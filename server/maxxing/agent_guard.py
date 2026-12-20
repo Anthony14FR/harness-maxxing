@@ -802,9 +802,8 @@ def _turn_meta() -> dict | None:
     if not (m := _unit()):
         return None
     from .sessions import store
-    for sid in store.list_ids():
-        if sid.startswith(m.group(1)):
-            return store.read(sid)      # unreadable or corrupt: None, the environment decides (never "no agent")
+    for sid in store.ids_with_prefix(m.group(1)):
+        return store.read(sid)      # unreadable or corrupt: None, the environment decides (never "no agent")
     return None
 
 

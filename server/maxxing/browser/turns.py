@@ -9,50 +9,32 @@ null = any public site), so the checks of each page never read the agent again.
 """
 from __future__ import annotations
 
-import hmac
-import json
-import re
-import secrets
-import sys
 import time
 from pathlib import Path
 
 from .. import browser, config
+from .. import turn_files as tf
 
-SID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}\Z")
+SID_RE = tf.SID_RE
 
 
 def turn_file(sid: str) -> Path:
-    if not SID_RE.match(sid or ""):
-        raise ValueError("bad session id")
-    return browser.turns_dir() / f"{sid}.json"
+    return tf.turn_file(browser.turns_dir(), sid)
 
 
 def write_turn(sid: str, owner: str, profile: str = browser.MAIN, sites: list[str] | None = None,
                token: str | None = None) -> str:
     """`token`: the one a claude process kept from the previous turn was given (its MCP server still sends it)."""
-    token = token or secrets.token_urlsafe(32)
-    browser.turns_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
-    config.write_json(turn_file(sid), {"owner": owner, "profile": profile, "token": token, "at": time.time(),
-                                       "sites": sites}, mode=0o600)
-    return token
+    return tf.write(browser.turns_dir(), sid, {"owner": owner, "profile": profile, "at": time.time(), "sites": sites},
+                    token)
 
 
 def end_turn(sid: str) -> None:
-    try:
-        f = turn_file(sid)
-    except ValueError:
-        return
-    f.unlink(missing_ok=True)
-    f.with_suffix(".mcp.json").unlink(missing_ok=True)
+    tf.end(browser.turns_dir(), sid)
 
 
 def read_turn(sid: str) -> dict | None:
-    try:
-        d = json.loads(turn_file(sid).read_text())
-        return d if isinstance(d, dict) and d.get("owner") and d.get("token") else None
-    except (OSError, ValueError, RecursionError):       # RecursionError: JSON nested too deep
-        return None
+    return tf.read(browser.turns_dir(), sid, lambda d: bool(d.get("owner")))
 
 
 def sites_of(turn: dict) -> list[str] | None:
@@ -64,10 +46,7 @@ def sites_of(turn: dict) -> list[str] | None:
 
 
 def check_turn(sid: str, token: str) -> dict | None:
-    d = read_turn(sid)
-    if d and token and hmac.compare_digest(str(d["token"]).encode(), token.encode()):
-        return d
-    return None
+    return tf.check(read_turn(sid), token)
 
 
 def turn_alive(sid: str) -> bool:
@@ -85,15 +64,7 @@ def turn_alive(sid: str) -> bool:
 
 def clear_turns() -> None:
     """At server start: turns of a previous run are over (their runner removes them; a crash may not)."""
-    d = browser.turns_dir()
-    if not d.is_dir():
-        return
-    from ..sessions import store
-    for f in d.glob("*.json"):
-        sid = f.name.split(".", 1)[0]
-        m = store.read(sid) if store.is_valid_id(sid) else None
-        if not m or m.get("state") != "running":
-            f.unlink(missing_ok=True)
+    tf.clear(browser.turns_dir())
 
 
 def mcp_config(sid: str, owner: str, profile: str, settings: dict, sites: list[str] | None = None,
@@ -110,8 +81,4 @@ def mcp_config(sid: str, owner: str, profile: str, settings: dict, sites: list[s
     if browser.display() == "vnc":                                   # a real window: the link Claude gives to the person
         from . import navs, vnc
         env["MAXXING_BROWSER_VNC"] = vnc.link(profile, navs.of_turn(sid, owner))
-    spec = {"type": "stdio", "command": sys.executable,
-            "args": ["-I", str(Path(browser_mcp.__file__).resolve())], "env": env}
-    f = turn_file(sid).with_suffix(".mcp.json")
-    config.write_json(f, {"mcpServers": {browser.MCP_NAME: spec}}, mode=0o600)
-    return str(f)
+    return tf.write_mcp(browser.turns_dir(), sid, browser.MCP_NAME, browser_mcp.__file__, env)

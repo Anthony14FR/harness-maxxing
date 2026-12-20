@@ -40,7 +40,7 @@ import unicodedata
 from typing import TYPE_CHECKING, Any
 
 from .. import bus, config
-from . import CHANNELS, store
+from . import CHANNELS, shared, store
 from .base import Channel, ChannelError
 from .texts import w
 
@@ -54,7 +54,6 @@ MODES = ("simple", *PLACES_MODES)
 THREAD_DAYS = 30               # like Telegram's default thread_days
 SYNC_DEBOUNCE = 3.0            # session changes come in bursts
 RECONCILE_EVERY = 600.0        # a full pass (sessions leaving the THREAD_DAYS window, places deleted unseen)
-TITLE_WAIT = 60.0              # a new session's place waits (at most) this long for its short title
 RENAME_EVERY = 300.0           # between two renames of one place (Discord: 2 channel renames per 10 min)
 CREATE_PAUSE = 1.0             # between creations after the first few (first link, a change of mode)
 QUOTE_MAX = 1500
@@ -85,9 +84,7 @@ def places_on(ch: Channel, st: dict | None = None) -> bool:
     return bool(ch.caps.threads and st["enabled"] and st["home"] and st["owners"] and st["mode"] in PLACES_MODES)
 
 
-def is_human(s: dict) -> bool:
-    """Sessions that get a place: not started by a scheduled job (telegram.gateway.is_human)."""
-    return s.get("source") != "cron" and not s.get("cron")
+is_human = shared.is_human
 
 
 def is_jarvis(s: dict) -> bool:
@@ -151,20 +148,7 @@ def _name_text(name: str) -> str:
                     .split())
 
 
-def _title_wait(s: dict) -> float:
-    """Seconds before opening the place of a new session whose short title is not known yet (0 = now): the place is
-    named once."""
-    try:
-        left = TITLE_WAIT - (time.time() - float(s.get("created") or 0))
-    except (TypeError, ValueError):
-        return 0
-    if left <= 0:
-        return 0
-    try:
-        from ..sessions import titles
-        return left if titles.pending(s["id"]) else 0
-    except Exception:  # noqa: BLE001 - never blocks a place
-        return 0
+_title_wait = shared.title_wait
 
 
 def web_url(sid: str) -> str:
@@ -548,6 +532,7 @@ class Sync:
             return
         source = last.get("source") or "web"
         jarvis_turn = is_jarvis(session)
+        memo: dict = {}                                # this turn's message and answer: read once for every app
         for cid, ch in list(self.core.channels.items()):
             if cid == answered or source == cid:
                 continue
@@ -563,27 +548,32 @@ class Sync:
                 continue
             try:
                 if st["mode"] == "mirror" and source not in ("cron", "system"):
-                    await self._mirror(ch, st, session, result, source)
+                    await self._mirror(ch, st, session, result, source, memo)
                 elif rings(session, cid):
                     await self._bell(ch, st, session)
             except Exception:  # noqa: BLE001 - one app never stops the others
                 log.warning("messaging %s: turn not copied", cid, exc_info=True)
 
-    async def _mirror(self, ch: Channel, st: dict, session: dict, result: dict | None, source: str) -> None:
+    async def _mirror(self, ch: Channel, st: dict, session: dict, result: dict | None, source: str,
+                      memo: dict | None = None) -> None:
+        """memo: what the apps before this one read of the turn (after_turn: one read for all of them)."""
+        memo = {} if memo is None else memo
         sid, lang = session["id"], _lang()
         place = await self.ensure_place(ch.id, sid) if places_on(ch, st) else None
         chat, thread = place or (st["home"], None)
         head = "" if place else f"**{session.get('title') or '…'}**\n"
-        user = None
-        with contextlib.suppress(Exception):
-            user = await asyncio.to_thread(_service().last_user_message, sid)
+        user = memo.get("user")
+        if "user" not in memo:
+            with contextlib.suppress(Exception):
+                user = memo["user"] = await asyncio.to_thread(_service().last_user_message, sid)
         if user and (user.get("source") or "web") not in (ch.id, "cron") and (user.get("text") or "").strip():
             text = user["text"].strip()
             text = text[:QUOTE_MAX] + ("…" if len(text) > QUOTE_MAX else "")
             await self.core.say(ch, chat, head + w("mirrored", lang, icon=_source_icon(user.get("source") or source),
                                                    text=text), thread=thread, silent=True, bind=sid)
             head = ""
-        await self.core.send_answer(ch, chat, thread, session, result, silent=not session.get("notify"), head=head)
+        await self.core.send_answer(ch, chat, thread, session, result, silent=not session.get("notify"), head=head,
+                                    memo=memo)
 
     async def _jarvis(self, ch: Channel, session: dict) -> None:
         """Jarvis's answer, whole, into its place (else the home conversation), a reply to it goes on with Jarvis."""

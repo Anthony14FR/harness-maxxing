@@ -1393,3 +1393,31 @@ def test_a_run_that_failed_to_start_holds_no_budget(mx):
     store.create(meta)
     st = {"held": {meta["id"]: {"usd": 4.0, "at": 0}}}
     assert agents._held(st) == 0 and st["held"] == {}
+
+
+def test_debouncer_counts_its_characters():
+    """The running length of a batch's texts: past EVENT_MAX the rest is counted, not kept - also after a requeue."""
+    d = agents.Debouncer()
+    for _ in range(3):
+        d.add("p", "t", "x" * (agents.EVENT_MAX // 2), "feed", 0)
+    p = d.pending[("p", "t")]
+    assert len(p["texts"]) == 2 and p["dropped"] == 1 and d.any_due()
+    (_, _, batch), = d.due()
+    d.requeue("p", "t", {**batch, "texts": ["y"], "dropped": 0})
+    d.add("p", "t", "z", "feed", 0)
+    assert d.pending[("p", "t")]["texts"] == ["y", "z"]
+
+
+def test_thread_cache_keeps_the_others(monkeypatch, tmp_path):
+    """A thread read again replaces its own entry: the other cached threads stay (least recently read goes)."""
+    monkeypatch.setattr(agents, "THREADS_CACHED", 2)
+    monkeypatch.setattr(agents, "_threads", {})
+    files = {n: tmp_path / f"{n}.jsonl" for n in "abc"}
+    monkeypatch.setattr(agents, "_state_file", lambda path, ext: files[path])
+    for n, f in files.items():
+        f.write_text(json.dumps({"kind": "note", "text": n}) + "\n")
+    agents._thread_all("a"); agents._thread_all("b")
+    files["a"].write_text(files["a"].read_text() + json.dumps({"kind": "note", "text": "a2"}) + "\n")
+    assert len(agents._thread_all("a")) == 2 and set(agents._threads) == {str(files["a"]), str(files["b"])}
+    agents._thread_all("c")                                  # b is the least recently read
+    assert set(agents._threads) == {str(files["a"]), str(files["c"])}

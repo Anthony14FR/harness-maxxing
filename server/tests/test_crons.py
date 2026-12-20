@@ -412,7 +412,7 @@ def test_run_claude_job(org, monkeypatch):
     monkeypatch.setattr(pkg, "service", svc, raising=False)
 
     modes = []
-    monkeypatch.setattr(crons, "store_mode", lambda sid, mode: modes.append((sid, mode)))
+    monkeypatch.setattr(crons, "store_mode", lambda sid, mode, **kw: modes.append((sid, mode)))
     j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": "projects/acme/topics/blog",
                           "prompt": "Summarise", "reuse_session": True, "model": "claude-sonnet-5-5",
                           "permission_mode": "acceptEdits"})

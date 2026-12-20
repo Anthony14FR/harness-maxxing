@@ -257,3 +257,17 @@ def test_a_long_health_issue_is_not_rewritten_every_pass(client, mx, monkeypatch
     health.sync_feed()
     health.sync_feed()
     assert writes == []                                     # same issue: feed.db untouched, no tab refetches
+
+
+def test_alert_lookups_in_one_query(client, topic, mx):
+    """agent_alerts_all / open_refs give what agent_alerts / find give one by one (the agents list, check_alerts)."""
+    _agent(client)
+    feed.post("Broken", "x", "error", agents.ALERT_SOURCE, ref="agent:x#a", agent=A)
+    feed.post("Info", "x", "info", agents.ALERT_SOURCE, ref="agent:x#b", agent=A)
+    assert feed.agent_alerts_all().get(A, 0) == feed.agent_alerts(A) == 1
+    refs = [f"agent:x#{i}" for i in range(1200)] + ["agent:x#a", "agent:x#b"]   # past the parameter limit: chunked
+    assert feed.open_refs(refs) == {"agent:x#a", "agent:x#b"}
+    feed.resolve("agent:x#a")
+    assert feed.open_refs(refs) == {"agent:x#b"} and feed.open_refs([]) == set()
+    listed = next(a for a in agents.list_agents(with_status=True) if a["path"] == A)
+    assert listed["alerts"] == agents.status(A)["alerts"] == 0

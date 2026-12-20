@@ -166,10 +166,17 @@ def _file_lock(cid: str):
 def change(cid: str, fn: Callable[[dict], Any]) -> Any:
     """Read-modify-write the state of `cid`. Raises StateUnreadable (a copy is kept) when the file cannot be read."""
     with _lock, _file_lock(cid):
-        if unreadable(cid):
-            _keep_damaged_once(_path(cid))
+        path = _path(cid)
+        try:                                           # one read: {} when missing, refused when damaged
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+        except FileNotFoundError:
+            d = {}
+        except (OSError, ValueError, RecursionError):
+            d = None
+        if not isinstance(d, dict):
+            _keep_damaged_once(path)
             raise StateUnreadable(f"messaging/{cid}.json cannot be read: repair or remove it")
-        d = load(cid)
         out = fn(d)
         config.write_json(_path(cid), d, mode=0o600)
         return out

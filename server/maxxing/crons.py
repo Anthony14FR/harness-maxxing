@@ -765,22 +765,40 @@ def new_id() -> str:
     return "c_" + _secrets.token_hex(3)
 
 
-def list_jobs() -> list[dict]:
-    """Jobs as API.md `Cron` objects (with last_run, next_run, human, running)."""
+def list_jobs(topic_path: str | None = None, cid: str | None = None) -> list[dict]:
+    """Jobs as API.md `Cron` objects (with last_run, next_run, human, running). topic_path / cid: only the jobs of
+    that topic / that job (filtered before the next runs and the lock probes are worked out)."""
     with _lock:
         jobs = _load_raw()
+    jobs = [j for j in ({**DEFAULTS, **j} for j in jobs)
+            if (topic_path is None or j.get("topic_path") == topic_path) and (cid is None or j["id"] == cid)]
+    if not jobs:
+        return []
     last = last_runs()
     waiting = _read_retries()
+    now, zone = time.time(), tz()
+    # jobs on the same schedule share its next run and its wording (most use a handful of `*/N` / daily times)
+    seen: dict[str, tuple[float | None, str]] = {}
     out = []
     for j in jobs:
-        j = {**DEFAULTS, **j}
         r = last.get(j["id"])
         j["last_run"] = ({"at": r.get("at"), "ok": bool(r.get("ok")), "code": r.get("code"),
                           "duration_s": r.get("duration_s"), "trigger": r.get("trigger") or "",
                           "attempt": r.get("attempt") or 1, "silent": bool(r.get("silent")), "nothing": bool(r.get("nothing"))} if r else None)
         try:                                           # a job edited by hand with a broken schedule
-            j["next_run"] = next(job_runs(j), None) if j["enabled"] else None
-            j["human"] = once_human(j["once_at"]) if is_once(j) else humanize(j["schedule"])
+            if is_once(j):
+                j["next_run"] = next(job_runs(j, now, zone), None) if j["enabled"] else None
+                j["human"] = once_human(j["once_at"])
+            else:
+                key = j["schedule"] if isinstance(j["schedule"], str) else None
+                if key is None or key not in seen:
+                    got = (next(iter_runs(j["schedule"] or "", now, zone), None), humanize(j["schedule"]))
+                    if key is not None:
+                        seen[key] = got
+                else:
+                    got = seen[key]
+                j["next_run"] = got[0] if j["enabled"] else None
+                j["human"] = got[1]
         except Exception:
             j["next_run"], j["human"] = None, str(j.get("schedule"))
         j["once_ts"] = once_ts(str(j["once_at"])) if is_once(j) else None
@@ -792,7 +810,7 @@ def list_jobs() -> list[dict]:
 
 
 def get_job(cid: str) -> dict | None:
-    return next((j for j in list_jobs() if j["id"] == cid), None)
+    return next(iter(list_jobs(cid=cid)), None)
 
 
 def _raw_job(cid: str) -> dict | None:
@@ -845,6 +863,28 @@ def on_workspace_change(change: dict) -> None:
             _save_raw(jobs)                    # the crontab lines do not change (they name the job id)
 
 
+def _changed(cur: dict, fields: dict) -> tuple[dict, bool]:
+    """A saved job with `fields` changed -> (the job to save, its waiting retry goes). Raises CronError."""
+    cid = cur["id"]
+    merged = {**DEFAULTS, **cur, **{k: v for k, v in fields.items() if k in DEFAULTS}}
+    if str(fields.get("schedule") or "").strip() and "once_at" not in fields:
+        merged["once_at"] = ""             # a new schedule alone turns a one-time job into a repeating one
+    j = _clean(merged)
+    j.update(id=cid, created=cur.get("created", time.time()), updated=time.time())
+    new = {**cur, **{k: j[k] for k in _STORED}}
+    # a one-time job given a new date, or switched back on, is to run again
+    again = j["once_at"] and (j["once_at"] != cur.get("once_at") or (j["enabled"] and not cur.get("enabled", True)))
+    if again:
+        _check_once_future(j, time.time())
+    if again or not j["once_at"]:
+        new.pop("done_at", None)
+        new.pop("missed", None)
+    # switched off or on, or another run: its waiting retry goes
+    drop = j["enabled"] != bool(cur.get("enabled", True)) or any(
+        j.get(k) != cur.get(k, DEFAULTS.get(k)) for k in ("once_at", "schedule", "command", "prompt", "topic_path"))
+    return new, drop
+
+
 def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict | None:
     """Change the given fields of a job. if_updated: refused (CronError `changed`) when the job was saved since."""
     with _lock:
@@ -854,28 +894,42 @@ def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict 
                 if if_updated is not None and abs(float(cur.get("updated") or 0) - if_updated) > 1e-3:
                     raise CronError(f"changed since {if_updated} (now {cur.get('updated')}): read it again "
                                     "(maxxing cron show)", "changed")
-                merged = {**DEFAULTS, **cur, **{k: v for k, v in fields.items() if k in DEFAULTS}}
-                if str(fields.get("schedule") or "").strip() and "once_at" not in fields:
-                    merged["once_at"] = ""             # a new schedule alone turns a one-time job into a repeating one
-                j = _clean(merged)
-                j.update(id=cid, created=cur.get("created", time.time()), updated=time.time())
-                new = {**cur, **{k: j[k] for k in _STORED}}
-                # a one-time job given a new date, or switched back on, is to run again
-                again = j["once_at"] and (j["once_at"] != cur.get("once_at") or (j["enabled"] and not cur.get("enabled", True)))
-                if again:
-                    _check_once_future(j, time.time())
-                if again or not j["once_at"]:
-                    new.pop("done_at", None)
-                    new.pop("missed", None)
-                if j["enabled"] != bool(cur.get("enabled", True)) or any(
-                        j.get(k) != cur.get(k, DEFAULTS.get(k)) for k in ("once_at", "schedule", "command", "prompt",
-                                                                       "topic_path")):
-                    _drop_retry(cid)                   # switched off or on, or another run: its waiting retry goes
+                new, drop = _changed(cur, fields)
+                if drop:
+                    _drop_retry(cid)
                 _commit(jobs, jobs[:i] + [new] + jobs[i + 1:])
                 break
         else:
             return None
     return get_job(cid)
+
+
+def update_jobs(changes: list[tuple[str, dict]]) -> list[bool | Exception]:
+    """Several jobs changed in one write of jobs.json and one of the crontab (the release of a restore's held jobs),
+    each checked as update_job does -> per change, in order: True (changed), False (no such job) or the error that
+    refused it. Raises when jobs.json cannot be read or the crontab / jobs.json cannot be written."""
+    out: list[bool | Exception] = []
+    with _lock:
+        jobs = _load_for_write()
+        new, drop = list(jobs), []
+        for cid, fields in changes:
+            i = next((k for k, j in enumerate(new) if j["id"] == cid), None)
+            if i is None:
+                out.append(False)
+                continue
+            try:
+                new[i], gone = _changed(new[i], fields)
+            except Exception as e:                     # noqa: BLE001 - one refused job leaves the others
+                out.append(e)
+                continue
+            out.append(True)
+            if gone:
+                drop.append(cid)
+        if any(r is True for r in out):
+            for cid in drop:
+                _drop_retry(cid)
+            _commit(jobs, new)
+    return out
 
 
 def _commit(old: list[dict], new: list[dict], reason: str = "removed") -> None:
@@ -962,16 +1016,33 @@ def last_runs() -> dict[str, dict]:
     return out
 
 
+def _count_lines(f) -> int:
+    f.seek(0)
+    n = 0
+    while chunk := f.read(1 << 20):
+        n += chunk.count(b"\n")
+    return n
+
+
 def append_run(run: dict) -> None:
     """Append one Run (process-safe through flock) and trim the history to MAX_RUNS. The lock is a separate,
-    stable file: the trim replaces runs.jsonl, and a writer waiting on the old inode would append to a dead file."""
+    stable file: the trim replaces runs.jsonl, and a writer waiting on the old inode would append to a dead file.
+    The lock file also holds the history's line count with the identity it was taken at (inode, size, mtime): the
+    next append adds one to it instead of reading the whole history again; any other change of the file (another
+    version, a hand edit, a cut write) does not match and the lines are counted again."""
     p = runs_path()
-    with open(p.with_name(p.name + ".lock"), "a") as lock:
+    with open(p.with_name(p.name + ".lock"), "a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            try:
+                lock.seek(0)
+                known = [int(x) for x in lock.read(200).split()]
+            except (OSError, ValueError):
+                known = []
             # bytes: a line cut inside a character (killed writer, full disk) must not break the history
             with open(p, "a+b") as f:
                 f.seek(0, os.SEEK_END)
+                st = os.fstat(f.fileno())
                 cut = False
                 if f.tell():
                     f.seek(-1, os.SEEK_END)
@@ -980,12 +1051,27 @@ def append_run(run: dict) -> None:
                 line = json.dumps(run, ensure_ascii=False).encode("utf-8", "replace") + b"\n"
                 f.write((b"\n" if cut else b"") + line)
                 f.flush()
-                f.seek(0)
-                lines = f.readlines()
-            if len(lines) > MAX_RUNS + 200:            # trim in batches, not on every append
+                if not cut and len(known) == 4 and known[:3] == [st.st_ino, st.st_size, st.st_mtime_ns]:
+                    count = known[3] + 1
+                else:
+                    count = _count_lines(f)
+                lines = None
+                if count > MAX_RUNS + 200:             # trim in batches, not on every append
+                    f.seek(0)
+                    lines = f.readlines()
+            if lines is not None:
                 tmp = p.with_suffix(".tmp")
                 tmp.write_bytes(b"".join(lines[-MAX_RUNS:]))
                 os.replace(tmp, p)
+                count = min(len(lines), MAX_RUNS)
+            try:
+                st = os.stat(p)
+                lock.seek(0)
+                lock.truncate()
+                lock.write(f"{st.st_ino} {st.st_size} {st.st_mtime_ns} {count}")
+                lock.flush()
+            except OSError:
+                pass
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -1463,9 +1549,16 @@ def _run_shell(job: dict, cwd: Path | None = None, keep: int = OUTPUT_TAIL) -> t
     return code == 0, code, text
 
 
-def store_mode(sid: str, mode: str) -> None:
-    """A reused cron session follows the job's current permission mode."""
+def store_mode(sid: str, mode: str, **extra: Any) -> None:
+    """A reused cron session follows the job's current permission mode, and `extra` (its cap per run, its timeout)
+    in the same write. The mode is always applied: when the write with `extra` fails, the mode alone is written."""
     from .sessions import store
+    if extra:
+        try:
+            store.update(sid, permission_mode=mode, **extra)
+            return
+        except Exception:                               # noqa: BLE001 - the mode alone, as before the cap was added
+            pass
     store.update(sid, permission_mode=mode)
 
 
@@ -1534,10 +1627,11 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
         ps = service.get_session(prev) if prev else None
         # only while it is still the job's: a job moved to another topic or given another model starts a new one
         if ps and ps.get("path") == job["topic_path"] and (not job.get("model") or ps.get("model") == job["model"]):
-            store_mode(prev, job.get("permission_mode") or "")
-            with contextlib.suppress(Exception):
-                store.update(prev, budget_usd=float(job.get("budget_usd") or 0),     # follows the job's current cap
-                             timeout_s=timeout)                                     # and timeout
+            try:                                         # follows the job's current cap and timeout
+                extra = {"budget_usd": float(job.get("budget_usd") or 0), "timeout_s": timeout}
+            except (TypeError, ValueError):
+                extra = {}
+            store_mode(prev, job.get("permission_mode") or "", **extra)   # one write of the session's meta
             service.send_message(prev, prompt, source="cron", sender=_sender(job), **silent)
             sid = prev
     if sid is None and agents.is_agent_path(job["topic_path"]):
@@ -1898,7 +1992,11 @@ def tick(now: float | None = None) -> list[tuple[str, str]]:
     for raw in jobs:
         j = {**DEFAULTS, **raw}
         cid = j["id"]
-        if not j["enabled"] or not SAFE_ID.fullmatch(cid) or is_running(cid):
+        if not j["enabled"] or not SAFE_ID.fullmatch(cid):
+            continue
+        if j.get("catch_up", True) is False and not is_once(j) and not isinstance(waiting.get(cid), dict):
+            continue                                   # nothing the tick could start: no lock probe, no mark read
+        if is_running(cid):
             continue
         try:
             w = waiting.get(cid)
