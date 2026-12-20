@@ -198,6 +198,7 @@ func (b *winBackend) Info() backendInfo {
 	}
 	inf.Screen = &screenInfo{W: w, H: h, Scale: scale}
 	inf.Input = true
+	inf.Tree = uiaAvailable() // the element tree (ax_windows.go): only when UI Automation starts
 	return inf
 }
 
@@ -227,6 +228,9 @@ func (b *winBackend) Capture() (image.Image, error) {
 		return nil, &opError{"no_display", "no screen"}
 	}
 	w, h, sx, sy := l[i].W, l[i].H, l[i].X, l[i].Y
+	if hide := captureHide.Load(); hide != nil { // the banner, on a Windows that cannot leave it out of captures
+		defer (*hide)()()
+	}
 	src, _, _ := pGetDC.Call(0)
 	if src == 0 {
 		return nil, &opError{"failed", "GetDC failed"}
@@ -435,6 +439,9 @@ func vkInput(vk uint16, down bool) winInput {
 }
 
 func (b *winBackend) Key(name string, down bool) error {
+	if pid := postTarget(); pid != 0 { // keys for an app in the background (apptarget_windows.go)
+		return bgKey(pid, name, down)
+	}
 	if vk, ok := vkFor(name); ok {
 		return sendInputs([]winInput{vkInput(vk, down)})
 	}
@@ -455,6 +462,9 @@ func (b *winBackend) Key(name string, down bool) error {
 }
 
 func (b *winBackend) Text(s string) error {
+	if pid := postTarget(); pid != 0 {
+		return bgText(pid, s)
+	}
 	var l []winInput
 	for _, r := range s {
 		switch r {

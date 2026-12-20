@@ -75,3 +75,38 @@ func TestDisplayAt(t *testing.T) {
 		t.Fatal("displayAt")
 	}
 }
+
+// screenTreeFake: a fake computer with an element tree, which tells the screen it was read on.
+type screenTreeFake struct{ *fakeBackend }
+
+func (b screenTreeFake) Tree(sw, sh float64) ([]map[string]any, error) {
+	return []map[string]any{{"id": "1.1", "display": b.info.Display}}, nil
+}
+func (b screenTreeFake) TreeOf(string, float64, float64) ([]map[string]any, error) {
+	return b.Tree(0, 0)
+}
+func (b screenTreeFake) TapNode(string) error         { return nil }
+func (b screenTreeFake) SetText(string, string) error { return nil }
+
+func TestTreeIsReadOnTheScreenOfClaudesPicture(t *testing.T) {
+	_, fb := twoScreens(t)
+	be := screenTreeFake{fb}
+	a := newAgent(&Config{Server: "https://a.example.com"}, be, testLog)
+	a.fn = newFunctions(t.TempDir(), "https://a.example.com")
+	a.access = "control"
+	a.noAct.Store(false)
+	one := 1
+	fb.focus = 1
+	a.serve(request{T: "shot", ID: []byte(`1`)}) // Claude's picture: the second screen
+	a.claude.Store(false)
+	fb.focus = 0
+	a.serve(request{T: "shot", ID: []byte(`2`), Live: true}) // the live view follows the focus back to the first
+	if fb.info.Display != 0 {
+		t.Fatal("setup: the live view should have moved")
+	}
+	r := a.serve(request{T: "tree", ID: []byte(`3`), SW: 1280, SH: 1024, Display: &one})
+	nodes, _ := r["nodes"].([]map[string]any)
+	if r["t"] != "ok" || len(nodes) != 1 || nodes[0]["display"] != 1 {
+		t.Fatalf("the tree was not read on the screen of Claude's picture: %v", r)
+	}
+}

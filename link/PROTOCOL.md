@@ -54,10 +54,10 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     "caps":["screen","input","apps"],"screen":{"w":2560,"h":1440,"scale":1},"note":"..."}`
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
-  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android; macOS 0.4+), `relay` (0.1.2+: `tcp` and binary frames,
+  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android; macOS and Linux X11 0.4+), `relay` (0.1.2+: `tcp` and binary frames,
     always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
     (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below), (0.4+) `settle` (the `settle` request), `modules` (`module_install` / `module_remove`),
-    `banner` (the `done` and `accent` fields of `state`), and `tree` on macOS too (with Accessibility):
+    `banner` (the `done` and `accent` fields of `state`), and `tree` on macOS (with Accessibility) and Linux X11 (AT-SPI accessibility bus):
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.
@@ -120,10 +120,12 @@ never run on the next one (the server retries them); one that waited more than 2
 - `{"t":"tree","id"}` -> Android: `{"t":"ok","id","nodes":[{"id","role","text","desc","b":[x,y,w,h],"click",
   "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`. Node ids
   are never reused from one tree to the next: an id of an older tree -> `bad_request` (ask for a new tree).
-  macOS (cap `tree`, 0.4+, needs Accessibility): the same frames over the accessibility tree of the frontmost app
+  macOS (cap `tree`, 0.4+, needs Accessibility) and Linux X11 (cap `tree`, 0.4+, needs the AT-SPI bus,
+  at-spi2-core): the same frames over the accessibility tree of the frontmost app
   (`nodes` as above, `sw`,`sh` the screen); with `"app":"<name>"` the tree of that app, in front or not (a background
   target), and `tap_node` / `set_text` / `input` (`key`, `type` only: never the pointer) carry the same `app` and act
-  on it without bringing it forward. Other desktops: `unsupported`.
+  on it without bringing it forward (Linux: keys to a background GTK / Chromium app -> `unsupported`, text goes through
+  AT-SPI). Other desktops: `unsupported`.
 - `{"t":"settle","id","ms":5000,"app"?}` -> `{"t":"ok","id","changed":bool,"ms":n}` (cap `settle`, 0.4+): waits until
   what Claude sees changed and then stayed still for 600 ms (the screen, or the tree of `app`), at most `ms` (default
   5000, at most 10000). Not in the queue's 20 s limit. A device without the cap is not sent it: the server waits.
@@ -155,7 +157,7 @@ never run on the next one (the server retries them); one that waited more than 2
   connection's bytes only ever go on the websocket it was opened on.
 - `{"t":"state","busy":bool,"by":"claude"|"human","done"?:bool,"accent"?:"<name>"}` (no reply): Android shows it;
   desktop logs it. `accent` (0.4+) is the accent of Harness's look (`blue`, `violet`...) and `done:true` says Claude's
-  turn ended: sent only to an app with the cap `banner`, which then shows the "Claude is driving this Mac" banner
+  turn ended: sent only to an app with the cap `banner`, which then shows the "Claude is driving this Mac" banner (Linux X11: "this computer")
   while `busy` and `by` is `claude`, turns it to "done" on `done`, and removes it when the person took over.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
   the app sends its hello again. Sent on connect when a screen was chosen, and when it changes. Not sent to an app with the cap
@@ -238,7 +240,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | code | meaning |
 |---|---|
 | `bad_request` | missing / invalid field, unknown action, key or button |
-| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on a Windows or Linux computer, unknown request) |
+| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on Windows or Wayland, unknown request) |
 | `permission` | an OS permission is missing (macOS Accessibility); see the hello `note` |
 | `no_display` | no graphical session / screen |
 | `protected` | the screen cannot be captured now (locked, secure desktop, Android FLAG_SECURE) |

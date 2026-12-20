@@ -31,14 +31,15 @@ const usage = `Usage: harness-link [command]
   functions             list the functions and which ones are on (screen, browser, models, compute, terminal)
   allow FUNCTION...     turn functions on (remembered; the running app applies it within 2 s)
   deny FUNCTION...      turn functions off
-  private [APP|off]     Mac: Claude's pictures and clicks are limited to APP (the rest of the screen masked),
+  private [APP|off]     Mac, Windows, Linux (X11): Claude's pictures and clicks are limited to APP (the rest of the screen masked),
                         or the whole screen again with off; only you set it, here (the running app applies it
                         within 2 s). Commands and files (terminal function) are not limited: deny terminal too
-  background [on|off]   Mac: run in the background with an icon in the menu bar, the terminal closed, and
-                        start at login (on); stop that (off); without argument: is it on
+  background [on|off]   Mac, Windows, Linux (X11): run in the background with an icon in the menu bar (Windows: the
+                        notification area; Linux: the tray), the terminal closed, and start at login (on); stop that (off);
+                        without argument: is it on
   busy --kind K [--label T] [--exclusive] [--progress-file F] -- CMD...
                         run CMD while showing it as activity (K: render, transcribe, install, work) and keeping
-                        the Mac awake; exits with its code (75: --exclusive and another job of that kind runs)
+                        the computer awake; exits with its code (75: --exclusive and another job of that kind runs)
   module list|path ID|remove ID|adopt ID FOLDER
                         modules installed here (packs the server describes; installed by Claude)
   update                download the latest version from the paired Harness Maxxing and install it
@@ -52,6 +53,10 @@ func main() {
 			os.Exit(code)
 		}
 		os.Exit(runMenubar())
+	}
+	if code, done := consoleFirstRun(); done { // Windows: the downloaded program opened by a double-click
+		exitPause()
+		os.Exit(code)
 	}
 	code := runMain(func() int { return realMain(os.Args[1:]) })
 	if p, _ := relaunchPath.Load().(string); p != "" { // updated: the new version takes over this terminal
@@ -94,6 +99,8 @@ func realMain(args []string) int {
 	case "status", "uninstall", "functions", "allow", "deny", "update", "private":
 	case "background":
 		return cliBackground(args[1:])
+	case "diag": // hidden: checks of the screen functions without a server (diag.go)
+		return cliDiag(args[1:])
 	case "busy", "module":
 	case "mac-info-plist": // hidden: the server builds the Mac app zip with this exact text
 		cliOutput(infoPlist)
@@ -110,7 +117,8 @@ func realMain(args []string) int {
 	switch cmd {
 	case "private":
 		if !privateSupported {
-			cliOutput("Private mode works on a Mac only for now.")
+			cliOutput("Private mode works on a Mac or a Windows PC only for now.")
+			cliOutput("Private mode works on a Mac and on Linux (X11) only for now.")
 			return 1
 		}
 		if err := ensureDir(dir); err != nil {
@@ -180,9 +188,9 @@ func realMain(args []string) int {
 	code := runAgent(ctx, o)
 	if ctx.Err() != nil {
 		if os.Getenv(backgroundEnv) == "1" { // started by the menu bar app: it restarts the agent itself
-			con.emit(lErr, "Stopped: Claude can no longer use this computer. Choose Restart in the menu of the Harness Link icon (menu bar) to start again.")
+			con.emit(lErr, "Stopped: Harness can no longer use this computer. Choose Restart in the menu of the Harness Link icon (menu bar) to start again.")
 		} else {
-			con.emit(lErr, "Stopped: Claude can no longer use this computer. Type harness-link to start again.")
+			con.emit(lErr, "Stopped: Harness can no longer use this computer. Type harness-link to start again.")
 		}
 	}
 	return code
@@ -230,7 +238,7 @@ func askPairing(list []*Config) *Config {
 	}
 	in := bufio.NewReader(os.Stdin)
 	for range 3 {
-		cliOutput(b.String() + fmt.Sprintf("Which one should Claude use? [1-%d, Enter = 1] ", len(list)))
+		cliOutput(b.String() + fmt.Sprintf("Which one should Harness use? [1-%d, Enter = 1] ", len(list)))
 		line, err := in.ReadString('\n')
 		if strings.TrimSpace(line) == "" {
 			return list[0]
@@ -299,9 +307,11 @@ func runAgent(ctx context.Context, o runOpts) int {
 			return 1
 		}
 	}
+	resumed := os.Getenv(resumeEnv) == "1" // restarted by an update: the server it was using, no question
+	os.Unsetenv(resumeEnv)
 	if !justPaired { // a pairing just made is the one to use
-		// several servers saved: ask which one (no terminal: the last one used)
-		if list = loadPairings(o.dir); len(list) > 1 && o.choose != nil {
+		// several servers saved: ask which one (no terminal, or restarted by an update: the last one used)
+		if list = loadPairings(o.dir); len(list) > 1 && o.choose != nil && !resumed {
 			if c := o.choose(list); c != nil && c.Server != list[0].Server {
 				if err := usePairing(o.dir, c); err != nil {
 					logf("cannot save the choice: %v", err)
@@ -337,6 +347,8 @@ func runAgent(ctx context.Context, o runOpts) int {
 	a.priv = newPrivacy(o.dir)
 	a.stateDir = o.dir
 	defer a.noteOnline(false)
+	defer agentBanner(o.dir)()                  // Windows: the "Claude is driving" banner
+	defer startPilotBanner(o.dir, o.be, logf)() // Linux: the "Claude is driving" frame, drawn by the agent (banner_linux.go)
 	captureMask = a.shotMask
 	if err := writeFileAtomic(filepath.Join(o.dir, runningName), []byte(cfg.Server+"\n"), 0o600); err != nil {
 		logf("cannot note the server in use: %v", err)

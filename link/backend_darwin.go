@@ -382,7 +382,7 @@ func restartHint(t string) string {
 
 func screenOffText() string {
 	t := terminalApp()
-	return "Screen Recording is off for " + t + ": Claude cannot see the screen. In System Settings > Privacy & " +
+	return "Screen Recording is off for " + t + ": Harness cannot see the screen. In System Settings > Privacy & " +
 		"Security > Screen Recording, turn on " + t + restartHint(t)
 }
 
@@ -409,13 +409,13 @@ func (b *macBackend) Info() backendInfo {
 	t := terminalApp()
 	switch {
 	case !scr && !inf.Input:
-		notes = append(notes, "Screen Recording and "+accessibilityPane+" are off for "+t+": Claude cannot see the screen "+
+		notes = append(notes, "Screen Recording and "+accessibilityPane+" are off for "+t+": Harness cannot see the screen "+
 			"nor use the mouse or keyboard. In System Settings > Privacy & Security, turn on "+t+" under Screen "+
 			"Recording and under "+accessibilityPane+restartHint(t))
 	case !scr:
 		notes = append(notes, screenOffText())
 	case !inf.Input:
-		notes = append(notes, accessibilityPane+" is off for "+t+": Claude cannot use the mouse or keyboard. In System "+
+		notes = append(notes, accessibilityPane+" is off for "+t+": Harness cannot use the mouse or keyboard. In System "+
 			"Settings > Privacy & Security > "+accessibilityPane+", turn on "+t+restartHint(t))
 	}
 	if !inf.Input {

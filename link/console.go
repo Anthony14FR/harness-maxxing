@@ -184,7 +184,7 @@ func (c *console) header() {
 	} else {
 		fmt.Fprintln(c.out, "  "+c.paint(cBold, "HARNESS LINK"))
 	}
-	fmt.Fprintln(c.out, "  "+c.paint(cDim, "v"+version+" · Claude can use this computer while this window stays open"))
+	fmt.Fprintln(c.out, "  "+c.paint(cDim, "v"+version+" · Harness can use this computer while this window stays open"))
 	fmt.Fprintln(c.out, "  "+c.paint(cDim, "Type \"functions\", \"allow terminal\" or \"deny screen\" here to choose what it may do · Ctrl+C stops it"))
 	fmt.Fprintln(c.out)
 }
@@ -290,6 +290,7 @@ func stdoutConsole(file func(string, ...any)) *console {
 	c := newConsole(os.Stdout, file)
 	if fi.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb" {
 		c.tty = enableANSI(os.Stdout) // Windows: virtual terminal mode of the console
+		noQuickEdit()                 // Windows: a click in the window must not pause the app
 		c.color = c.tty && os.Getenv("NO_COLOR") == ""
 	}
 	return c

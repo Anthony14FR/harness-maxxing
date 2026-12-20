@@ -79,7 +79,7 @@ func menuLines(act *Activity, errLabel string, acts []Activity, tr func(en, fr s
 		case kindInstall:
 			lines = append(lines, tr("Installing: "+l, "Installation en cours : "+l))
 		case kindPilot:
-			lines = append(lines, tr("Claude is driving this Mac", "Claude pilote ce Mac"))
+			lines = append(lines, tr("Harness is driving this Mac", "Harness pilote ce Mac"))
 		default:
 			lines = append(lines, tr("Working: "+l, "Travail en cours : "+l))
 		}

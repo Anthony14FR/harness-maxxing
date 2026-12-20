@@ -194,8 +194,36 @@ func goStr(v uintptr) string {
 type axNode struct {
 	el     uintptr
 	role   string
-	center cgPoint // global points
+	center cgPoint // global points, when the tree was read (fresh() reads it again before a real click)
 	bg     bool    // of an app not in front (background target): never a real click, never real keys
+	pid    int32   // its app
+	edit   bool    // a text field (set_text refuses anything else)
+}
+
+// fresh is where the element is now, checked just before a real click or keys: its app still in front, the element
+// still there with a frame (a step before may have opened a dialog or moved the window).
+func (n axNode) fresh() (cgPoint, error) {
+	if frontPID() != n.pid {
+		return cgPoint{}, badRequest(treeNotFront)
+	}
+	inf, ok := readInfo(n.el)
+	if inf.res != 0 {
+		defer cfRelease(inf.res)
+	}
+	if !ok || !inf.hasFrame || inf.size.X < 1 || inf.size.Y < 1 {
+		return cgPoint{}, badRequest(treeOffNow)
+	}
+	return cgPoint{inf.pos.X + inf.size.X/2, inf.pos.Y + inf.size.Y/2}, nil
+}
+
+// axIsFocused: the element says it has the keyboard focus (false when it cannot be read).
+func axIsFocused(el uintptr) bool {
+	var v uintptr
+	if axCopyAttr(el, cfs("AXFocused"), &v) != 0 || v == 0 {
+		return false
+	}
+	defer cfRelease(v)
+	return cfGetTypeID(v) == cfBooleanTypeID() && cfBooleanGetValue(v)
 }
 
 type axTree struct {
@@ -395,12 +423,21 @@ func (b *macBackend) Tree(sw, sh float64) ([]map[string]any, error) {
 	if pid == 0 {
 		return nil, &opError{"failed", "no frontmost app"}
 	}
-	return b.treeOfPID(pid, false, sw, sh)
+	return b.treeOfPID(pid, false, sw, sh, treeRead{})
 }
 
 // TreeOf is the elements of a named app's focused window, in front or not (background target, private mode): read
 // without bringing it forward.
 func (b *macBackend) TreeOf(name string, sw, sh float64) ([]map[string]any, error) {
+	return b.treeOfName(name, sw, sh, treeRead{})
+}
+
+// TreeSample is TreeOf for settle: the elements are not kept (the ids of the latest ui_tree stay valid).
+func (b *macBackend) TreeSample(name string, budget time.Duration) ([]map[string]any, error) {
+	return b.treeOfName(name, 1000, 1000, treeRead{sample: true, budget: budget})
+}
+
+func (b *macBackend) treeOfName(name string, sw, sh float64, o treeRead) ([]map[string]any, error) {
 	if err := loadAX(); err != nil {
 		return nil, &opError{"unsupported", err.Error()}
 	}
@@ -408,10 +445,10 @@ func (b *macBackend) TreeOf(name string, sw, sh float64) ([]map[string]any, erro
 	if pid == 0 {
 		return nil, &opError{"not_found", fmt.Sprintf("%q is not running (open it first)", name)}
 	}
-	return b.treeOfPID(pid, pid != frontPID(), sw, sh)
+	return b.treeOfPID(pid, pid != frontPID(), sw, sh, o)
 }
 
-func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string]any, error) {
+func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64, o treeRead) ([]map[string]any, error) {
 	if !inputAllowed() {
 		return nil, &opError{"permission", accessibilityPane + " is off for " + terminalApp() + ": the element tree needs it"}
 	}
@@ -463,6 +500,19 @@ func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string
 	if len(roots) == 0 {
 		return nil, &opError{"failed", "the frontmost app shows no window (or does not answer the accessibility API)"}
 	}
+	if win != 0 { // a window entirely on another screen than the latest picture: say so, not an empty tree
+		if wi, ok := readInfo(win); ok {
+			cfRelease(wi.res)
+			if wi.hasFrame {
+				if err := treeOffScreen(treeRect{wi.pos.X, wi.pos.Y, wi.size.X, wi.size.Y}, treeRect(scr)); err != nil {
+					for _, r := range roots {
+						cfRelease(r)
+					}
+					return nil, err
+				}
+			}
+		}
+	}
 	// the visible part: the window's frame on the chosen screen
 	type cand struct {
 		node   map[string]any
@@ -473,7 +523,7 @@ func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string
 	}
 	var out []cand
 	visited := 0
-	deadline := time.Now().Add(axWalkBudget)
+	deadline := time.Now().Add(o.walk(axWalkBudget))
 	var clip cgRect
 	type item struct {
 		el    uintptr
@@ -612,6 +662,16 @@ func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string
 		}
 		out = kept
 	}
+	if o.sample { // a comparison only: nothing kept, the latest tree's ids stay valid
+		list := make([]map[string]any, 0, len(out))
+		for _, c := range out {
+			if c.el != 0 {
+				cfRelease(c.el)
+			}
+			list = append(list, c.node)
+		}
+		return list, nil
+	}
 	nodes := map[string]axNode{}
 	tree.mu.Lock()
 	gen := tree.gen + 1
@@ -621,7 +681,8 @@ func (b *macBackend) treeOfPID(pid int32, bg bool, sw, sh float64) ([]map[string
 		id := fmt.Sprintf("%d.%d", gen, k+1)
 		c.node["id"] = id
 		if c.el != 0 { // the summary line of the tabs has no element to press
-			nodes[id] = axNode{c.el, c.role, c.center, bg}
+			edit, _ := c.node["edit"].(bool)
+			nodes[id] = axNode{c.el, c.role, c.center, bg, pid, edit}
 		}
 		list = append(list, c.node)
 	}
@@ -686,15 +747,23 @@ func (b *macBackend) TapNode(id string) error {
 		}
 		return &opError{"failed", "this element cannot be pressed in the background: bring the app forward (open_app) and tap it again"}
 	}
-	if menuOpeners[n.role] || editRoles[n.role] {
-		return b.clickAt(n.center)
-	}
 	axSetTimeout(n.el, axTimeoutS)
+	if menuOpeners[n.role] || editRoles[n.role] {
+		p, err := n.fresh()
+		if err != nil {
+			return err
+		}
+		return b.clickAt(p)
+	}
 	switch e := axPerform(n.el, cfs("AXPress")); e {
 	case 0, axErrCannotDo: // done, or done but the app answered late (a dialog it opened)
 		return nil
 	default:
-		return b.clickAt(n.center)
+		p, err := n.fresh()
+		if err != nil {
+			return err
+		}
+		return b.clickAt(p)
 	}
 }
 
@@ -709,6 +778,9 @@ func (b *macBackend) SetText(id, text string) error {
 		return badRequest(axGoneAfterTree)
 	}
 	defer cfRelease(n.el)
+	if !n.edit {
+		return badRequest(treeNotEdit)
+	}
 	axSetTimeout(n.el, axTimeoutS)
 	if n.bg { // an app in the background: the value is set through accessibility, no key reaches the person's app
 		v := cfStringCreate(0, text, 0x08000100)
@@ -722,9 +794,17 @@ func (b *macBackend) SetText(id, text string) error {
 		}
 		return nil
 	}
+	p, err := n.fresh() // its app still in front, the field still there: else the keys would land elsewhere
+	if err != nil {
+		return err
+	}
 	if axSetAttr(n.el, cfs("AXFocused"), cfTrue) != 0 {
-		if err := b.clickAt(n.center); err != nil {
+		if err := b.clickAt(p); err != nil {
 			return err
+		}
+		time.Sleep(80 * time.Millisecond)
+		if !axIsFocused(n.el) { // the click reached something else (a dialog over it): no select-all, no typing
+			return badRequest(treeNoFocus)
 		}
 	}
 	time.Sleep(80 * time.Millisecond)

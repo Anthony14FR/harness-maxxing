@@ -95,6 +95,8 @@ type request struct {
 	// job (compute.go): kind is remotion or ffmpeg; Version is also the one an "update" frame offers
 	Args    []string `json:"args"`
 	Version string   `json:"version"`
+	// update: the owner clicked Update in Harness Maxxing (installed at once where Harness may already run commands)
+	Install bool `json:"install"`
 
 	// module_install: the manifest of the module (server card); module_install / module_remove: its id
 	Manifest json.RawMessage `json:"manifest"`
@@ -173,7 +175,11 @@ func (a *agent) serve(r request) map[string]any {
 	case t == "shot":
 		a.screenForShot(r)
 		var s *shotResult
-		if s, err = doShot(a.be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
+		be := a.be
+		if r.Live { // the person's live view: what they see, banner included (no blink on Linux); Claude's never
+			be = rawView{be}
+		}
+		if s, err = doShot(be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
 			return ok("jpeg", base64.StdEncoding.EncodeToString(s.JPEG), "w", s.W, "h", s.H,
 				"sw_screen", s.SW, "sh_screen", s.SH, "display", a.be.Info().Display)
 		}
@@ -225,6 +231,9 @@ func (a *agent) serve(r request) map[string]any {
 		}
 		switch t {
 		case "tree":
+			if r.Display != nil { // the screen of Claude's latest picture: the frames are given in its space
+				a.useScreen(*r.Display)
+			}
 			var nodes []map[string]any
 			if r.App != "" { // a named app, in front or not (background target, private mode)
 				nodes, err = tb.TreeOf(r.App, r.SW, r.SH)
@@ -232,6 +241,8 @@ func (a *agent) serve(r request) map[string]any {
 				nodes, err = tb.Tree(r.SW, r.SH)
 			}
 			if err == nil {
+				app := r.App
+				a.treeApp.Store(&app)
 				return ok("nodes", nodes)
 			}
 		case "tap_node":

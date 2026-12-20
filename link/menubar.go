@@ -1,4 +1,4 @@
-// Background mode (Mac): Harness Link runs without a terminal window, started at login, with an icon in the menu
+// Background mode (Mac and Windows): Harness Link runs without a terminal window, started at login, with an icon in the menu
 // bar. `harness-link background on` writes ~/Applications/Harness Link.app (a copy of this program that only shows
 // the icon and keeps the agent running) and a LaunchAgent that opens it at login. The app runs the installed copy
 // (~/.local/bin/harness-link) as its child: macOS gives the permissions (Accessibility, Screen Recording) to the
@@ -26,13 +26,25 @@ func isMenubarApp() bool {
 		return true
 	}
 	exe, err := os.Executable()
-	return err == nil && strings.Contains(exe, ".app/Contents/MacOS/")
+	return err == nil && (strings.Contains(exe, ".app/Contents/MacOS/") || strings.EqualFold(filepath.Base(exe), trayExeName))
 }
+
+// trayExeName is the program of the Windows notification area icon (menubar_windows.go): a copy of harness-link.exe
+// marked as a windowed program, so that it opens no console window.
+const trayExeName = "Harness Link.exe"
+
+// agentBanner shows the "Claude is driving" banner from the agent itself while it runs (Windows: banner_windows.go;
+// the Mac draws it in the menu bar app). It returns what stops it.
+var agentBanner = func(dir string) (stop func()) { return func() {} }
+
+// consoleFirstRun is the first start of a downloaded program opened by a double-click (Windows: it offers the
+// background mode); done true when it handled the start.
+var consoleFirstRun = func() (code int, done bool) { return 0, false }
 
 // cliBackground handles `harness-link background [on|off]`.
 func cliBackground(args []string) int {
 	if !backgroundSupported {
-		cliOutput("Background mode works on a Mac only for now.\n")
+		cliOutput("Background mode works on a Mac, a Windows PC or Linux (X11) only for now.\n")
 		return 1
 	}
 	what := ""

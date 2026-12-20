@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"slices"
+	"time"
 )
 
 const (
@@ -54,7 +55,7 @@ type backendInfo struct {
 	Display  int
 	Input    bool
 	Apps     bool
-	Tree     bool   // the element tree (macOS, with Accessibility)
+	Tree     bool   // the element tree (macOS, with Accessibility; Linux X11, with the AT-SPI accessibility bus)
 	Note     string // why something is missing, shown to the user in Harness
 	Code     string // error code of the requests that cannot run (permission, unsupported, no_display)
 }
@@ -83,9 +84,13 @@ func (i backendInfo) capsList() []string {
 	}
 	// a browser exit needs no screen nor permission; the functions of protocol v3 neither (functions.go)
 	// settle (the `act` tool), modules (the `module` tool) and banner (the "Claude is driving" state fields) come with
-	// 0.4.0: the server refuses those tools on a Link that does not announce them (devices/tools.py)
+	// 0.4.0: the server refuses those tools on a Link that does not announce them (devices/tools.py); autoupdate: an
+	// update the owner asks for installs at once in Control mode with the Terminal on (tunnel.go autoUpdateOK)
+	if privateSupported && i.Screen != nil { // `app` (an app not in front) and private mode: Mac, Windows, Linux X11 (apptarget_*.go)
+		l = append(l, "bgapp")
+	}
 	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "local", "update", "follow",
-		"settle", "modules", "banner")
+		"settle", "modules", "banner", "autoupdate")
 }
 
 // backend is the OS side: screen, input and apps. Coordinates are screen pixels (the capture's full size);
@@ -107,7 +112,29 @@ type backend interface {
 	Close()
 }
 
-// treeBackend is a backend that reads the elements of the screen and acts on them (macOS: ax_darwin.go).
+// treeRead is how a tree is read. sample: only to compare it with the next one (settle), its elements are released at
+// once and the ids of the latest ui_tree stay valid (tap_element after a wait_change); budget: at most this long for
+// the walk (0: the backend's own budget).
+type treeRead struct {
+	sample bool
+	budget time.Duration
+}
+
+// walk is the budget of the walk: the backend's own, or less when the caller has less time left.
+func (o treeRead) walk(own time.Duration) time.Duration {
+	if o.budget > 0 && o.budget < own {
+		return o.budget
+	}
+	return own
+}
+
+// treeSampler reads a named app's tree to compare it (settle), without replacing the tree Claude was given.
+type treeSampler interface {
+	TreeSample(app string, budget time.Duration) ([]map[string]any, error)
+}
+
+// treeBackend is a backend that reads the elements of the screen and acts on them (macOS: ax_darwin.go; Linux:
+// ax_linux.go).
 type treeBackend interface {
 	Tree(sw, sh float64) ([]map[string]any, error)               // frames in the space sw x sh of the latest screenshot
 	TreeOf(app string, sw, sh float64) ([]map[string]any, error) // a named app's, in front or not (apptarget.go)
@@ -129,3 +156,23 @@ func sortApps(l []app) []app {
 // System Settings shows it as "Device Control & Data Access";
 // the exact English label is not confirmed, hence both names. One place for every user-facing text.
 const accessibilityPane = "Accessibility (on macOS 27 and later: Device Control and Data Access)"
+
+// rawCapturer is a backend whose Capture leaves out what it draws over the screen itself (Linux: the "Claude is
+// driving" banner, unmapped for the time of a capture) and that can also capture the screen as the person sees it,
+// without that work: the live view and settle's comparisons, never Claude's pictures.
+type rawCapturer interface {
+	CaptureRaw() (image.Image, error)
+}
+
+// captureRaw is the screen as the person sees it when the backend can, else its plain capture.
+func captureRaw(be backend) (image.Image, error) {
+	if rc, ok := be.(rawCapturer); ok {
+		return rc.CaptureRaw()
+	}
+	return be.Capture()
+}
+
+// rawView is a backend whose Capture is captureRaw (the live view).
+type rawView struct{ backend }
+
+func (v rawView) Capture() (image.Image, error) { return captureRaw(v.backend) }

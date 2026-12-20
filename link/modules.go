@@ -626,7 +626,7 @@ func makeLink(root, final string, s moduleStep) (*homeLink, error) {
 		if filepath.Dir(linkPath) != filepath.Clean(h) {
 			return nil, badRequest("link %q leaves the home folder", s.Link)
 		}
-		if st, err := os.Lstat(linkPath); err == nil && st.Mode()&os.ModeSymlink == 0 {
+		if st, err := os.Lstat(linkPath); err == nil && !isModLink(linkPath, st) {
 			return nil, fmt.Errorf("%s exists and is not a link", linkPath)
 		}
 		return &homeLink{path: linkPath, to: filepath.Join(final, filepath.FromSlash(s.Target))}, nil
@@ -643,12 +643,12 @@ func makeLink(root, final string, s moduleStep) (*homeLink, error) {
 		return nil, err
 	}
 	if st, err := os.Lstat(linkPath); err == nil {
-		if st.Mode()&os.ModeSymlink == 0 {
+		if !isModLink(linkPath, st) {
 			return nil, fmt.Errorf("%s exists and is not a link", linkPath)
 		}
 		os.Remove(linkPath)
 	}
-	return nil, os.Symlink(to, linkPath)
+	return nil, makeSymlink(to, linkPath)
 }
 
 // createHomeLink makes (or replaces) a symlink under ~/; the returned func puts back what was there before.
@@ -658,18 +658,18 @@ func createHomeLink(l homeLink) (undo func(), err error) {
 	}
 	prev, perr := os.Readlink(l.path)
 	if st, err := os.Lstat(l.path); err == nil {
-		if st.Mode()&os.ModeSymlink == 0 {
+		if !isModLink(l.path, st) {
 			return nil, fmt.Errorf("%s exists and is not a link", l.path)
 		}
 		os.Remove(l.path)
 	}
-	if err := os.Symlink(l.to, l.path); err != nil {
+	if err := makeSymlink(l.to, l.path); err != nil {
 		return nil, err
 	}
 	return func() {
 		os.Remove(l.path)
 		if perr == nil {
-			os.Symlink(prev, l.path)
+			makeSymlink(prev, l.path)
 		}
 	}, nil
 }
@@ -763,7 +763,7 @@ func unpackArchive(archive, dst, root string) error {
 				return err
 			}
 			os.Remove(p)
-			if err := os.Symlink(h.Linkname, p); err != nil {
+			if err := makeSymlink(filepath.FromSlash(h.Linkname), p); err != nil {
 				return err
 			}
 			if !realInside(root, p) { // a chain of links that leaves anyway

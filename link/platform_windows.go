@@ -58,6 +58,19 @@ func enableANSI(f *os.File) bool {
 	return windows.SetConsoleMode(h, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == nil
 }
 
+// noQuickEdit turns off the "Quick Edit" mode of the console: with it, a click or a text selection in the window
+// pauses every write to the console, so the app stops answering the server until Esc is pressed (Claude's
+// actions then hang). Reading a line (the questions at start) still works; copying uses the window menu.
+func noQuickEdit() {
+	const quickEdit, extended = 0x0040, 0x0080 // ENABLE_QUICK_EDIT_MODE, ENABLE_EXTENDED_FLAGS
+	h := windows.Handle(os.Stdin.Fd())
+	var mode uint32
+	if windows.GetConsoleMode(h, &mode) != nil || mode&quickEdit == 0 {
+		return
+	}
+	_ = windows.SetConsoleMode(h, (mode&^quickEdit)|extended)
+}
+
 // termWidth is the width of the console window, 80 when unknown.
 func termWidth() int {
 	var info windows.ConsoleScreenBufferInfo
@@ -75,7 +88,7 @@ func termWidth() int {
 func relaunch(path string) int {
 	cmd := exec.Command(path)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), "HARNESS_LINK_NO_LOGO=1")
+	cmd.Env = append(os.Environ(), "HARNESS_LINK_NO_LOGO=1", resumeEnv+"=1")
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

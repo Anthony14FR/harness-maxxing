@@ -161,6 +161,9 @@ type agent struct {
 	access  string      // "" (not told yet), "wait", "view", "power" or "control", from the last "access" frame
 	watched bool        // someone watches the live view, from the last "watch" frame
 	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
+	// treeApp: the app (r.App) of the latest element tree read ("" = the app in front); private mode refuses element
+	// ids of a tree that was not read in the private app (apptarget.go privateGate)
+	treeApp atomic.Pointer[string]
 
 	connMu    sync.Mutex
 	conn      *websocket.Conn
@@ -183,6 +186,7 @@ type agent struct {
 
 	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
 	offered string             // the version the server offered last ("update" frame)
+	updating atomic.Bool        // an update asked by the owner is being installed
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -515,11 +519,11 @@ func (a *agent) handle(r request) bool {
 		if by != a.busyBy {
 			switch by {
 			case "claude":
-				a.say(lClaude, "Claude is using this computer")
+				a.say(lClaude, "Harness is using this computer")
 			case "human":
-				a.say(lWarn, "Someone took over in Harness Maxxing: Claude waits")
+				a.say(lWarn, "Someone took over in Harness Maxxing: Harness waits")
 			default:
-				a.say(lInfo, "Claude is not using this computer right now")
+				a.say(lInfo, "Harness is not using this computer right now")
 			}
 			a.busyBy = by
 			a.claude.Store(by == "claude")
@@ -538,6 +542,17 @@ func (a *agent) handle(r request) bool {
 		ws := a.current()
 		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
 	case "update":
+		if r.Version != "" && r.Version != version && r.Install && a.autoUpdateOK() {
+			if a.updating.CompareAndSwap(false, true) { // one at a time; this process stops once it is installed
+				go safely(a.logf, "update", func() {
+					defer a.updating.Store(false)
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					defer cancel()
+					a.selfUpdate(ctx)
+				})
+			}
+			break
+		}
 		if r.Version != "" && r.Version != version && r.Version != a.offered {
 			a.offered = r.Version
 			a.say(lWarn, "Harness Link "+clean(r.Version)+" is available (this one is "+version+
@@ -620,9 +635,9 @@ func accessLine(before, now string) (lineKind, string) {
 		return lWarn, "Waiting for your OK: accept this computer in Harness Maxxing (Settings > Devices)"
 	}
 	what := map[string]string{
-		"view":    "View only): Claude can look at the screen, not click or type",
-		"power":   "Power): Claude can look and use this computer's models, renders and connection, not click or type",
-		"control": "Control): Claude can look, click, type, open apps and use the terminal",
+		"view":    "View only): Harness can look at the screen, not click or type",
+		"power":   "Power): Harness can look and use this computer's models, renders and connection, not click or type",
+		"control": "Control): Harness can look, click, type, open apps and use the terminal",
 	}[now]
 	switch {
 	case before == "wait":
@@ -657,6 +672,13 @@ func (a *agent) refreshModules() {
 		}
 		a.modsFetched.Store(true)
 	})
+}
+
+// autoUpdateOK: an update the owner asks for in Harness Maxxing installs without a word typed here only where Harness
+// may already run commands (Control mode and the Terminal function on): it gives the server no power it has not got.
+// Elsewhere the window asks the person to type "update".
+func (a *agent) autoUpdateOK() bool {
+	return a.access == "control" && a.fn != nil && a.fn.allowed("terminal")
 }
 
 // noteBanner mirrors a "state" frame into the menu bar banner file ("Claude is driving this Mac"): shown while Claude has

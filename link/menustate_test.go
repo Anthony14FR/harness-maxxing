@@ -10,7 +10,7 @@ import (
 func TestPickStatePriority(t *testing.T) {
 	now := time.Now()
 	render := Activity{Kind: kindRender, Label: "film", Started: now, Progress: -1}
-	pilot := Activity{Kind: kindPilot, Label: "Claude", Started: now, Progress: -1}
+	pilot := Activity{Kind: kindPilot, Label: "Harness", Started: now, Progress: -1}
 	install := Activity{Kind: kindInstall, Label: "demo", Started: now, Progress: -1}
 	transcribe := Activity{Kind: kindTranscribe, Label: "rush", Started: now, Progress: -1}
 	work := Activity{Kind: kindWork, Label: "ls", Started: now, Progress: -1}
@@ -90,9 +90,9 @@ func TestMenuLines(t *testing.T) {
 		}
 	}
 
-	pilot := Activity{Kind: kindPilot, Label: "Claude", Progress: -1}
+	pilot := Activity{Kind: kindPilot, Label: "Harness", Progress: -1}
 	got = menuLines(&pilot, "", []Activity{pilot}, enTr)
-	if len(got) != 1 || got[0] != "Claude is driving this Mac" {
+	if len(got) != 1 || got[0] != "Harness is driving this Mac" {
 		t.Fatalf("pilot lines %q", got)
 	}
 

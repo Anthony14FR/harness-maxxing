@@ -1,8 +1,8 @@
-//go:build !darwin
+//go:build !darwin && !windows && !linux
 
 package main
 
-// Background mode with a menu bar icon exists on the Mac only (menubar_darwin.go).
+// Background mode with a menu bar icon exists on the Mac (menubar_darwin.go) and Windows (menubar_windows.go) only.
 
 const backgroundSupported = false
 

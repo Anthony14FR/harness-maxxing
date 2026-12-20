@@ -35,7 +35,7 @@ func (a *agent) refreshPilot() {
 		return
 	}
 	pid := os.Getpid()
-	data, err := json.Marshal(Activity{Kind: kindPilot, Label: "Claude", PID: pid, Started: time.Now(), Progress: -1})
+	data, err := json.Marshal(Activity{Kind: kindPilot, Label: "Harness", PID: pid, Started: time.Now(), Progress: -1})
 	if err == nil {
 		err = writeActivityFile(filepath.Join(activityDir(a.stateDir), strconv.Itoa(pid)+"-"+kindPilot+"-0.json"), data)
 	}

@@ -29,6 +29,10 @@ var errUpToDate = errors.New("already up to date")
 // relaunchPath is set once an update is installed by the running app: main starts it in place of this process.
 var relaunchPath atomic.Value
 
+// resumeEnv is set for the new version an update starts: it connects again to the Harness Maxxing in use (the last
+// one used) without asking which one, so an update never leaves the computer offline waiting for an answer.
+const resumeEnv = "HARNESS_LINK_RESUMED"
+
 type updateResult struct{ Version, Path string }
 
 // fetchUpdate downloads the app from the paired server and installs it at installPath.
