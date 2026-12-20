@@ -489,7 +489,7 @@ def _telegram_check(now: float) -> tuple[dict, dict | None]:
     if st.get("poll_error"):
         lvl = "error" if st.get("poll_error_code") == "token_rejected" else "warn"
         return (_check(lvl, st["poll_error"], now),
-                _issue(lvl, "telegram_poll", "Telegram polling fails", detail=str(st["poll_error"])[:300]))
+                _issue("error" if lvl == "error" else "warn", "telegram_poll", "Telegram polling fails", detail=str(st["poll_error"])[:300]))
     age = st.get("last_poll_age")
     if age is not None and age > TELEGRAM_STALE_S:
         return (_check("warn", f"no answer for {int(age // 60)} min", last_ok),
@@ -509,7 +509,7 @@ def _collect() -> dict:
         checks["disk"] = _check("unknown", "unreadable", now)
     elif dsk["pct"] >= DISK_WARN:
         lvl = "error" if dsk["pct"] >= DISK_ERROR else "warn"
-        issues.append(_issue(lvl, "disk_full", f"Disk {dsk['pct']:.0f} % full ({dsk['free'] / 1e9:.1f} GB free)"))
+        issues.append(_issue("error" if lvl == "error" else "warn", "disk_full", f"Disk {dsk['pct']:.0f} % full ({dsk['free'] / 1e9:.1f} GB free)"))
         checks["disk"] = _check(lvl, f"{dsk['pct']:.0f} % full", now)
     else:
         checks["disk"] = _check("ok", "", now)
