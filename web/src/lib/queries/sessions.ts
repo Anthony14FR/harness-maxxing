@@ -20,9 +20,9 @@ import { useMut } from './util'
 
 export const sessionsQuery = (path?: string | null, archived = false) => ({
   queryKey: qk.sessions.list(path, archived),
-  queryFn: () => api.get<Session[]>('/api/sessions', { path: path ?? undefined, archived }),
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Session[]>('/api/sessions', { path: path ?? undefined, archived }, { signal }),
 })
-export const sessionQuery = (id: string) => ({ queryKey: qk.sessions.one(id), queryFn: () => api.get<Session>(`/api/sessions/${seg(id)}`) })
+export const sessionQuery = (id: string) => ({ queryKey: qk.sessions.one(id), queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Session>(`/api/sessions/${seg(id)}`, undefined, { signal }) })
 
 
 /** The user's sessions: the runs of agents are left out (they live on the Agents page, see agents.ts). */
@@ -240,8 +240,15 @@ export function useMarkAllRead() {
   return useMut((list: ReadMark[]) => Promise.all(list.map((s) => api.post<Ok>(`/api/sessions/${seg(s.id)}/seen`))), {
     optimistic: (list) => {
       const ids = new Set(list.map((s) => s.id))
-      const live = list.filter((s) => s.unread && !s.archived)
-      const by = (path: string, err?: boolean) => live.filter((s) => s.path === path && (!err || s.state === 'error')).length
+      // per topic: how many unread sessions (and failed ones among them) are marked
+      const counts = new Map<string, { n: number; err: number }>()
+      for (const s of list) {
+        if (!s.unread || s.archived) continue
+        const c = counts.get(s.path) || { n: 0, err: 0 }
+        c.n++
+        if (s.state === 'error') c.err++
+        counts.set(s.path, c)
+      }
       return [
         ...list.map((s) => ({ key: qk.sessions.one(s.id), update: (x: Session) => ({ ...x, unread: false }) })),
         { key: ['sessions', 'list'], update: (l: Session[]) => l.map((x) => (ids.has(x.id) && x.unread ? { ...x, unread: false } : x)) },
@@ -251,7 +258,10 @@ export function useMarkAllRead() {
             ...w,
             projects: w.projects.map((p) => ({
               ...p,
-              topics: p.topics.map((t) => (by(t.path) ? { ...t, unread: Math.max(0, t.unread - by(t.path)), errors: Math.max(0, (t.errors || 0) - by(t.path, true)) } : t)),
+              topics: p.topics.map((t) => {
+                const c = counts.get(t.path)
+                return c ? { ...t, unread: Math.max(0, t.unread - c.n), errors: Math.max(0, (t.errors || 0) - c.err) } : t
+              }),
             })),
           }),
         },
