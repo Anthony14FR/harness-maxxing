@@ -320,20 +320,24 @@ export async function uploadAttachment(
   throw new Error(data.message || data.error || `HTTP ${r.status}`)
 }
 
-/** useSession seeded from any cached list (instant header, refreshed in the background). */
-export function useSessionSeeded(id: string | null | undefined) {
+function listedSession(qc: QueryClient, id: string): Session | undefined {
+  for (const [, list] of qc.getQueriesData<Session[]>({ queryKey: ['sessions', 'list'] })) {
+    const hit = list?.find((s) => s.id === id)
+    if (hit) return hit
+  }
+  return undefined
+}
+
+/** useSession seeded from any cached list (instant header, refreshed in the background). `active` false (a hidden
+ *  tab): what is cached stays, without refetching on each invalidation (asked once when nothing is cached); active
+ *  again, it refreshes if stale. */
+export function useSessionSeeded(id: string | null | undefined, active = true) {
   const qc = useQueryClient()
+  const known = !active && !!id && (qc.getQueryData(qk.sessions.one(id)) !== undefined || !!listedSession(qc, id))
   return useQuery({
     ...sessionQuery(id || ''),
-    enabled: !!id,
-    initialData: () => {
-      if (!id) return undefined
-      for (const [, list] of qc.getQueriesData<Session[]>({ queryKey: ['sessions', 'list'] })) {
-        const hit = list?.find((s) => s.id === id)
-        if (hit) return hit
-      }
-      return undefined
-    },
+    enabled: !!id && (active || !known),
+    initialData: () => (id ? listedSession(qc, id) : undefined),
     initialDataUpdatedAt: 0,
   })
 }

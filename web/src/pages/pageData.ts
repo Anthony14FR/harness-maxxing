@@ -36,7 +36,7 @@ import {
   versionQuery,
   workspaceQuery,
 } from '@/lib/queries'
-import { openSessionIds } from '@/lib/prefetchIdle'
+import { openSessionIds, sessionTabsView } from '@/lib/prefetchIdle'
 import { prefetchPageChunk } from './prefetch'
 
 type Q = { queryKey: readonly unknown[]; queryFn: (...a: never[]) => Promise<unknown>; staleTime?: number | ((q: never) => number) }
@@ -68,7 +68,8 @@ export function prefetchPageData(qc: QueryClient, pathname: string, search = '')
       // with their thread.
       queries.push(sessionsQuery(undefined, false), claudeStatusQuery(), telegramQuery())
       // (no session in the URL - the sidebar link -: the ones this browser left open on the page)
-      const ids = [params.get('session'), ...(params.get('open') || '').split(',')].filter((x): x is string => !!x)
+      // (tabs view: only the one in front, the hidden tabs load their thread when shown)
+      const ids = [params.get('session'), ...(sessionTabsView() ? [] : (params.get('open') || '').split(','))].filter((x): x is string => !!x)
       if (!ids.length) ids.push(...openSessionIds())
       for (const id of new Set(ids).values()) {
         queries.push(sessionQuery(id))

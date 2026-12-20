@@ -422,8 +422,8 @@ function DragGrip({ colKey }: { colKey: string }) {
 // Memo: a column re-renders when it gains or loses the focus (and on every session poll); its thread only when its own
 // props change (callbacks below are stable per session).
 const LiveThread = React.memo(
-  React.forwardRef<ThreadHandle, Omit<React.ComponentProps<typeof Thread>, 'log'> & { sid: string }>(function LiveThread({ sid, ...props }, ref) {
-    return <Thread ref={ref} log={useSessionLog(sid, false)} {...props} />
+  React.forwardRef<ThreadHandle, Omit<React.ComponentProps<typeof Thread>, 'log'> & { sid: string; hidden?: boolean }>(function LiveThread({ sid, hidden, ...props }, ref) {
+    return <Thread ref={ref} log={useSessionLog(sid, false, !hidden)} {...props} />
   }),
 )
 
@@ -468,7 +468,10 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   })
   const t = useT()
   const navigate = useNavigate()
-  const { data: session, isError, error } = useSessionSeeded(sid)
+  // A hidden tab neither refetches its session on each change nor loads its thread: both come when it is shown (the
+  // stream resumes from the last event). Without any cached copy (not in a list), it still asks once.
+  const hiddenTab = !!place?.hidden
+  const { data: session, isError, error } = useSessionSeeded(sid, !hiddenTab)
   const deleted = useLogSelect(sid, (st) => st.deleted)
   const pending = usePendingFor(sid)
   const { data: ws } = useWorkspace()
@@ -891,7 +894,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
           ) : (
             <CutContext.Provider value={cut}>
               <ResultFactsProvider engine={session?.engine}>
-                <LiveThread ref={thread} sid={sid} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
+                <LiveThread ref={thread} sid={sid} hidden={hiddenTab} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
               </ResultFactsProvider>
             </CutContext.Provider>
           )}

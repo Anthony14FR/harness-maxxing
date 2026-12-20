@@ -511,17 +511,17 @@ export function forgetLog(id: string) {
   cache.delete(id)
 }
 
-/** Subscribe to a session log; loads it and keeps it live while `live` is true. Re-renders on every new event:
- *  a view that only needs the stream open uses useSessionStream (+ useLogSelect for a field). */
-export function useSessionLog(id: string | null, live = true): LogState {
+/** Subscribe to a session log; loads it (`load` false: not yet, a hidden tab) and keeps it live while `live` is true.
+ *  Re-renders on every new event: a view that only needs the stream open uses useSessionStream (+ useLogSelect for a field). */
+export function useSessionLog(id: string | null, live = true, load = true): LogState {
   const st = React.useSyncExternalStore(
     React.useCallback((fn) => (id ? subscribe(id, fn) : () => {}), [id]),
     () => (id ? get(id) : INITIAL),
   )
   useSessionStream(live ? id : null)
   React.useEffect(() => {
-    if (id) void loadLog(id)
-  }, [id])
+    if (id && load) void loadLog(id)
+  }, [id, load])
   return st
 }
 
