@@ -205,6 +205,7 @@ async def test_approval_buttons_answer_the_request(api, tg, monkeypatch):
     # a request: in the agent's thread, with Allow / Deny
     gateway.notify_approval(request("a" * 16))
     await wait_for(lambda: "asks before" in tg.sent()[-1]["text"], what="approval message")
+    await wait_for(lambda: "a" * 16 in gateway._approval_msgs, what="approval message recorded")
     p = tg.sent()[-1]
     tid = gateway.agent_threads()[A]["tid"]
     assert p["message_thread_id"] == tid and "Bash: git push" in p["text"]
