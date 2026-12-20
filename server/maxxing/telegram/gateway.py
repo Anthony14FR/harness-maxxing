@@ -78,6 +78,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .. import bus, config
+from ..messaging import shared
 from . import format as fmt
 from .texts import (AGENT_REASONS, COMMANDS, CONFLICT_HELP, LINK_WORDS, STATUS_WORDS, TOPICS_HELP,  # noqa: F401
                     WORDS)
@@ -97,9 +98,6 @@ TYPING_EVERY = 4.0             # Telegram shows "typing…" for ~5 s
 PROGRESS_EVERY = 3.0           # the live status message is edited at most this often
 PROGRESS_DELAY = 4.0           # quick answers get no status message
 TICK = 1.0
-STATUS_STEPS = 3               # last steps shown while running
-STATUS_STEPS_FINAL = 12        # in the folded summary
-STEP_CHARS = 42                # each step of the status message is cut to its first characters
 TYPING_MAX = 3 * 3600
 RECHECK_EVERY = 5.0            # the typing loop checks that its messages are still queued or running
 REF_GRACE = 5.0                # a message missing that long from the queue (stop, steer, cleared) is dropped
@@ -153,39 +151,18 @@ def live_status() -> bool:
     return reply_mode() == "progress"
 
 
-def _clock(secs: float) -> str:
-    s = int(secs)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-def render_status(steps: list[dict], todos: list[dict], elapsed: float, final: str | None = None,
+def render_status(steps: list[dict] | shared.Trail, todos: list[dict], elapsed: float, final: str | None = None,
                   lang: str = "en") -> str:
     """HTML of the live status message - compact: one header line, then a quote with the current
     task and the last few steps cut to their first characters. final: None | "ok" | "error"."""
     w = STATUS_WORDS.get(lang) or STATUS_WORDS["en"]
     n = len(steps)
-
-    def short(text: str) -> str:
-        text = " ".join(str(text).split())
-        return fmt.escape(text if len(text) <= STEP_CHARS else text[:STEP_CHARS - 1].rstrip() + "…")
-
     if final is None:
-        head = f"⏳ <b>{w['working']}</b> · {_clock(elapsed)}"
+        head = f"⏳ <b>{w['working']}</b> · {shared.clock(elapsed)}"
     else:
         head = f"{'✅' if final == 'ok' else '⚠️'} <b>{w['done'] if final == 'ok' else w['failed']}</b> · " \
-               f"{_clock(elapsed)}" + (f" · {n} {w['steps'] if n > 1 else w['step']}" if n else "")
-    lines: list[str] = []
-    if todos and final is None:
-        done = sum(1 for t in todos if t.get("status") == "completed")
-        cur = next((t for t in todos if t.get("status") == "in_progress"), None)
-        label = (cur.get("activeForm") or cur.get("content")) if cur else ""
-        lines.append(f"◐ {done}/{len(todos)}" + (f" {short(label)}" if label else ""))
-    shown = steps[-(STATUS_STEPS if final is None else STATUS_STEPS_FINAL):]
-    if n > len(shown) and final is not None:
-        lines.append(f"… +{n - len(shown)}")
-    for st in shown:
-        mark = {"ok": "✓", "error": "✗"}.get(st.get("state"), "⋯")
-        lines.append(f"{mark} {short(st.get('text', ''))}")
+               f"{shared.clock(elapsed)}" + (f" · {n} {w['steps'] if n > 1 else w['step']}" if n else "")
+    lines = shared.lines(steps, todos, final, lambda t: fmt.escape(shared.cut(t)))
     if not lines:
         return head
     quote = "<blockquote expandable>" if final is not None else "<blockquote>"
@@ -209,7 +186,7 @@ SYNC_DEBOUNCE = 3.0            # session changes come in bursts
 RECONCILE_EVERY = 600          # periodic sync (idle sessions leaving the thread_days window)
 SHOWN_TOPICS = 6               # topic buttons before "More…"
 CREATE_PAUSE = 1.0             # between thread creations after the first few
-TITLE_WAIT = 60.0              # a new session's thread waits (at most) this long for its short title
+TITLE_WAIT = shared.TITLE_WAIT  # a new session's thread waits (at most) this long for its short title
 RENAME_QUIET = 120.0           # one rename at most in a session's first seconds (each one posts a notice)
 _early_renames: set[str] = set()
 
@@ -661,9 +638,7 @@ def _note_set(key: str, value: list | None) -> None:
         _save(config.state_dir("telegram") / "notes.json", dict(list(d.items())[-500:]), "notes")
 
 
-def is_human(s: dict) -> bool:
-    """Sessions mirrored on Telegram: not started by a scheduled job."""
-    return s.get("source") != "cron" and not s.get("cron")
+is_human = shared.is_human
 
 
 def topic_name(path: str) -> str:
@@ -2211,7 +2186,7 @@ class Gateway:
 
     @staticmethod
     def _reset_status(p: dict) -> None:
-        p.update(steps=[], todos=[], msg_id=None, shown="", started=time.monotonic(), edited=0.0)
+        p.update(steps=shared.Trail(), todos=[], msg_id=None, shown="", started=time.monotonic(), edited=0.0)
 
     def _untrack(self, sid: str, ref: str | None = None) -> dict | None:
         """Forget the message `ref` (None: all of them); no message left -> no more 'typing'."""
@@ -2301,34 +2276,22 @@ class Gateway:
         # read_events stops after READ_CHUNK (4 MB): the log is read less often now, so a big backlog (screenshots,
         # long tool outputs) is read in several calls - else the final status misses the last steps
         chunk = getattr(svc, "READ_CHUNK", 4 * 1024 * 1024)
-        events = []
-        for _ in range(16):
+        if not isinstance(p.get("steps"), shared.Trail):
+            p["steps"] = shared.Trail(p.get("steps") or [])
+        for _ in range(16):                             # each chunk is noted as soon as read: one held at a time
             off = p.get("offset", 0)
             try:
                 got, nxt = await _svc(svc.read_events, sid, off)
             except Exception:
                 break
             p["offset"] = nxt
-            events += got or []
+            todos = shared.note(p["steps"], got or [], todo_steps=True)
+            if todos is not None:
+                p["todos"] = todos
             if not isinstance(nxt, int) or nxt - off <= chunk // 2:
                 break
-        for ev in events:
-            if ev.get("type") == "tool_use":
-                inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
-                if ev.get("kind") == "todo" and isinstance(inp.get("todos"), list):
-                    p["todos"] = [t for t in inp["todos"] if isinstance(t, dict)]
-                    continue
-                p["steps"].append({"id": ev.get("id"), "state": "run",
-                                   "text": str(ev.get("summary") or ev.get("name") or "tool")})
-            elif ev.get("type") == "tool_result":
-                for st in reversed(p["steps"]):
-                    if st.get("id") and st["id"] == ev.get("tool_use_id"):
-                        st["state"] = "error" if ev.get("is_error") else "ok"
-                        break
         if final is not None:
-            for st in p["steps"]:
-                if st["state"] == "run":
-                    st["state"] = "ok" if final == "ok" else "error"
+            p["steps"].finish(final != "ok")
         now = time.monotonic()
         elapsed = now - p["started"]
         if not p["msg_id"] and not p["steps"] and not p["todos"]:
@@ -3097,17 +3060,7 @@ def _age(s: dict) -> float:
         return float("inf")
 
 
-def _title_wait(s: dict) -> float:
-    """Seconds to wait before creating the thread of a new session whose short title is not known yet
-    (0 = now): the thread is named once instead of "Bot changed topic name to …" right after."""
-    left = TITLE_WAIT - _age(s)
-    if left <= 0:
-        return 0
-    try:
-        from ..sessions import titles
-        return left if titles.pending(s["id"]) else 0
-    except Exception:  # noqa: BLE001 - never blocks a thread
-        return 0
+_title_wait = shared.title_wait
 
 
 _EMOJI_CATS = {"So", "Sk", "Cn", "Cf", "Mn", "Me"}

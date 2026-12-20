@@ -40,7 +40,7 @@ import unicodedata
 from typing import TYPE_CHECKING, Any
 
 from .. import bus, config
-from . import CHANNELS, store
+from . import CHANNELS, shared, store
 from .base import Channel, ChannelError
 from .texts import w
 
@@ -54,7 +54,6 @@ MODES = ("simple", *PLACES_MODES)
 THREAD_DAYS = 30               # like Telegram's default thread_days
 SYNC_DEBOUNCE = 3.0            # session changes come in bursts
 RECONCILE_EVERY = 600.0        # a full pass (sessions leaving the THREAD_DAYS window, places deleted unseen)
-TITLE_WAIT = 60.0              # a new session's place waits (at most) this long for its short title
 RENAME_EVERY = 300.0           # between two renames of one place (Discord: 2 channel renames per 10 min)
 CREATE_PAUSE = 1.0             # between creations after the first few (first link, a change of mode)
 QUOTE_MAX = 1500
@@ -85,9 +84,7 @@ def places_on(ch: Channel, st: dict | None = None) -> bool:
     return bool(ch.caps.threads and st["enabled"] and st["home"] and st["owners"] and st["mode"] in PLACES_MODES)
 
 
-def is_human(s: dict) -> bool:
-    """Sessions that get a place: not started by a scheduled job (telegram.gateway.is_human)."""
-    return s.get("source") != "cron" and not s.get("cron")
+is_human = shared.is_human
 
 
 def is_jarvis(s: dict) -> bool:
@@ -151,20 +148,7 @@ def _name_text(name: str) -> str:
                     .split())
 
 
-def _title_wait(s: dict) -> float:
-    """Seconds before opening the place of a new session whose short title is not known yet (0 = now): the place is
-    named once."""
-    try:
-        left = TITLE_WAIT - (time.time() - float(s.get("created") or 0))
-    except (TypeError, ValueError):
-        return 0
-    if left <= 0:
-        return 0
-    try:
-        from ..sessions import titles
-        return left if titles.pending(s["id"]) else 0
-    except Exception:  # noqa: BLE001 - never blocks a place
-        return 0
+_title_wait = shared.title_wait
 
 
 def web_url(sid: str) -> str:
