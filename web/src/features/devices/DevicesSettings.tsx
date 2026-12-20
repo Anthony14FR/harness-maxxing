@@ -338,18 +338,19 @@ const TARGET_OF: Record<Tab, string[]> = {
 }
 
 /** A one-time code, the command or the QR code of each system, a countdown; the device that pairs shows up here. */
-/** A newer Harness Link: "Update" asks a connected computer that can update itself (the person types `update` in its
- *  window); a phone, an older app or a device offline is added again, on its own tab. */
+/** A newer Harness Link: "Update" asks a connected computer that can update itself (in Control mode with its Terminal on
+ *  it installs and restarts by itself; elsewhere the person types `update` in its window); a phone, an older app or a
+ *  device offline is added again, on its own tab. */
 function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddAgain: () => void }) {
   const t = useT()
   const update = useUpdateDevice()
-  const [sent, setSent] = React.useState(false)
+  const [sent, setSent] = React.useState<'' | 'sent' | 'installing'>('')
   const busy = React.useRef(false) // a double click comes before the re-render that disables the button
   const go = () => {
     if (busy.current || sent) return
     busy.current = true
     update.mutate(d.id, {
-      onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()),
+      onSuccess: (r) => (r.status === 'sent' || r.status === 'installing' ? setSent(r.status) : onAddAgain()),
       onSettled: () => {
         busy.current = false
       },
@@ -357,7 +358,7 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground sm:pl-12" data-testid="device-outdated">
-      <span className="min-w-0">{sent ? t('devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
+      <span className="min-w-0">{sent ? t(sent === 'installing' ? 'devices.update.installing' : 'devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
       {!sent && (
         <Button size="sm" variant="outline" loading={update.isPending} onClick={go} data-testid="device-update">
           <Download className="size-3.5" /> {t('devices.update')}
@@ -373,26 +374,41 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
   const [macError, setMacError] = React.useState('')
   // The Mac app is signed by the server when it is asked for: a refusal (the signing tool is not installed) comes as
   // JSON, which a plain download link would save as the app. Fetch it, show the reason, save the zip only when it is one.
+  // One download per invitation: closing the dialog or a new code cancels it, and a late answer of an older one is dropped.
+  const macRun = React.useRef<{ gen: number; ctl?: AbortController }>({ gen: 0 })
+  const resetMac = React.useCallback(() => {
+    macRun.current.ctl?.abort()
+    macRun.current = { gen: macRun.current.gen + 1 }
+    setMacBusy(false)
+    setMacError('')
+  }, [])
   const downloadMacApp = async (code: string) => {
+    macRun.current.ctl?.abort()
+    const ctl = new AbortController()
+    const gen = macRun.current.gen + 1
+    macRun.current = { gen, ctl }
+    const mine = () => macRun.current.gen === gen
     setMacBusy(true)
     setMacError('')
     try {
-      const r = await fetch(`/api/devices/download/mac-app?code=${encodeURIComponent(code)}`)
+      const r = await fetch(`/api/devices/download/mac-app?code=${encodeURIComponent(code)}`, { signal: ctl.signal })
       if (!r.ok) {
         const body = (await r.json().catch(() => ({}))) as { error?: string; message?: string }
-        setMacError(body.error === 'sign_tool_missing' ? t('devices.add.macAppNoTool') : t('devices.add.macAppFailed', { message: body.message || String(r.status) }))
+        if (mine()) setMacError(body.error === 'sign_tool_missing' ? t('devices.add.macAppNoTool') : t('devices.add.macAppFailed', { message: body.message || String(r.status) }))
         return
       }
-      const url = URL.createObjectURL(await r.blob())
+      const blob = await r.blob()
+      if (!mine()) return
+      const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
       a.download = 'Harness Link.zip'
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch {
-      setMacError(t('devices.add.macAppFailed', { message: t('common.networkError') }))
+      if (mine()) setMacError(t('devices.add.macAppFailed', { message: t('common.networkError') }))
     } finally {
-      setMacBusy(false)
+      if (mine()) setMacBusy(false)
     }
   }
   const make = useNewInvite()
@@ -401,6 +417,9 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
   const known = React.useRef<Set<string>>(new Set())
   const left = useCountdown(inv?.expires_at)
   const fresh = React.useCallback(() => make.mutate({}, { onSuccess: setInv }), [make])
+  React.useEffect(() => {
+    resetMac() // another invitation, or closed: nothing of the last one (error, busy, a late zip)
+  }, [inv?.code, open, resetMac])
   React.useEffect(() => {
     if (!open) return setInv(null)
     if (os && os in TARGET_OF) setTab(os as Tab)
