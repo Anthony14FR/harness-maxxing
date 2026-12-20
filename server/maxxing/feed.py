@@ -287,10 +287,11 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
         # the crons posting the same alert at once would each add a row (one Telegram alert each, never "x N")
         c.execute("BEGIN IMMEDIATE")
         # never dated before the newest one (the clock stepped back by NTP): the feed lists by date, it would be
-        # buried under older ones, and Mark all as read (upto = newest id shown) would leave it unread
+        # buried under older ones, and Mark all as read (upto = newest id shown) would leave it unread; strictly after
+        # it: a repeat dated like the newest shown one would be read away by upto_at
         last = c.execute("SELECT MAX(at) FROM events").fetchone()[0]
-        if isinstance(last, (int, float)) and last > now:
-            now = float(last)
+        if isinstance(last, (int, float)) and last >= now:
+            now = math.nextafter(float(last), math.inf)
         if dedupe:
             if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone() or \
                     c.execute("SELECT 1 FROM hook_seen WHERE hook=? AND key=?", (_DEDUPE + source, dedupe)).fetchone():
