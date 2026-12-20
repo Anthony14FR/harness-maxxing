@@ -389,7 +389,7 @@ def test_listing_the_customizations_runs_one_git_log_whatever_their_number(code,
         assert run_cli("custom", "save", f"Add extra {i}", "--why", "line one\n\nline two") == 0
     calls = []
     real = customs.git
-    monkeypatch.setattr(customs, "git", lambda *a, **kw: calls.append(a[0]) or real(*a, **kw))
+    monkeypatch.setattr(customs, "git", lambda *a, **kw: calls.append(a[2] if a[0] == "-c" else a[0]) or real(*a, **kw))
     items = customs.list_customs()
     assert [c["files"] for c in items] == [[f"server/maxxing/extra{i}.py"] for i in range(3)]
     assert all(c["why"].startswith("line one") for c in items)
@@ -539,3 +539,15 @@ def test_detached_head_uses_the_recorded_start_branch_else_refuses(code):
     config.write_json(config.STATE / cmd_core.PRE_UPDATE_BRANCH, {"commit": _head(clone), "branch": "beta"})
     assert [c["title"] for c in customs.list_customs()] == ["mine"]
     assert customs.list_customs("main")[-1]["title"] == "mine" and len(customs.list_customs("main")) == 4
+
+
+def test_a_saved_web_source_with_an_accent_is_seen_as_web(code):
+    """git log quotes a non-ASCII path ("web/src/caf\\303\\251.tsx") unless core.quotePath=false: it then no longer
+    starts with web/ and the customized web UI is not rebuilt after an update."""
+    from maxxing import webbuild
+    clone = code["clone"]
+    (clone / "web" / "src").mkdir(parents=True)
+    (clone / "web" / "src" / "café.tsx").write_text("x\n")
+    customs.save("accent", why="test")
+    assert customs.list_customs()[0]["files"] == ["web/src/café.tsx"]
+    assert webbuild.customized_files() == ["web/src/café.tsx"]
