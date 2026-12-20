@@ -24,12 +24,13 @@ session's queue turn after turn, then exits:
 SIGTERM aborts the CURRENT turn only (the server clears the queue before signalling), so a
 message sent right after "stop" is still processed. SIGUSR1 (steer) also ends the current turn but
 keeps the queue: its head - the steered message, `steer: true` - runs next in the same thread
-with a preface telling the engine to go on with it. A steer never kills anything: the driver's interrupt line stops
+with a preface telling the engine to go on with it. A steer never kills protected work: the driver's interrupt line stops
 the current step, and the steered message is written to the SAME process, so background commands and sub-agents
 keep running. A message never stops protected work (B2.15: sub-agents, background tasks, launches not confirmed): while
 it runs, a steer is added to the turn instead of interrupting it (or waits), and a message that needs a new process
 (settings, MCP servers, a new thread) waits for that work to end (`_drain`, meta `turn_wait`); stdin closed or no
-answer to the interrupt: the message waits for the turn's end. Only Stop (SIGTERM) and the time limit kill.
+interrupt line: with protected work the message waits for the turn's end, without it the turn ends as before (also a
+steer before the process started); no answer to the interrupt: the message waits, never a kill. Only Stop (SIGTERM) and the time limit kill.
 `timeout_s` (meta) caps a turn.
 
 SIGUSR2 (inject, POST /inject) ends nothing: the message at the head of the queue (`inject`: the id of the turn it
@@ -368,9 +369,13 @@ class Runner:
             return
         if self.voice_wait:                            # a voice message waiting for its transcript: never lost, the
             return                                     # steered message runs right after it
-        # Only a flag: the reading loop decides (_steer_step) - an interrupt only when no protected work runs, never a
-        # kill (B2.15). A steer that comes while the process is still starting is kept for it.
         self.interrupted = True
+        if self.proc is None:                          # right after the pop, no process yet (none kept with work):
+            self.stop_flag.set()                       # nothing to protect - the turn ends before it starts and the
+            self._kill_child()                         # steered message runs next
+            return
+        # Only a flag: the reading loop decides (_steer_step) - an interrupt only when no protected work runs, never a
+        # kill of protected work (B2.15).
         self.steer_pending = True
 
     def on_inject(self, *_: object) -> None:
@@ -1571,14 +1576,24 @@ class Runner:
                   "stopping it. The engine reads it as soon as nothing can be cut short.")
         return True
 
+    def _steer_stop(self) -> bool:
+        """A steer on a turn with no protected work that no interrupt can reach: the turn ends (the old way)."""
+        self.steer_pending = False
+        self.stop_flag.set()
+        self._kill_child()
+        return False
+
     def _steer_step(self, pr: _Proc) -> bool:
         """One pass of a pending steer: True when the process can take the steered message now (the step it was
         on has ended). Interrupts the running step first - only when no protected work runs (else the message is
-        added to the turn, or waits). Never kills: the user's Stop does that (B2.15)."""
+        added to the turn, or waits). Never kills protected work (B2.15); a turn without it that no interrupt can
+        reach ends the old way."""
         if not pr.alive():                             # it ends by itself: the steered message runs next
             self.steer_pending = False
             return False
         if not pr.stream or pr.stdin.closed:           # nothing can reach it but a kill: the message waits its turn
+            if not pr.busy():                          # no protected work: the turn ends as it always did
+                return self._steer_stop()
             self.steer_pending = self.interrupted = False
             self.note(STEER_WAITS, wait="turn")
             return False
@@ -1597,10 +1612,14 @@ class Runner:
                 self.steer_pending = self.interrupted = False   # taken back before the interrupt: nothing to steer
                 return False
             line = self.driver.encode_interrupt()
-            if line is None:                           # this engine cannot stop a step and go on: added, or waits
-                if not self._steer_as_inject():
+            if line is None:                           # this engine cannot stop a step and go on: added to the turn,
+                got = self._steer_as_inject()          # else the turn ends when nothing is protected, or waits
+                if got is False and not pr.busy():
+                    return self._steer_stop()
+                if not got:
                     self.steer_pending = self.interrupted = False
-                    self.note(STEER_WAITS, wait="turn")
+                    if got is False:                   # None: taken back, nothing to say
+                        self.note(STEER_WAITS, wait="turn")
                 return False
             pr.interrupt_at = time.monotonic()
             if not pr.stdin.send(line):

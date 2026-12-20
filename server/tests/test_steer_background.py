@@ -83,16 +83,19 @@ def test_steer_without_stream_input_waits_instead_of_killing(client, topic, mx, 
     assert not any(e["type"] == "note" and e["text"] == "Stopped." for e in evs)
 
 
-def _closed_stdin_proc():
+def _closed_stdin_proc(busy: bool = True):
     class P:
         def poll(self):
             return None
     st = runner_mod._Stdin.__new__(runner_mod._Stdin)
     st.closed = True
-    return runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+    pr = runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+    if busy:
+        pr.tasks.add("t1")
+    return pr
 
 
-def test_steer_step_never_kills_when_stdin_is_closed(monkeypatch):
+def test_steer_step_never_kills_protected_work_when_stdin_is_closed(monkeypatch):
     r = runner_mod.Runner("x" * 12)
     monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
     notes: list = []
@@ -102,17 +105,29 @@ def test_steer_step_never_kills_when_stdin_is_closed(monkeypatch):
     assert not r.stop_flag.is_set() and not r.steer_pending and notes == [runner_mod.STEER_WAITS]
 
 
-def test_a_steer_signal_never_kills(monkeypatch):
-    """SIGUSR1 only sets a flag, also while the process is starting (no process yet) or its input is closed."""
+def test_steer_step_ends_a_turn_without_protected_work_when_stdin_is_closed(monkeypatch):
+    """Nothing to protect and no interrupt can reach the turn: it ends as it always did."""
     r = runner_mod.Runner("x" * 12)
-    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    killed: list = []
+    monkeypatch.setattr(r, "_kill_child", lambda: killed.append(1))
+    r.steer_pending = True
+    assert r._steer_step(_closed_stdin_proc(busy=False)) is False
+    assert r.stop_flag.is_set() and killed and not r.steer_pending
+
+
+def test_a_steer_signal_never_kills_a_running_process(monkeypatch):
+    """SIGUSR1 only sets a flag once a process runs (the reading loop decides); before the process exists the turn
+    has nothing to protect and ends before it starts."""
+    r = runner_mod.Runner("x" * 12)
     monkeypatch.setattr(runner_mod.store, "read", lambda sid: {"steer_turn": "turn1"})
     r.turn_id = "turn1"
     r.on_steer()
-    assert r.steer_pending and r.interrupted and not r.stop_flag.is_set()
+    assert r.interrupted and r.stop_flag.is_set()
+    r.stop_flag.clear()
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
     r.proc = _closed_stdin_proc()
     r.on_steer()
-    assert not r.stop_flag.is_set()
+    assert r.steer_pending and not r.stop_flag.is_set()
 
 
 def test_stop_still_kills_the_background_task(client, topic, mx, monkeypatch):
