@@ -4,7 +4,6 @@ sessions it handed work to (jarvis.on_turn_end)."""
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from typing import Optional
 
@@ -13,6 +12,7 @@ from pydantic import BaseModel
 
 from .. import bus, jarvis
 from ..security import require_auth
+from . import stop_task
 
 log = logging.getLogger("maxxing.jarvis")
 router = APIRouter(prefix="/api/jarvis", tags=["jarvis"], dependencies=[Depends(require_auth)])
@@ -138,8 +138,5 @@ async def startup() -> None:
 async def shutdown() -> None:
     global _task, _watch
     for t in (_task, _watch):
-        if t is not None:
-            t.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await t
+        await stop_task(t)
     _task = _watch = None

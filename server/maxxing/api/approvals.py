@@ -9,7 +9,6 @@ every 2 s (like api/crons.py does for runs) and invalidates the bus topics "appr
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from typing import Literal, Optional
 
@@ -18,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .. import approvals
 from ..security import require_auth
+from . import stop_task
 
 log = logging.getLogger("maxxing.api.approvals")
 
@@ -70,8 +70,5 @@ async def startup() -> None:
 
 async def shutdown() -> None:
     global _task
-    if _task is not None:
-        _task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await _task
-        _task = None
+    await stop_task(_task)
+    _task = None

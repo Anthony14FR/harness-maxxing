@@ -16,7 +16,6 @@ Free task projects (no `workspace`) are still allowed, and so are tasks without 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import datetime as dt
 import functools
 import hashlib
@@ -36,6 +35,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import bus, config
 from ..security import require_auth
+from . import stop_task
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], dependencies=[Depends(require_auth)])
 
@@ -935,8 +935,5 @@ async def startup() -> None:
 
 async def shutdown() -> None:
     global _task
-    if _task:
-        _task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await _task
-        _task = None
+    await stop_task(_task)
+    _task = None
