@@ -209,3 +209,28 @@ def test_the_owner_card_reaches_the_notifications_with_apply_and_refuse(agent, m
     r = agent_role.propose(A, big, "a big change")
     approvals._feed_new(approvals.get(r["request"]))
     assert [x["label"] for x in seen[-1][1]["actions"]] == ["Open", "Refuse"]
+
+
+def test_a_taught_rule_is_dated_with_the_owners_day(agent):
+    """The day of the workspace time zone (Settings -> General), not the server's: here they differ."""
+    import datetime as dt
+    import os
+    import time
+
+    from maxxing import config
+    now = dt.datetime.now(dt.timezone.utc)
+    zone, hours = ("Etc/GMT-14", 14) if now.hour >= 10 else ("Etc/GMT+12", -12)
+    config.update_config(timezone=zone)
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"                                  # the server's own clock in UTC
+    time.tzset()
+    try:
+        assert cli.main(["agents", "teach", A, "Never", "post", "on", "Sunday"]) == 0
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+    day = (now + dt.timedelta(hours=hours)).strftime("%Y-%m-%d")
+    assert f"- {day}: Never post on Sunday" in _role()
