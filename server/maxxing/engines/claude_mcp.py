@@ -1087,10 +1087,8 @@ def login_cancel(key: str) -> None:
 def oauth_tokens() -> list[dict]:
     """The OAuth sign-ins of the servers, for an engine that cannot use Claude Code's own client:
     [{server, url, token, expires_ms}] (engines/mcp_bridge.py gives a valid one as an Authorization header)."""
-    try:
-        d = json.loads((config.claude_dir() / ".credentials.json").read_text())
-    except (OSError, ValueError):
-        return []
+    from maxxing import claude_auth
+    d = claude_auth.credentials()                      # the macOS Keychain first, as Claude Code keeps them there
     got = d.get("mcpOAuth") if isinstance(d, dict) and isinstance(d.get("mcpOAuth"), dict) else {}
     return [{"server": t.get("serverName"), "url": t.get("serverUrl"), "token": t.get("accessToken") or "",
              "expires_ms": float(t.get("expiresAt") or 0)} for t in got.values() if isinstance(t, dict)]

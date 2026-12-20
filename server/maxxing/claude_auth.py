@@ -7,11 +7,14 @@ and a background verification (api/claude.py, at most every CHECK_EVERY_S). The 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
 import os
 import re
+import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -36,14 +39,144 @@ def credentials_file() -> Path:
     return config.claude_dir() / ".credentials.json"
 
 
+# ---- macOS: Claude Code keeps its `claude login` in the Keychain ------------------------------------------------------
+# The file above is only its fallback there (a Keychain that refuses the write, over SSH); when both exist, the Keychain
+# wins. The entry is keyed to CLAUDE_CONFIG_DIR when Harness gives Claude a folder of its own (engines/claude_code.py
+# config_env), so the sign-in of another folder is never read nor replaced. Read through /usr/bin/security, cached a
+# few seconds (the sign-in state is asked on every status poll).
+KEYCHAIN_SERVICE = "Claude Code-credentials"
+KEYCHAIN_TTL_S = 5.0
+_keychain: dict = {}
+
+
+def _mac() -> bool:
+    return sys.platform == "darwin"
+
+
+def keychain_service() -> str:
+    """The Keychain entry Claude Code of this Harness reads: "Claude Code-credentials", followed by the first 8 hex
+    digits of the sha256 of CLAUDE_CONFIG_DIR when one is given (the value as passed to Claude, not resolved)."""
+    own = config.load_config().get("claude_dir") or os.environ.get("CLAUDE_CONFIG_DIR")
+    if not isinstance(own, str) or not own:
+        return KEYCHAIN_SERVICE
+    return f"{KEYCHAIN_SERVICE}-{hashlib.sha256(own.encode()).hexdigest()[:8]}"
+
+
+def _security(args: list[str], stdin: str | None = None) -> tuple[int, str]:
+    try:
+        p = subprocess.run(["/usr/bin/security", *args], input=stdin, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+    return p.returncode, p.stdout
+
+
+def _keychain_text(out: str) -> str | None:
+    """`security -w` prints the stored bytes, or their hex when they are not printable."""
+    t = out.strip()
+    if t and len(t) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", t):
+        try:
+            t = bytes.fromhex(t).decode()
+        except (ValueError, UnicodeDecodeError):
+            pass
+    return t or None
+
+
+def keychain_read() -> str | None:
+    """The sign-in Claude Code stored in the macOS Keychain (its JSON), None elsewhere or when there is none."""
+    if not _mac():
+        return None
+    svc, now = keychain_service(), time.monotonic()
+    if _keychain.get("svc") == svc and now - _keychain.get("at", -1e9) < KEYCHAIN_TTL_S:
+        return _keychain.get("text")
+    code, out = _security(["find-generic-password", "-s", svc, "-w"])
+    text = _keychain_text(out) if code == 0 else None
+    _keychain.update(svc=svc, at=now, text=text)
+    return text
+
+
+def _keychain_write(text: str) -> bool:
+    """Store a sign-in where Claude Code reads it (`security -i`: the secret goes through stdin, never argv)."""
+    import getpass
+    svc = keychain_service()
+    try:
+        user = getpass.getuser()
+    except (OSError, KeyError):
+        return False
+    q = lambda v: '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'          # noqa: E731
+    code, _ = _security(["-i"], f"add-generic-password -U -a {q(user)} -s {q(svc)} -X {text.encode().hex()}\n")
+    _keychain.clear()
+    return code == 0 and keychain_read() == text
+
+
+def credentials_text() -> str | None:
+    """The `claude login` sign-in Claude Code uses: the Keychain on macOS when it holds one, else the file."""
+    t = keychain_read()
+    if t:
+        return t
+    try:
+        return credentials_file().read_text()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def credentials() -> dict:
+    """credentials_text() as a dict ({} when missing or damaged)."""
+    t = credentials_text()
+    if not t:
+        return {}
+    try:
+        d = json.loads(t)
+    except (ValueError, RecursionError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def credentials_where() -> str | None:
+    """"keychain", "file" or None: where the sign-in Claude Code uses lives."""
+    if keychain_read():
+        return "keychain"
+    return "file" if credentials_file().is_file() else None
+
+
+def write_credentials(text: str) -> None:
+    """Make `text` the sign-in Claude Code uses: the Keychain on macOS (the file when the Keychain refuses, as Claude
+    Code does), the file elsewhere."""
+    if _mac() and _keychain_write(text):
+        return
+    p = credentials_file()                                # atomic, mode 0600 (engines/accounts.py write_private)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, p)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def clear_credentials() -> None:
+    """Sign out of `claude login`: its Keychain entry on macOS and the file."""
+    if _mac():
+        _security(["delete-generic-password", "-s", keychain_service()])
+        _keychain.clear()
+    credentials_file().unlink(missing_ok=True)
+
+
+def _who(creds: dict) -> str:
+    """Whose `claude login` (the account and organization, else the refresh token), as a short fingerprint."""
+    o = creds.get("claudeAiOauth") if isinstance(creds, dict) else None
+    o = o if isinstance(o, dict) else {}
+    key = f"{o.get('accountUuid')}/{o.get('organizationUuid')}" if o.get("accountUuid") else str(o.get("refreshToken"))
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
 def plan_name(creds: object = None) -> str | None:
     """The Claude plan as Anthropic names it since 2026-10-31 (Max 5x -> "Max", Max 20x -> "Ultra"), read in the
-    `claude login` credentials file (subscriptionType + rateLimitTier); None when unknown (setup-token, API key)."""
+    `claude login` credentials (subscriptionType + rateLimitTier); None when unknown (setup-token, API key)."""
     if creds is None:
-        try:
-            creds = json.loads(credentials_file().read_text())
-        except (OSError, ValueError, RecursionError):              # a damaged file must not break /api/usage
-            return None
+        creds = credentials()
     o = creds.get("claudeAiOauth") if isinstance(creds, dict) else None
     if not isinstance(o, dict):
         return None
@@ -60,10 +193,11 @@ def auth_method() -> tuple[str | None, str]:
         return "oauth_token", "Long-lived token stored in Harness Maxxing"
     if config.get_secret("anthropic_api_key"):
         return "api_key", "API key stored in Harness Maxxing"
-    f = credentials_file()
-    if f.is_file():
+    where = credentials_where()
+    if where:
         sub = plan_name()
-        return "credentials", "Signed in with `claude` on this server" + (f" ({sub} plan)" if sub else "")
+        return "credentials", ("Signed in with `claude` on this server" + (" (macOS Keychain)" if where == "keychain"
+                                                                           else "") + (f" ({sub} plan)" if sub else ""))
     return None, "Not connected"
 
 
@@ -129,6 +263,8 @@ def record(ok: bool, error: str | None = None, source: str = "turn", ends: objec
     of Claude Code's result (2.1.318+), the day a stored `claude` sign-in stops working."""
     data = {"ok": bool(ok), "at": time.time(), "error": None if ok else (error or "unknown error")[:400],
             "source": source, "method": auth_method()[0]}
+    if data["method"] == "credentials" and keychain_read():
+        data["who"] = _who(credentials())                # the Keychain has no mtime: whose sign-in was checked
     end = _epoch(ends) if data["method"] == "credentials" else None
     if end is not None:
         data["ends"] = end
@@ -143,6 +279,8 @@ def _relevant(rec: dict, method: str | None) -> bool:
     """A result counts for the current method, and not when the credentials changed afterwards."""
     if not rec or rec.get("method") != method:
         return False
+    if method == "credentials" and keychain_read():
+        return rec.get("who") == _who(credentials())    # another `claude /login` since then: not verified
     if method == "credentials":
         try:
             if credentials_file().stat().st_mtime > _at(rec):

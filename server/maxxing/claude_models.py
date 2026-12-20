@@ -13,7 +13,6 @@ State: <state>/claude-models.json = {checked_at, latest: [id], all: [id], error}
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import re
@@ -88,10 +87,7 @@ def _headers() -> dict[str, str] | None:
     key = s.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY")
     if not tok and not key:
         from . import claude_auth
-        try:
-            o = json.loads(claude_auth.credentials_file().read_text()).get("claudeAiOauth") or {}
-        except (OSError, ValueError, AttributeError):
-            o = {}
+        o = claude_auth.credentials().get("claudeAiOauth") or {}
         if not isinstance(o, dict):                # a damaged or unexpected credentials file: no token
             o = {}
         try:

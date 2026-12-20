@@ -53,21 +53,20 @@ def account_capture() -> dict | None:
         return {"kind": "token", "token": str(s["claude_oauth_token"])}
     if s.get("anthropic_api_key"):
         return None
+    text = claude_auth.credentials_text()             # the macOS Keychain first, as Claude Code reads it
     try:
-        text = claude_auth.credentials_file().read_text()
-        data = _json.loads(text)
-    except (OSError, ValueError, RecursionError):
+        data = _json.loads(text) if text else None
+    except (ValueError, RecursionError):
         return None
     return {"kind": "file", "content": text} if isinstance(data, dict) and data.get("claudeAiOauth") else None
 
 
 def account_apply(cred: dict) -> None:
     from maxxing import claude_auth, config
-    from maxxing.engines import accounts
     if cred.get("kind") == "token" and cred.get("token"):
         config.set_secrets({"claude_oauth_token": cred["token"], "anthropic_api_key": None})
     elif cred.get("kind") == "file" and cred.get("content"):
-        accounts.write_private(claude_auth.credentials_file(), str(cred["content"]))
+        claude_auth.write_credentials(str(cred["content"]))      # where Claude Code reads it (Keychain on macOS)
         config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
     else:
         raise ValueError("unknown credential")
@@ -100,7 +99,7 @@ def account_clear() -> None:
     """The last account was removed: sign out (token, key and the `claude login` file)."""
     from maxxing import claude_auth, config
     config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
-    claude_auth.credentials_file().unlink(missing_ok=True)
+    claude_auth.clear_credentials()
     claude_auth.forget()
     claude_auth.limits_file().unlink(missing_ok=True)
 
