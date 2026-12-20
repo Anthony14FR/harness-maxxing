@@ -96,9 +96,11 @@ def osv_query(queries: list[tuple[str, str, str, str]], timeout: float = 30) -> 
         res = _post_json(OSV_BATCH, {"queries": [{"package": {"ecosystem": e, "name": n}, "version": v}
                                                  for _, e, n, v in chunk]}, timeout)
         for (where, eco, name, version), r in zip(chunk, res.get("results") or []):
-            if r.get("vulns"):
+            vulns = r.get("vulns") if isinstance(r, dict) else None
+            if vulns and isinstance(vulns, list):
+                # only text ids: an entry without one (or not an object) must not stop `maxxing doctor --deps`
                 found.append({"where": where, "ecosystem": eco, "name": name, "version": version,
-                              "ids": [x.get("id") for x in r["vulns"]][:5]})
+                              "ids": [x["id"] for x in vulns if isinstance(x, dict) and isinstance(x.get("id"), str)][:5]})
     return found
 
 
