@@ -531,10 +531,8 @@ def _form(key: str, **kw: Any) -> Any:
 
 
 def _zone() -> ZoneInfo:
-    try:
-        return ZoneInfo(config.load_config().get("timezone") or "UTC")
-    except Exception:
-        return ZoneInfo("UTC")
+    from . import workspace_time
+    return workspace_time.zone()
 
 
 def ago(ts: float | None) -> str:

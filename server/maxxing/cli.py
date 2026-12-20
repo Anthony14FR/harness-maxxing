@@ -86,10 +86,8 @@ COMMANDS = {}   # name -> (help, configure(parser), handler) - domains register 
 def local_time(ts: float, fmt: str) -> str:
     """`ts` (Unix seconds) written with `fmt` in the workspace time zone (Settings -> General), as the
     interface shows it, not in the server's clock (often UTC)."""
-    from datetime import datetime
-
-    from . import crons
-    return datetime.fromtimestamp(float(ts), crons.tz()).strftime(fmt)
+    from . import workspace_time
+    return workspace_time.at(ts).strftime(fmt)
 
 
 def register(name: str, help: str, configure, handler) -> None:

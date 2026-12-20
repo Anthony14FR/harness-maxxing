@@ -202,10 +202,8 @@ def validate(expr: str) -> str:
 
 
 def tz() -> ZoneInfo:
-    try:
-        return ZoneInfo(config.load_config().get("timezone") or "UTC")
-    except Exception:
-        return ZoneInfo("UTC")
+    from . import workspace_time
+    return workspace_time.zone()
 
 
 def iter_runs(expr: str | CronExpr, after: float | None = None, zone: ZoneInfo | None = None) -> Iterator[float]:

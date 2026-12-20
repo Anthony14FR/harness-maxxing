@@ -283,13 +283,8 @@ def thread_estimated(m: dict, csid: str | None) -> float:
 
 def day_of(when: float) -> str:
     """YYYY-MM-DD of `when` in the Harness time zone (Settings -> timezone, the crons' too): the keys of `days`."""
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    try:
-        zone = ZoneInfo(config.load_config().get("timezone") or "UTC")
-    except Exception:  # noqa: BLE001 - unknown zone name: the system's
-        return time.strftime("%Y-%m-%d", time.localtime(when))
-    return datetime.fromtimestamp(when, zone).strftime("%Y-%m-%d")
+    from .. import workspace_time
+    return workspace_time.day_key(when)
 
 
 def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "") -> None:
