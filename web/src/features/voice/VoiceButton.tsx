@@ -13,6 +13,8 @@ import { appendDraft } from '@/lib/drafts'
 import { Button, Spinner, Tooltip, TooltipContent, TooltipRoot, TooltipTrigger, toast } from '@/components/ui'
 import { transcribe, useVoice } from './api'
 import { MicError, fmtClock, micUnavailable, useRecorder } from './recorder'
+import { currentZone } from '@/lib/useWorkspaceTime'
+import { fileStamp } from '@/lib/workspaceTime'
 
 const HOLD_MS = 350 // a press longer than this is push-to-talk
 const CANCEL_SLIDE_PX = 80 // slide left while holding = cancel
@@ -21,9 +23,7 @@ const CANCEL_SLIDE_PX = 80 // slide left while holding = cancel
 function voiceFile(blob: Blob): File {
   const type = blob.type || 'audio/webm'
   const ext = type.includes('mp4') || type.includes('aac') ? 'm4a' : type.includes('ogg') ? 'ogg' : type.includes('wav') ? 'wav' : 'webm'
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+  const stamp = fileStamp(Date.now() / 1000, currentZone()) // the time of the workspace zone, as every file of the workspace
   return new File([blob], `voice-${stamp}.${ext}`, { type: type.split(';')[0] })
 }
 

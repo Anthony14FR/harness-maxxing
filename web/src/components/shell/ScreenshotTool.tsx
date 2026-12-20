@@ -12,6 +12,8 @@ import { useUI } from '@/stores/ui'
 import { inIosApp } from '@/features/files/download'
 import { useScreenshotTool } from './dialog-stores'
 import { loadWholeThread } from './threadHistory'
+import { currentZone } from '@/lib/useWorkspaceTime'
+import { fileStamp } from '@/lib/workspaceTime'
 
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -127,10 +129,8 @@ async function shootThread(thread: Element, loaded: () => void, partial: () => v
   return render(content, content.scrollWidth, content.scrollHeight)
 }
 
-const stamp = () => {
-  const d = new Date(), p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-}
+/** The time in the file name: of the workspace zone, as every file of the workspace. */
+const stamp = () => fileStamp(Date.now() / 1000, currentZone())
 
 function save(file: File) {
   const url = URL.createObjectURL(file)
