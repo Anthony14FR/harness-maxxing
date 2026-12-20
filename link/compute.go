@@ -228,7 +228,12 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	defer a.declare(kindRender, r.Job)()
 	c := exec.CommandContext(ctx, prog, args...)
 	c.Dir = dir
-	c.Env = append(fmEnv(os.Environ()), "HARNESS_LINK=1", "NO_COLOR=1", "TMPDIR="+run, "TEMP="+run, "TMP="+run)
+	c.Env = append(fmEnv(os.Environ()), "HARNESS_LINK=1", "NO_COLOR=1")
+	if r.Kind != "fm" {
+		// Frame Maxxing keeps the system's temporary folder (and cleans its own files there): Chrome's socket under
+		// a job folder can pass the 104-108 bytes a Unix socket path may have, and Chrome then stops at start
+		c.Env = append(c.Env, "TMPDIR="+run, "TEMP="+run, "TMP="+run)
+	}
 	var out, errb headTail
 	c.Stdout, c.Stderr = &out, &errb
 	killTree(c)
