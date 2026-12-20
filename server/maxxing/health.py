@@ -703,7 +703,7 @@ def _oauth_token() -> tuple[str | None, str | None]:
     if tok:
         return tok, None
     from . import claude_auth
-    creds = config.read_json(claude_auth.credentials_file(), {}) or {}
+    creds = claude_auth.credentials()
     tok = ((creds.get("claudeAiOauth") or {}) if isinstance(creds, dict) else {}).get("accessToken")
     if tok:
         return tok, None

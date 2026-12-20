@@ -32,9 +32,11 @@ def sign_in() -> tuple[str | None, str]:
         return "oauth_token", "CLAUDE_CODE_OAUTH_TOKEN in the environment"
     if os.environ.get("ANTHROPIC_API_KEY"):
         return "api_key", "ANTHROPIC_API_KEY in the environment"
-    cred = config.claude_dir() / ".credentials.json"
-    if cred.is_file():
-        return "credentials", f"Claude CLI sign-in ({cred})"
+    from maxxing import claude_auth
+    where = claude_auth.credentials_where()
+    if where:
+        return "credentials", ("Claude CLI sign-in (macOS Keychain)" if where == "keychain"
+                               else f"Claude CLI sign-in ({claude_auth.credentials_file()})")
     return None, "no token, API key or CLI sign-in found"
 
 
