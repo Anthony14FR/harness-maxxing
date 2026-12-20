@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from datetime import datetime
 from typing import Any, Iterable
@@ -26,7 +25,6 @@ _LONE_SURROGATE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])"
                              r"|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}")
 _SURROGATE_ESC = re.compile(r"\\u[dD][89a-fA-F]")
 _MX_TYPE = re.compile(r'"type"\s*:\s*"mx_')
-_JSON_STR = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
 def normalize_lines(lines: Iterable[str]) -> list[dict]:
