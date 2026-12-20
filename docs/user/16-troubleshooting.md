@@ -34,7 +34,7 @@ checks and the logs, explains, and fixes what is safe to fix.
 |---|---|
 | python, uv | runtime and toolchain |
 | claude_cli, claude_auth | Claude Code installed and signed in |
-| claude_version | Claude Code behind its latest release (info; releases carry security fixes). With Settings -> Engine -> Claude Code -> Update Claude Code automatically (off by default) the server installs the stable release by itself when nothing has run for 10 min; the hint says why it did not - fix: `claude update` |
+| claude_version | Claude Code behind its latest release (info; releases carry security fixes), or behind the stable release when the automatic update is on. With Settings -> Engine -> Claude Code -> Update Claude Code automatically (off by default) the server installs the stable release by itself when nothing has run for 10 min; the hint says why it did not - fix: `claude update` |
 | skill_listing | how many skills the last session got and their size; the ones listed by their name only, past Claude Code's budget (info) - see [Skills](skills) |
 | deps | with `--deps`: installed packages (server, web, video tools) with a known vulnerability, from osv.dev |
 | setup | first sign-in done |

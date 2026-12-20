@@ -49,21 +49,25 @@ def check_cli() -> Check:
 
 
 def check_version(fetch: bool = True) -> Check | None:
-    """Claude Code behind its latest release (its own auto-update may be off): updates carry security fixes."""
+    """Claude Code behind its latest release, or behind the `stable` release the automatic update installs when it is
+    on: updates carry security fixes."""
     b = claude_bin()
     if not b or not fetch:
         return None
     from maxxing import depcheck
     code, out = run([b, "--version"], timeout=20)
     installed = (re.findall(r"\d+\.\d+\.\d+", out) or [""])[0] if code == 0 else ""
-    latest = depcheck.claude_latest()
+    from maxxing import claude_update
+    auto = claude_update.enabled()
+    # the automatic update installs (and records in last.to) the npm `stable` tag, not `latest`
+    latest = depcheck.claude_stable() if auto else depcheck.claude_latest()
     if not installed or not latest:
         return None
     n = depcheck.claude_behind(installed, latest)
     if not n:
-        return _c("claude_version", OK, f"Claude Code {installed} is the latest release")
-    from maxxing import claude_update
-    if claude_update.enabled():
+        return _c("claude_version", OK,
+                  f"Claude Code {installed} is the {'stable' if auto else 'latest'} release")
+    if auto:
         last = claude_update.load().get("last") or {}
         why = (f"the automatic update failed: {last.get('error')}" if last.get("ok") is False and last.get("to") == latest
                else "the server updates it by itself when nothing has run for 10 min (Settings -> Engine -> Claude Code)")

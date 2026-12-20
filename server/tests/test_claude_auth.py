@@ -211,3 +211,23 @@ def test_doctor_accepts_claude_code_through_a_provider(mx, tmp_path, monkeypatch
     assert c["level"] == "ok" and "zai" in c["title"]
     monkeypatch.setattr(providers, "connected", lambda cfg, pid: False)
     assert claude_doctor.check_auth(False)["level"] == "fail"
+
+
+def _version_on_auto_update(monkeypatch, installed, last):
+    from maxxing import claude_update, depcheck
+    monkeypatch.setattr(claude_doctor, "claude_bin", lambda: "/usr/bin/claude")
+    monkeypatch.setattr(claude_doctor, "run", lambda *a, **k: (0, f"{installed} (Claude Code)\n"))
+    monkeypatch.setattr(depcheck, "claude_latest", lambda *a, **k: "2.1.9")
+    monkeypatch.setattr(depcheck, "claude_stable", lambda *a, **k: "2.1.5")
+    monkeypatch.setattr(claude_update, "enabled", lambda *a, **k: True)
+    monkeypatch.setattr(claude_update, "load", lambda: {"last": last})
+    return claude_doctor.check_version()
+
+
+def test_doctor_compares_claude_code_to_stable_when_the_automatic_update_is_on(monkeypatch):
+    """The automatic update installs the npm `stable` tag: at stable it is up to date, and its failure to reach
+    stable is shown, not hidden behind a `latest` it never aims at."""
+    c = _version_on_auto_update(monkeypatch, "2.1.5", {"to": "2.1.5", "ok": True})
+    assert c["level"] == "ok" and "available" not in c["title"]
+    c = _version_on_auto_update(monkeypatch, "2.1.0", {"to": "2.1.5", "ok": False, "error": "EACCES: permission denied"})
+    assert c["level"] == "info" and "2.1.5 available" in c["title"] and "EACCES" in str(c)
