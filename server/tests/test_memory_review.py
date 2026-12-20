@@ -682,3 +682,51 @@ def test_a_bullet_and_a_session_are_dated_in_the_workspace_time_zone(client, top
     mr.learn(T)
     sent = json.dumps(model.asked[-1])
     assert "=== SESSION 1 (2026-11-29) ===" in sent and "2026-11-28" not in sent
+
+
+def test_daily_reads_the_metas_once_for_every_topic(client, topic, model, monkeypatch):
+    """The topics part of the daily look shares one read of the sessions (learn() no longer reads them all again)."""
+    for _ in range(3):
+        _session(T)
+    other = "projects/acme/topics/news"
+    for _ in range(3):
+        _session(other)
+    reads = []
+    real = store.read
+    monkeypatch.setattr(store, "read", lambda sid: (reads.append(sid), real(sid))[1])
+    model.answers = [{"skills": [], "rules": []}]
+    config.save_config({**config.load_config(), "memory_review": True})
+    monkeypatch.setattr(mr, "_sessions_review", lambda: [])
+    monkeypatch.setattr(mr, "_skills_review", lambda: [])
+    mr.daily(force=True)
+    assert len(model.asked) == 2                         # both topics read...
+    assert len(reads) == 6                               # ...from one read of the 6 metas
+    assert mr._metas() and getattr(mr._run, "metas", None) is None   # nothing kept after the look
+
+
+def test_used_skills_reads_a_log_again_only_when_it_changed(client, topic, monkeypatch):
+    m = _session(T)
+    log = store.log_path(m["id"])
+    use = '{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Skill", "input": {"skill": "%s"}}]}}\n'
+    log.write_text(use % "one")
+    calls = []
+    real = mr._skills_in
+    monkeypatch.setattr(mr, "_skills_in", lambda f: (calls.append(f), real(f))[1])
+    assert "one" in mr._used_skills(0) and "one" in mr._used_skills(0)
+    assert len(calls) == 1                               # unchanged: not read again
+    with log.open("a") as f:
+        f.write(use % "two")
+    assert {"one", "two"} <= mr._used_skills(0) and len(calls) == 2
+    store.remove(m["id"])
+    assert mr._used_skills(0) == set() and m["id"] not in mr._skills_seen
+
+
+def test_transcript_reads_the_log_line_by_line_and_still_redacts(client, topic):
+    import json
+    m = _session(T)
+    key = "sk-ant-api03-" + "A" * 90
+    evs = [{"type": "mx_user", "text": "Hello\u2028there"}, {"type": "mx_user", "text": f"my key is {key}"}]
+    raw = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in evs) + "not json\n" + '{"type": "mx_user", "text": "cut'
+    store.log_path(m["id"]).write_text(raw, "utf-8")
+    out = mr.transcript(m["id"])
+    assert "[OWNER] Hello\u2028there" in out and "my key is" in out and key not in out and "cut" not in out

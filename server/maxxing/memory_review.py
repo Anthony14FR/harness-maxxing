@@ -206,15 +206,34 @@ def _save(items: list[dict]) -> None:
         _write(d)
 
 
+_heavy = threading.Lock()      # one journal read at a time: several runs ending at once do not add up their peaks
+
+
+def _lines(f):
+    """The lines of a journal opened in binary, one at a time (cut on b"\\n" only): never the whole file in memory."""
+    for raw in f:
+        yield raw.decode("utf-8", "replace")
+
+
 def transcript(sid: str, actions: bool = False) -> str:
     """`actions`: also one line per tool call ([DID]) and per failed one ([FAILED]): what a run really did."""
     from .sessions import normalize, store
-    try:
-        lines = store.log_path(sid).read_text("utf-8", "replace").split("\n")
-    except OSError:
-        return ""
+    with _heavy:
+        try:
+            with open(store.log_path(sid), "rb") as f:
+                parts = _parts(normalize.iter_normalized(_lines(f)), actions)
+        except OSError:
+            return ""
+        from . import logs
+        text = logs.redact("\n\n".join(parts))                              # never a secret sent to the model
+    if len(text) > TRANSCRIPT_MAX:
+        text = text[:TRANSCRIPT_MAX // 4] + "\n\n[...]\n\n" + text[-TRANSCRIPT_MAX * 3 // 4:]
+    return text
+
+
+def _parts(events, actions: bool) -> list[str]:
     parts = []
-    for ev in normalize.normalize_lines(lines):
+    for ev in events:
         txt = ev.get("text")
         if ev.get("type") in ("user", "assistant", "voice_text") and isinstance(txt, str) and txt.strip():
             who = "ASSISTANT" if ev.get("type") == "assistant" else "OWNER"
@@ -229,11 +248,7 @@ def transcript(sid: str, actions: bool = False) -> str:
             parts.append("[FAILED] " + " ".join(str(txt or "").split())[:300])
         elif actions and ev.get("type") == "tool_result" and isinstance(txt, str) and txt.strip():
             parts.append("[GOT] " + " ".join(txt.split())[-240:])
-    from . import logs
-    text = logs.redact("\n\n".join(parts))                                  # never a secret sent to the model
-    if len(text) > TRANSCRIPT_MAX:
-        text = text[:TRANSCRIPT_MAX // 4] + "\n\n[...]\n\n" + text[-TRANSCRIPT_MAX * 3 // 4:]
-    return text
+    return parts
 
 
 def levels(path: str) -> dict[str, Path]:
@@ -258,7 +273,9 @@ WHOLE_MAX = 1_000_000          # bytes of a memory file the review rewrites (a b
 
 def _safe(p: Path) -> bool:
     """Inside the workspace, no symbolic link from the workspace down to the file, and the file is a regular one or
-    does not exist yet (the review runs outside any sandbox: a memory.md turned into a link must not lead elsewhere)."""
+    does not exist yet (the review runs outside any sandbox: a memory.md turned into a link must not lead elsewhere; a
+    skill folder swapped for a link to another folder of the workspace would make Undo delete, or a write change, that
+    folder's file)."""
     ws = config.workspace()
     try:
         rel = p.relative_to(ws)
@@ -576,12 +593,28 @@ def _ask(system: str, payload: str, model: str) -> tuple[dict, float, str]:
     return (out if isinstance(out, dict) else {}), float(r["cost"] or 0.0), ""
 
 
+_FIELDS = ("id", "path", "created", "updated", "turns", "state", "source", "cron")
+
+
+_run = threading.local()       # .metas: the sessions read once for the topics part of one daily look
+
+
+def _metas(fresh: bool = False) -> list[dict]:
+    """What the daily look needs of every session (a few fields, not the whole meta with its queue). Inside the
+    topics part of `daily` (unless `fresh`), the list read when it started: `learn` no longer reads every meta again
+    for each topic."""
+    got = None if fresh else getattr(_run, "metas", None)
+    if got is not None:
+        return got
+    from .sessions import store
+    return [{k: m.get(k) for k in _FIELDS} for m in (store.read(i) for i in store.list_ids()) if m]
+
+
 def learn(path: str, model: str = "haiku") -> dict:
     """The recent sessions of one workspace folder -> {"skills": [...], "rules": [...], "cost"} (nothing written)."""
-    from .sessions import store
     from .sessions.service import _num as num
     path = path.strip("/")
-    metas = [m for m in (store.read(i) for i in store.list_ids()) if m and str(m.get("path") or "").strip("/") == path]
+    metas = [m for m in _metas() if str(m.get("path") or "").strip("/") == path]
     metas.sort(key=lambda m: num(m.get("created")))
     blocks = [f"=== SESSION {n} ({_day(num(m.get('created')))}) ===\n"
               + transcript(m["id"], actions=True)[:LEARN_CHARS] for n, m in enumerate(metas[-LEARN_SESSIONS:], 1)]
@@ -630,22 +663,6 @@ def write_skill(path: str, skill: dict, asked: bool = True) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
     return f
-
-
-def _safe(f: Path) -> bool:
-    """No link between the workspace and `f` (a skill folder swapped for a link to another folder of the workspace
-    would make Undo delete, or a write change, that folder's file)."""
-    ws = config.workspace()
-    try:
-        rel = f.relative_to(ws)
-    except ValueError:
-        return False
-    p = ws
-    for part in rel.parts:
-        p = p / part
-        if p.is_symlink():
-            return False
-    return True
 
 
 # ---- the product's own use: proposals as notifications ------------------------------------------------
@@ -757,12 +774,10 @@ def after_run(session: dict) -> list[dict]:
 
 def _learnable() -> list[tuple[str, float]]:
     """(topic path, its newest session) for the topics with enough recent sessions and a new one since the last look."""
-    from .sessions import store
     from .sessions.service import _num as num
     seen = _seen(_data(), "learned")
     since, by = time.time() - LEARN_DAYS * 86400, {}
-    for i in store.list_ids():
-        m = store.read(i) or {}
+    for m in _metas():
         p, at = str(m.get("path") or "").strip("/"), num(m.get("created"))
         if at >= since and len(Path(p).parts) == 4 and p.startswith("projects/") and m.get("source") != "agent" \
                 and not m.get("cron"):
@@ -775,11 +790,10 @@ def _reviewable() -> list[tuple[str, int, str]]:
     """(session id, its turns, its folder) for the owner's sessions to read today: enough new turns since their last
     read, quiet now. Agent runs (read after each run) and scheduled jobs are not the owner's."""
     from . import agents
-    from .sessions import store
     from .sessions.service import _num as num
     seen, now, out = _seen(_data(), "reviewed"), time.time(), []
-    for i in store.list_ids():
-        m = store.read(i) or {}
+    for m in _metas(fresh=True):                        # read now: the topics' reviews before it took minutes
+        i = m["id"]
         turns, at, path = int(num(m.get("turns"))), num(m.get("updated")), str(m.get("path") or "")
         if turns - int(seen.get(i) or 0) >= REVIEW_TURNS and now - REVIEW_DAYS * 86400 <= at <= now - REVIEW_IDLE_S \
                 and m.get("state") != "running" and m.get("source") not in ("agent", "cron") and not m.get("cron") \
@@ -817,27 +831,48 @@ def _own_skills() -> list[dict]:
 
 def _used_skills(since: float) -> set[str]:
     """The names of the skills started (by Claude, or by /name) in the sessions written since `since`."""
-    from .sessions import journal, store
+    from .sessions import store
     used: set[str] = set()
-    for i in store.list_ids():
+    ids = store.list_ids()
+    for i in ids:
         f = store.log_path(i)
         try:
-            if f.stat().st_mtime < since:
+            st = f.stat()
+            if st.st_mtime < since:
                 continue
-            with f.open(encoding="utf-8", errors="replace") as fh:
-                wanted = (ln for ln in fh if '"Skill"' in ln or '"mx_user"' in ln)      # (parsed only these)
-                for ev in journal.events(wanted, ("tool_use", "mx_user")):
-                    if ev.get("type") == "tool_use":
-                        skill = (ev.get("input") or {}).get("skill") if isinstance(ev.get("input"), dict) else None
-                        if ev.get("name") == "Skill" and isinstance(skill, str) and skill:
-                            used.add(skill)
-                    else:
-                        m = re.match(r"/([\w:-]+)", ev["text"]) if isinstance(ev.get("text"), str) else None
-                        if m:
-                            used.add(m.group(1))
+            key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+            hit = _skills_seen.get(i)
+            if hit is None or hit[0] != key:
+                hit = _skills_seen[i] = (key, _skills_in(f))
+            used |= hit[1]
         except OSError:
             continue
+    for gone in _skills_seen.keys() - set(ids):
+        _skills_seen.pop(gone, None)
     return used
+
+
+# session -> ((dev, inode, size, mtime_ns) of its log, the skills it started): a log unchanged since the last daily
+# look is not read again
+_skills_seen: dict[str, tuple[tuple, frozenset[str]]] = {}
+
+
+def _skills_in(f: Path) -> frozenset[str]:
+    """The skills one log started (by Claude, or by /name). OSError: unreadable now."""
+    from .sessions import journal
+    used: set[str] = set()
+    with f.open(encoding="utf-8", errors="replace") as fh:
+        wanted = (ln for ln in fh if '"Skill"' in ln or '"mx_user"' in ln)      # (parsed only these)
+        for ev in journal.events(wanted, ("tool_use", "mx_user")):
+            if ev.get("type") == "tool_use":
+                skill = (ev.get("input") or {}).get("skill") if isinstance(ev.get("input"), dict) else None
+                if ev.get("name") == "Skill" and isinstance(skill, str) and skill:
+                    used.add(skill)
+            else:
+                m = re.match(r"/([\w:-]+)", ev["text"]) if isinstance(ev.get("text"), str) else None
+                if m:
+                    used.add(m.group(1))
+    return frozenset(used)
 
 
 def _stale_skills() -> list[dict]:
@@ -895,6 +930,15 @@ def daily(force: bool = False) -> list[dict]:
         d = _data()
         d["learned_at"] = time.time()
         _write(d)
+    _run.metas = _metas(fresh=True)
+    try:
+        out = _topics_review()
+    finally:
+        _run.metas = None
+    return out + _safely("sessions", _sessions_review) + _safely("skills", _skills_review)
+
+
+def _topics_review() -> list[dict]:
     out = []
     for path, newest in _learnable():
         new = []
@@ -921,4 +965,4 @@ def daily(force: bool = False) -> list[dict]:
         for it in new:
             settle(it)
         out += new
-    return out + _safely("sessions", _sessions_review) + _safely("skills", _skills_review)
+    return out
