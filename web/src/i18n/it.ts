@@ -4104,6 +4104,8 @@ export const it: Record<keyof typeof en, string> = {
   "agents.side.waiting": "Ti aspettano",
   "agents.side.toRead": "Da leggere",
   "agents.side.markAllRead": "Segna tutto come letto",
+  "agents.side.expandAll": "Espandi tutti i progetti",
+  "agents.side.collapseAll": "Comprimi tutti i progetti",
   "agents.side.running": "In corso",
   "agents.side.active": "Attivi",
   "agents.side.off": "Spenti",

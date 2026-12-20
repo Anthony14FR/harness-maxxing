@@ -6,7 +6,7 @@
 import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { Link, useLocation, useMatch, useSearchParams } from 'react-router'
-import { Bot, CheckCheck, ChevronRight, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { Bot, CheckCheck, ChevronRight, ChevronsDownUp, ChevronsUpDown, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
 import { ListChips, ListEntry } from '@/components/shell/PageList'
 import { useT, type TFn } from '@/i18n'
 import { agentRoute, groupRoute, useAgentGroups, useAgents, useMarkAllSeen, useWorkspace } from '@/lib/queries'
@@ -147,6 +147,11 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
     }))
   }, [shown, rooms, ws, mask, layout])
   const shownProjects = groups.map((g) => g.id)
+  const narrowing = !!(filter || q || topic)
+  // as the Sessions tree: something open -> fold every project (only their names left); all folded -> unfold all
+  const allFolded = useAgentsFold((s) => shownProjects.length > 0 && shownProjects.every((p) => s.folded[p]))
+  const foldAll = useAgentsFold((s) => s.setAll)
+  const foldLabel = allFolded ? t('agents.side.expandAll') : t('agents.side.collapseAll')
 
   return (
     // Short screen (a phone sideways): the Office entry and the chips scroll away with the list, which
@@ -171,6 +176,12 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
             ]}
             className="min-w-0 flex-1"
           />
+          {groups.length > 0 && !narrowing && (
+            <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground max-md:size-10" onClick={() => foldAll(shownProjects, !allFolded)}
+              aria-label={foldLabel} title={foldLabel} data-testid="agents-fold-all">
+              {allFolded ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            </Button>
+          )}
           {unread.agents.length + unread.groups.length > 0 && (
             <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => markAll.mutate(unread)} disabled={markAll.isPending}
               aria-label={t('agents.side.markAllRead')} title={t('agents.side.markAllRead')} data-testid="agents-mark-all-read">
@@ -228,7 +239,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
               layout={layout}
               among={shownProjects}
               color={g.color}
-              narrowing={!!(filter || q || topic)}
+              narrowing={narrowing}
               unread={g.agents.reduce((n, a) => n + (a.thread_unread || 0), 0) + g.rooms.reduce((n, r) => n + r.unread, 0)}
               head={
                 <>
@@ -259,8 +270,12 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
 type Rise = ReturnType<typeof rise>
 
 /** Folded projects of the Agents list (this browser). */
-const useAgentsFold = create<{ folded: Record<string, boolean>; toggle: (p: string) => void }>()(
-  persist((set) => ({ folded: {}, toggle: (p) => set((s) => ({ folded: { ...s.folded, [p]: !s.folded[p] } })) }), {
+const useAgentsFold = create<{ folded: Record<string, boolean>; toggle: (p: string) => void; setAll: (projects: string[], folded: boolean) => void }>()(
+  persist((set) => ({
+    folded: {},
+    toggle: (p) => set((s) => ({ folded: { ...s.folded, [p]: !s.folded[p] } })),
+    setAll: (projects, folded) => set((s) => ({ folded: { ...s.folded, ...Object.fromEntries(projects.map((p) => [p, folded])) } })),
+  }), {
     name: 'mx-agents-fold',
     partialize: (s) => ({ folded: s.folded }),
   }),
