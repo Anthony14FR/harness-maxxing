@@ -954,6 +954,24 @@ html[data-material='glass'] .mx-glass.mx-launchpad { background: color-mix(in ok
   transition: width var(--pager-ms, 0ms) cubic-bezier(0.22, 1, 0.36, 1), background-color var(--pager-ms, 0ms) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Sidebar icons: the icon of a row eases between its folded (--mx-ic: 1.1112) and unfolded size; under the pointer it
+   lifts a little (and the icon buttons of the last line too), the current page's icon pops once when it becomes the
+   current one. Transform only (composited); still under reduced motion, no hover lift on touch screens. */
+.mx-nav-row > svg { transform: scale(var(--mx-ic, 1)); }
+@media (prefers-reduced-motion: no-preference) {
+  @media (hover: hover) {
+    .mx-nav-row:hover > svg { transform: translateY(-1px) scale(calc(var(--mx-ic, 1) * 1.08)); }
+    .mx-icon-btn > svg { transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .mx-icon-btn:hover > svg { transform: translateY(-1px) rotate(-6deg) scale(1.06); }
+  }
+  .mx-nav-row[aria-current='page'] > svg { animation: mx-ic-pop 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+}
+@keyframes mx-ic-pop {
+  0% { transform: scale(var(--mx-ic, 1)); }
+  40% { transform: scale(calc(var(--mx-ic, 1) * 1.18)) rotate(-4deg); }
+  100% { transform: scale(var(--mx-ic, 1)); }
+}
+
 /* Tabs bar (computer): a thin divider between two tabs, none beside the selected one or the one under the pointer */
 .mx-tab + .mx-tab::before {
   content: '';
