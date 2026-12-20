@@ -682,3 +682,26 @@ def test_a_bullet_and_a_session_are_dated_in_the_workspace_time_zone(client, top
     mr.learn(T)
     sent = json.dumps(model.asked[-1])
     assert "=== SESSION 1 (2026-11-29) ===" in sent and "2026-11-28" not in sent
+
+
+def _far_zone() -> tuple[str, str]:
+    """A workspace zone whose day differs from the UTC day right now -> (zone, its day)."""
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    zone, hours = ("Etc/GMT-14", 14) if now.hour >= 10 else ("Etc/GMT+12", -12)
+    return zone, (now + dt.timedelta(hours=hours)).strftime("%Y-%m-%d")
+
+
+def test_the_review_is_told_the_owners_day_not_the_servers(client, topic, model, utc_server):
+    zone, day = _far_zone()
+    config.update_config(timezone=zone)
+    model.answers = [{"proposals": []}]
+    mr.review(_session(T)["id"])
+    assert model.asked[-1].startswith(f"TODAY: {day}\n")
+
+
+def test_a_written_skill_is_dated_in_the_workspace_time_zone(mx, utc_server):
+    zone, day = _far_zone()
+    config.update_config(timezone=zone)
+    text = mr.write_skill(T, {"name": "x", "steps": ["a"]}).read_text()
+    assert f"on {day}.)" in text
