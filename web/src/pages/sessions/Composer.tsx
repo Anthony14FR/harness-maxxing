@@ -177,7 +177,12 @@ export const Composer = React.forwardRef<ComposerHandle, {
   React.useEffect(() => saveQuotes(draftKey, quotes), [quotes, draftKey])
   React.useEffect(() => saveQuoteNotes(draftKey, notes), [notes, draftKey])
   React.useEffect(() => saveQuotesFolded(draftKey, quotesFolded && quotes.length > 0), [quotesFolded, quotes.length, draftKey])
-  React.useEffect(() => saveAtts(draftKey, toDraftAtts(atts)), [atts, draftKey])
+  // what the draft keeps of the attachments (uploaded ones): written when that changes, not at each upload progress
+  const keptAtts = toDraftAtts(atts)
+  const kept = React.useRef(keptAtts)
+  kept.current = keptAtts
+  const keptSig = keptAtts.map((a) => `${a.path}\u0000${a.name}\u0000${a.size}`).join('\n')
+  React.useEffect(() => saveAtts(draftKey, kept.current), [keptSig, draftKey])
   // The page goes away (reload, update, closed tab): the text typed in the last 250 ms is kept too (quotes and
   // files are stored at once).
   React.useEffect(() => {
