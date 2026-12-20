@@ -110,7 +110,7 @@ import { SlugPreview } from '@/features/workspace/CreateProjectTopic'
 import { ColorPickerHost, pcGroup, ProjectStyleSub, useProjectColorOf } from '@/features/pcolor'
 import { useFold } from './fold'
 import { forgetLog } from './log'
-import { clearSelection, pickAll, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
+import { clearSelection, pickAll, pickedSet, pickRange, setAnchor, useSessionSelection, withModifier } from './selection'
 
 // the browser settings of a project or a topic (Settings -> Features -> browser on): loaded when its dialog opens
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
@@ -216,8 +216,11 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     }
     setExpanded(nodes)
   }
-  const rootSessions = (byPath.get('') || []).filter((s) => !narrowing || shows(s))
-  const shown = React.useMemo(() => (narrowing ? (liveData || []).filter(shows).sort((a, b) => b.updated - a.updated) : []), [show, shows, liveData])
+  // The filter runs once: the chip's list, its count and the narrowed tree all read these.
+  const matching = React.useMemo(() => (narrowing ? (liveData || []).filter(shows) : []), [narrowing, shows, liveData])
+  const matchByPath = React.useMemo(() => group(matching), [matching])
+  const rootSessions = (narrowing ? matchByPath : byPath).get('') || []
+  const shown = React.useMemo(() => [...matching].sort((a, b) => b.updated - a.updated), [matching])
   /** "acme › blog", with the project's emoji in front when it has one (Favorites, Recent, flat layout). */
   const emojiOf = React.useMemo(() => new Map(projects.map((p) => [p.name, p.emoji || ''])), [projects])
   const rootLabel = t('sessions.root')
@@ -237,14 +240,16 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
     if (narrowing) {
       const out: { p: Project; topics: { tp: Topic; sessions: Session[] }[] }[] = []
       for (const p of projects) {
-        const topics = p.topics.map((tp) => ({ tp, sessions: inOrder((byPath.get(tp.path) || []).filter(shows), tp.session_order) })).filter((x) => x.sessions.length)
+        const topics = p.topics.map((tp) => ({ tp, sessions: inOrder(matchByPath.get(tp.path) || [], tp.session_order) })).filter((x) => x.sessions.length)
         if (topics.length) out.push({ p, topics })
       }
       return out
     }
     return projects.map((p) => ({ p, topics: p.topics.map((tp) => ({ tp, sessions: inOrder(byPath.get(tp.path) || [], tp.session_order) })) }))
-  }, [projects, byPath, narrowing, shows])
-  const rowAt = filtered.reduce<number[]>((at, _x, i) => [...at, i ? at[i - 1] + 1 + filtered[i - 1].topics.length : 0], [])
+  }, [projects, byPath, narrowing, matchByPath])
+  // the row of each project (its topics before the next one): where its rows' staggered intro starts
+  const rowAt: number[] = []
+  for (let i = 0, at = 0; i < filtered.length; at += 1 + filtered[i].topics.length, i++) rowAt.push(at)
 
   const header = (
     <ListHeader
@@ -305,7 +310,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
             {show ? (
               // A chip: only those sessions, one list (Favorites A -> Z; the others the latest first; Recent 20 at a time)
               <FlatView
-                sessions={(liveData || []).filter(shows)}
+                sessions={shown}
                 openIds={openIds}
                 focusedId={focusedId}
                 onOpen={onOpenSession}
@@ -1294,7 +1299,7 @@ const SessionRow = React.memo(function SessionRow({
   const sort = useSessionSort(s, onPlace)
   const press = useLongPress(() => setMenu(true))
   const oneLine = compact && !touchLayout
-  const picked = useSessionSelection((x) => x.ids.includes(s.id))
+  const picked = useSessionSelection((x) => pickedSet(x.ids).has(s.id))
   return (
     <div
       role="treeitem"
