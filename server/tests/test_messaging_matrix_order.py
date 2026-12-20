@@ -40,4 +40,5 @@ def test_since_is_read_from_the_store_once(hs, monkeypatch):
     hs.answers[("GET", "/_matrix/client/v3/sync")] = sync(nb="s3")
     run(ch.sync_once())
     req = [r for m, p, _, r in hs.calls if p.endswith("/sync")][-1]
-    assert req.url.params["since"] == "s2" and len(reads) == 1 and real("matrix")["since"] == "s3"   # the write only
+    # no load(): the only read is the write's own (store.change reads the file once, under its lock)
+    assert req.url.params["since"] == "s2" and not reads and real("matrix")["since"] == "s3"

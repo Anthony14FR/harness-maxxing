@@ -262,3 +262,33 @@ def test_relay_thread_is_not_a_daemon(mx, monkeypatch):
     monkeypatch.setattr(mcore, "_core", None)
     notify.report("crons", "done")
     assert started == [False]
+
+
+def test_an_app_that_cannot_edit_never_reads_the_turn_events(env, monkeypatch):
+    c, ch, svc = env
+    ch.caps = Caps(threads=False, edit=False, buttons=3, reply=True, typing=True, max_chars=200, markdown="markdown")
+    reads = []
+    svc.read_events = lambda sid, offset=0: reads.append(sid) or ([], offset)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(mcore.asyncio, "sleep", lambda s: real_sleep(0))
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="do it", msg_id="10"))
+        await real_sleep(0.3)
+        _cancel(c)
+    run(go())
+    assert reads == []
+
+
+def test_conversation_locks_go_away_once_unused(env):
+    c, ch, svc = env
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="do it", msg_id="10"))
+        _cancel(c)
+    run(go())
+    import gc
+    gc.collect()
+    assert len(c._lanes) == 0

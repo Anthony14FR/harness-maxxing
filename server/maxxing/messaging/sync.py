@@ -532,6 +532,7 @@ class Sync:
             return
         source = last.get("source") or "web"
         jarvis_turn = is_jarvis(session)
+        memo: dict = {}                                # this turn's message and answer: read once for every app
         for cid, ch in list(self.core.channels.items()):
             if cid == answered or source == cid:
                 continue
@@ -547,27 +548,32 @@ class Sync:
                 continue
             try:
                 if st["mode"] == "mirror" and source not in ("cron", "system"):
-                    await self._mirror(ch, st, session, result, source)
+                    await self._mirror(ch, st, session, result, source, memo)
                 elif rings(session, cid):
                     await self._bell(ch, st, session)
             except Exception:  # noqa: BLE001 - one app never stops the others
                 log.warning("messaging %s: turn not copied", cid, exc_info=True)
 
-    async def _mirror(self, ch: Channel, st: dict, session: dict, result: dict | None, source: str) -> None:
+    async def _mirror(self, ch: Channel, st: dict, session: dict, result: dict | None, source: str,
+                      memo: dict | None = None) -> None:
+        """memo: what the apps before this one read of the turn (after_turn: one read for all of them)."""
+        memo = {} if memo is None else memo
         sid, lang = session["id"], _lang()
         place = await self.ensure_place(ch.id, sid) if places_on(ch, st) else None
         chat, thread = place or (st["home"], None)
         head = "" if place else f"**{session.get('title') or '…'}**\n"
-        user = None
-        with contextlib.suppress(Exception):
-            user = await asyncio.to_thread(_service().last_user_message, sid)
+        user = memo.get("user")
+        if "user" not in memo:
+            with contextlib.suppress(Exception):
+                user = memo["user"] = await asyncio.to_thread(_service().last_user_message, sid)
         if user and (user.get("source") or "web") not in (ch.id, "cron") and (user.get("text") or "").strip():
             text = user["text"].strip()
             text = text[:QUOTE_MAX] + ("…" if len(text) > QUOTE_MAX else "")
             await self.core.say(ch, chat, head + w("mirrored", lang, icon=_source_icon(user.get("source") or source),
                                                    text=text), thread=thread, silent=True, bind=sid)
             head = ""
-        await self.core.send_answer(ch, chat, thread, session, result, silent=not session.get("notify"), head=head)
+        await self.core.send_answer(ch, chat, thread, session, result, silent=not session.get("notify"), head=head,
+                                    memo=memo)
 
     async def _jarvis(self, ch: Channel, session: dict) -> None:
         """Jarvis's answer, whole, into its place (else the home conversation), a reply to it goes on with Jarvis."""

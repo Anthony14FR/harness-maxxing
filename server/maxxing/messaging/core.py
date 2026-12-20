@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import time
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -162,7 +163,8 @@ class Core:
         self._spare: dict[str, Channel] = {}      # sends-only adapters of apps not running: one each, kept (their client)
         self.loop: asyncio.AbstractEventLoop | None = None
         self._pending: dict[str, Pending] = {}
-        self._lanes: dict[str, asyncio.Lock] = {}
+        # sid -> its lock while someone holds or waits on it (weak: the lock of a finished conversation goes away)
+        self._lanes: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         # (app, chat) -> (when, options, ids of its messages, superseded: something else was said after it)
         self._choices: dict[tuple[str, str], tuple[float, list[tuple[str, str]], list[str], bool]] = {}
         self._chat_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
@@ -382,7 +384,7 @@ class Core:
             sid = None
         if not sid and not (gone and sid_thread) and not (inc.thread and ch.caps.threads and places_on(ch)):
             # (a thread / channel of no session, places on: a new session there, not the last one written to)
-            last = await asyncio.to_thread(store.last, cid, inc.chat)
+            last = store.last(cid, inc.chat, state)    # nothing of ours was written since `state` was read
             if last.get("sid") and time.time() - float(last.get("at") or 0) < LAST_WAIT \
                     and await self._usable(last["sid"]):
                 sid = last["sid"]
@@ -394,7 +396,10 @@ class Core:
             from .. import jarvis
             s = await self._new_session(ch, inc, title="", path=jarvis.PATH if in_jarvis else None)
             sid = s["id"]
-        async with self._lanes.setdefault(sid, asyncio.Lock()):
+        lane = self._lanes.get(sid)
+        if lane is None:
+            lane = self._lanes[sid] = asyncio.Lock()
+        async with lane:                               # `lane` keeps it alive while this one holds or waits
             await self._converse(ch, inc, sid, text)
 
     async def _jarvis_current(self, sid: str) -> str:
@@ -720,14 +725,18 @@ class Core:
 
     async def send_answer(self, ch: Channel, chat: str, thread: str | None, session: dict, result: dict | None, *,
                           reply_to: str | None = None, incoming: Incoming | None = None, silent: bool = False,
-                          head: str = "") -> tuple[str, str]:
-        """The answer of the turn that just ended (its error, or "done" without text) -> (text, error)."""
+                          head: str = "", memo: dict | None = None) -> tuple[str, str]:
+        """The answer of the turn that just ended (its error, or "done" without text) -> (text, error).
+        memo: the text already read for another app (Sync.after_turn), kept there for the next ones."""
         sid = session.get("id", "")
-        text = ""
+        text = (memo or {}).get("text", "")
         at = (session.get("last_turn") or {}).get("at")    # the turn that ended: its own text, never the turn
-        with contextlib.suppress(Exception):               # before nor the next one (already started from the queue)
-            text = await asyncio.to_thread(_service().ended_turn_text, sid, float(at) if isinstance(
-                at, (int, float)) else None, bool(session.get("turn_died"))) or ""
+        if memo is None or "text" not in memo:             # before nor the next one (already started from the queue)
+            with contextlib.suppress(Exception):
+                text = await asyncio.to_thread(_service().ended_turn_text, sid, float(at) if isinstance(
+                    at, (int, float)) else None, bool(session.get("turn_died"))) or ""
+                if memo is not None:
+                    memo["text"] = text
         err = session.get("error") if session.get("state") == "error" else None
         if not err and isinstance(result, dict) and result.get("ok") is False:
             err = result.get("error") or "the turn failed"
@@ -818,8 +827,10 @@ class Core:
                 return
             await self._open(ch, inc.chat, sid, inc)
             return
-        sid = sid_thread or await asyncio.to_thread(store.bound, ch.id, inc.chat, inc.reply_to) \
-            or (await asyncio.to_thread(store.last, ch.id, inc.chat)).get("sid")
+        sid = sid_thread
+        if not sid:                                    # one read for the replied-to message and the last session
+            st = await asyncio.to_thread(store.load, ch.id)
+            sid = store.bound(ch.id, inc.chat, inc.reply_to, st) or store.last(ch.id, inc.chat, st).get("sid")
         s = await asyncio.to_thread(svc.get_session, sid) if sid else None
         if not s:
             await say(w("no_session", lang))
