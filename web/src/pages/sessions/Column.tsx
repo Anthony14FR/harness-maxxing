@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { TouchSessionsButton } from '@/components/shell/TouchNav'
 import { Logo } from '@/components/shell/Logo'
 import { useQueryClient } from '@tanstack/react-query'
-import { costTip, useCostIsBilled, useResultLine } from './resultLine'
+import { costTip, ResultFactsProvider, useCostIsBilled, useResultLine } from './resultLine'
 import { loadGroups, useT, withGroups, type TKey } from '@/i18n'
 import {
   useClaudeStatus,
@@ -890,7 +890,9 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             </div>
           ) : (
             <CutContext.Provider value={cut}>
-              <LiveThread ref={thread} sid={sid} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
+              <ResultFactsProvider engine={session?.engine}>
+                <LiveThread ref={thread} sid={sid} session={session} pending={pending} onRetry={onRetry} onLoadEarlier={onLoadEarlier} onEdit={onEdit} onFork={path && !own ? onFork : undefined} />
+              </ResultFactsProvider>
             </CutContext.Provider>
           )}
         </ItemContext.Provider>
