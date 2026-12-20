@@ -42,3 +42,16 @@ def test_since_is_read_from_the_store_once(hs, monkeypatch):
     req = [r for m, p, _, r in hs.calls if p.endswith("/sync")][-1]
     # no load(): the only read is the write's own (store.change reads the file once, under its lock)
     assert req.url.params["since"] == "s2" and not reads and real("matrix")["since"] == "s3"
+
+
+def test_space_state_is_decoded_again_only_when_the_file_changed(hs, monkeypatch):
+    store.change("matrix", lambda d: d.__setitem__("space", {"groups": {"acme": "!sub:hs"}}))
+    ch = chan()
+    reads = []
+    real = store.load
+    monkeypatch.setattr(store, "load", lambda cid: reads.append(cid) or real(cid))
+    for _ in range(5):
+        assert ch._space_state()["groups"] == {"acme": "!sub:hs"}
+    assert len(reads) == 1
+    store.change("matrix", lambda d: d["space"]["groups"].__setitem__("blog", "!b:hs"))
+    assert ch._space_state()["groups"] == {"acme": "!sub:hs", "blog": "!b:hs"} and len(reads) == 2

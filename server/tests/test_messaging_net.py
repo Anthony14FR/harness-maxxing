@@ -138,3 +138,37 @@ def test_serial_keeps_the_order_per_key():
         return s
     s = run(go())
     assert out.index("a1") < out.index("a2") and out[0] == "b1" and not s._last
+
+
+def test_file_body_is_sent_whole_again_after_a_429(tmp_path, monkeypatch):
+    f = tmp_path / "big.bin"
+    f.write_bytes(bytes(range(256)) * 50)                       # 12 800 bytes, read by blocks of 1 000
+    bodies = []
+
+    def handler(req):
+        bodies.append((req.headers.get("content-length"), req.read()))
+        return httpx.Response(429, headers={"Retry-After": "0"}) if len(bodies) == 1 else httpx.Response(200)
+
+    async def go():
+        async with _client(handler) as c:
+            return await net.request(c, "POST", "https://hs.test/up", who="X", sleep=lambda s: asyncio.sleep(0),
+                                     content=net.FileBody(f, 12800, block=1000), headers={"Content-Length": "12800"})
+    assert run(go()).status_code == 200
+    assert [b for _, b in bodies] == [f.read_bytes()] * 2 and bodies[0][0] == "12800"
+
+
+def test_save_writes_by_blocks_and_keeps_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(net, "WRITE_BLOCK", 10)
+    data = b"x" * 95
+
+    def handler(req):
+        return httpx.Response(200, content=data)
+
+    async def go(cap):
+        async with _client(handler) as c:
+            async with net.stream(c, "https://hs.test/f") as resp:
+                return await net.save(resp, tmp_path / "f.bin", cap)
+    assert run(go(100)).read_bytes() == data
+    with pytest.raises(ChannelError):
+        run(go(50))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["f.bin"]       # no part file left

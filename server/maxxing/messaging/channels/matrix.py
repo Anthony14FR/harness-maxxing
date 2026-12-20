@@ -50,6 +50,7 @@ import html as htmllib
 import json
 import logging
 import mimetypes
+import os
 import re
 import time
 from pathlib import Path
@@ -239,6 +240,7 @@ class MatrixChannel(Channel):
     def __init__(self, core: Any):
         super().__init__(core)
         self._http: httpx.AsyncClient | None = None
+        self._space_seen: tuple[tuple[int, int, int], dict] | None = None   # (file signature, its "space")
         self._task: asyncio.Task | None = None
         self._stopping = False
         self._synced = False
@@ -404,7 +406,7 @@ class MatrixChannel(Channel):
         return self._base
 
     async def _call(self, method: str, path: str, *, body: Any = None, params: dict | None = None,
-                    content: bytes | None = None, headers: dict | None = None, base: str | None = None,
+                    content: bytes | net.FileBody | None = None, headers: dict | None = None, base: str | None = None,
                     token: str | None = None, auth: bool = True, timeout: float | None = None) -> dict:
         """One request. A Matrix error -> ChannelError(code = errcode); M_LIMIT_EXCEEDED / 429 waits retry_after_ms
         (RATE_TRIES times at most); network errors -> code "network"."""
@@ -875,9 +877,9 @@ class MatrixChannel(Channel):
         if size > self.caps.max_file_mb * 1024 * 1024:
             raise ChannelError(f"{path.name} is too big for Matrix ({self.caps.max_file_mb} MB at most)", "too_big")
         mime = mimetypes.guess_type(path.name)[0] or ("audio/ogg" if voice else "application/octet-stream")
-        data = await asyncio.to_thread(path.read_bytes)
-        up = await self._call("POST", "/_matrix/media/v3/upload", params={"filename": path.name}, content=data,
-                              headers={"Content-Type": mime}, timeout=300.0)
+        up = await self._call("POST", "/_matrix/media/v3/upload", params={"filename": path.name},
+                              content=net.FileBody(path, size),     # by blocks, not the whole file in memory
+                              headers={"Content-Type": mime, "Content-Length": str(size)}, timeout=300.0)
         uri = str(up.get("content_uri") or "")
         if not uri.startswith("mxc://"):
             raise ChannelError("Matrix: the upload gave no address", "no_upload_url")
@@ -1022,8 +1024,19 @@ class MatrixChannel(Channel):
         return self.place_kind == "rooms"
 
     def _space_state(self) -> dict:
+        """The "space" part of matrix.json (read only): decoded again only when the file changed (a sync looks at
+        every room of the space, each one asked for its groups and parents)."""
+        try:
+            st = os.stat(store._path(CID))                # noqa: SLF001
+            sig = (st.st_ino, st.st_size, st.st_mtime_ns)
+        except OSError:
+            sig = None
+        if sig is not None and self._space_seen is not None and self._space_seen[0] == sig:
+            return self._space_seen[1]
         sp = store.load(CID).get("space")
-        return sp if isinstance(sp, dict) else {}
+        sp = sp if isinstance(sp, dict) else {}
+        self._space_seen = (sig, sp) if sig is not None else None
+        return sp
 
     async def _set_space_state(self, key: str, fn: Any) -> None:
         def change(d: dict) -> None:
