@@ -76,7 +76,7 @@ import {
 } from '@/lib/queries'
 import type { Agent, PermissionMode, Project, Session, Topic } from '@/lib/types'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
-import { agentState, type AgentState } from '@/features/agents/AgentsList'
+import { agentState, type AgentState } from '@/features/agents/agentState'
 import {
   Button,
   confirm,

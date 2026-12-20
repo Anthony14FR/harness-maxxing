@@ -20,7 +20,6 @@ import { isShownTask, taskStatus, type Item } from './log'
 import { TaskDetails, TaskElapsed, TaskStatusIcon, useOpenTaskLine } from './Tasks'
 import type { Seed } from './store'
 import { useOpenPreview } from './FilePreview'
-import { MediaPlayer } from '@/features/files/MediaPlayer'
 import { QuotedFile } from './QuotedFile'
 import { ChangesChip } from './ChangesChip'
 import { CutCard } from './Cut'
@@ -31,6 +30,16 @@ import { ListenItem } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
 import { artifactPaths, audioPaths, claudeArtifactFile, claudeArtifactLink, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
+
+// The audio player: loaded with the first audio file a thread shows (most threads have none)
+const LazyMediaPlayer = React.lazy(() => import('@/features/files/MediaPlayer').then((m) => ({ default: m.MediaPlayer })))
+function MediaPlayer(props: React.ComponentProps<typeof LazyMediaPlayer>) {
+  return (
+    <React.Suspense fallback={<div className={cn('h-[60px] rounded-lg border bg-card', props.className)} />}>
+      <LazyMediaPlayer {...props} />
+    </React.Suspense>
+  )
+}
 
 export type ItemCtx = {
   filesRoot: string | null
