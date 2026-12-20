@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from maxxing.engines import contract, maxxing_code as mc
+from maxxing.engines import contract, helper, maxxing_code as mc
 
 TESTS = Path(__file__).parent
 
@@ -19,6 +20,8 @@ def _run(mx, text: str, thread: str = "t-1", key: tuple[str, str] = ("OPENROUTER
     """One message through the helper (a real subprocess, the fake CLI): (events, the fake's last call, process)."""
     store = mx["tmp"] / "fake-mxcode"
     store.mkdir(exist_ok=True)
+    calls = store / "calls.jsonl"
+    offset = calls.stat().st_size if calls.exists() else 0
     (TESTS / "fake_maxxing_code.py").chmod(0o755)
     spec.setdefault("model", "openrouter/test/model")
     start = contract.cmd_start(contract.TurnSpec(session="s", cwd=str(mx["ws"]), thread=thread, stream=False, **spec))
@@ -30,11 +33,8 @@ def _run(mx, text: str, thread: str = "t-1", key: tuple[str, str] = ("OPENROUTER
                                         "FAKE_MXCODE_DIR": str(store), "MAXXING_CODE_MODEL": "server/model"})
     evs = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
     assert all(not contract.check(e) for e in evs), [contract.check(e) for e in evs]
-    try:
-        call = json.loads((store / "calls.jsonl").read_text().splitlines()[-1])
-    except OSError:
-        call = {}
-    return evs, call, p
+    new = calls.read_bytes()[offset:].splitlines() if calls.exists() else []
+    return evs, json.loads(new[-1]) if new else {}, p
 
 
 def test_a_turn_gets_its_model_and_mode_by_meta_its_own_home_and_reports_its_cost(mx):
@@ -64,7 +64,8 @@ def test_it_goes_on_in_its_session_and_a_lost_one_is_said_before_any_event(mx):
     assert call["loaded"] and evs[-1]["ok"] and call["meta"]["maxxing-code"]["mode"] == "bypass"
     assert [e["text"] for e in evs if e["type"] == "assistant"] == ["Fake mxcode answer to: again"]
     (mx["tmp"] / "fake-mxcode" / "forget").write_text("")
-    evs, _, p = _run(mx, "more", thread="t-a", fresh=False)
+    evs, call, p = _run(mx, "more", thread="t-a", fresh=False)
+    assert not call                         # the lost session never received this prompt
     from maxxing import engines
     assert not evs and engines.driver("maxxing-code").start_failure(p.returncode, p.stderr, []) == "thread_lost"
 
@@ -304,13 +305,34 @@ def test_mode_ask_asks_the_user_through_harness_approvals(mx):
     assert call["allowed"] is False and not (mx["ws"] / "fake.txt").exists()
 
 
-def test_a_mode_that_asks_without_anybody_to_answer_refuses(mx, monkeypatch):
-    monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-mxcode"))      # its calls, from the walls
-    _, call, _ = _run(mx, "TOOL please", mode="acceptEdits")
+def test_a_mode_that_asks_without_anybody_to_answer_refuses(mx):
+    evs, call, p = _run(mx, "TOOL please", mode="acceptEdits")
+    assert p.returncode == 0 and evs[-1]["ok"], (evs, p.stderr)
     assert call["meta"]["maxxing-code"]["mode"] == "accept-edits" and call["allowed"] is False
-    evs, call, p = _run(mx, "TOOL please", thread="t-2", mode="acceptEdits",
-                      policy=contract.Policy(walled=True, write=[str(mx["ws"])]))
-    assert call["meta"]["maxxing-code"]["mode"] == "bypass", (evs, p.stderr)              # inside Harness's walls: asks nothing
+    assert not (mx["ws"] / "fake.txt").exists()
+
+
+def test_walls_replace_approval_but_not_plan_mode(tmp_path):
+    # Check the decision even on hosts that cannot start a sandbox.
+    for mode, expected in (("acceptEdits", "bypass"), ("plan", "plan")):
+        spec = contract.TurnSpec(session="s", cwd=str(tmp_path), mode=mode, policy=contract.Policy(walled=True))
+        run = helper.Run(eng=mc, spec=spec, cwd=spec.cwd, tid="t", model="openrouter/test/model")
+        assert mc.Turn(run, None, "hello").mode() == expected
+
+
+def test_a_walled_turn_uses_bypass_only_inside_the_sandbox(mx, monkeypatch):
+    monkeypatch.setenv("MAXXING_SANDBOX_WRITABLE", str(mx["tmp"] / "fake-mxcode"))
+    evs, call, p = _run(mx, "TOOL please", mode="acceptEdits",
+                        policy=contract.Policy(walled=True, write=[str(mx["ws"])]))
+    missing = [tool for tool in ("bwrap", "socat") if not shutil.which(tool)]
+    if missing:
+        assert p.returncode != 0 and not evs[-1]["ok"] and not call, (evs, p.stderr)
+        assert "missing: " + ", ".join(missing) in p.stderr
+        assert not (mx["ws"] / "fake.txt").exists()
+    else:
+        assert p.returncode == 0 and evs[-1]["ok"], (evs, p.stderr)
+        assert call["meta"]["maxxing-code"]["mode"] == "bypass" and not call["asked"]
+        assert (mx["ws"] / "fake.txt").is_file()
 
 
 def test_pre_allowed_tools_are_written_as_its_allow_rules_but_never_in_plan_mode(mx):

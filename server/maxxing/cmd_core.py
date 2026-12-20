@@ -114,7 +114,7 @@ def systemctl(*args: str, timeout: float = 60) -> tuple[int, str]:
         if args and (args[-1] == SERVICE or args[0] == "daemon-reload"):
             return mac.service(args[0])
         return 127, "no systemd on macOS"
-    if not Path("/run/systemd/system").is_dir():
+    if not SYSTEMD_DIR.is_dir():
         return 127, "systemd is not running"
     return run([*config.sd(), *args], timeout=timeout)
 

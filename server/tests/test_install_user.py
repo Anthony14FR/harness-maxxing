@@ -65,7 +65,9 @@ def test_the_security_step_is_roots():
 
 
 def test_server_talks_to_the_users_systemd(monkeypatch, tmp_path):
-    assert config.sd() == ["systemctl"]                       # the tests run as root
+    monkeypatch.setattr(cmd_core.mac, "is_mac", lambda: False)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    assert config.sd() == ["systemctl"]
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     assert config.user_mode()
@@ -73,8 +75,11 @@ def test_server_talks_to_the_users_systemd(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(cmd_core, "run", lambda cmd, **k: seen.append(cmd) or (0, "active"))
     monkeypatch.setattr(cmd_core, "SYSTEMD_DIR", tmp_path)
-    cmd_core.systemctl("is-active", cmd_core.SERVICE)
+    assert cmd_core.systemctl("is-active", cmd_core.SERVICE) == (0, "active")
     assert seen == [["systemctl", "--user", "is-active", "claude-maxxing"]]
+    monkeypatch.setattr(cmd_core, "SYSTEMD_DIR", tmp_path / "absent")
+    assert cmd_core.systemctl("is-active", cmd_core.SERVICE) == (127, "systemd is not running")
+    assert len(seen) == 1
 
 
 def test_doctor_leaves_the_system_alone(monkeypatch):
