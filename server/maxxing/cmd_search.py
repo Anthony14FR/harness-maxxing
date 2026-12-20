@@ -23,10 +23,7 @@ def _configure(p) -> None:
 
 
 def _day(at) -> str:
-    try:
-        return cli.local_time(at, "%Y-%m-%d")
-    except (TypeError, ValueError, OverflowError, OSError):    # a damaged date
-        return ""
+    return cli.local_time(at, "%Y-%m-%d", "")                  # "" for a damaged date
 
 
 def _clean(s: str) -> str:

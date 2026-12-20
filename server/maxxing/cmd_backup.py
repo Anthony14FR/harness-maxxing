@@ -27,10 +27,7 @@ def _configure(p) -> None:
 
 
 def _when(at) -> str:
-    try:
-        return cli.local_time(at, "%Y-%m-%d %H:%M") if at else "-"
-    except (TypeError, ValueError, OverflowError, OSError):    # a damaged history line
-        return "-"
+    return cli.local_time(at, "%Y-%m-%d %H:%M", "-") if at else "-"     # "-" for a damaged history line too
 
 
 def _handler(a) -> int:

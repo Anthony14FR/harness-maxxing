@@ -85,3 +85,12 @@ def test_role_history_prints_the_workspace_time(client, topic, tokyo, monkeypatc
                                                               "why": "first"}])
     assert cli.main(["agents", "role-history", A]) == 0
     assert "2027-01-15 17:00" in capsys.readouterr().out
+
+
+def test_local_time_says_a_missing_or_impossible_date_and_never_raises(tokyo):
+    assert cli.local_time(None, "%Y") == "?" and cli.local_time(True, "%Y") == "?"
+    assert cli.local_time("x", "%Y", "-") == "-" and cli.local_time(float("nan"), "%Y") == "?"
+    assert cli.local_time(253402300800 * 10, "%Y") == "?"          # past year 9999 (a Date header of 9999 in Tokyo)
+    assert cli.local_time(0, "%Y-%m-%d %H:%M") == "1970-01-01 09:00"   # 0 is an instant; "not set" is None
+    from maxxing import cmd_mail
+    assert cmd_mail._when(253402297200) == "?"                       # 9999-12-31 23:00 UTC: past 9999 in Tokyo

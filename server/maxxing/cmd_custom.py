@@ -67,7 +67,7 @@ def _print_status(js: bool) -> int:
         print("  -> finish (git add <files> && git rebase --continue) then: maxxing update --resume")
     p = st["pending"]
     if p:
-        when = cli.local_time(p.get("at", 0), "%Y-%m-%d %H:%M")
+        when = cli.local_time(p.get("at"), "%Y-%m-%d %H:%M")
         what = {"conflict": "customizations conflict with the new version",
                 "health": "the new version did not start (rolled back)",
                 "dependencies": "dependency sync failed (rolled back)"}.get(p.get("reason"), p.get("reason"))

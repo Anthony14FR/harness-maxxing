@@ -83,11 +83,20 @@ def cmd_password(a) -> int:
 COMMANDS = {}   # name -> (help, configure(parser), handler) - domains register here
 
 
-def local_time(ts: float, fmt: str) -> str:
-    """`ts` (Unix seconds) written with `fmt` in the workspace time zone (Settings -> General), as the
-    interface shows it, not in the server's clock (often UTC)."""
+def local_time(ts: object, fmt: str, default: str = "?") -> str:
+    """`ts` (Unix seconds, a number or numeric text; 0 is a real instant) written with `fmt` in the workspace time
+    zone (Settings -> General), as the interface shows it, not in the server's clock (often UTC). `default` for
+    None, text that is not a number, NaN / infinity and a date out of range (a damaged line, year 9999 in Tokyo)."""
+    import math
+
     from . import workspace_time
-    return workspace_time.at(ts).strftime(fmt)
+    if ts is None or isinstance(ts, bool):
+        return default
+    try:
+        v = float(ts)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return workspace_time.fmt(v, fmt, default) if math.isfinite(v) else default
 
 
 def register(name: str, help: str, configure, handler) -> None:
