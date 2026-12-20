@@ -214,10 +214,70 @@ var d=m.l[g]||{};for(i=0;i<G.length;i++)if(d[G[i]])l.push(d[G[i]]);for(i=0;i<l.l
   }
 }
 
+/** The lucide icon modules the first screen imports (the static import graph of src/main.tsx): one chunk for them
+ *  (`icons`) instead of one small file each, without the icons of the lazy pages (they stay with their page). */
+function shellIconFiles(root: string): Set<string> {
+  const src = path.join(root, 'src')
+  const exts = ['.tsx', '.ts', '/index.tsx', '/index.ts']
+  const resolve = (from: string, spec: string) => {
+    const base = spec.startsWith('@/') ? path.join(src, spec.slice(2)) : spec.startsWith('.') ? path.resolve(path.dirname(from), spec) : null
+    if (!base) return null
+    if (/\.(tsx?|jsx?)$/.test(base) && fs.existsSync(base)) return base
+    for (const e of exts) if (fs.existsSync(base + e)) return base + e
+    return null
+  }
+  const read = (f: string) => fs.readFileSync(f, 'utf8')
+  const exportsOf = (f: string) => {
+    const src = read(f)
+    const out = new Set([...src.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+(\w+)/g)].map((m) => m[1]))
+    for (const m of src.matchAll(/export\s*\{([^}]*)\}/g)) for (const n of m[1].split(',')) out.add(n.trim().split(/\s+as\s+/).pop()!)
+    return out
+  }
+  // a barrel (`export * from './button'`... only): follow the files that export one of the names imported, as the
+  // build's tree-shaking keeps only those (vite.config treeshake of components/ui)
+  const isBarrel = (f: string) => read(f).split('\n').every((l) => !l.trim() || l.trim().startsWith('//') || /^export \* from '[^']+'$/.test(l.trim()))
+  const names = new Set<string>()
+  const seen = new Set<string>()
+  const todo = [path.join(src, 'main.tsx')]
+  const follow = (from: string, spec: string, what: string) => {
+    const r = resolve(from, spec)
+    if (!r) return
+    if (!isBarrel(r)) return void todo.push(r)
+    const wanted = (/\{([^}]*)\}/.exec(what)?.[1] ?? '').split(',').map((n) => n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]).filter(Boolean)
+    if (!wanted.length) return void todo.push(r) // `import * as`, side effects: all of it
+    for (const m of read(r).matchAll(/export \* from '([^']+)'/g)) {
+      const t = resolve(r, m[1])
+      if (t && wanted.some((n) => exportsOf(t).has(n))) todo.push(t)
+    }
+  }
+  while (todo.length) {
+    const f = todo.pop()!
+    if (seen.has(f)) continue
+    seen.add(f)
+    // static imports and re-exports only (`import()` is a lazy chunk); `import type` brings no code
+    for (const m of read(f).matchAll(/(?:^|\n)\s*(?:import|export)\s+(type\s+)?([\w\s{},*$]*?)\s*from\s*'([^']+)'/g)) {
+      if (m[1]) continue
+      if (m[3] === 'lucide-react') {
+        for (const n of /\{([^}]*)\}/.exec(m[2])?.[1].split(',') ?? []) {
+          const name = n.trim().split(/\s+as\s+/)[0]
+          if (name && !name.startsWith('type ')) names.add(name)
+        }
+      } else follow(f, m[3], m[2])
+    }
+  }
+  // lucide's index: `export { default as ChevronRight, ... } from './icons/chevron-right.mjs'`
+  const index = fs.readFileSync(path.join(root, 'node_modules/lucide-react/dist/esm/lucide-react.mjs'), 'utf8')
+  const files = new Set<string>()
+  for (const m of index.matchAll(/export \{([^}]*)\} from '\.\/icons\/([^']+)'/g))
+    if (m[1].split(',').some((x) => names.has(x.trim().replace(/^default as /, '')))) files.add(m[2])
+  return files
+}
+
 // Dev: `npm run dev` proxies /api and /ext to the backend.
 // Override the target with MAXXING_API=http://127.0.0.1:8809 (mock) in the env or web/.env.local.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const shellIcons = shellIconFiles(import.meta.dirname)
   const target = env.MAXXING_API || 'http://127.0.0.1:8801'
   return {
     plugins: [i18nSplit(), react(), tailwindcss(), serviceWorker(), precompress(), routePreload(), emojiData()],
@@ -247,6 +307,8 @@ export default defineConfig(({ mode }) => {
               { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
               { name: 'vendor-router', test: /node_modules[\\/](react-router|@remix-run|cookie|set-cookie-parser)[\\/]/, priority: 25 },
               { name: 'vendor-query', test: /node_modules[\\/]@tanstack[\\/]/, priority: 25 },
+              // the shell's icons in one file (85 small ones else, each under the Brotli threshold)
+              { name: 'icons', test: (id: string) => /lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]/.test(id) && shellIcons.has(path.basename(id)), priority: 22 },
               // The Radix parts no eager screen uses (selects, checkboxes, tabs, scroll areas, avatars...) stay out:
               // they load with the lazy pages that use them instead of riding in vendor-ui on every first load.
               {
