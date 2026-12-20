@@ -157,11 +157,16 @@ function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
   const runCheck = useRunSecretCheck()
   const [revealed, setRevealed] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(false)
-  // A revealed value is hidden again after 30 s and never kept in a cache.
+  // A revealed value is hidden again after 30 s or when the tab is left, and never kept in a cache.
   React.useEffect(() => {
     if (revealed === null) return
     const id = setTimeout(() => setRevealed(null), 30_000)
-    return () => clearTimeout(id)
+    const hide = () => document.hidden && setRevealed(null) // the tab left: hidden at once, not 30 s later
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      clearTimeout(id)
+      document.removeEventListener('visibilitychange', hide)
+    }
   }, [revealed])
   const reveal = async () => {
     if (revealed !== null) return setRevealed(null)

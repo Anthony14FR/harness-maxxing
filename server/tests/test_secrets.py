@@ -11,7 +11,7 @@ def test_crud(client, org):
     assert client.put("/api/secrets/SHORT", json={"value": "abc"}).status_code == 200
     lst = client.get("/api/secrets").json()
     assert [x["name"] for x in lst] == ["OPENAI_KEY", "SHORT"]
-    assert lst[0]["preview"] == "sk-1…" and lst[0]["note"] == "main" and lst[0]["expose"] is False
+    assert lst[0]["preview"] == "…" and lst[0]["note"] == "main" and lst[0]["expose"] is False
     assert lst[1]["preview"] == "…" and "value" not in lst[0]
     assert client.get("/api/secrets/OPENAI_KEY/reveal").json() == {"value": "sk-1234567890"}
     assert client.get("/api/secrets/NOPE/reveal").status_code == 404
@@ -130,3 +130,18 @@ def test_a_new_value_drops_the_result_of_the_old_ones_check(mx):
     assert vault._vault()["SHOP_TOKEN"]["check"]["ok"] is True
     vault.put("SHOP_TOKEN", "new")
     assert vault._vault()["SHOP_TOKEN"]["check"] == {"command": "true"}
+
+
+def test_the_list_never_shows_a_slice_of_a_value(client, org):
+    """A password's first letters are part of it: the list shows only a public kind marker, or "…"."""
+    from maxxing import vault
+    assert vault.preview("Theodore-Secret-2026") == "…"
+    assert vault.preview("sk-proj-" + "a" * 40) == "sk-proj-…"
+    assert vault.preview("sk-ant-api03-" + "b" * 40) == "sk-ant-…"
+    assert vault.preview("ghp_" + "c" * 36) == "ghp_…"
+    assert vault.preview("sk-proj-short") == "…"                # too little after the marker
+    vault.put("NOXTOOLS_PASSWORD", "Theodore-Secret-2026")
+    r = client.get("/api/secrets")
+    assert r.headers.get("cache-control") == "no-store"
+    assert "Theo" not in r.text and [x["preview"] for x in r.json() if x["name"] == "NOXTOOLS_PASSWORD"] == ["…"]
+    assert client.get("/api/secrets/NOXTOOLS_PASSWORD/reveal").headers.get("cache-control") == "no-store"
