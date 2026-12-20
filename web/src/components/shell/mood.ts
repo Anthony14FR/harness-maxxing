@@ -103,15 +103,15 @@ function pickMood(f: MoodFacts): Mood {
   const cpu = Math.round(h.cpu_pct ?? 0)                // null: the server could not read it
   // programs waiting for the processor (pressure), not a high figure alone: 99 % with nothing waiting is fine
   if (h.cpu_waiting) return { key: 'mood.cpuWaiting', level: 'note', to: system }
-  // a busy processor or a full RAM alone is no degradation (the server's checks say when it is): said, not coloured
-  if (cpu >= 85) return { key: 'mood.cpuHot', vars: { pct: cpu }, level: 'ok', to: system }
-  const mem = h.mem.total ? Math.round(((h.mem.total - h.mem.avail) / h.mem.total) * 100) : 0
-  if (mem >= 90) return { key: 'mood.memHigh', vars: { pct: mem }, level: 'ok', to: system }
-
   if (five?.hit) return { key: 'mood.quotaFiveSoon', when: { hit: five.hit, reset: five.reset! }, level: 'note', to: usage }
   if (week?.hit) return { key: 'mood.quotaWeekSoon', when: { hit: week.hit, reset: week.reset!, days: true }, level: 'note', to: usage }
   if (five && five.pct >= 90 && five.reset) return { key: 'mood.quotaFiveTight', when: { reset: five.reset }, level: 'note', to: usage }
   if (week && week.pct >= 90 && week.reset) return { key: 'mood.quotaWeekTight', when: { reset: week.reset }, level: 'note', to: usage }
+
+  // a busy processor or a full RAM alone is no degradation (the server's checks say when it is): said, not coloured
+  if (cpu >= 85) return { key: 'mood.cpuHot', vars: { pct: cpu }, level: 'ok', to: system }
+  const mem = h.mem.total ? Math.round(((h.mem.total - h.mem.avail) / h.mem.total) * 100) : 0
+  if (mem >= 90) return { key: 'mood.memHigh', vars: { pct: mem }, level: 'ok', to: system }
 
   const disk = Math.round(h.disk.pct)
   if (disk >= 80) return { key: 'mood.diskHigh', vars: { pct: disk }, level: 'ok', to: system }
