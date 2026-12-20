@@ -18,6 +18,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   non-root user on Linux: `mcp_auto` asks for the registry at import, before the autouse fixture replaces the default
   workspace `/root/maxxing`. Test: `test_engines.py::test_an_engines_folder_that_cannot_be_read_hides_no_shipped_engine`
   (`is_dir()` failing, and a lazy `glob()` failing while it is read).
+- Tests: `engine_boundary.json` now counts the `hub claude` sub-command in `cmd_hub.py` and one fewer match in
+  `deps.py` after the installer change. The total stays at 64.
 - `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
   `cmd_mail._when`, `cmd_search._day`, `cmd_sessions._trace`, `cmd_backup._when`, `cmd_custom` (pending update),
   `cmd_community._day` and `agents role-history`, which used `time.localtime` / naive `fromtimestamp` (server clock).
