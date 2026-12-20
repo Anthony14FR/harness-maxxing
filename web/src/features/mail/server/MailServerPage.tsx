@@ -20,6 +20,7 @@ import { fmtDate, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { BoxForm, DomainRecords, Dot, K, useBoxes, useCheck, useStatus, type Box, type Domain, type Shown, type Status } from './parts'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 type Alias = { source: string; targets: string[] }
 type Section = 'server' | 'domains' | 'boxes' | 'aliases' | 'settings'
@@ -618,6 +619,7 @@ const KIND: Record<MailEvent['kind'], { icon: typeof Mail; tone: string }> = {
 function Journal() {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const [filter, setFilter] = React.useState<MailEvent['kind'] | 'all'>('all')
   const [raw, setRaw] = React.useState(false)
   const q = useQuery({ queryKey: [...K, 'logs'], queryFn: () => api.get<{ logs: string; events: MailEvent[] }>('/api/mailserver/logs', { tail: 2000 }) })
@@ -655,7 +657,7 @@ function Journal() {
                   <span className="text-muted-foreground"> · </span>
                   {e.from || t('mail.srv.logs.report')} <span className="text-muted-foreground">→</span> {e.to || '?'}
                 </span>
-                <time className="text-xs whitespace-nowrap text-muted-foreground" dateTime={e.at}>{fmtDate(Date.parse(e.at) / 1000, lang)}</time>
+                <time className="text-xs whitespace-nowrap text-muted-foreground" dateTime={e.at}>{fmtDate(Date.parse(e.at) / 1000, lang, tz)}</time>
                 {e.detail && <span className="col-start-2 col-end-4 text-xs break-words text-muted-foreground">{e.detail}</span>}
               </div>
             )

@@ -106,7 +106,7 @@ export function Usage() {
               sub={tot.audio_s ? t('local.usage.audio', { time: fmtDuration(Math.round(tot.audio_s)) }) : undefined} />
           </div>
           <SettingsCard title={t('local.usage.perDay')}>
-            <Chart kind="bar" series={[{ name: t('local.usage.requests'), points: u.per_day.map((d) => [Date.parse(`${d.date}T12:00:00`) / 1000, d.req]) }]} />
+            <Chart kind="bar" series={[{ name: t('local.usage.requests'), points: u.per_day.map((d) => [d.date, d.req]) }]} />
           </SettingsCard>
           <SettingsCard title={t('local.usage.byModel')} description={t('local.usage.byModelDesc')}>
             <Table

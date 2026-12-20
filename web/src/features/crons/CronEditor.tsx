@@ -151,6 +151,12 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
   const { data: settings } = useSettings()
   const tz = settings?.timezone
   const [f, setF] = React.useState<Form>(() => initial(seed, (n) => t('crons.copyOf', { name: n }), tz))
+  // The default one-time date is a whole hour of the workspace zone: computed again once the settings have loaded (or
+  // the zone changed), as long as the user has not picked a date (a saved job keeps its own).
+  const onceTouched = React.useRef(seed.mode !== 'new' && !!seed.job.once_at)
+  React.useEffect(() => {
+    if (tz && !onceTouched.current) setF((cur) => ({ ...cur, once_at: defaultOnceAt(tz) }))
+  }, [tz])
   const [errors, setErrors] = React.useState<Partial<Record<Field, string>>>({})
   const save = useSaveCron()
   const { data: claude } = useClaudeStatus()
@@ -192,6 +198,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
     }
     if (f.when === 'repeat' && !f.schedule.trim()) e.schedule = t('crons.err.schedule')
     if (f.when === 'once' && !f.once_at) e.schedule = t('crons.err.onceAt')
+    if (f.when === 'once' && !settings) return false // the date is read in the workspace zone: not known yet
     const secs = Number(f.timeout) * UNIT_S[f.unit]
     if (!Number.isFinite(secs) || secs < 10 || secs > 7 * 86400) e.timeout = t('crons.err.timeout')
     if (f.kind === 'claude' && f.budget.trim() && !(Number(f.budget) >= 0.01 && Number(f.budget) <= 10000)) e.budget = t('crons.err.budget')
@@ -388,7 +395,10 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
                 id="cron-once-at"
                 type="datetime-local"
                 value={f.once_at}
-                onChange={(e) => set('once_at', e.target.value)}
+                onChange={(e) => {
+                  onceTouched.current = true
+                  set('once_at', e.target.value)
+                }}
                 aria-invalid={!!errors.schedule || undefined}
                 className="w-auto max-w-xs tabular-nums"
                 data-testid="cron-once-at"

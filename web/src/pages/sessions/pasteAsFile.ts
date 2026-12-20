@@ -2,6 +2,9 @@
 // logs, tokens and dumps, and any very long paste. Prose (a prompt, even a long one) and short snippets stay text.
 // Ctrl+Shift+V (⌘⇧V) always pastes as text; the toast shown after the switch puts the text back too.
 
+import { currentZone } from '@/lib/useWorkspaceTime'
+import { dayKey, fileStamp } from '@/lib/workspaceTime'
+
 type PastedFile = { ext: string; type: string }
 
 const MIN_STRUCTURED = 400 // valid JSON / XML / CSV from this size
@@ -81,9 +84,8 @@ export function pastedFile(text: string): PastedFile | null {
   return null
 }
 
-/** `pasted-2026-10-29-143205.json`, in local time. */
-export function pastedName(ext: string, now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  const day = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
-  return `pasted-${day}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}.${ext}`
+/** `pasted-2026-10-29-143205.json`, at the time of the workspace zone (as every file of the workspace). */
+export function pastedName(ext: string, tz = currentZone(), now = Date.now() / 1000): string {
+  const at = Math.floor(now)
+  return `pasted-${dayKey(at, tz)}-${fileStamp(at, tz).slice(9)}.${ext}`
 }

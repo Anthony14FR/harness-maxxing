@@ -19,17 +19,20 @@ import { useFocusedRing } from '@/components/shell/UsageIndicator'
 import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
 import { useFocusProject } from './focus'
 import { chooseFocusProject } from './unsaved'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 const item = 'flex h-8 shrink-0 items-center gap-2 rounded-md px-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent'
 const dot = { ok: 'bg-success', warn: 'bg-warning', error: 'bg-destructive', idle: 'bg-muted-foreground/40' } as const
 
+/** The time of the workspace zone (Settings -> General), as every date of Harness: not the device's. */
 function Clock() {
-  const [now, setNow] = React.useState(() => new Date())
+  const wt = useWorkspaceTime()
+  const [now, setNow] = React.useState(() => Date.now() / 1000)
   React.useEffect(() => {
-    const h = setInterval(() => setNow(new Date()), 15_000)
+    const h = setInterval(() => setNow(Date.now() / 1000), 15_000)
     return () => clearInterval(h)
   }, [])
-  return <time className="px-1.5 text-[13px] font-medium tabular-nums whitespace-nowrap max-lg:hidden">{now.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
+  return <time className="px-1.5 text-[13px] font-medium tabular-nums whitespace-nowrap max-lg:hidden">{wt.format(now, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
 }
 
 /** The project spaces: every project, then one per project (its emoji, its colour, a dot while one of its sessions

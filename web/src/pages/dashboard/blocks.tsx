@@ -11,6 +11,8 @@ import { Chart, compact } from './charts'
 import { armPrompt } from '@/features/agents/EditWithClaude'
 import { InViewContext } from './inview'
 import { Avatar, Crumbs, Level, Pill, Rings, Spark, toneColor } from './rich'
+import { formatIn } from '@/lib/workspaceTime'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 const Markdown = React.lazy(() => import('@/components/ui/markdown').then((m) => ({ default: m.Markdown })))
 
@@ -155,11 +157,10 @@ function StatTile({ b, i }: { b: Omit<StatBlock, 'type'>; i: number }) {
 
 const pct = (at: number, b: TimelineBlock) => Math.min(100, Math.max(0, ((at - b.start) / (b.end - b.start)) * 100))
 
-function axisLabel(at: number, span: number, lang: string) {
-  const d = new Date(at * 1000)
-  return span > 2 * 86400
-    ? d.toLocaleDateString(lang, { day: 'numeric', month: 'short' })
-    : d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+/** A tick or an event of a timeline: its day or its time in the workspace zone `tz` (a day of 23 or 25 hours keeps
+ *  its real hours). */
+function axisLabel(at: number, span: number, lang: string, tz: string) {
+  return span > 2 * 86400 ? formatIn(at, lang, tz, { day: 'numeric', month: 'short' }) : formatIn(at, lang, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 }
 
 /** Width in px of a lane's track (the second grid column), followed on resize. */
@@ -193,6 +194,7 @@ function laneMode(lane: Lane, b: TimelineBlock, width: number): { mode: 'dots' |
 
 function LaneTrack({ lane, b, i, width }: { lane: Lane; b: TimelineBlock; i: number; width: number }) {
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const span = b.end - b.start
   const color = lane.color || 'var(--color-primary)'
   const { mode, px } = laneMode(lane, b, width)
@@ -223,7 +225,7 @@ function LaneTrack({ lane, b, i, width }: { lane: Lane; b: TimelineBlock; i: num
       {shown.map((e, j) => {
         const st = e.state || 'ok'
         const tone = toneOf(st)
-        const title = e.label || axisLabel(e.at, span, lang)
+        const title = e.label || axisLabel(e.at, span, lang, tz)
         if (mode === 'bars' && st !== 'running')
           return (
             <span
@@ -267,6 +269,7 @@ const laneGrid = 'grid grid-cols-[minmax(0,7.5rem)_1fr] gap-3 sm:grid-cols-[minm
  *  too dense even for bars (or `dense`) draw a band: done up to now, planned after. */
 function Timeline({ b }: { b: TimelineBlock }) {
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const ref = React.useRef<HTMLDivElement>(null)
   const width = useTrackWidth(ref)
   const span = b.end - b.start
@@ -321,7 +324,7 @@ function Timeline({ b }: { b: TimelineBlock }) {
                 className={cn('absolute', i === 0 ? 'left-0' : last ? 'right-0' : '-translate-x-1/2', i % 2 === 1 && 'hidden sm:inline')}
                 style={i === 0 || last ? undefined : { left: `${(i / (ticks.length - 1)) * 100}%` }}
               >
-                {span === 86400 ? `${String(i * 6).padStart(2, '0')}:00` : axisLabel(at, span, lang)}
+                {axisLabel(at, span, lang, tz)}
               </span>
             )
           })}

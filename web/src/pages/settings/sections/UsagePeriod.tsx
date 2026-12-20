@@ -22,11 +22,6 @@ const DAY_MS = 864e5
 export const toDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const msOf = (d: string) => Date.parse(d + 'T00:00:00Z')
 export const addDays = (d: string, n: number) => toDay(msOf(d) + n * DAY_MS)
-/** Today in the browser (the server's own `today` replaces it once known). */
-export const localToday = () => {
-  const n = new Date()
-  return toDay(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()))
-}
 
 export function resolve(p: Period, today: string): Range {
   if ('from' in p) return { from: p.from, to: p.to }

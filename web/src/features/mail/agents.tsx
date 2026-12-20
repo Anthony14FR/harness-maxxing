@@ -12,6 +12,7 @@ import type { MailOutboxItem, MailRight, MailSeenBy } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang, useT, type TFn, type TKey } from '@/i18n'
 import { clean, shortDate } from './shared'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 const WHAT: Record<string, TKey> = {
   seen: 'mail.seen.w.seen', read: 'mail.seen.w.read', draft: 'mail.seen.w.draft', filed: 'mail.seen.w.filed', archived: 'mail.seen.w.archived',
@@ -27,9 +28,9 @@ const DETAIL: Record<string, TKey> = {
 }
 
 /** "read 14:02", "filed in Invoices 14:03", "draft ready 9 oct." */
-function seenText(t: TFn, lang: string, e: MailSeenBy): string {
+function seenText(t: TFn, lang: string, tz: string, e: MailSeenBy): string {
   const key = WHAT[e.what]
-  const when = shortDate(e.at, lang)
+  const when = shortDate(e.at, lang, tz)
   if (e.what === 'filed' && e.detail) return `${t('mail.seen.filedIn', { folder: e.detail })} ${when}`
   if (!key) return `${e.what} ${when}`
   let what = t(key)
@@ -55,11 +56,12 @@ function byAgent(list: MailSeenBy[]) {
 export function SeenByAvatars({ list, className }: { list?: MailSeenBy[]; className?: string }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   if (!list?.length) return null
   const groups = byAgent(list)
   const tip = (
     <div className="grid gap-0.5">
-      {groups.map((g) => <span key={g.agent}>{t('mail.seen.by', { name: g.name, what: seenText(t, lang, g.events[g.events.length - 1]) })}</span>)}
+      {groups.map((g) => <span key={g.agent}>{t('mail.seen.by', { name: g.name, what: seenText(t, lang, tz, g.events[g.events.length - 1]) })}</span>)}
     </div>
   )
   return (
@@ -78,6 +80,7 @@ export function SeenByAvatars({ list, className }: { list?: MailSeenBy[]; classN
 export function SeenByLine({ list }: { list?: MailSeenBy[] }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   if (!list?.length) return null
   return (
     <div className="grid gap-1 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground" data-testid="mail-seen-line">
@@ -94,7 +97,7 @@ export function SeenByLine({ list }: { list?: MailSeenBy[] }) {
             ) : (
               <span className="shrink-0 font-medium text-foreground">{name}</span>
             )}
-            <span className="min-w-0 truncate">{g.events.map((e) => ` · ${seenText(t, lang, e)}`).join('')}</span>
+            <span className="min-w-0 truncate">{g.events.map((e) => ` · ${seenText(t, lang, tz, e)}`).join('')}</span>
           </div>
         )
       })}
@@ -151,6 +154,7 @@ const addresses = (list: string[]) => list.map((a, i) => <React.Fragment key={i}
 function OutboxItem({ item: x, onEdit, i }: { item: MailOutboxItem; onEdit: (draft: { folder: string; uid: number }) => void; i: number }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const act = useMailOutboxAct()
   const busy = act.isPending ? act.variables?.action : null
   const to = [...x.to, ...x.cc]
@@ -164,7 +168,7 @@ function OutboxItem({ item: x, onEdit, i }: { item: MailOutboxItem; onEdit: (dra
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <AgentAvatarIcon avatar={x.avatar} size={16} />
         <span className="min-w-0 flex-1 truncate">
-          <Sensitive length={6}>{x.agent_name}</Sensitive> · {shortDate(x.at, lang)}
+          <Sensitive length={6}>{x.agent_name}</Sensitive> · {shortDate(x.at, lang, tz)}
         </span>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-0.5">

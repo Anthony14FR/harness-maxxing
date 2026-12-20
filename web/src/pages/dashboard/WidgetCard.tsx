@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { ExternalLink, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useRefreshWidget } from '@/lib/queries'
-import { fmtRelative } from '@/lib/format'
+import { fmtDate, fmtRelative } from '@/lib/format'
 import type { Widget } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
@@ -13,6 +13,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { reducedMotion } from '@/lib/presence'
 import { BlockView, InView, SmartLink } from './blocks'
 import { HtmlWidget } from './HtmlWidget'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 // Memoised: a feed or layout refetch only re-renders the cards whose data changed (patched widgets keep identity).
 /** True until the element has been on screen once: a card below the fold keeps its entrance (and its charts',
@@ -46,6 +47,7 @@ export type WidgetCardProps = {
 export const WidgetCard = React.memo(function WidgetCard({ w, index, className, onHeadPointerDown, tools, fill }: WidgetCardProps) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const refresh = useRefreshWidget()
   const card = w.card
   const cardRef = React.useRef<HTMLDivElement>(null)
@@ -60,7 +62,7 @@ export const WidgetCard = React.memo(function WidgetCard({ w, index, className, 
         {card?.status && card.status !== 'ok' && <StatusDot tone={card.status} label={card.status} />}
         {card?.updated && (
           // keyed by the update: the time fades in again each time the card gets fresh data
-          <span key={card.updated} className="mx-fade text-[11px] text-muted-foreground tabular-nums max-sm:hidden" title={new Date(card.updated * 1000).toLocaleString(lang)}>
+          <span key={card.updated} className="mx-fade text-[11px] text-muted-foreground tabular-nums max-sm:hidden" title={fmtDate(card.updated, lang, tz)}>
             {fmtRelative(card.updated, lang)}
           </span>
         )}

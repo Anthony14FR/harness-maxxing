@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { SeenByLine, Verified } from './agents'
 import { avatarTone, clean, folderIcon, folderLabel, initials, whoFull } from './shared'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 /** The workspace is outside the files root (the viewer cannot read the copies): attachments open as before. */
 let noViewer = false
@@ -77,6 +78,7 @@ export function MessageView({ acc, folder, uid, row, folders, currentRole, onBac
 }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const { data: m, isLoading, error } = useMailMessage(acc, folder, uid)
   // "Show images" is for this message only: kept with its address, so the next message never loads them, not even
   // for one render
@@ -256,7 +258,7 @@ export function MessageView({ acc, folder, uid, row, folders, currentRole, onBac
                   </Sensitive>
                   <Verified on={m.from_verified} />
                 </span>
-                {m.date && <span className="shrink-0 text-xs text-muted-foreground">{fmtDate(m.date, lang)}</span>}
+                {m.date && <span className="shrink-0 text-xs text-muted-foreground">{fmtDate(m.date, lang, tz)}</span>}
               </div>
               {!!m.to.length && (
                 <span className="truncate text-muted-foreground">

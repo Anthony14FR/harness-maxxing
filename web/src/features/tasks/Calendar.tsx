@@ -28,6 +28,15 @@ export function TaskCalendar({ tasks, projects, today, hideProject, onOpen, onSe
   const lang = useLang()
   const [month, setMonth] = React.useState(() => today.slice(0, 7))
   const [picked, setPicked] = React.useState(today)
+  // A new day (the workspace's midnight): the month and the day still on the old today follow it; a choice stays.
+  const shownToday = React.useRef(today)
+  React.useEffect(() => {
+    const was = shownToday.current
+    if (was === today) return
+    shownToday.current = today
+    setMonth((m) => (m === was.slice(0, 7) ? today.slice(0, 7) : m))
+    setPicked((p) => (p === was ? today : p))
+  }, [today])
   const [over, setOver] = React.useState<string | null>(null)
   const projById = React.useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
   const byDay = React.useMemo(() => {

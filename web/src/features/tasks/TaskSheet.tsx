@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { ApiError, api, errorMessage, seg } from '@/lib/api'
 import { clip, fmtDate } from '@/lib/format'
-import { qk, usePatchTask, useDeleteTask, useSettings, useTopics } from '@/lib/queries'
+import { qk, usePatchTask, useDeleteTask, useTopics } from '@/lib/queries'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import type { Task, TaskInput, TaskPriority, TaskProject, TaskStatus } from '@/lib/types'
 import {
   Button,
@@ -36,7 +37,7 @@ import {
   usePresentation,
 } from '@/components/ui'
 import { Combobox } from '@/components/ui/combobox'
-import { PRIORITIES, PRIORITY_KEY, STATUSES, STATUS_KEY, addDays, afterOptions, allLabels, dueState, todayISO } from './model'
+import { PRIORITIES, PRIORITY_KEY, STATUSES, STATUS_KEY, addDays, afterOptions, allLabels, dueState } from './model'
 import { LabelChip, PriorityIcon, ProjectDot, WorkBadge, workState } from './parts'
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import { giveTask } from '@/lib/taskStart'
@@ -152,9 +153,7 @@ function TaskEditor({
   const t = useT()
   const lang = useLang()
   const qc = useQueryClient()
-  const { data: settings } = useSettings()
-  const tz = settings?.timezone
-  const today = todayISO(tz)
+  const { timezone: tz, today, ready } = useWorkspaceTime()
   const presentation = usePresentation()
   const mask = useMask()
   const patch = usePatchTask(task.id)
@@ -306,12 +305,12 @@ function TaskEditor({
               onChange={(e) => void save({ due: e.target.value || null })}
               className={cn('w-40', st === 'overdue' && 'border-destructive/60 text-destructive')}
             />
-            {task.due !== today && (
+            {ready && task.due !== today && (
               <Button variant="ghost" size="sm" onClick={() => void save({ due: today })}>
                 {t('tasks.due.today')}
               </Button>
             )}
-            {task.due !== addDays(today, 1) && (
+            {ready && task.due !== addDays(today, 1) && (
               <Button variant="ghost" size="sm" onClick={() => void save({ due: addDays(today, 1) })}>
                 {t('tasks.due.tomorrow')}
               </Button>

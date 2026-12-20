@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { fmtDate } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 interface InstalledPackage {
   kind: 'extension' | 'skill' | 'theme'
@@ -17,6 +18,7 @@ interface InstalledPackage {
 export function InstalledFrom({ kind, id }: { kind: InstalledPackage['kind']; id: string }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const { data } = useQuery({
     queryKey: ['workspace', 'community-installed'],
     queryFn: () => api.get<{ packages: InstalledPackage[] }>('/api/community/installed'),
@@ -24,7 +26,7 @@ export function InstalledFrom({ kind, id }: { kind: InstalledPackage['kind']; id
   })
   const p = data?.packages.find((x) => x.kind === kind && x.id === id && x.state !== 'removed')
   if (!p) return null
-  const date = fmtDate(p.installed_at, lang, undefined, { timeStyle: undefined })
+  const date = fmtDate(p.installed_at, lang, tz, { timeStyle: undefined })
   return (
     <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]" data-testid="installed-from">
       {p.source ? t('pkg.from', { source: p.source, date }) : t('pkg.on', { date })}

@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, Card, CountBadge, EmptyState } from '@/components/ui'
 import { Page } from '@/components/shell/Page'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { dayKey, dayLabel } from '@/lib/workspaceTime'
 import { ListChips, PageList } from '@/components/shell/PageList'
 import { FeedItem, FeedSkeleton } from '@/features/feed/FeedItems'
 
@@ -45,7 +47,8 @@ export default function FeedPage() {
   const sources = summary?.sources ?? []
   const unread = summary?.unread ?? 0
   const pending = summary?.pending ?? 0
-  const days = React.useMemo(() => byDay(events), [events])
+  const { timezone: tz } = useWorkspaceTime() // re-renders at the workspace's midnight: Today / Yesterday move on
+  const days = React.useMemo(() => byDay(events, tz), [events, tz])
   const { data: settings } = useFeedSettings()
   const nameOf = (id: string) => {
     const label = settings?.sources.find((x) => x.source === id)?.label
@@ -124,7 +127,7 @@ export default function FeedPage() {
         ) : (
           days.map((d) => (
             <section key={d.key} className="grid gap-2" data-testid="feed-day">
-              <h2 className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{dayLabel(d.at, lang, t)}</h2>
+              <h2 className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{dayLabel(d.at, lang, tz, { today: t('team.today'), yesterday: t('team.yesterday') })}</h2>
               <div className="divide-y border-y">
                 {d.events.map((ev) => (
                   <FeedItem key={ev.id} ev={ev} roomy />
@@ -147,21 +150,13 @@ export default function FeedPage() {
 
 /** The newest event shown: Mark all as read leaves those that came after it. */
 /** The events in days, newest first: by date, not by id (a grouped alert repeated keeps its id, its date is now). */
-function byDay(events: FeedEvent[]) {
+function byDay(events: FeedEvent[], tz: string) {
   const out: { key: string; at: number; events: FeedEvent[] }[] = []
   for (const ev of [...events].sort((a, b) => b.at - a.at || b.id - a.id)) {
-    const key = new Date(ev.at * 1000).toDateString()
+    const key = dayKey(ev.at, tz) // a day of the workspace zone
     const last = out.at(-1)
     if (last?.key === key) last.events.push(ev)
     else out.push({ key, at: ev.at, events: [ev] })
   }
   return out
-}
-
-function dayLabel(at: number, lang: string, t: ReturnType<typeof useT>) {
-  const d = new Date(at * 1000)
-  const now = new Date()
-  if (d.toDateString() === now.toDateString()) return t('team.today')
-  if (d.toDateString() === new Date(now.getTime() - 86400_000).toDateString()) return t('team.yesterday')
-  return d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })
 }

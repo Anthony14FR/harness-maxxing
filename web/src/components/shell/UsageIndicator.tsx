@@ -9,6 +9,7 @@ import type { UsagePayload, UsageWindow } from '@/lib/types'
 import { Sensitive, Tooltip } from '@/components/ui'
 import { usePulseOnChange, useTween } from '@/lib/useTween'
 import { MeterValue, RingArc, toneText, type MeterTone } from './Meter'
+import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 function useFocusedUsage() {
   const sessions = useMatch('/sessions/*')
@@ -20,6 +21,7 @@ function useFocusedUsage() {
 function usePlanUsage(payload?: UsagePayload) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const engine = payload?.engine
   const codex = engine?.provider === 'chatgpt'
   const plan = engine?.plan_usage
@@ -36,7 +38,7 @@ function usePlanUsage(payload?: UsagePayload) {
   ].filter((r): r is { key: string; label: string; w: UsageWindow & { pct: number } } => Number.isFinite(r.w?.pct)) // no percentage: no row (not "0 % used")
   if (!rows.length) return null
   const reset = (w: UsageWindow) =>
-    w.resets_at ? t('usage.resets', { at: fmtDate(w.resets_at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : null
+    w.resets_at ? t('usage.resets', { at: fmtDate(w.resets_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : null
   const noFive = !u.five_hour && u.plan === 'Ultra' // verified Ultra accounts have no 5-hour window
   /** the details without their title (the sidebar's Claude entry puts its own "Claude quota" heading on top) */
   const lines = (
