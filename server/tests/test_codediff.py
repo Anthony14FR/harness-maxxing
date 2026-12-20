@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -920,3 +921,70 @@ def test_turn_entries_read_only_what_was_appended(mx):
     tmp.write_text(json.dumps({"type": "mx_changes", "n": 9}) + "\n")
     os.replace(tmp, p)
     assert [e["n"] for e in code_api._turn_entries(sid)] == [9]
+
+
+def test_prune_deletes_refs_in_batches_and_keeps_a_ref_written_again(repo, monkeypatch):
+    from maxxing import gitview
+    gitview.clear_cache()
+    monkeypatch.setattr(codediff, "PRUNE_BATCH", 2)
+    for i in range(5):
+        codediff.snapshot(repo, f"refs/maxxing/bbbbbbbb/{i}/pre")
+    calls = []
+    real = codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[:2]) or real(r, *a, **k))
+    assert codediff.prune(live=set()) == 5
+    assert _git(repo, "for-each-ref", "refs/maxxing") == "" and calls.count(("update-ref", "--stdin")) == 3
+    assert ("update-ref", "-d") not in calls
+    # a ref moved between the listing and the delete stays
+    codediff.snapshot(repo, "refs/maxxing/cccccccc/1/pre")
+    listed = real(repo, "for-each-ref", "--format=%(refname) %(objectname) %(creatordate:unix)", "refs/maxxing").stdout
+    (repo / "a.txt").write_text("moved\n")
+    codediff.snapshot(repo, "refs/maxxing/cccccccc/1/pre")
+    moved = _git(repo, "rev-parse", "refs/maxxing/cccccccc/1/pre").strip()
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: type("R", (), {"stdout": listed})() if a[0] == "for-each-ref"
+                        else real(r, *a, **k))
+    codediff.prune(live=set())
+    assert _git(repo, "rev-parse", "refs/maxxing/cccccccc/1/pre").strip() == moved
+
+
+def test_views_asked_at_once_share_one_photo(repo, monkeypatch):
+    import threading
+    (repo / "a.txt").write_text("changed\n")
+    started, go, photos = threading.Event(), threading.Event(), []
+    real = codediff._photo
+
+    def slow(*a, **k):
+        photos.append(1)
+        started.set()
+        go.wait(5)
+        return real(*a, **k)
+    monkeypatch.setattr(codediff, "_photo", slow)
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(codediff.snapshot(repo))) for _ in range(3)]
+    ts[0].start()
+    started.wait(5)
+    for t in ts[1:]:
+        t.start()
+    time.sleep(0.5)
+    go.set()
+    for t in ts:
+        t.join(10)
+    assert len(photos) == 1 and len(out) == 3 and len(set(out)) == 1
+
+
+def test_turn_end_asks_git_once_per_folder(repo, monkeypatch):
+    asked = []
+    real = codediff.repo_of
+    monkeypatch.setattr(codediff, "repo_of", lambda p, f=None: asked.append(str(p)) or real(p, f))
+    pre = codediff.turn_start("dddddddd-0000", 1, [str(repo)])
+    (repo / "sub").mkdir()
+    for i in range(5):
+        (repo / "sub" / f"f{i}.txt").write_text(f"{i}\n")
+    out = codediff.turn_end("dddddddd-0000", 1, pre, {str(repo / "sub" / f"f{i}.txt") for i in range(5)}, None)
+    assert len(asked) == 1 and out and len(out["repos"]) == 1 and out["repos"][0]["add"] == 5
+    asked.clear()
+    calls = []
+    real_run = codediff._run
+    monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[0]) or real_run(r, *a, **k))
+    pre = codediff.turn_start("dddddddd-0000", 2, [str(repo)])
+    assert codediff.turn_end("dddddddd-0000", 2, pre, set(), None) is None and "diff" not in calls   # same tree
