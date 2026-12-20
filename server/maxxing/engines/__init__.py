@@ -99,7 +99,10 @@ def _plugin_files() -> list[Path]:
         root = Path(config.workspace()) / "engines"
     except Exception:  # noqa: BLE001 - no workspace yet (first start): the shipped engines only
         return []
-    return sorted(root.glob(f"*/{PLUGIN_FILE}")) if root.is_dir() else []
+    try:
+        return sorted(root.glob(f"*/{PLUGIN_FILE}")) if root.is_dir() else []
+    except OSError:  # a folder this process cannot read: the shipped engines only
+        return []
 
 
 def _status(v) -> str:
