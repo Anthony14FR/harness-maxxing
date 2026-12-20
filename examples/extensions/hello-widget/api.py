@@ -17,13 +17,19 @@ Raise an exception and the dashboard shows the error on this card only.
 """
 import datetime as dt
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 
 def card(ctx):
     workspace = Path(ctx["workspace"])
     projects = workspace / "projects"
     names = sorted(p.name for p in projects.iterdir() if p.is_dir()) if projects.is_dir() else []
-    today = dt.date.today()
+    # the workspace's day (Settings > General), not the server's clock: they may differ
+    try:
+        zone = ZoneInfo(ctx["config"].get("timezone") or "UTC")
+    except Exception:
+        zone = ZoneInfo("UTC")
+    today = dt.datetime.now(zone).date()
 
     return {
         "title": "Hello",
