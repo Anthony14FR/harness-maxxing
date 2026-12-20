@@ -288,9 +288,10 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
         c.execute("BEGIN IMMEDIATE")
         # never dated before the newest one (the clock stepped back by NTP): the feed lists by date, it would be
         # buried under older ones, and Mark all as read (upto = newest id shown) would leave it unread; strictly after
-        # it: a repeat dated like the newest shown one would be read away by upto_at
+        # it (a repeat dated like the newest shown one would be read away by upto_at), and only for a small step: one
+        # event dated far ahead (clock wrong at boot, then fixed) would freeze every later date and the group window
         last = c.execute("SELECT MAX(at) FROM events").fetchone()[0]
-        if isinstance(last, (int, float)) and last >= now:
+        if isinstance(last, (int, float)) and now <= last < now + 3600:
             now = math.nextafter(float(last), math.inf)
         if dedupe:
             if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone() or \

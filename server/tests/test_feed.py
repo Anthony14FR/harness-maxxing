@@ -635,6 +635,20 @@ def test_repeat_after_the_clock_stepped_back_is_not_read_away_by_mark_all(mx, mo
     assert not feed.get(alert["id"])["read"]
 
 
+def test_one_event_dated_far_ahead_does_not_freeze_the_later_dates(mx, monkeypatch):
+    """Clock a year ahead for one post (wrong at boot, then fixed): the next events keep the real clock, and a failure
+    3 days after the last one of its group is a new alert, not folded into it as "x2"."""
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() + 365 * 86400)
+    feed.post("Booted", source="system", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    first = feed.post("Backup failed", level="error", source="crons", group="backup", notify=False)
+    assert abs(first["at"] - real()) < 60
+    monkeypatch.setattr(feed.time, "time", lambda: real() + 3 * 86400)
+    later = feed.post("Backup failed", level="error", source="crons", group="backup", notify=False)
+    assert later["id"] != first["id"] and later["count"] == 1
+
+
 def test_feed_filtered_by_source_is_read_in_index_order(mx):
     """A source with 200,000 events: each page of its filter must not sort the whole source (USE TEMP B-TREE)."""
     feed.post("first", source="shop", notify=False)
