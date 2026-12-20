@@ -680,6 +680,35 @@ def test_feed_filtered_by_source_is_read_in_index_order(mx):
     c.close()
 
 
+def test_load_more_reads_the_unfiltered_feed_in_index_order(mx, monkeypatch):
+    """Keep the bound parameters: replaying a trace with literal dates can hide the sort."""
+    first = feed.post("first", notify=False)
+    last = feed.post("last", notify=False)
+    assert first and last
+    plans = []
+
+    class Capture(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            if sql.startswith("SELECT * FROM events WHERE"):
+                rows = super().execute("EXPLAIN QUERY PLAN " + sql, parameters)
+                plans.append(" ".join(row[3] for row in rows))
+            return super().execute(sql, parameters)
+
+    c = sqlite3.connect(feed.db_path(), factory=Capture)
+    c.row_factory = sqlite3.Row
+    try:
+        # Split two notifications with the same date across pages: the lower id belongs on page two.
+        c.execute("UPDATE events SET at=? WHERE id=?", (last["at"], first["id"]))
+        c.commit()
+        monkeypatch.setattr(feed, "_conn", lambda: c)
+        page = feed.list_events(before=last["id"], before_at=last["at"], limit=1)
+        assert [e["id"] for e in page["events"]] == [first["id"]]
+        assert len(plans) == 1
+        assert "TEMP B-TREE" not in plans[0], plans[0]
+    finally:
+        c.close()
+
+
 def test_load_more_cursor_keeps_the_date_shown_when_its_alert_repeats(client, mx):
     """The last alert of page 1 repeated before Load more: page 2 must go on after it, not start page 1 again."""
     for i in range(3):

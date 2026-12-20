@@ -573,8 +573,9 @@ def list_events(source: str | None = None, unread: bool = False, before: int | N
                 where.append("id<?")
                 args.append(before)
             else:
-                where.append("(at<? OR (at=? AND id<?))")
-                args += [r[0], r[0], before]
+                # A single range lets SQLite read the next page in index order instead of sorting two OR branches.
+                where.append("(at, id) < (?, ?)")
+                args += [r[0], before]
         rows = c.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY at DESC, id DESC LIMIT ?",
                          (*args, limit + 1)).fetchall()
     sources = source_counts()
