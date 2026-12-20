@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -156,8 +157,16 @@ async def _ticks() -> None:
         await asyncio.sleep(TICK_S)
 
 
+LOCKS_RECHECK_S = 60.0
+_probed: tuple[tuple, float, tuple] | None = None     # (lock files as listed, when, jobs found running)
+
+
 def _signature() -> tuple:
-    sig = []
+    """What the crons page shows changed: the history, the jobs, which jobs run. A run that starts writes its lock
+    file (mark) and one that ends writes the history: the locks are probed (a flock each) only when a lock file
+    changed, and every LOCKS_RECHECK_S anyway (a run killed without a word)."""
+    global _probed
+    sig: list = []
     for p in (crons.runs_path(), crons.jobs_path()):
         try:
             st = os.stat(p)
@@ -165,7 +174,21 @@ def _signature() -> tuple:
         except OSError:
             sig.append(None)
     lock_dir = crons.config.state_dir("crons", "locks")
-    sig.append(tuple(sorted(cid for cid in (f.stem for f in lock_dir.glob("*.lock")) if crons.is_running(cid))))
+    listed = []
+    with contextlib.suppress(OSError), os.scandir(lock_dir) as it:
+        for e in it:
+            if e.name.endswith(".lock"):
+                with contextlib.suppress(OSError):
+                    st = e.stat(follow_symlinks=False)
+                    listed.append((e.name, st.st_ino, st.st_mtime_ns, st.st_size))
+    listing = tuple(sorted(listed))
+    now = time.monotonic()
+    if _probed is not None and _probed[0] == listing and now - _probed[1] < LOCKS_RECHECK_S:
+        running = _probed[2]
+    else:
+        running = tuple(sorted(cid for cid in (f.stem for f in lock_dir.glob("*.lock")) if crons.is_running(cid)))
+        _probed = (listing, now, running)
+    sig.append(running)
     return tuple(sig)
 
 
