@@ -8,6 +8,8 @@ import { useNav } from './nav'
 /** What the status line says is picked from these (everything the shell already loads). */
 type MoodFacts = {
   health?: Health
+  /** the last refresh failed or is old: the figures are not news */
+  stale?: boolean
   usage?: UsagePayload | null
   feedUnread: number
   sessionsUnread: number
@@ -58,7 +60,8 @@ const ISSUE_MOOD: Record<string, TKey> = {
   service_down: 'mood.issue.service',
   cron_failed: 'mood.issue.cron',
   login_failures: 'mood.issue.logins',
-  claude_auth: 'mood.issue.claude',
+  claude_auth: 'mood.issue.engine',
+  telegram_down: 'mood.issue.telegram',
   backup_never: 'mood.issue.backupNever',
   backup_old: 'mood.issue.backupOld',
   backup_failed: 'mood.issue.backupFailed',
@@ -71,13 +74,23 @@ function pickMood(f: MoodFacts): Mood {
   const h = f.health
   if (!h) return { key: 'health.checking', level: 'idle' }
 
-  const open = h.issues.filter((i) => !i.seen)
-  const level = open.some((i) => i.level === 'error') ? 'error' : open.some((i) => i.level === 'warn') ? 'warn' : null
+  // every problem still there sets the level (marking one as seen quiets its notifications, not its colour); the
+  // sentence names the ones not seen yet, else all of them
+  const all = h.issues.filter((i) => i.level === 'error' || i.level === 'warn')
+  const level = all.some((i) => i.level === 'error') ? 'error' : all.length ? 'warn' : null
+  const engine = (h.engine_label || 'Claude').replace(/ Code$/, '')
   if (level) {
-    const loud = open.filter((i) => i.level === 'error' || i.level === 'warn')
+    const unseen = all.filter((i) => !i.seen)
+    const loud = unseen.length ? unseen : all
     const key = loud.length === 1 ? ISSUE_MOOD[loud[0].code] : undefined
     if (!key) return { key: loud.length === 1 ? 'health.issues' : 'mood.issues', vars: { count: loud.length }, level, issues: true }
-    return { key, vars: { pct: Math.round(h.disk.pct), count: h.failed_logins_1h }, level, issues: true }
+    return { key, vars: { pct: Math.round(h.disk.pct), count: h.failed_logins_1h, engine }, level, issues: true }
+  }
+  if (f.stale) return { key: 'mood.stale', level: 'idle' }
+  // a check without a result (never verified, not measured): grey, never a made-up "all good"
+  if (h.status === 'unknown') {
+    const eng = h.checks?.engine
+    return eng?.enabled && eng.status === 'unknown' ? { key: 'mood.engineUnchecked', vars: { engine }, level: 'idle', to: '/settings/engine' } : { key: 'mood.unknown', level: 'idle', to: '/settings/system' }
   }
 
   const five = forecast(f.usage?.available ? f.usage.five_hour : null, FIVE_H, f.now)
@@ -90,9 +103,10 @@ function pickMood(f: MoodFacts): Mood {
   const cpu = Math.round(h.cpu_pct ?? 0)                // null: the server could not read it
   // programs waiting for the processor (pressure), not a high figure alone: 99 % with nothing waiting is fine
   if (h.cpu_waiting) return { key: 'mood.cpuWaiting', level: 'note', to: system }
-  if (cpu >= 85) return { key: 'mood.cpuHot', vars: { pct: cpu }, level: 'note', to: system }
+  // a busy processor or a full RAM alone is no degradation (the server's checks say when it is): said, not coloured
+  if (cpu >= 85) return { key: 'mood.cpuHot', vars: { pct: cpu }, level: 'ok', to: system }
   const mem = h.mem.total ? Math.round(((h.mem.total - h.mem.avail) / h.mem.total) * 100) : 0
-  if (mem >= 90) return { key: 'mood.memHigh', vars: { pct: mem }, level: 'note', to: system }
+  if (mem >= 90) return { key: 'mood.memHigh', vars: { pct: mem }, level: 'ok', to: system }
 
   if (five?.hit) return { key: 'mood.quotaFiveSoon', when: { hit: five.hit, reset: five.reset! }, level: 'note', to: usage }
   if (week?.hit) return { key: 'mood.quotaWeekSoon', when: { hit: week.hit, reset: week.reset!, days: true }, level: 'note', to: usage }
@@ -100,7 +114,7 @@ function pickMood(f: MoodFacts): Mood {
   if (week && week.pct >= 90 && week.reset) return { key: 'mood.quotaWeekTight', when: { reset: week.reset }, level: 'note', to: usage }
 
   const disk = Math.round(h.disk.pct)
-  if (disk >= 80) return { key: 'mood.diskHigh', vars: { pct: disk }, level: 'note', to: system }
+  if (disk >= 80) return { key: 'mood.diskHigh', vars: { pct: disk }, level: 'ok', to: system }
 
   if (f.feedUnread > 10) return { key: 'mood.notifs', vars: { count: f.feedUnread }, level: 'ok', to: '/feed' }
   if (f.sessionsUnread >= 5) return { key: 'mood.sessionsUnread', vars: { count: f.sessionsUnread }, level: 'ok', to: '/sessions' }
@@ -117,7 +131,7 @@ function pickMood(f: MoodFacts): Mood {
 }
 
 /** The status line of the sidebar (and of the touch menu): the mood, its text in the user's language. */
-export function useMood(): Mood & { text: string } {
+export function useMood(stale = false): Mood & { text: string } {
   const t = useT()
   const lang = useLang()
   const pages = useNav()
@@ -141,6 +155,7 @@ export function useMood(): Mood & { text: string } {
   const now = date.getTime() / 1000
   const mood = pickMood({
     health,
+    stale,
     usage,
     feedUnread: feed?.unread ?? 0,
     sessionsUnread,
@@ -160,7 +175,6 @@ export function useMood(): Mood & { text: string } {
   if (mood.when?.hit) vars.hit = at(mood.when.hit)
   if (mood.when?.reset) vars.reset = at(mood.when.reset)
   const text = t(mood.key, vars)
-  // '' while the sentences download: nothing to say yet
-  if (!text) return { key: 'health.checking', level: 'idle', text: t('health.checking') }
-  return { ...mood, text }
+  // '' while the sentences download: the level stays (a red server is red at once), only the words wait
+  return { ...mood, text: text || t('health.checking') }
 }

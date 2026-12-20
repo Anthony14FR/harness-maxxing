@@ -14,15 +14,17 @@ const barMotion = 'transition-[width,background-color] duration-500 ease-out mot
 export const toneText = (tone: MeterTone) => (tone === 'error' ? 'text-destructive' : tone === 'warn' ? 'text-warning' : 'text-muted-foreground')
 const toneBg = (tone: MeterTone) => (tone === 'error' ? 'bg-destructive' : tone === 'warn' ? 'bg-warning' : 'bg-primary')
 
-/** A thin bar whose width and colour move smoothly when the value changes. */
-export function MeterBar({ pct, tone, label, className }: { pct: number; tone: MeterTone; label?: string; className?: string }) {
-  const v = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0
+/** A thin bar whose width and colour move smoothly when the value changes (`pct` null: not measured, empty bar
+ *  without a value for assistive technology). */
+export function MeterBar({ pct, tone, label, className }: { pct: number | null; tone: MeterTone; label?: string; className?: string }) {
+  const known = pct != null && Number.isFinite(pct)
+  const v = known ? Math.max(0, Math.min(100, pct)) : 0
   return (
     <span
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(v)}
+      aria-valuenow={known ? Math.round(v) : undefined}
       aria-label={label}
       className={cn('block h-1.5 w-full overflow-hidden rounded-full bg-muted', className)}
     >
@@ -72,7 +74,7 @@ export function RingArc({ r, width, pct, tone, size, track = 'stroke-muted' }: {
 }
 
 /** The folded bar's tiny meter: icon (colour fading with the level) over / beside a short thin bar. */
-export function MiniMeter({ icon, pct, tone, label, className }: { icon: LucideIcon; pct: number; tone: MeterTone; label: string; className?: string }) {
+export function MiniMeter({ icon, pct, tone, label, className }: { icon: LucideIcon; pct: number | null; tone: MeterTone; label: string; className?: string }) {
   return (
     <span className={cn('flex items-center gap-1', className)}>
       <MeterIcon icon={icon} tone={tone} className="size-3" />

@@ -882,7 +882,10 @@ function cardShop() {
 /* =================================================================== system */
 function healthObj() {
   const issues = []
-  if (S.scenario === 'ready' || S.scenario === 'login') issues.push({ level: 'warn', code: 'disk_high', text: 'Disk usage is above 80 % (82 %)' })
+  // MOCK_HEALTH=ok: no disk warning (a green dot); =error: Telegram's poller stopped (a red one)
+  const diskWarn = (S.scenario === 'ready' || S.scenario === 'login') && process.env.MOCK_HEALTH !== 'ok'
+  if (diskWarn) issues.push({ level: 'warn', code: 'disk_full', text: 'Disk 91 % full (7.2 GB free)', id: 'mock-disk' })
+  if (process.env.MOCK_HEALTH === 'error') issues.push({ level: 'error', code: 'telegram_down', text: 'Telegram is not reading messages', id: 'mock-tg' })
   if (!S.claude.auth.ok) issues.push({ level: 'warn', code: 'claude_auth', text: 'Claude is not connected' })
   for (const s of S.services) if (s.enabled && !s.active) issues.push({ level: 'error', code: 'service_down', text: `Service ${s.name} is not running` })
   const last = S.backup.history.at(-1)
@@ -890,11 +893,23 @@ function healthObj() {
   if (fails >= 8) issues.push({ level: 'warn', code: 'failed_logins', text: `${fails} failed logins in the last hour` })
   const jitter = Math.sin(Date.now() / 20000)
   const m = meters()
-  const disk = { total: 80e9, free: Math.round(80e9 * 0.18), pct: 82 }
-  if (!(S.scenario === 'ready' || S.scenario === 'login')) { disk.free = 52e9; disk.pct = 35 }
-  return { ok: !issues.some((i) => i.level === 'error'), issues, cpu_pct: +m.cpu.toFixed(1), load: [+(0.42 + jitter * 0.1).toFixed(2), 0.38, 0.31],
-    mem: { total: 8e9, avail: Math.round(m.memAvail) }, disk, uptime_s: Math.round(now() - S.bootAt),
-    claude_auth: S.claude.auth.ok, backup_age_h: last ? +((now() - last.at) / HOUR).toFixed(1) : null, failed_logins_1h: fails, at: now() }
+  const disk = { total: 80e9, free: Math.round(80e9 * 0.09), pct: 91 }
+  if (!diskWarn) { disk.free = 52e9; disk.pct = 35 }
+  // per-check status (health.py `checks`): the worst enabled one is `status`
+  const at = now()
+  const chk = (status, reason = '', enabled = true) => ({ status, checked_at: enabled ? at : null, reason, enabled })
+  const down = S.services.filter((s) => s.enabled && !s.active)
+  const checks = {
+    disk: chk(diskWarn ? 'warn' : 'ok'), memory: chk(m.memAvail < 5e8 ? 'warn' : 'ok'), cpu: chk('ok'),
+    services: chk(down.length ? 'error' : 'ok', down.map((s) => s.name).join(', ')),
+    engine: chk(S.claude.auth.ok ? 'ok' : 'error'), telegram: process.env.MOCK_HEALTH === 'error' ? chk('error', 'the poller is stopped') : chk('unknown', 'not configured', false),
+    backup: chk(last ? 'ok' : 'unknown', '', !!last), crons: chk('ok'), logins: chk(fails >= 8 ? 'warn' : 'ok'),
+  }
+  const rank = { ok: 0, unknown: 1, warn: 2, error: 3 }
+  const status = Object.values(checks).filter((c) => c.enabled).reduce((w, c) => (rank[c.status] > rank[w] ? c.status : w), 'ok')
+  return { ok: !issues.length, status, checks, issues: issues.map((i) => ({ seen: false, ...i })), cpu_pct: +m.cpu.toFixed(1), load: [+(0.42 + jitter * 0.1).toFixed(2), 0.38, 0.31],
+    mem: { total: 8e9, avail: Math.round(m.memAvail) }, disk, uptime_s: Math.round(now() - S.bootAt), engine_id: 'claude-code', engine_label: 'Claude Code',
+    claude_auth: S.claude.auth.ok, claude_checked_at: S.claude.auth.ok ? at - 600 : null, backup_age_h: last ? +((now() - last.at) / HOUR).toFixed(1) : null, failed_logins_1h: fails, at }
 }
 
 function journal(unit, n) {

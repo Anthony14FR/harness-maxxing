@@ -7,10 +7,11 @@ import { LayoutDashboard, LayoutGrid, Search } from 'lucide-react'
 import { Kbd, MOD, NamedIcon, Popover, PopoverContent, PopoverTrigger, Sensitive, Switch, Tooltip } from '@/components/ui'
 import { openPalette } from '@/commands/registry'
 import { useLang, useT } from '@/i18n'
-import { useDashboard, useDesk, useHealth, useSaveDesk, useSessions, useWorkspace } from '@/lib/queries'
+import { useDashboard, useDesk, useSaveDesk, useSessions, useWorkspace } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { pcVars } from '@/features/pcolor'
-import { healthTone, StatusBlock, useHealthRows } from '@/components/shell/HealthIndicator'
+import { StatusBlock, useHealthRows } from '@/components/shell/HealthIndicator'
+import { useHealthState } from '@/components/shell/healthState'
 import { HelpMenu } from '@/components/shell/HelpMenu'
 import { Logo } from '@/components/shell/Logo'
 import { MeterBar, MeterIcon, MeterValue, RingArc } from '@/components/shell/Meter'
@@ -81,8 +82,7 @@ function Spaces() {
 function Status() {
   const t = useT()
   const lang = useLang()
-  const { data: health } = useHealth()
-  const tone = healthTone(health)
+  const { tone } = useHealthState()
   const rows = useHealthRows()
   const quota = useFocusedRing()
   const pct = (n: number) => (lang === 'en' ? `${n}%` : `${n} %`)

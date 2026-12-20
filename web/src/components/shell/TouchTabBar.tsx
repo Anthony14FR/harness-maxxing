@@ -7,7 +7,7 @@
 import * as React from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Bot, Grip, MessagesSquare } from 'lucide-react'
-import { useAgentsAttention, useHealth, useSettings } from '@/lib/queries'
+import { useAgentsAttention, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useT, type TKey } from '@/i18n'
 import { CountBadge, CountDot } from '@/components/ui'
@@ -15,7 +15,7 @@ import { JarvisIcon } from './JarvisIcon'
 import { useBadgeOn, useSessionBadge } from './nav'
 import { useAppsPanel } from './dialog-stores'
 import { pageListId } from './PageList'
-import { healthTone } from './HealthIndicator'
+import { useHealthState } from './healthState'
 import { usePendingUpdate } from './UpdateIndicator'
 import { useTouchNav } from './TouchNav'
 
@@ -47,9 +47,9 @@ export function TouchTabBar({ shell }: { shell?: boolean }) {
   const agentsBadge = useBadgeOn('/agents') ? attention : 0
   // an update waits or the server needs attention: a dot on Apps (Settings and Home are in the panel)
   const pending = usePendingUpdate()
-  const { data: h } = useHealth()
-  const tone = healthTone(h)
-  const alert = pending ? 'bg-primary' : tone === 'error' ? 'bg-destructive' : tone === 'warn' ? 'bg-warning' : null
+  const { tone } = useHealthState()
+  // a failure first: an update waiting never hides a red server
+  const alert = tone === 'error' ? 'bg-destructive' : pending ? 'bg-primary' : tone === 'warn' ? 'bg-warning' : null
   // the page already open: its tab opens its list (the drawer's second level), else the tab opens the page
   const go = (to: string) => () => {
     setApps(false)
