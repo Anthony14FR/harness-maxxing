@@ -557,7 +557,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         if name == "wait":
             s = min(30.0, max(0.5, _num(args, "s", args.get("seconds", 2))))   # `seconds`: a name models often use
             if args.get("change") and hub().online(did) and not hub().paused(did):
-                s = await _settle(did, min(s, SETTLE_MAX_S))
+                s = await _until_still(did, min(s, SETTLE_MAX_S))
             else:
                 await asyncio.sleep(s)
             ok = True
@@ -1046,7 +1046,7 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
                     await asyncio.sleep(min(ACT_WAIT_MAX_S, max(0.1, _num(sub, "s", 1))))
                 elif tool == "wait_change":
                     _need_background(dev, sub)
-                    await _settle(did, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"))
+                    await _until_still(did, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"))
                 else:
                     res = await _run(did, dev, tool, sub)
                     if res.get("isError"):
@@ -1085,7 +1085,7 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
         return {"content": [_text(said + "(no new look: take a screenshot)")]}
 
 
-async def _settle(did: str, s: float, app=None) -> float:
+async def _until_still(did: str, s: float, app=None) -> float:
     """Wait until the device's screen changed then stayed still, at most s seconds; the seconds waited. A device
     without it (an older Harness Link, Android) waits the whole s."""
     t0 = time.time()
