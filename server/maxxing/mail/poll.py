@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Any, Iterator
 
-from .. import config
+from .. import config, workspace_time
 from . import access, imap, store
 from .imap import MailError
 
@@ -203,7 +203,7 @@ def _head(r: dict, i: int, n: int, mark: str) -> str:
     head = [f"{mark} {i}/{n}", f"UID: {r['uid']}",
             f"From: {_who(r.get('from') or {})[:300]} ({'sender checked by the mail provider' if r.get('from_verified') else 'sender NOT checked: may be forged'})",
             f"To: {', '.join(to)[:600]}",
-            f"Date: {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['date'])) if r.get('date') else '?'}",
+            f"Date: {workspace_time.fmt(r['date'], '%Y-%m-%d %H:%M %z', '?') if r.get('date') else '?'}",
             f"Subject: {subject}"]
     if r.get("attachments"):
         head.append("Has attachments (see `maxxing mail read`)")

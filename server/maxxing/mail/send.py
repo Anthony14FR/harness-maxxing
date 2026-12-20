@@ -16,11 +16,10 @@ import logging
 import mimetypes
 import re
 import smtplib
-import time
 from email.message import EmailMessage
 from typing import Any
 
-from .. import config
+from .. import config, workspace_time
 from . import imap
 from .imap import MailError
 
@@ -137,10 +136,16 @@ def _text(m: dict) -> str | None:
     return body
 
 
+def _when(m: dict) -> str:
+    """The date of a quoted or forwarded message in the workspace zone, with its offset (the reader may live
+    elsewhere)."""
+    return workspace_time.fmt(m["date"], "%Y-%m-%d %H:%M %z") if m.get("date") else ""
+
+
 def _quote(m: dict) -> str:
     body = _cut(_text(m))
     who = m["from"]["name"] or m["from"]["email"]
-    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["date"])) if m.get("date") else ""
+    when = _when(m)
     lines = (body or "").strip().splitlines()
     return f"\n\n{when}, {who} <{m['from']['email']}>:\n" + "\n".join("> " + ln if ln else ">" for ln in lines)
 
@@ -175,7 +180,7 @@ def compose(acc: dict, mode: str, folder: str, uid: int) -> dict:
     refs = " ".join(x for x in ((m.get("references") or "").split() + [m.get("message_id") or ""]) if x)
     if mode == "forward":
         who = _fmt(m["from"])
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["date"])) if m.get("date") else ""
+        when = _when(m)
         body = _text(m)
         head = ["", "", "---------- Forwarded message ----------", f"From: {who}", f"Date: {when}",
                 f"Subject: {m['subject']}", f"To: {', '.join(_fmt(x) for x in m['to'])}"]
@@ -221,17 +226,18 @@ def per_day() -> int:
 
 
 def sent_today(acc_id: str) -> int:
-    day = time.strftime("%Y-%m-%d")
+    day = workspace_time.day_key()
     data = config.read_json(_counts_path(), default={}) or {}
     row = data.get(acc_id) if isinstance(data, dict) else None
     return int(row.get("n", 0)) if isinstance(row, dict) and row.get("day") == day else 0
 
 
-def _take(acc_id: str, n: int) -> None:
-    """Count n recipients for today; refuse past the cap."""
+def _take(acc_id: str, n: int) -> str:
+    """Count n recipients for today (the workspace's day); refuse past the cap. Returns the day counted, for
+    `_give_back`."""
     cap = per_day()
-    day = time.strftime("%Y-%m-%d")
     with _count_lock:
+        day = workspace_time.day_key()
         p = _counts_path()
         data = config.read_json(p, default={}) or {}
         if not isinstance(data, dict):
@@ -244,10 +250,12 @@ def _take(acc_id: str, n: int) -> None:
         data[acc_id] = {"day": day, "n": used + n}
         p.parent.mkdir(parents=True, exist_ok=True)
         config.write_json(p, data)
+    return day
 
 
-def _give_back(acc_id: str, n: int) -> None:
-    day = time.strftime("%Y-%m-%d")
+def _give_back(acc_id: str, n: int, day: str) -> None:
+    """Give back n recipients to the day they were counted on; nothing when that day is over (never another
+    day's count)."""
     with _count_lock:
         p = _counts_path()
         data = config.read_json(p, default={}) or {}
@@ -308,7 +316,7 @@ def build(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = N
     if bcc:             # kept in the draft and the Sent copy; smtplib's send_message never transmits it
         msg["Bcc"] = ", ".join(bcc)
     msg["Subject"] = subject
-    msg["Date"] = email.utils.formatdate(localtime=True)
+    msg["Date"] = email.utils.format_datetime(workspace_time.now().replace(microsecond=0))    # the sender's own offset
     msg["Message-ID"] = email.utils.make_msgid(domain=me.rsplit("@", 1)[1])
     irt = str(draft.get("in_reply_to") or "").strip()
     if irt and not _bad_header(irt):
@@ -447,7 +455,7 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
     if len(rcpts) > MAX_RECIPIENTS:
         raise MailError("limit", f"at most {MAX_RECIPIENTS} recipients per message: for newsletters or bulk sending "
                                  "use a service made for it (Resend...)")
-    _take(acc["id"], len(rcpts))
+    day = _take(acc["id"], len(rcpts))
     w: _Watch | None = None
 
     def cut(e: BaseException) -> MailError:
@@ -458,7 +466,7 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
                 with contextlib.suppress(Exception):
                     on_sent("sent_unknown")
             return MailError("sent_unknown", UNKNOWN)
-        _give_back(acc["id"], len(rcpts))
+        _give_back(acc["id"], len(rcpts), day)
         if w is not None and w.writing:
             return MailError("connection", f"the connection to {acc['smtp_host']} broke or stalled while the message "
                                            f"was being sent ({e}): the server never got all of it, nothing was sent. "
@@ -479,21 +487,21 @@ def send(acc: dict, draft: dict, files: list[tuple[str, str, bytes]] | None = No
     # order matters: every smtplib error is an OSError (SMTPException subclasses it), so the server's answers come
     # before the disconnect / timeout branches
     except MailError:
-        _give_back(acc["id"], len(rcpts))
+        _give_back(acc["id"], len(rcpts), day)
         raise
     except smtplib.SMTPRecipientsRefused as e:
-        _give_back(acc["id"], len(rcpts))
+        _give_back(acc["id"], len(rcpts), day)
         raise MailError("refused", "every recipient was refused: " + ", ".join(e.recipients)) from None
     except smtplib.SMTPServerDisconnected as e:
         raise cut(e) from None
     except smtplib.SMTPNotSupportedError as e:         # raised before MAIL FROM: nothing went out
-        _give_back(acc["id"], len(rcpts))
+        _give_back(acc["id"], len(rcpts), day)
         if not all(a.isascii() for a in rcpts):
             raise MailError("smtp", "this mail server does not accept addresses with non-ASCII characters before "
                                     "the @ (no SMTPUTF8 support): nothing was sent") from None
         raise MailError("smtp", f"the mail server refused the message: {e}") from None
     except smtplib.SMTPException as e:                 # an answer of the server (SMTPResponseException...): not sent
-        _give_back(acc["id"], len(rcpts))
+        _give_back(acc["id"], len(rcpts), day)
         err = e.smtp_error.decode("utf-8", "replace") if isinstance(getattr(e, "smtp_error", None), bytes) else str(e)
         code = getattr(e, "smtp_code", None)
         raise MailError("smtp", f"the mail server refused the message: {f'{code} ' if code else ''}{err}") from None
