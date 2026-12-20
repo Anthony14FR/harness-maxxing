@@ -557,6 +557,9 @@ class Engine:
     id = ""
     label = ""
     plain_prompt = False     # the CLI can read the prompt as plain text when the process does not stay open (no steer)
+    # a message written while background tasks run leaves them running (the engine keeps them across turns); False:
+    # the runner waits for them before writing anything to the process (sessions/runner.py, B2.15)
+    inject_keeps_tasks = False
 
     # -- a turn --
     def launch(self, spec: TurnSpec) -> LaunchPlan:

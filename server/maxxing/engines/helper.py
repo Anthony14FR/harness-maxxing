@@ -524,7 +524,7 @@ class Turn:
             self.errors.append(f"{self.eng.LABEL} could not start: {e}"[:300])
             return
         if self.interrupted:                  # the interrupt came while it was starting
-            self.interrupt()
+            self.interrupt(hard=not getattr(self, "soft", False))
         try:
             self.feed()
         except (OSError, ValueError):
@@ -585,13 +585,15 @@ class Turn:
         """A message written while this turn runs, added to it (CAPS inject); False: it runs as the next turn."""
         return False
 
-    def interrupt(self) -> None:
+    def interrupt(self, hard: bool = True) -> None:
         """Cut the turn short: the stop signal to the engine itself (it ends its turn and keeps its thread), its whole
-        group killed if it is still there after GRACE_S."""
+        group killed if it is still there after GRACE_S - only for a Stop or a budget (`hard`): a steer (`interrupt`
+        command, hard=False) never escalates to a kill, the next message waits for the engine to end its turn."""
         p = self.proc
         if p is not None and p.poll() is not None:
             return                            # it ended by itself first: the turn is whole, not cut short
         self.interrupted = True
+        self.soft = not hard and getattr(self, "soft", True)
         if p is None:
             return
         pids = engine_pids(p, self.binary) if sys.platform.startswith("linux") else [p.pid]
@@ -603,15 +605,17 @@ class Turn:
                 os.killpg(p.pid, signal.SIGTERM)
         except OSError:
             pass
+        if not hard:
+            return
 
-        def hard() -> None:
+        def hard_kill() -> None:
             time.sleep(GRACE_S)
             if p.poll() is None:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except OSError:
                     pass
-        threading.Thread(target=hard, daemon=True).start()
+        threading.Thread(target=hard_kill, daemon=True).start()
 
 
 # -- main ------------------------------------------------------------------------------------------------------
@@ -704,7 +708,7 @@ def main(argv: list[str], eng) -> int:
             if cmd.get("cmd") == "interrupt":
                 with cond:
                     if current:
-                        current[-1].interrupt()
+                        current[-1].interrupt(hard=False)      # a steer: never a kill
                     elif setup["on"] or messages:      # a message waits or its turn is being made: it starts
                         setup["early"] = True          # already interrupted (else nothing runs: nothing to stop)
             elif cmd.get("cmd") == "answer":
@@ -756,7 +760,7 @@ def main(argv: list[str], eng) -> int:
                 current[:] = [turn]
                 setup["on"], early, setup["early"] = False, setup["early"], False
             if early:
-                turn.interrupt()
+                turn.interrupt(hard=False)
             created = sandbox.Created(run.box.walls)
             turn.run_cli(b, env)
             with cond:

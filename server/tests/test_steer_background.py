@@ -27,31 +27,28 @@ def _bg_started(mx, sid: str) -> bool:
     return any(e["type"] == "task" and e.get("state") == "running" and "kind" in e for e in _raw(mx, sid))
 
 
-def test_steer_keeps_the_background_task_and_continues_in_the_same_process(client, topic, mx, monkeypatch):
+def test_steer_while_a_background_task_runs_adds_the_message_without_interrupting(client, topic, mx, monkeypatch):
+    """B2.15: background work runs - the steer never interrupts (an interrupt could cut that work): the message is
+    added to the turn, the task goes on and finishes, in ONE process."""
     monkeypatch.setenv("FAKE_CLAUDE_BG_S", "4")
-    sid = client.post("/api/sessions", json={"path": topic, "message": "SLOW BGTASK:keep long job"}).json()["id"]
+    sid = client.post("/api/sessions", json={"path": topic, "message": "PAUSE BGTASK:keep long job"}).json()["id"]
     wait_for(lambda: _bg_started(mx, sid), 10)
     client.post(f"/api/sessions/{sid}/messages", json={"text": "also check X NOTOOL"})
-    t0 = time.time()
-    assert client.post(f"/api/sessions/{sid}/steer").json()["interrupted"] is True
+    assert client.post(f"/api/sessions/{sid}/steer").json()["steered"] is True
     s = wait_idle(client, sid, 30)
-    assert time.time() - t0 < 20                                                      # the SLOW step was cut short
     assert (mx["fake_dir"] / "bg-keep.done").exists()                                 # the background task finished
-    assert s["state"] == "idle" and s["error"] is None and s["turns"] == 2
+    assert s["state"] == "idle" and s["error"] is None
     c = calls(mx)
     assert [x.get("continued", False) for x in c] == [False, True]                   # ONE claude process
     evs = all_events(client, sid)
-    assert [e["text"] for e in evs if e["type"] == "user"] == ["SLOW BGTASK:keep long job", "also check X NOTOOL"]
-    note = [e["text"] for e in evs if e["type"] == "note" and e["text"].startswith("Interrupted")]
-    assert note and "Background tasks keep running" in note[0]
+    assert [e["text"] for e in evs if e["type"] == "user"] == ["PAUSE BGTASK:keep long job", "also check X NOTOOL"]
+    assert not any(e["type"] == "note" and e["text"].startswith(("Interrupted", "Stopped")) for e in evs)
+    assert any(e["type"] == "note" and "without stopping it" in e["text"] for e in evs)
     texts = [e["text"] for e in evs if e["type"] == "assistant"]
-    assert any("interrupted your previous turn" in t for t in texts)                 # the steered message ran
-    assert any("Background task keep finished" in t for t in texts)                  # and Claude's own follow-up
-    # cost: the interrupted step cost nothing more; the steered turn + the follow-up = 2 x 0.0123
-    assert s["cost_usd"] == pytest.approx(0.0246)
-    raw = _raw(mx, sid)
-    order = [e["type"] for e in raw if e["type"] in ("mx_user", "mx_done")]
-    assert order == ["mx_user", "mx_done", "mx_user", "mx_done"]
+    assert not any("interrupted your previous turn" in t for t in texts)             # never interrupted
+    assert any("Background task keep finished" in t for t in texts)                  # Claude's own follow-up
+    assert not any(e["type"] == "result" and e.get("ok") is False for e in _raw(mx, sid))
+    assert all(e["code"] == 0 for e in _raw(mx, sid) if e["type"] == "mx_done")
 
 
 def test_steer_while_only_background_tasks_run_just_adds_the_message(client, topic, mx, monkeypatch):
@@ -69,34 +66,53 @@ def test_steer_while_only_background_tasks_run_just_adds_the_message(client, top
     assert any("interrupted your previous turn" in e["text"] for e in evs if e["type"] == "assistant")
 
 
-def test_steer_falls_back_to_killing_without_stream_input(client, topic, mx, monkeypatch):
-    """Old way (stdin closed at once): the steer kills the turn, the background task with it."""
+def test_steer_without_stream_input_waits_instead_of_killing(client, topic, mx, monkeypatch):
+    """Old way (stdin closed at once): nothing can reach the turn but a kill - the steered message waits for the
+    turn's end instead, and its background task finishes."""
     monkeypatch.setenv("MAXXING_STREAM_INPUT", "0")
     monkeypatch.setenv("FAKE_CLAUDE_BG_S", "3")
-    sid = client.post("/api/sessions", json={"path": topic, "message": "SLOW BGTASK:gone job"}).json()["id"]
+    sid = client.post("/api/sessions", json={"path": topic, "message": "PAUSE BGTASK:gone job"}).json()["id"]
     wait_for(lambda: _bg_started(mx, sid), 10)
     client.post(f"/api/sessions/{sid}/messages", json={"text": "other NOTOOL"})
-    assert client.post(f"/api/sessions/{sid}/steer").json()["interrupted"] is True
-    s = wait_idle(client, sid, 20)
+    assert client.post(f"/api/sessions/{sid}/steer").json()["steered"] is True
+    s = wait_idle(client, sid, 30)
     assert s["error"] is None and s["turns"] == 2
-    assert [x.get("continued", False) for x in calls(mx)] == [False, False]          # a new process
-    time.sleep(3.5)
-    assert not (mx["fake_dir"] / "bg-gone.done").exists()
+    assert [x.get("continued", False) for x in calls(mx)] == [False, False]          # a new process, after
+    assert (mx["fake_dir"] / "bg-gone.done").exists()                                 # the task was never cut
+    evs = all_events(client, sid)
+    assert not any(e["type"] == "note" and e["text"] == "Stopped." for e in evs)
 
 
-def test_steer_step_kills_when_stdin_is_closed(monkeypatch):
-    r = runner_mod.Runner("x" * 12)
-    killed = []
-    monkeypatch.setattr(r, "_kill_child", lambda: killed.append(1))
-
+def _closed_stdin_proc():
     class P:
         def poll(self):
             return None
     st = runner_mod._Stdin.__new__(runner_mod._Stdin)
     st.closed = True
-    pr = runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+    return runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+
+
+def test_steer_step_never_kills_when_stdin_is_closed(monkeypatch):
+    r = runner_mod.Runner("x" * 12)
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    notes: list = []
+    monkeypatch.setattr(r, "note", lambda *a, **k: notes.append(a[0]))
     r.steer_pending = True
-    assert r._steer_step(pr) is False and killed and r.stop_flag.is_set() and not r.steer_pending
+    assert r._steer_step(_closed_stdin_proc()) is False
+    assert not r.stop_flag.is_set() and not r.steer_pending and notes == [runner_mod.STEER_WAITS]
+
+
+def test_a_steer_signal_never_kills(monkeypatch):
+    """SIGUSR1 only sets a flag, also while the process is starting (no process yet) or its input is closed."""
+    r = runner_mod.Runner("x" * 12)
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    monkeypatch.setattr(runner_mod.store, "read", lambda sid: {"steer_turn": "turn1"})
+    r.turn_id = "turn1"
+    r.on_steer()
+    assert r.steer_pending and r.interrupted and not r.stop_flag.is_set()
+    r.proc = _closed_stdin_proc()
+    r.on_steer()
+    assert not r.stop_flag.is_set()
 
 
 def test_stop_still_kills_the_background_task(client, topic, mx, monkeypatch):
@@ -146,36 +162,56 @@ def test_a_message_sent_while_only_background_tasks_run_is_answered_at_once(clie
     assert wait_idle(client, sid, 20)["turns"] == 2
 
 
-def test_a_message_after_a_settings_change_starts_a_new_process(client, topic, mx, monkeypatch):
-    """A message sent while only a background task runs joins that process, unless Plan mode, the model or the
-    permissions changed in between: the old process would run it with the old settings."""
-    from maxxing.sessions import store
-    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "6")
-    sid = client.post("/api/sessions", json={"path": topic, "message": "BGTASK:bg NOTOOL"}).json()["id"]
-    wait_for(lambda: any(e["type"] == "result" for e in _raw(mx, sid)), 10)
-    store.update(sid, plan_mode=True, model="other-model")
-    client.post(f"/api/sessions/{sid}/messages", json={"text": "edit files NOTOOL"})
-    wait_idle(client, sid, 30)
-    c = calls(mx)
-    assert [x.get("continued", False) for x in c] == [False, False]
-    assert "other-model" in c[1]["argv"]
-    assert not any(e.get("same") for e in all_events(client, sid) if e["type"] == "init")   # the task was cut
+def _done_before_second_start(mx, sid: str, name: str) -> bool:
+    """The background task `name` finished (its notification is in the journal) before the second process began."""
+    raw = _raw(mx, sid)
+    over = [i for i, e in enumerate(raw) if e["type"] == "task" and e.get("id") == f"bg_{name}"
+            and e.get("state") == "completed"]
+    inits = [i for i, e in enumerate(raw) if e["type"] == "init"]
+    return bool(over) and len(inits) >= 2 and over[0] < inits[-1]
 
 
-def test_a_steer_after_a_settings_change_starts_a_new_process(client, topic, mx, monkeypatch):
-    """A steered message neither: Plan mode turned on during the turn, it never reaches the process that runs
-    without it."""
+@pytest.mark.parametrize("change", [{"plan_mode": True, "model": "other-model"}, {"model": "other-model"},
+                                    {"effort": "high"}, {"permission_mode": "acceptEdits"}])
+def test_a_message_after_a_settings_change_waits_for_the_background_task(client, topic, mx, monkeypatch, change):
+    """B2.3: Plan mode, the model, the effort or the permissions changed while a background task runs: the message
+    needs a new process - it waits for the task to end (never stopped), then runs with the new settings."""
     from maxxing.sessions import store
     monkeypatch.setenv("FAKE_CLAUDE_BG_S", "4")
-    sid = client.post("/api/sessions", json={"path": topic, "message": "SLOW BGTASK:keep long job"}).json()["id"]
+    sid = client.post("/api/sessions", json={"path": topic, "message": "BGTASK:bg NOTOOL"}).json()["id"]
+    wait_for(lambda: any(e["type"] == "result" for e in _raw(mx, sid)), 10)
+    store.update(sid, **change)
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "edit files NOTOOL"})
+    s = wait_idle(client, sid, 30)
+    c = calls(mx)
+    assert [x.get("continued", False) for x in c] == [False, False] and s["error"] is None
+    assert (mx["fake_dir"] / "bg-bg.done").exists() and _done_before_second_start(mx, sid, "bg")
+    argv = c[1]["argv"]
+    if "model" in change:
+        assert "other-model" in argv
+    if change.get("plan_mode"):
+        assert argv[argv.index("--permission-mode") + 1] == "plan"
+    evs = all_events(client, sid)
+    assert any(e["type"] == "note" and "waits for that work to end" in e["text"] for e in evs)
+    assert not any(e["type"] == "note" and "were stopped" in e["text"] for e in evs)
+    assert "turn_wait" not in store.read(sid)
+
+
+def test_a_steer_after_a_settings_change_waits_and_starts_a_new_process(client, topic, mx, monkeypatch):
+    """A steered message neither: Plan mode turned on during the turn, it never reaches the process that runs
+    without it - and it never stops that process's background task: it waits for it."""
+    from maxxing.sessions import store
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "4")
+    sid = client.post("/api/sessions", json={"path": topic, "message": "PAUSE BGTASK:keep long job"}).json()["id"]
     wait_for(lambda: _bg_started(mx, sid), 10)
     store.update(sid, plan_mode=True)
     client.post(f"/api/sessions/{sid}/messages", json={"text": "also check X NOTOOL"})
-    assert client.post(f"/api/sessions/{sid}/steer").json()["interrupted"] is True
+    assert client.post(f"/api/sessions/{sid}/steer").json()["steered"] is True
     wait_idle(client, sid, 30)
     c = calls(mx)
     assert [x.get("continued", False) for x in c] == [False, False]                  # a new process
     assert c[1]["argv"][c[1]["argv"].index("--permission-mode") + 1] == "plan"
+    assert (mx["fake_dir"] / "bg-keep.done").exists() and _done_before_second_start(mx, sid, "keep")
 
 
 def _own_turn_started_another(mx, sid: str) -> bool:
@@ -299,6 +335,7 @@ def _steer_runner(monkeypatch, head: dict):
     def edit(_sid):
         yield meta
     monkeypatch.setattr(runner_mod.store, "edit", edit)
+    monkeypatch.setattr(runner_mod.store, "read_cached", lambda sid: meta)
     r = runner_mod.Runner("x" * 12)
     r.turn_id, r.steer_pending, r.interrupted = "turn1", True, True
     monkeypatch.setattr(r, "note", lambda *a, **k: None)
@@ -324,10 +361,90 @@ def test_a_steer_while_a_sub_agent_works_adds_the_message_without_stopping_it(mo
     assert r.inject_pending and not r.steer_pending and not r.interrupted and not r.stop_flag.is_set()
 
 
-def test_a_voice_steer_still_interrupts_a_sub_agent(monkeypatch):
-    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "", "steer": True, "voice": ["a.ogg"]})
+@pytest.mark.parametrize("head", [{"text": "", "steer": True, "voice": ["a.ogg"]},
+                                  {"text": "go", "steer": True, "plan_approved": True}])
+def test_a_steer_that_cannot_be_added_waits_for_the_sub_agent(monkeypatch, head):
+    """A voice message or a plan approval runs as its own turn: while a sub-agent works the steer waits (no
+    interrupt), and interrupts once nothing can be cut short any more."""
+    r, pr, meta, sent = _steer_runner(monkeypatch, dict(head))
     assert r._steer_step(pr) is False
-    assert pr.interrupt_at is not None and len(sent) == 1 and meta["queue"][0]["steer"] is True
+    assert pr.interrupt_at is None and sent == [] and r.steer_pending and meta["queue"][0]["steer"] is True
+    assert r._steer_step(pr) is False and sent == []                                  # still waiting
+    pr.agents.clear()                                                                 # the sub-agent's result came
+    assert r._steer_step(pr) is False
+    assert pr.interrupt_at is not None and len(sent) == 1 and "interrupt" in sent[0]
+
+
+def test_a_steer_while_only_background_tasks_run_is_added_not_interrupted(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    pr.agents.clear()
+    pr.tasks = {"bg_1"}
+    assert r._steer_step(pr) is False and sent == [] and pr.interrupt_at is None
+    assert meta["queue"][0] == {"text": "and also X", "inject": "turn1"} and r.inject_pending
+
+
+def test_a_steer_whose_message_was_taken_back_interrupts_nothing(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    pr.agents.clear()
+    meta["queue"] = []                                                                # Edit / Clear after the signal
+    assert r._steer_step(pr) is False and sent == [] and not r.steer_pending and not r.interrupted
+
+
+def test_an_unanswered_interrupt_is_never_escalated_to_a_kill(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    pr.agents.clear()
+    notes: list = []
+    monkeypatch.setattr(r, "note", lambda *a, **k: notes.append(a[0]))
+    monkeypatch.setattr(runner_mod, "INTERRUPT_WAIT_S", 0.0)
+    assert r._steer_step(pr) is False and len(sent) == 1                              # the interrupt
+    time.sleep(0.01)
+    for _ in range(3):
+        assert r._steer_step(pr) is False
+    assert len(sent) == 1 and r.steer_pending and not r.stop_flag.is_set() and notes == [runner_mod.STEER_SLOW]
+
+
+def test_an_engine_without_interrupt_never_kills_on_a_steer(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    pr.agents.clear()
+    monkeypatch.setattr(r.driver, "encode_interrupt", lambda: None)
+    assert r._steer_step(pr) is False and sent == [] and not r.stop_flag.is_set()
+    assert meta["queue"][0].get("inject") == "turn1"                                  # added to the turn instead
+
+
+def test_an_inject_waits_without_rewriting_the_meta(monkeypatch):
+    """P1: while a sub-agent works, the reading loop comes back to a pending inject on every line - looked at, never
+    written (no meta rewrite, no fsync)."""
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "inject": "turn1"})
+    r.steer_pending = False
+    monkeypatch.setattr(runner_mod.store, "edit", lambda sid: pytest.fail("meta written"))
+    r.inject_pending = True
+    for _ in range(5):
+        r._inject_step(pr)
+    assert sent == [] and r.inject_pending
+
+
+def test_an_inject_after_a_settings_change_waits_for_the_next_process(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "inject": "turn1"})
+    r.steer_pending = False
+    pr.agents.clear()
+    monkeypatch.setattr(runner_mod.store, "append_log", lambda *a, **k: None)
+    r.turn_key = runner_mod._settings_key({"model": "a"})
+    meta["model"] = "b"                                                               # PATCH model during the turn
+    r.inject_pending = True
+    r._inject_step(pr)
+    assert sent == [] and meta["queue"] == [{"text": "and also X"}]                  # runs after the turn instead
+
+
+def test_an_engine_that_does_not_keep_tasks_gets_no_message_while_they_run(monkeypatch):
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "inject": "turn1"})
+    r.steer_pending = False
+    pr.agents.clear()
+    pr.tasks = {"bg_1"}
+    monkeypatch.setattr(type(r.driver), "inject_keeps_tasks", False)
+    r.inject_pending = True
+    r._inject_step(pr)
+    assert sent == [] and r.inject_pending and meta["queue"][0]["inject"] == "turn1"
+    assert not r._deliverable(pr)
 
 
 def test_a_message_added_to_the_turn_waits_for_the_sub_agent_result(monkeypatch):
@@ -364,3 +481,95 @@ def test_a_message_added_to_the_turn_that_stdin_cannot_take_goes_back_in_the_que
     r._inject_step(pr)
     wait_for(lambda: meta["queue"], timeout=5)
     assert meta["queue"] == [{"text": "and also X"}]
+
+
+def test_a_task_moved_to_the_background_later_is_protected():
+    """B2.7: started in the foreground, moved to the background by a later update: followed all the same."""
+    pr = _proc()
+    pr.sent()
+    _track(pr, {"type": "system", "subtype": "task_started", "task_id": "t1", "task_type": "local_bash",
+                "is_backgrounded": False})
+    assert not pr.busy()
+    _track(pr, {"type": "system", "subtype": "task_updated", "task_id": "t1", "patch": {"is_backgrounded": True}})
+    assert pr.tasks == {"t1"} and pr.busy()
+    _track(pr, {"type": "system", "subtype": "task_notification", "task_id": "t1", "status": "completed"})
+    assert not pr.busy()
+
+
+def test_a_task_still_at_work_after_the_answer_is_protected():
+    """B2.7: its start was missed (or said no kind): progress after the turn's answer is background work."""
+    pr = _proc()
+    pr.sent()
+    _track(pr, {"type": "system", "subtype": "task_progress", "task_id": "t9", "description": "x"})
+    assert not pr.tasks                                  # during the turn: the turn covers it
+    _track(pr, {"type": "result"})
+    _track(pr, {"type": "system", "subtype": "task_progress", "task_id": "t9", "description": "x"})
+    assert pr.tasks == {"t9"} and pr.busy()
+
+
+def test_a_background_launch_is_protected_until_its_task_is_announced(monkeypatch):
+    """B2.7 / B2.5: an async agent between its call and its task: never left unprotected by the launch receipt."""
+    monkeypatch.setattr(runner_mod, "LAUNCH_WAIT_S", 0.2)
+    pr = _proc()
+    pr.sent()
+    use = {"type": "assistant", "message": {"id": "m1", "content": [
+        {"type": "tool_use", "id": "a1", "name": "Agent",
+         "input": {"description": "Review", "prompt": "Review.", "run_in_background": True}}]}}
+    ack = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "a1", "content": "Async agent launched successfully."}]}}
+    _track(pr, use)
+    _track(pr, ack)
+    assert not pr.agents and pr.holds() and pr.busy()   # the receipt came, the task not yet
+    _track(pr, {"type": "system", "subtype": "task_started", "task_id": "t1", "tool_use_id": "a1",
+                "task_type": "local_agent", "is_backgrounded": True})
+    assert not pr.holds() and pr.tasks == {"t1"}
+    _track(pr, use)
+    _track(pr, ack)
+    time.sleep(0.25)
+    assert not pr.holds()                                # never announced: not protected forever
+
+
+def _runner_with_meta(monkeypatch, meta: dict):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def edit(_sid):
+        yield meta
+    monkeypatch.setattr(runner_mod.store, "edit", edit)
+    r = runner_mod.Runner("x" * 12)
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    return r
+
+
+def test_a_message_taken_back_leaves_the_busy_process_watched_not_killed(monkeypatch):
+    """B2.9: the runner handed its process to a message that left the queue meanwhile (Edit): the process works on,
+    watched (_BUSY), never ended while its task runs."""
+    class P:
+        def poll(self):
+            return None
+    st = runner_mod._Stdin.__new__(runner_mod._Stdin)
+    st.closed = False
+    pr = runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
+    pr.tasks = {"bg_1"}
+    r = _runner_with_meta(monkeypatch, {"queue": [], "state": "running"})
+    r.proc, r.keep_proc = pr, True
+    assert r._pop(None) is runner_mod._BUSY
+    r.keep_proc = False                                  # a turn that failed early on a busy process
+    r._retire()
+    assert r.keep_proc and r.proc is pr
+
+
+def test_the_process_of_a_resumed_turn_is_kept_for_the_next_message(client, topic, mx, monkeypatch):
+    """B2.8: the thread was lost, a new one started (another attempt): the process of THAT attempt is the one kept -
+    a message sent while its background task runs joins it, the task is never cut."""
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "5")
+    sid = client.post("/api/sessions", json={"path": topic, "message": "plain NOTOOL"}).json()["id"]
+    wait_idle(client, sid, 15)
+    (mx["fake_dir"] / "forget").write_text("")
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "BGTASK:kept NOTOOL"})
+    wait_for(lambda: sum(1 for e in _raw(mx, sid) if e["type"] == "result" and e.get("ok") is not False) >= 2, 15)
+    (mx["fake_dir"] / "forget").unlink()
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "next one NOTOOL"})
+    s = wait_idle(client, sid, 30)
+    assert (mx["fake_dir"] / "bg-kept.done").exists() and s["error"] is None
+    assert [x.get("continued", False) for x in calls(mx)][-1] is True                # joined the kept process

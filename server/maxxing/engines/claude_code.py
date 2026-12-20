@@ -1042,6 +1042,7 @@ class Talk(C.Conversation):
 class Driver(C.Engine):
     id, label = ID, LABEL
     plain_prompt = True                              # `claude -p` reads a text prompt on stdin when it is not streamed
+    inject_keeps_tasks = True                        # background Bash / agents / Monitor live across turns
 
     def stream(self) -> C.Stream:
         return ClaudeStream()

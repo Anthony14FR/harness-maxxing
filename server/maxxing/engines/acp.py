@@ -563,14 +563,16 @@ class Turn(helper.Turn):
                 self.usage = u
             helper.emit(contract.ev("usage", model=self.real_model or self.model, **u))
 
-    def interrupt(self) -> None:
+    def interrupt(self, hard: bool = True) -> None:
         """Cut the turn short: ACP's own cancel (the agent ends its turn and keeps the session); before the prompt
         is sent there is nothing to keep, and after its reply nothing to cut - but a message written during the turn
-        whose reply has not come (it outlived the prompt)."""
+        whose reply has not come (it outlived the prompt). Killed after the grace only for a Stop or a budget
+        (`hard`): a steer never escalates to a kill."""
         p = self.proc
         if p is not None and p.poll() is not None or self.ended and not self._injects:
             return
         self.interrupted = True
+        self.soft = not hard and getattr(self, "soft", True)
         if self.approval is not None:        # a card still waiting: nobody can use its answer any more
             with approval_mcp._mine_lock:
                 mine = set(approval_mcp._mine)
@@ -584,12 +586,14 @@ class Turn(helper.Turn):
         if not self.live:
             return self._close()
         self._send({"method": "session/cancel", "params": {"sessionId": self.thread}})
+        if not hard:
+            return
 
-        def hard() -> None:
+        def hard_kill() -> None:
             time.sleep(helper.GRACE_S)
             if p.poll() is None:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except OSError:
                     pass
-        threading.Thread(target=hard, daemon=True).start()
+        threading.Thread(target=hard_kill, daemon=True).start()

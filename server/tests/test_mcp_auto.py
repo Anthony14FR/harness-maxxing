@@ -399,16 +399,20 @@ def test_the_background_tasks_survive_a_change_of_the_automatic_choice(client, t
 
 
 def test_a_message_naming_a_server_the_process_lacks_starts_a_new_one(client, topic, mx, servers, monkeypatch):
+    """B2.4: the new process (with the server asked for) starts once the background task of the old one is over -
+    never by stopping it."""
     from maxxing import config
     config.update_config(mcp_auto=True)
-    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "6")
+    monkeypatch.setenv("FAKE_CLAUDE_BG_S", "4")
     sid = client.post("/api/sessions", json={"path": topic, "message": "BGTASK:dev NOTOOL"}).json()["id"]
     wait_for(lambda: _answered(mx, sid, 1), 10)
     client.post(f"/api/sessions/{sid}/messages", json={"text": "look at the notion pages NOTOOL"})
     wait_idle(client, sid, 30)
     c = calls(mx)
     assert [x.get("continued", False) for x in c] == [False, False] and _loaded(c[1]["argv"]) == ["blog-db", "notion"]
-    assert [n for n in _notes(client, sid) if "notion" in n and "background tasks were stopped" in n]
+    assert (mx["fake_dir"] / "bg-dev.done").exists()
+    assert [n for n in _notes(client, sid) if "notion" in n and "waits for that work to end" in n]
+    assert not [n for n in _notes(client, sid) if "were stopped" in n]
 
 
 def test_what_a_process_lacks_is_only_what_was_asked_by_name(mx, servers, topic):

@@ -928,8 +928,10 @@ def steer(sid: str) -> dict:
     is cut short (SIGUSR1: the runner ends it and continues with the head of the queue in the same Claude
     thread, so nothing is lost); the prompt tells Claude it was interrupted and should go on with it.
     The turn targeted is recorded (steer_turn = turn_id) so a late signal never hits another turn; a
-    compact / handoff / seed turn is not interrupted (the message just runs right after it).
-    -> {steered: bool, interrupted: bool, session}"""
+    compact / handoff / seed turn is not interrupted (the message just runs right after it). Background work is never
+    cut: while it runs the runner adds the message to the turn or keeps it waiting instead of interrupting.
+    -> {steered: bool, interrupted: bool (a steer signal was sent), deferred: bool (none: it runs after the turn),
+    session}"""
     _require(sid)
     with store.edit(sid) as m:
         idx, q = _user_items(m)
@@ -941,16 +943,18 @@ def steer(sid: str) -> dict:
             m["updated"] = time.time()
             pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
             interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")
-            if interrupt and turn:
+            if interrupt and turn and "steer" in caps:
                 m["steer_turn"] = turn
     if idle:    # get_session outside the edit: it may repair a dead runner under the same (non reentrant) flock
-        return {"steered": False, "interrupted": False, "session": get_session(sid)}
-    if interrupt and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
-        # A runner from before this feature does not handle SIGUSR1 (its default action would kill it):
-        # SIGTERM also ends only the current turn and the queue goes on.
-        _signal(pid, signal.SIGUSR1 if "steer" in caps and turn else signal.SIGTERM)
+        return {"steered": False, "interrupted": False, "deferred": False, "session": get_session(sid)}
+    # The runner decides (sessions/runner.py, _steer_step): an interrupt only when no protected work runs. A runner
+    # or an engine that cannot be steered gets no signal at all - never a SIGTERM in its place: the message simply
+    # runs after the turn (`deferred`), the turn's background work is never stopped by a message.
+    deferred = not interrupt or "steer" not in caps or not turn
+    if not deferred and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
+        _signal(pid, signal.SIGUSR1)
     bus.invalidate("sessions")
-    return {"steered": True, "interrupted": interrupt, "session": get_session(sid)}
+    return {"steered": True, "interrupted": not deferred, "deferred": deferred, "session": get_session(sid)}
 
 
 def live_refs(sid: str) -> set[str]:

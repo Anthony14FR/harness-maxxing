@@ -225,17 +225,34 @@ class _Proc:
     agents: set[str] = field(default_factory=set)      # sub-agent calls of the turn still waiting for their result
     interrupt_at: float | None = None                  # monotonic time the interrupt request was sent
     inits: int = 0                                     # turns this process started (`init` lines)
+    launching: dict = field(default_factory=dict)      # tool_use id of a background launch -> deadline of its
+                                                       # confirmation (None: the call has not answered yet)
+    fg: set[str] = field(default_factory=set)          # tasks seen in the foreground (one may move to the background)
+    said: set[str] = field(default_factory=set)        # waits already told the user (once each)
 
     def track(self, ev: dict) -> None:
-        """Follows the engine's turns and background tasks on its events (contract: init, result, task, tasks)."""
+        """Follows the engine's turns and background tasks on its events (contract: init, result, task, tasks).
+        Partial task events count: a task moved to the background later, a progress line whose start was missed
+        (still running after the turn's answer: background work), a launch not confirmed yet."""
         t = ev.get("type")
         had = len(self.tasks)
-        if t == "tool_use" and ev.get("kind") == "subagent" and not ev.get("sub"):
-            self.agents.add(str(ev.get("id")))         # a sub-agent at work: a steer must not cut it short
+        if t == "tool_use" and not ev.get("sub"):
+            if ev.get("kind") == "subagent":
+                self.agents.add(str(ev.get("id")))     # a sub-agent at work: a steer must not cut it short
+            inp = ev.get("input")
+            if isinstance(inp, dict) and inp.get("run_in_background"):
+                self.launching[str(ev.get("id"))] = None   # protected until its task is announced
         elif t == "tool_result" and not ev.get("sub"):
-            self.agents.discard(str(ev.get("tool_use_id")))
+            tid = str(ev.get("tool_use_id"))
+            self.agents.discard(tid)
+            if tid in self.launching and self.launching[tid] is None:
+                self.launching[tid] = time.monotonic() + LAUNCH_WAIT_S
         if t == "result":
             self.agents.clear()
+            now = time.monotonic()
+            for k, v in list(self.launching.items()):
+                if v is None:
+                    self.launching[k] = now + LAUNCH_WAIT_S
             if ev.get("auto"):
                 # the turn Claude started by itself when a background task ended (also one a previous process
                 # left, told at the resume) - not the answer to a prompt written meanwhile: that turn comes next
@@ -249,10 +266,20 @@ class _Proc:
             self.inits += 1
         elif t == "tasks":                             # the whole set of background tasks still running
             self.tasks = {str(x) for x in ev.get("running") or []}
-        elif t == "task" and ev.get("state") == "running" and ev.get("background") and "kind" in ev:
-            self.tasks.add(str(ev.get("id")))          # (kind: said when the task starts)
-        elif t == "task" and ev.get("state") in TASK_OVER:
-            self.tasks.discard(str(ev.get("id")))
+        elif t == "task":
+            tid, state = str(ev.get("id")), ev.get("state")
+            if ev.get("tool_use_id"):
+                self.launching.pop(str(ev["tool_use_id"]), None)   # the launch is confirmed (or over)
+            if state in TASK_OVER:
+                self.tasks.discard(tid)
+                self.fg.discard(tid)
+            elif ev.get("background") is True:
+                self.tasks.add(tid)
+                self.fg.discard(tid)
+            elif ev.get("background") is False:
+                self.fg.add(tid)                       # the turn waits for it: over with the turn's answer
+            elif state == "running" and tid not in self.tasks and self.turn_done:
+                self.tasks.add(tid)                    # still at work after the turn's answer: background work
         if len(self.tasks) < had:
             self.task_at = time.monotonic()
 
@@ -272,6 +299,21 @@ class _Proc:
 
     def alive(self) -> bool:
         return self.p.poll() is None
+
+    def holds(self) -> bool:
+        """Work nothing may be written to the engine during: a sub-agent call of the turn (Claude Code ends it at
+        once, a partial hand-back, when a message comes in), a background launch whose task is not announced yet."""
+        if self.launching:
+            now = time.monotonic()
+            for k, v in list(self.launching.items()):
+                if v is not None and now >= v:         # never confirmed (an engine that does not say): not forever
+                    del self.launching[k]
+        return bool(self.agents or self.launching)
+
+    def busy(self) -> bool:
+        """Protected work runs (B2.15): sub-agents, background tasks, a launch not confirmed. A message never
+        interrupts, closes or replaces the process then; it waits, or is added when the engine keeps the tasks."""
+        return self.holds() or bool(self.tasks)
 
 
 class Runner:
@@ -303,6 +345,8 @@ class Runner:
         self.warm_turn = False                         # this turn may keep its process for the next message
         self.warm_proc = False                         # self.proc is kept for the next message (_wait_warm)
         self.proc_tokens: dict = {}                    # the browser / devices tokens of this turn (kept process)
+        self.turn_key: str | None = None               # _settings_key of the meta the running process serves
+        self.res_left: dict = {}                       # approvals / browser / devices of turns whose process lives on
 
     # ---- signals -------------------------------------------------------------------------
     def on_sigterm(self, *_: object) -> None:
@@ -321,13 +365,10 @@ class Runner:
             return
         if self.voice_wait:                            # a voice message waiting for its transcript: never lost, the
             return                                     # steered message runs right after it
+        # Only a flag: the reading loop decides (_steer_step) - an interrupt only when no protected work runs, never a
+        # kill (B2.15). A steer that comes while the process is still starting is kept for it.
         self.interrupted = True
-        pr = self.proc
-        if pr is not None and pr.stream and not pr.stdin.closed and pr.alive():
-            self.steer_pending = True                  # the reading loop interrupts the step and hands over: the
-            return                                     # process (its background tasks) keeps running
-        self.stop_flag.set()
-        self._kill_child()
+        self.steer_pending = True
 
     def on_inject(self, *_: object) -> None:
         """SIGUSR2 (POST /inject): the reading loop writes the head of the queue into the running turn. Only a
@@ -372,6 +413,9 @@ class Runner:
         try:
             while True:
                 item = self._pop(failed)                # also sets self.current / self.turn_id
+                if item is _BUSY:                      # nothing queued, the process still works: watched, never cut
+                    self._watch()
+                    continue
                 if item is _WARM:
                     _make_room(self.sid)               # at most WARM_MAX kept Claude on the server
                     item = self._wait_warm()
@@ -381,23 +425,105 @@ class Runner:
                 failed = self.turn(item)
                 self.current = None
                 if not self.keep_proc:
-                    self._end_proc()
+                    self._retire()
         except Exception as e:                         # never leave a session "running"
             self._crash(e)
         finally:
             self.keep_proc = False
+            if self.proc is not None and not self.stop_flag.is_set():
+                try:                                   # its protected work ends first (a crash in a later turn too)
+                    self._drain(self.proc)
+                except Exception:  # noqa: BLE001 - ended below anyway
+                    pass
             self._end_proc()
+            self._turn_done()
             _warm_file(self.sid).unlink(missing_ok=True)
             os.close(fd)
         return 0
 
+    def _turn_done(self) -> None:
+        """What a turn was given ends with its process's work: pending approvals expire (nobody can use an answer),
+        the browser and the devices are no longer its own."""
+        left, self.res_left = self.res_left, {}
+        if left.get("approval"):
+            approval_mcp.expire(approvals_dir(), session=self.sid)
+        if left.get("web"):
+            browser_done(self.sid)
+        if left.get("dev"):
+            devices_done(self.sid)
+
+    def _retire(self) -> None:
+        """The last turn did not hand its process over: ended - unless protected work still runs in it (a turn that
+        failed early, a message that left the queue): then it stays this runner's (`_BUSY`, watched)."""
+        pr = self.proc
+        if pr is not None and pr.alive() and pr.stream and not self.stop_flag.is_set() and pr.busy():
+            self.keep_proc = True
+            return
+        self._end_proc()
+
+    def _watch(self) -> None:
+        """The kept process works on with nothing queued (_BUSY): its events go on into the journal until a message
+        comes (handed to it, or to a new process once nothing is protected), or until it is done."""
+        pr = self.proc
+        self.keep_proc = False
+        if pr is None:
+            return
+        a = self._read(pr, Attempt(csid="", t0=time.time(), saw_init=True), None, hold=False)
+        self._account(a)
+        if a.handover:
+            self.keep_proc = True
+            self.warm_proc = a.warm
+
+    def _drain(self, pr: _Proc, why: str = "") -> Attempt | None:
+        """Reads a process until its protected work is over (or it ends, or Stop): what a message needing a new
+        process waits for. `why`: said once, and kept in the meta (`turn_wait`) while it waits. None when nothing
+        was protected."""
+        if not (pr.alive() and pr.busy()) or self.stop_flag.is_set():
+            return None
+        if why:
+            self.note(why, wait="tasks")
+            store.update(self.sid, turn_wait="tasks")
+        try:
+            a = self._read(pr, Attempt(csid="", t0=time.time(), saw_init=True), None, hold=False, drain=True)
+        finally:
+            if why:
+                try:
+                    with store.edit(self.sid) as m:
+                        m.pop("turn_wait", None)
+                except KeyError:
+                    pass
+        self._account(a)
+        return a
+
+    def _account(self, a: Attempt) -> None:
+        """What a process did while no message of its own ran (Claude's own turns when a background task ended,
+        watched or drained): its cost and tokens counted in the session, never a turn of its own."""
+        if a.turn_cost is None and a.result is None:
+            return
+        try:
+            with store.edit(self.sid) as m:
+                if a.thread_total is not None and m.get("csid"):
+                    m["thread_cost"] = {"csid": m.get("csid"), "total": a.thread_total}
+                cost = float(a.turn_cost or 0) if a.thread_total is None else 0.0
+                m["cost_usd"] = round(float(m.get("cost_usd") or 0) + cost, 6)
+                if a.result is not None:
+                    store.add_usage(m, a.usage or (a.result or {}).get("usage"), cost, time.time(), self.engine,
+                                    getattr(self, "_via", ""))
+        except (KeyError, TypeError, ValueError):
+            pass
+
     def _end_proc(self) -> None:
-        """A claude process nobody reads any more (a steered item that did not run, a crash): ends it."""
+        """A claude process nobody reads any more (a steered item that did not run, a crash): ends it. Closed input
+        first: an engine with nothing left to do exits by itself (its work saved); killed when it does not."""
         pr, self.proc = self.proc, None
-        self.steer_pending = False
         if pr is None:
             return
         pr.stdin.close()
+        if pr.alive():
+            try:
+                pr.p.wait(timeout=END_GRACE_S)
+            except subprocess.TimeoutExpired:
+                pass
         if pr.alive():
             self._kill_child()
             try:
@@ -432,7 +558,11 @@ class Runner:
                     # real turn stays, it is not erased by an idle
                     m["pid"] = None
                     return None
-                warm = self.warm_proc and not failed and self.proc is not None and self.proc.alive()
+                pr = self.proc
+                if self.keep_proc and pr is not None and pr.alive() and pr.stream and pr.busy() \
+                        and not self.stop_flag.is_set():
+                    return _BUSY                       # still "running": its work goes on, watched (_watch)
+                warm = self.warm_proc and not failed and pr is not None and pr.alive()
                 m["pid"], m["state"] = None, ("error" if failed else "idle")
                 m.pop("warm_until", None)
                 if warm:                               # idle for everyone, the runner and its Claude wait
@@ -455,7 +585,7 @@ class Runner:
         end = time.monotonic() + WARM_IDLE_S
         while True:
             self.stop_flag.wait(WARM_POLL_S)
-            m = store.read(self.sid)
+            m = store.read_cached(self.sid)            # unchanged meta: not parsed again (the edit below re-reads)
             pr = self.proc
             done = m is None or m.get("archived") or not m.get("warm_until") or pr is None or not pr.alive() \
                 or self.stop_flag.is_set() or time.monotonic() >= end or _low_memory()
@@ -539,8 +669,8 @@ class Runner:
     # ---- one turn ------------------------------------------------------------------------
     def turn(self, item: dict) -> str | None:
         """Run one queue item; returns an error string when the turn failed (None when ok)."""
-        handed = self.keep_proc                        # the previous turn left its process to this item
-        self.keep_proc = False                         # set again only when this turn hands its process over
+        handed = self.keep_proc                        # the previous turn left its process to this item; it stays
+        # this runner's until this turn takes it over or replaces it (an early end keeps it: never abandoned, B2.9)
         meta = store.read(self.sid) or {}
         cfg = config.session_config(config.load_config(), meta.get("path"))   # Jarvis: its own compaction
         kind = item.get("kind") or "user"
@@ -782,37 +912,40 @@ class Runner:
         launch = same(spec) + who + json.dumps(self.remote, sort_keys=True, default=str)   # (a topic moved)
         core = (same(spec_of(mcp_auto.NO_PLAN)) + who, bool(cfg.get("mcp_auto")))
         steer = bool(item.get("steer"))
-        if (handed or steer) and live is not None and self.proc_launch != launch:
+        self.keep_proc = False                         # set again only when this turn hands its process over
+        join = live is not None and (handed or steer) and live.alive()
+        why = ""
+        if join and self.proc_launch != launch:
             lacks = mcp_auto.missing(self.proc_plan or mcp_plan, mcp_plan)
-            if self.proc_core == core and (not lacks or steer):
+            if self.proc_core == core and not lacks:
                 pass                                   # only mcp_auto's choice moved and the message names no server
-                                                       # the process lacks (a steer keeps it): it stays, its
-                                                       # background tasks too
+                                                       # the process lacks: it stays, its background tasks too
             else:
                 # Plan mode, model, permissions or MCP changed: a new process (a steered message too: never sent
                 # to a process started with the old settings)
-                handed = steer = False
-                if live.alive() and live.tasks and self.proc_core == core:
-                    self.note(f"This message needs the MCP server {', '.join(lacks)}, which was not loaded: "
-                              f"{engines.caps(eng)['label']} was started again and its background tasks were "
-                              "stopped.", "warn")
-                elif live.alive() and live.tasks:     # (a kept process with nothing running: nothing to say)
-                    self.note("The settings of this session changed: its background tasks were stopped.", "warn")
-        if live is not None and (steer or handed) and live.stream and not live.stdin.closed \
-                and live.alive() and not fresh:        # the steered (or next) message joins the running process
+                join = False
+                why = (f"the MCP server {', '.join(lacks)} was not loaded" if self.proc_core == core
+                       else "the settings of this session changed")
+        if join and (not live.stream or live.stdin.closed or fresh):
+            join = False
+            why = why or ("a new conversation thread starts" if fresh else "its input is closed")
+        self.turn_key = _settings_key(meta)
+        if join:                                       # the steered (or next) message joins the running process
             mcp_plan = self.proc_plan or mcp_plan      # what that process was given, not what a new one would get
             a = self._attempt_in(live, prompt, timeout_s, csid, store.thread_prev_cost(meta, csid))
             a.prev_est = store.thread_estimated(meta, csid)
         else:
+            if live is not None:                       # its protected work ends first: never cut by a message (B2.3)
+                self._drain(live, TASKS_WAIT.format(label=engines.caps(eng)["label"], why=why or "a new process"))
             self._end_proc()
             self.proc_launch, self.proc_core, self.proc_plan = launch, core, mcp_plan
-            a = self.attempt(spec, prompt, timeout_s, hold=not fresh,
-                             prev_total=0.0 if fresh else store.thread_prev_cost(meta, csid),
-                             prev_est=0.0 if fresh else store.thread_estimated(meta, csid))
+            if self.stop_flag.is_set():                # Stop while it waited: this message never runs
+                a = Attempt(rc=1, csid=csid, stopped=True)
+            else:
+                a = self.attempt(spec, prompt, timeout_s, hold=not fresh,
+                                 prev_total=0.0 if fresh else store.thread_prev_cost(meta, csid),
+                                 prev_est=0.0 if fresh else store.thread_estimated(meta, csid))
         a.fresh = fresh
-        if a.handover:
-            self.keep_proc = True
-        self.warm_proc = a.warm
         if fresh and _failed_start(a) and not a.saw_init and not a.stopped and not a.handover \
                 and self._start_failure(a) == "thread_exists":
             # the thread was created by an earlier turn killed before Harness recorded it: go on in it
@@ -848,17 +981,21 @@ class Runner:
                              prev_est=0.0 if again else store.thread_estimated(meta, csid))
             a.fresh = again
             self._limit_hit(a, eng, switch=False, account=acct)    # (only remembered: never a second switch)
+            who = acct + "\0" + self.thread           # what the process now running was started with
+            self.proc_launch = same(spec) + who + json.dumps(self.remote, sort_keys=True, default=str)
+            self.proc_core = (same(spec_of(mcp_auto.NO_PLAN)) + who, bool(cfg.get("mcp_auto")))
+        # kept for the next item from the attempt that really ran last (a resume, a new thread, another account), B2.8
+        self.keep_proc, self.warm_proc = bool(a.handover), bool(a.warm)
         if not a.stopped and not a.handover and not (a.rc == 0 and (a.result or {}).get("ok", True)):
             res = a.result or {}                       # stopped by its engine: the next one of the chain, if any
             errs = res.get("errors") if isinstance(res.get("errors"), list) else []
             self._fallback(cfg, agent, item, eng, model, a.final_text or str(res.get("final_text") or ""),
                            "; ".join(str(e) for e in errs) or a.stderr)
-        if approval:                                   # nobody can use an answer any more
-            approval_mcp.expire(approvals_dir(), session=self.sid)
-        if web:                                        # the browser is no longer this turn's
-            browser_done(self.sid)
-        if dev:                                        # nor the devices
-            devices_done(self.sid)
+        for k, v in (("approval", approval), ("web", web), ("dev", dev)):
+            if v:
+                self.res_left[k] = True
+        if not (a.handover and not a.warm):            # (the process works on for the next item: its pending
+            self._turn_done()                          # approvals and its browser / devices stay usable)
         if a.saw_init:
             with store.edit(self.sid) as m:
                 m["fresh"] = False
@@ -1204,13 +1341,16 @@ class Runner:
         """The steered message, written to the claude process the interrupted turn ran in."""
         a = Attempt(csid=csid, prev_total=prev_total, t0=time.time(), saw_init=True)
         pr.interrupt_at = None
+        pr.said = set()                                # this turn's waits are told again
         pr.sent()
         if not pr.stdin.send(prompt):                  # closed meanwhile: the reading ends with the process
             a.stderr = "Claude's input was closed before the message could be sent."
         return self._read(pr, a, timeout_s, hold=False)
 
-    def _read(self, pr: _Proc, a: Attempt, timeout_s: object, hold: bool) -> Attempt:
-        """Claude's output into the log until the process ends - or until a steer hands it over (a.handover)."""
+    def _read(self, pr: _Proc, a: Attempt, timeout_s: object, hold: bool, drain: bool = False) -> Attempt:
+        """Claude's output into the log until the process ends - or until a steer hands it over (a.handover).
+        `drain`: only until its protected work is over (a.handover: it lives on, the caller ends it) - no message is
+        written to it meanwhile."""
         p = pr.p
         timer = warn = None
         lead = 0.0
@@ -1247,6 +1387,12 @@ class Runner:
                         else:
                             self._flush_held(a)
                             self._write_line(stored)
+                settled = pr.settle()
+                if drain:
+                    if pr.turn_done and settled and not pr.busy():
+                        a.handover, a.rc = True, 0
+                        return a
+                    continue
                 if self.steer_pending and self._steer_step(pr):
                     self._flush_held(a)
                     a.handover, a.rc = True, 0
@@ -1254,10 +1400,9 @@ class Runner:
                     return a                       # (stderr: reported once, when the process ends)
                 if self.inject_pending and (a.saw_init or not hold):   # (a resume that may still fail: wait)
                     self._inject_step(pr)
-                if a.warn_due and not a.warned:
+                if a.warn_due and not a.warned and not pr.holds():    # (a sub-agent at work: after its result)
                     self._time_warn(pr, a, lead)
-                settled = pr.settle()
-                if pr.stream and pr.turn_done and not pr.tasks and settled and not pr.stdin.closed:
+                if pr.stream and pr.turn_done and not pr.busy() and settled and not pr.stdin.closed:
                     # not after a time warning: Claude may not have read it yet, its answer would be taken for the
                     # answer to the next message
                     if self.warm_turn and not a.warn_sent and pr.alive() and not self.stop_flag.is_set():
@@ -1274,7 +1419,7 @@ class Runner:
                     # just ended: a message sent meanwhile goes to the same process at once instead of waiting
                     # in the queue for the tasks.
                     looked = time.monotonic()
-                    if self._queued():
+                    if self._deliverable(pr) and self._queued():
                         self._flush_held(a)
                         a.handover, a.rc = True, 0
                         return a
@@ -1305,51 +1450,71 @@ class Runner:
             self.note(f"About {mins} min left before the time limit: the turn was asked to wrap up.")
 
     def _queued(self) -> bool:
-        q = (store.read(self.sid) or {}).get("queue") or []
+        q = (store.read_cached(self.sid) or {}).get("queue") or []
         return bool(q) and isinstance(q[0], dict) and not q[0].get("held")
+
+    def _deliverable(self, pr: _Proc) -> bool:
+        """A message may be written to the process now (B2.15): nothing it would cut short - no sub-agent at work, no
+        launch to confirm - and its background tasks, if any, survive a message with this engine."""
+        return not pr.holds() and (not pr.tasks or bool(getattr(self.driver, "inject_keeps_tasks", False)))
 
     def _inject_step(self, pr: _Proc) -> None:
         """One pending inject: the head of the queue, when it is an `inject` item for this turn, is written to the
         running claude process and leaves the queue (with its `mx_user` line) - atomically, under the session lock,
         and in the thread that closes stdin: written before the close or not at all. Otherwise the item loses its
-        `inject` mark and stays queued: it runs after the turn, like any queued message."""
+        `inject` mark and stays queued: it runs after the turn, like any queued message. While protected work would
+        be cut short by a message (a sub-agent at work, a launch to confirm, tasks this engine does not keep) or the
+        session's settings changed since the turn started, it waits - looked at without a write of the meta."""
+        head = _head(store.read_cached(self.sid))
+        if head is None or not head.get("inject"):
+            self.inject_pending = False
+            return
+        if head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive() \
+                and not pr.turn_done and not self.stop_flag.is_set() and not self._deliverable(pr):
+            # Claude Code ends a sub-agent at once (a partial "hand-back") when a message comes in: the message waits
+            # for its result (the reading loop comes back here on each line). Nothing written meanwhile (P1).
+            self._say_once(pr, "inject", INJECT_WAITS)
+            return
         self.inject_pending = False
-        with store.edit(self.sid) as m:
-            q = m.get("queue") or []
-            head = q[0] if q and isinstance(q[0], dict) else None
-            if head is None or not head.get("inject"):
-                return
-            if pr.agents and head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed \
-                    and pr.alive() and not pr.turn_done and not self.stop_flag.is_set():
-                # a sub-agent at work: Claude Code ends it at once (a partial "hand-back") when a message comes in.
-                # The message waits for its result (the reading loop comes back here on each line).
-                self.inject_pending = True
-                return
-            ok = (head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive()
-                  and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
-                  and (self.current or {}).get("kind") not in ("compact", "handoff", "seed"))
-            if ok:
-                ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)), lambda: self._inject_lost(head))
-            if not ok:
-                head.pop("inject", None)               # runs after the turn instead
-                m["queue"] = q
-                if not pr.turn_done:                   # (turn over: it runs right away anyway)
-                    self.note("Your message could not be added to the running turn: it will be sent when the turn "
-                              "ends.")
-                return
-            q.pop(0)
-            m["queue"], m["updated"] = q, time.time()
-            # a relayed message now part of this turn: the turn's own sends count from its hops (MAX_HOPS holds)
-            m["turn_hops"] = max(int(m.get("turn_hops") or 0), int((head.get("relay") or {}).get("hops") or 0))
-            refs = list(head.get("refs") or [])
-            if refs:                                   # Telegram: answered by this turn
-                self.injected_refs += refs
-                m["turn_refs"] = list(m.get("turn_refs") or []) + refs
-            store.append_log(self.sid, {"type": "mx_user", "text": head.get("text") or "",
-                                        "attachments": head.get("attachments") or [],
-                                        "source": head.get("source") or "web", "kind": "user", "injected": True,
-                                        **({"client_ids": head["client_ids"]} if head.get("client_ids") else {}),
-                                        **_sender(head), **_mentions_shown(head), "at": time.time()})
+        try:
+            with store.edit(self.sid) as m:
+                q = m.get("queue") or []
+                head = _head(m)
+                if head is None or not head.get("inject"):
+                    raise _NoChange
+                if head.get("inject") == self.turn_id and not pr.turn_done and not self._deliverable(pr):
+                    self.inject_pending = True         # (changed between the look and the lock): still waits
+                    raise _NoChange
+                ok = (head.get("inject") == self.turn_id and pr.stream and not pr.stdin.closed and pr.alive()
+                      and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
+                      and self._deliverable(pr) and self._same_settings(m)
+                      and (self.current or {}).get("kind") not in ("compact", "handoff", "seed"))
+                if ok:
+                    ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)), lambda: self._inject_lost(head))
+                if not ok:
+                    head.pop("inject", None)           # runs after the turn instead
+                    m["queue"] = q
+                    if not pr.turn_done:               # (turn over: it runs right away anyway)
+                        self.note("Your message could not be added to the running turn: it will be sent when the "
+                                  "turn ends.")
+                    return
+                q.pop(0)
+                m["queue"], m["updated"] = q, time.time()
+                # a relayed message now part of this turn: the turn's own sends count from its hops (MAX_HOPS holds)
+                m["turn_hops"] = max(int(m.get("turn_hops") or 0), int((head.get("relay") or {}).get("hops") or 0))
+                refs = list(head.get("refs") or [])
+                if refs:                               # Telegram: answered by this turn
+                    self.injected_refs += refs
+                    m["turn_refs"] = list(m.get("turn_refs") or []) + refs
+                store.append_log(self.sid, {"type": "mx_user", "text": head.get("text") or "",
+                                            "attachments": head.get("attachments") or [],
+                                            "source": head.get("source") or "web", "kind": "user", "injected": True,
+                                            **({"client_ids": head["client_ids"]} if head.get("client_ids") else {}),
+                                            **_sender(head), **_mentions_shown(head), "at": time.time()})
+        except _NoChange:
+            pass
+        except KeyError:                               # the session was deleted
+            pass
 
     def _inject_lost(self, head: dict) -> None:
         """An injected message Claude's stdin could not take (closed just after the checks): back at the head of the
@@ -1360,51 +1525,81 @@ class Runner:
             m["updated"] = time.time()
         self.note("Your message could not be added to the running turn: it will be sent when the turn ends.")
 
-    def _steer_as_inject(self) -> bool:
-        """A sub-agent is at work: an interrupt would throw its work away. The steered message is added to the turn
-        instead (as an inject), written once the sub-agent has given its result (_inject_step waits for it). False when the head of
-        the queue cannot be added that way (voice, plan approval): the steer interrupts as before."""
-        with store.edit(self.sid) as m:
-            q = m.get("queue") or []
-            head = q[0] if q and isinstance(q[0], dict) else None
-            if head is None or not head.get("steer") or head.get("voice") or head.get("plan_approved"):
-                return False
-            head.pop("steer", None)
-            head["inject"] = self.turn_id
-            m["queue"], m["updated"] = q, time.time()
+    def _say_once(self, pr: _Proc, key: str, text: str) -> None:
+        """A wait told the user once per process (the reading loop comes back to it on every line)."""
+        if key not in pr.said:
+            pr.said.add(key)
+            self.note(text, wait="tasks")
+
+    def _same_settings(self, m: dict) -> bool:
+        """The settings of the session that a running process was started with are still the same (an added
+        message never reaches a process started with the old model, plan mode, permissions or engine)."""
+        return self.turn_key is None or _settings_key(m) == self.turn_key
+
+    def _steer_as_inject(self) -> bool | None:
+        """Protected work runs: an interrupt would throw it away. The steered message is added to the turn instead (as an
+        inject), written once nothing can be cut short (_inject_step waits for it). False when the head of the queue
+        cannot be added that way (voice, plan approval, an engine that takes no added message): the steer then waits
+        for the work to end. None when there is nothing to steer any more (the message was taken back)."""
+        head = _head(store.read_cached(self.sid))
+        if head is None or not head.get("steer"):
+            return None
+        if head.get("voice") or head.get("plan_approved") or not engines.caps(self.engine).get("inject"):
+            return False
+        try:
+            with store.edit(self.sid) as m:
+                q = m.get("queue") or []
+                head = _head(m)
+                if head is None or not head.get("steer"):
+                    raise _NoChange
+                head.pop("steer", None)
+                head["inject"] = self.turn_id
+                m["queue"], m["updated"] = q, time.time()
+        except (_NoChange, KeyError):
+            return None
         self.steer_pending = self.interrupted = False
         self.inject_pending = True                     # written by the reading loop (_inject_step)
-        self.note("A sub-agent is at work: your message was added to the task without stopping it. Claude reads it "
-                  "as soon as the sub-agent gives its result.")
+        self.note("Background work is running (sub-agents or tasks): your message was added to the task without "
+                  "stopping it. The engine reads it as soon as nothing can be cut short.")
         return True
 
     def _steer_step(self, pr: _Proc) -> bool:
         """One pass of a pending steer: True when the process can take the steered message now (the step it was
-        on has ended). Interrupts the running step first; falls back to killing the turn when Claude's input is
-        closed or the interrupt gets no answer."""
-        if pr.stdin.closed or not pr.alive():
+        on has ended). Interrupts the running step first - only when no protected work runs (else the message is
+        added to the turn, or waits). Never kills: the user's Stop does that (B2.15)."""
+        if not pr.alive():                             # it ends by itself: the steered message runs next
             self.steer_pending = False
-            self.stop_flag.set()
-            self._kill_child()
+            return False
+        if not pr.stream or pr.stdin.closed:           # nothing can reach it but a kill: the message waits its turn
+            self.steer_pending = self.interrupted = False
+            self.note(STEER_WAITS, wait="turn")
             return False
         if pr.turn_done:                               # nothing (left) to interrupt: only background tasks run
             self.steer_pending = False
             return True
-        if pr.agents and pr.interrupt_at is None and self._steer_as_inject():
-            return False
         if pr.interrupt_at is None:
-            pr.interrupt_at = time.monotonic()
-            line = self.driver.encode_interrupt()
-            if line is None:                           # this engine cannot stop a step and go on: the old way
-                self.steer_pending = False
-                self.stop_flag.set()
-                self._kill_child()
+            if pr.busy():
+                got = self._steer_as_inject()
+                if got is None:                        # taken back (Edit, Clear): nothing to steer
+                    self.steer_pending = self.interrupted = False
+                elif not got:
+                    self._say_once(pr, "steer", STEER_BUSY)
                 return False
-            pr.stdin.send(line)
+            if not (_head(store.read_cached(self.sid)) or {}).get("steer"):
+                self.steer_pending = self.interrupted = False   # taken back before the interrupt: nothing to steer
+                return False
+            line = self.driver.encode_interrupt()
+            if line is None:                           # this engine cannot stop a step and go on: added, or waits
+                if not self._steer_as_inject():
+                    self.steer_pending = self.interrupted = False
+                    self.note(STEER_WAITS, wait="turn")
+                return False
+            pr.interrupt_at = time.monotonic()
+            if not pr.stdin.send(line):
+                self.steer_pending = self.interrupted = False
         elif time.monotonic() - pr.interrupt_at > INTERRUPT_WAIT_S:
-            self.steer_pending = False                 # Claude did not stop: the old way
-            self.stop_flag.set()
-            self._kill_child()
+            # the engine did not stop its step: never a kill - the steered message runs once its turn ends
+            self._say_once(pr, "interrupt", STEER_SLOW)
         return False
 
     def _event(self, pr: _Proc, ev: dict, a: Attempt) -> str | None:
@@ -1677,6 +1872,22 @@ class Runner:
 
 # ---- helpers -----------------------------------------------------------------------------
 
+class _NoChange(Exception):
+    """Leaves a `store.edit` without writing the meta (nothing changed: no rewrite, no fsync)."""
+
+
+def _head(m: dict | None) -> dict | None:
+    q = (m or {}).get("queue") or []
+    return q[0] if q and isinstance(q[0], dict) else None
+
+
+def _settings_key(m: dict) -> str:
+    """What of a session's meta a running process was started with (model, effort, plan mode, permissions, engine,
+    environment): an added message never goes to a process whose settings changed since."""
+    return json.dumps([m.get(k) for k in ("model", "effort", "plan_mode", "permission_mode", "engine", "env",
+                                           "path")], sort_keys=True, default=str)
+
+
 def _oom_kills() -> int | None:
     """oom_kill counter of the runner's cgroup (its turn unit; Claude runs in it), None when unreadable."""
     try:
@@ -1835,6 +2046,17 @@ VOICE_WAIT_S = 1800.0                                  # a transcription never h
 VOICE_POLL_S = 0.5
 VOICE_PREFACE = ("[Voice message from the user, transcribed automatically on the server (speech-to-text: it may "
                  "contain recognition errors - read it for its meaning). Original audio: {paths}]")
+
+
+INJECT_WAITS = ("Background work is running (a sub-agent, or a task being started): your message waits so as not to "
+                "cut it short - it is added as soon as it can be (Stop ends the work now).")
+STEER_BUSY = ("Background work is running (sub-agents or tasks): your message waits so as not to stop it - it runs as "
+              "soon as the work allows (Stop ends the work now).")
+STEER_WAITS = "This turn cannot be interrupted without stopping its work: your message runs as soon as it ends."
+STEER_SLOW = ("The engine is still finishing its step: your message runs as soon as it stops (Stop ends the turn "
+              "now).")
+TASKS_WAIT = ("Background work of the previous turn is still running and this message needs {label} to start again "
+              "({why}): it waits for that work to end, so nothing is stopped (Stop ends it now).")
 
 
 STEER_PREFACE = ("[The user interrupted your previous turn to add the message below while you were working. "
@@ -2126,6 +2348,9 @@ STDOUT_GRACE_S = float(os.environ.get("MAXXING_STDOUT_GRACE_S") or 10)
 STREAM_INPUT = os.environ.get("MAXXING_STREAM_INPUT", "1") != "0"
 INTERRUPT_WAIT_S = float(os.environ.get("MAXXING_INTERRUPT_WAIT_S") or 15)
 TASK_SETTLE_S = float(os.environ.get("MAXXING_TASK_SETTLE_S") or 8)   # see _Proc.settle
+# A background launch (run_in_background) is protected from its call until its task is announced; an engine that
+# never announces it: this long after the call answered (or the turn ended).
+LAUNCH_WAIT_S = float(os.environ.get("MAXXING_LAUNCH_WAIT_S") or 15)
 SUB_STORED = ("usage", "tool_use", "tool_result")    # what a sub-agent did that the journal keeps (cost of a lost
                                                      # turn, the trace: its steps, how long, which failed); never
                                                      # served to the UI. Its tool results are kept without their text
@@ -2137,6 +2362,8 @@ WARM_MIN_FREE = float(os.environ.get("MAXXING_WARM_MIN_FREE") or 0.2)
 WARM_MAX = int(os.environ.get("MAXXING_WARM_MAX") or 3)   # kept Claude on the server: the oldest one gives way
 WARM_POLL_S = 0.25
 _WARM: dict = {}                       # _pop: the queue is empty but Claude is kept (sentinel, never a queue item)
+_BUSY: dict = {}                       # _pop: the queue is empty, the kept process still works (sentinel)
+END_GRACE_S = float(os.environ.get("MAXXING_END_GRACE_S") or 3)   # _end_proc: an engine exits by itself this long
 
 
 def _warm_file(sid: str) -> Path:
