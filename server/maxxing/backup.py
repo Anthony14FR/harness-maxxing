@@ -38,13 +38,12 @@ import tempfile
 import threading
 import time
 import zlib
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
 import httpx
 
-from . import bus, config
+from . import bus, config, workspace_time
 
 log = logging.getLogger("maxxing.backup")
 
@@ -896,12 +895,7 @@ def history(limit: int = 100) -> list[dict]:
 
 
 def _stamp() -> str:
-    try:
-        from zoneinfo import ZoneInfo
-        now = datetime.now(ZoneInfo(config.load_config().get("timezone") or "UTC"))
-    except Exception:
-        now = datetime.now()
-    return now.strftime("%Y-%m-%d %H:%M")
+    return workspace_time.now().strftime("%Y-%m-%d %H:%M")
 
 
 def _repo_and_token() -> tuple[str, str]:
@@ -1082,7 +1076,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
     root = config.workspace()
     root.mkdir(parents=True, exist_ok=True)
     root = root.resolve()
-    stamp = f"backup-restore-{time.strftime('%Y%m%d-%H%M%S')}"
+    stamp = f"backup-restore-{workspace_time.stamp()}"    # the zone in effect when the restore starts
     trash, n = config.STATE / "trash" / stamp, 1
     while trash.exists():                          # a second restore in the same second keeps the first copy
         n += 1
@@ -1194,6 +1188,58 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
             if put(dest, data, "workspace/" + rel, rel in executables):
                 restored.append(rel)
 
+    # the settings first: the restored time zone decides how the jobs' crontab lines are written
+    cfg_blob = files.get(f"{META_DIR}/config.json")
+    if cfg_blob is not None:
+        try:
+            saved = json.loads(cfg_blob)
+            changes = {k: saved[k] for k in RESTORABLE_CONFIG if k in saved}
+            if "timezone" in changes:                    # the same check as Settings: else this server's zone stays
+                zone = workspace_time.valid_zone(changes["timezone"])
+                if zone is None:
+                    log.warning("restore: unknown time zone %r ignored", changes["timezone"])
+                    changes.pop("timezone")
+                elif zone == config.load_config().get("timezone"):
+                    changes.pop("timezone")
+                else:
+                    changes["timezone"] = zone
+            if hold:                                     # what loosens the rules of this server is not taken from a repository
+                for k in HELD_CONFIG:
+                    changes.pop(k, None)
+            if isinstance(saved.get("telegram"), dict):
+                changes["telegram"] = {k: v for k, v in saved["telegram"].items()
+                                       if k in TELEGRAM_KEYS and v is not None}
+            if isinstance(saved.get("backup"), dict):
+                with config._lock:                                       # noqa: SLF001
+                    cfg = config.load_config()
+                    for k, clean in (("schedule", clean_schedule), ("include", clean_include)):
+                        if hold and k == "include":       # what the next backups send out: this server's own list
+                            continue
+                        if saved["backup"].get(k) is not None:   # an emptied include is a choice too
+                            try:
+                                cfg["backup"][k] = clean(saved["backup"][k])
+                            except BackupError as e:      # the same checks as Settings: else the current value stays
+                                log.warning("backup: restored %s ignored: %s", k, e)
+                    config.save_config(cfg)
+            if hold and isinstance(changes.get("extensions"), dict):
+                # the saved settings bring their own disabled list: what this restore holds stays off in the same
+                # write (never a moment where held code looks enabled)
+                ext = dict(changes["extensions"])
+                dis = ext.get("disabled") if isinstance(ext.get("disabled"), list) else []
+                # what is off here stays off too: a backup never turns code back on
+                now = (config.load_config().get("extensions") or {}).get("disabled")
+                now = now if isinstance(now, list) else []
+                ext["disabled"] = sorted({x for x in dis + now if isinstance(x, str)} | set(ext_held))
+                changes["extensions"] = ext
+            if changes:
+                config.update_config(**changes)
+            if "timezone" in changes:
+                # before the jobs: the system clock follows the restored zone (or the lines get guarded), so the
+                # crontab written below fires at the times the restored jobs show
+                from . import crons
+                crons.apply_timezone()
+        except (ValueError, TypeError) as e:
+            log.warning("restore: config not restored: %s", e)
     crons_restored, crons_error = False, ""
     held: dict[str, list[str]] = {"crons": [], "extensions": []}
     held_job_ids: list[str] = []
@@ -1231,43 +1277,6 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
                 held["mcp"] = [str(it.get("name")) for it in local]
         except Exception as e:                                     # noqa: BLE001
             log.warning("restore: MCP servers not restored: %s", e)
-    cfg_blob = files.get(f"{META_DIR}/config.json")
-    if cfg_blob is not None:
-        try:
-            saved = json.loads(cfg_blob)
-            changes = {k: saved[k] for k in RESTORABLE_CONFIG if k in saved}
-            if hold:                                     # what loosens the rules of this server is not taken from a repository
-                for k in HELD_CONFIG:
-                    changes.pop(k, None)
-            if isinstance(saved.get("telegram"), dict):
-                changes["telegram"] = {k: v for k, v in saved["telegram"].items()
-                                       if k in TELEGRAM_KEYS and v is not None}
-            if isinstance(saved.get("backup"), dict):
-                with config._lock:                                       # noqa: SLF001
-                    cfg = config.load_config()
-                    for k, clean in (("schedule", clean_schedule), ("include", clean_include)):
-                        if hold and k == "include":       # what the next backups send out: this server's own list
-                            continue
-                        if saved["backup"].get(k) is not None:   # an emptied include is a choice too
-                            try:
-                                cfg["backup"][k] = clean(saved["backup"][k])
-                            except BackupError as e:      # the same checks as Settings: else the current value stays
-                                log.warning("backup: restored %s ignored: %s", k, e)
-                    config.save_config(cfg)
-            if hold and isinstance(changes.get("extensions"), dict):
-                # the saved settings bring their own disabled list: what this restore holds stays off in the same
-                # write (never a moment where held code looks enabled)
-                ext = dict(changes["extensions"])
-                dis = ext.get("disabled") if isinstance(ext.get("disabled"), list) else []
-                # what is off here stays off too: a backup never turns code back on
-                now = (config.load_config().get("extensions") or {}).get("disabled")
-                now = now if isinstance(now, list) else []
-                ext["disabled"] = sorted({x for x in dis + now if isinstance(x, str)} | set(ext_held))
-                changes["extensions"] = ext
-            if changes:
-                config.update_config(**changes)
-        except (ValueError, TypeError) as e:
-            log.warning("restore: config not restored: %s", e)
     held["extensions"] = ext_held
     held["hooks"] = hooks_held
     held["rules"] = rules_held

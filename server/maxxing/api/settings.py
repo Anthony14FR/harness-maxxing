@@ -5,13 +5,12 @@ import asyncio
 import re
 from pathlib import Path
 from typing import Literal, Optional
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictFloat, StrictInt
 
-from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts
+from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts, workspace_time
 from ..engines import accounts
 from ..security import require_auth
 from ..sessions import limitretry
@@ -402,16 +401,13 @@ def put_settings(body: SettingsIn):
     if changes.get("accounts_feature") and managed.active():
         raise HTTPException(403, detail={"error": "managed", "message": "An account of an organization cannot host accounts"})
     if "timezone" in changes:
-        changes["timezone"] = config.LEGACY_ZONES.get(changes["timezone"], changes["timezone"])
-        try:
-            if changes["timezone"] in config.PSEUDO_ZONES:
-                raise ValueError
-            ZoneInfo(changes["timezone"])
-        except Exception:
-            raise _err("invalid_timezone", f"unknown time zone {changes['timezone']!r}") from None
+        zone = workspace_time.valid_zone(changes["timezone"])
+        if zone is None:
+            raise _err("invalid_timezone", f"unknown time zone {changes['timezone']!r}")
+        changes["timezone"] = zone
     if "public_url" in changes:
         url = changes["public_url"].strip().rstrip("/")
-        if url and not (_URL.match(url) and _utf8(url)):
+        if (url or changes["public_url"].strip()) and not (_URL.match(url) and _utf8(url)):    # "///" is not an empty URL
             raise _err("invalid_url", "public_url must look like https://ui.example.com")
         changes["public_url"] = url
     if "memory_max_lines" in changes:
@@ -492,12 +488,11 @@ def put_settings(body: SettingsIn):
             config.update_config(**changes)
         changes.update(whole)
         if "timezone" in changes:
-            if not crons.keep_system_clock() and not crons.align_system_timezone(changes["timezone"]):
-                # cron must fire at the times the UI shows: the system zone cannot be switched, so the server
-                # clock is kept and the crontab lines check the schedule in the new zone
-                config.update_config(system_clock="keep")
-            if crons.keep_system_clock():
-                crons.sync_crontab()                          # guarded lines follow the new zone
+            # cron must fire at the times the UI shows: the system zone follows, else the server clock is kept and
+            # the crontab lines check the schedule in the new zone
+            crons.apply_timezone()
+            from .. import stats
+            stats.invalidate()                                # its days are the old zone's
         topics = ["health"]
         if "timezone" in changes:
             topics += ["crons", "tasks"]

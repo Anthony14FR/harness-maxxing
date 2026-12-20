@@ -26,13 +26,28 @@ _warned: set[str] = set()
 def zone() -> ZoneInfo:
     """The workspace zone; UTC (logged once) when the saved name is unknown, the same fallback everywhere."""
     name = config.load_config().get("timezone") or "UTC"
+    ok = valid_zone(name)
+    if ok:
+        return ZoneInfo(ok)
+    if str(name) not in _warned:                  # a hand-edited, removed or pseudo zone name
+        _warned.add(str(name))
+        log.warning("unknown time zone %r in config.json: dates use UTC", name)
+    return UTC
+
+
+def valid_zone(name: object) -> str | None:
+    """`name` as the zone to save (an old IANA name under its new one), or None when it is not a zone: the one check
+    of Settings, `maxxing init` (given or detected) and a restored backup."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    name = config.LEGACY_ZONES.get(name.strip(), name.strip())
+    if name in config.PSEUDO_ZONES:
+        return None
     try:
-        return ZoneInfo(str(name))
-    except Exception:  # noqa: BLE001 - a hand-edited or removed zone name
-        if name not in _warned:
-            _warned.add(name)
-            log.warning("unknown time zone %r in config.json: dates use UTC", name)
-        return UTC
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - ValueError, ZoneInfoNotFoundError, a path
+        return None
+    return name
 
 
 def now() -> datetime:
@@ -106,9 +121,5 @@ def utc_now() -> datetime:
 def env() -> dict[str, str]:
     """`TZ` for a child process that works for the workspace (cron scripts, checks, agents' shells), so
     `date` and naive clocks there give the workspace's time. Empty when the zone is unknown."""
-    name = config.load_config().get("timezone") or ""
-    try:
-        ZoneInfo(str(name))
-    except Exception:  # noqa: BLE001
-        return {}
-    return {"TZ": str(name)} if name else {}
+    name = valid_zone(config.load_config().get("timezone") or "")
+    return {"TZ": name} if name else {}

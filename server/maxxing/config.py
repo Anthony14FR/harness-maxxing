@@ -55,7 +55,9 @@ LEGACY_ZONES = {
     "Europe/Kiev": "Europe/Kyiv", "Europe/Uzhgorod": "Europe/Kyiv", "Europe/Zaporozhye": "Europe/Kyiv",
     "Pacific/Enderbury": "Pacific/Kanton", "Pacific/Ponape": "Pacific/Pohnpei", "Pacific/Truk": "Pacific/Chuuk",
 }
-PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[^\s]*)?$")   # shared by PUT /api/settings and init
+# shared by PUT /api/settings and init; a port is 1-65535
+PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+"
+                           r"(:(?:6553[0-5]|655[0-2]\d|65[0-4]\d\d|6[0-4]\d{3}|[1-5]\d{4}|[1-9]\d{0,3}))?(/[^\s]*)?$")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "workspace": "/root/maxxing",
@@ -410,7 +412,8 @@ def _keep_damaged(path: Path, valid: Callable[[Any], bool] | None = None) -> Non
         return
     except (OSError, ValueError, RecursionError):
         pass
-    stamp = time.strftime('%Y%m%d-%H%M%S')
+    # UTC: config.json itself may be the damaged file, the workspace zone cannot be read here
+    stamp = time.strftime('%Y%m%d-%H%M%SZ', time.gmtime())
     dest = path.with_name(f"{path.name}.damaged-{stamp}")
     n = 1
     while dest.exists():                    # two damaged versions in the same second: both kept

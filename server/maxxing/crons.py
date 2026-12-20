@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
+import functools
 import itertools
 import json
 import logging
@@ -49,7 +50,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
-from . import config, mac, pkg
+from . import config, mac, pkg, workspace_time
 
 BLOCK_BEGIN = "# >>> claude-maxxing (managed) >>>"
 BLOCK_END = "# <<< claude-maxxing <<<"
@@ -202,7 +203,6 @@ def validate(expr: str) -> str:
 
 
 def tz() -> ZoneInfo:
-    from . import workspace_time
     return workspace_time.zone()
 
 
@@ -1152,6 +1152,22 @@ def align_system_timezone(tz: str) -> bool:
         return False
 
 
+def apply_timezone() -> bool:
+    """After config.timezone changed (Settings, `maxxing init`, a restored backup): the system zone follows it, or,
+    when it cannot be switched, the clock is kept (system_clock = keep) and the crontab lines check the schedule in
+    the new zone; the crontab is then rewritten (one-time jobs carry their minute in that zone). Never raises
+    -> False when the crontab could not be written."""
+    try:
+        if not keep_system_clock() and not align_system_timezone(workspace_time.zone().key):
+            config.update_config(system_clock="keep")
+            log.warning("the system time zone cannot be switched: crontab lines check the schedule themselves")
+        sync_crontab()
+        return True
+    except Exception as e:  # noqa: BLE001 - the zone is saved either way; doctor shows a crontab out of date
+        log.warning("crontab not rewritten after the time zone change: %s", e)
+        return False
+
+
 def split_crontab(text: str) -> tuple[list[str], list[str]]:
     """-> (lines outside the managed block, lines inside it)."""
     outside, inside, in_block = [], [], False
@@ -1241,11 +1257,21 @@ def _zone(name: str) -> ZoneInfo:
 
 
 def _offset_gaps() -> list[float]:
-    """config.timezone minus the system zone, in seconds, at monthly steps over the next year."""
-    a, b = _zone(config.load_config().get("timezone") or "UTC"), _zone(system_zone_name())
-    now = dt.datetime.now(dt.timezone.utc)
-    return [(t.astimezone(a).utcoffset() - t.astimezone(b).utcoffset()).total_seconds()
-            for t in (now + dt.timedelta(days=30 * k) for k in range(13))]
+    """The distinct values of config.timezone minus the system zone, in seconds, over the next year. Sampled every
+    half hour (cached for the hour): two zones whose clock changes fall on other days (Athens and Jerusalem) never
+    look alike, as they could with a few monthly samples."""
+    a, b = workspace_time.zone().key, _zone(system_zone_name()).key
+    return list(_gaps(a, b, int(time.time() // 3600)))
+
+
+@functools.lru_cache(maxsize=8)
+def _gaps(a: str, b: str, hour: int) -> tuple[float, ...]:
+    if a == b:
+        return (0.0,)
+    za, zb = _zone(a), _zone(b)
+    start = dt.datetime.fromtimestamp(hour * 3600, dt.timezone.utc)
+    return tuple(sorted({(t.astimezone(za).utcoffset() - t.astimezone(zb).utcoffset()).total_seconds()
+                         for t in (start + dt.timedelta(minutes=30 * k) for k in range(2 * 24 * 370))}))
 
 
 def _zones_differ() -> bool:
@@ -1444,7 +1470,8 @@ def _tail(path: Path, n: int = OUTPUT_TAIL) -> str:
 def _job_env(job: dict) -> dict[str, str]:
     """The environment of a Claude turn, so a script can call `claude -p`: PATH with `claude`, HOME, Harness'
     own Claude Code folder (CLAUDE_CONFIG_DIR when set), the Claude credentials stored in Harness and the
-    vault keys flagged `expose` (a key limited to topics: only when the job's `topic_path` is one of them)."""
+    vault keys flagged `expose` (a key limited to topics: only when the job's `topic_path` is one of them) and TZ of
+    the workspace zone."""
     topic = str(job.get("topic_path") or "")
     try:
         from .engines import claude_code
@@ -1460,6 +1487,7 @@ def _job_env(job: dict) -> dict[str, str]:
             env.update(vault_files.exposed_files_env(topic))
         except Exception:
             pass
+    env.update(workspace_time.env())        # `date` in a script or a check gives the workspace's time, not the server's
     env.update(MAXXING_CRON_ID=job["id"], MAXXING_CRON_NAME=job["name"])
     return env
 

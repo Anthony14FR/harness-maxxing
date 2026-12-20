@@ -371,8 +371,11 @@ def tokens(force: bool = False, full: bool = False, since: str | None = None, un
     and calls that arrive while it runs share its result instead of starting another one. `full`: every session
     (the export), cached apart with the same rules; so is each period (`since` / `until`, see compute)."""
     cache = _cache_of(full, since, until)
+    today = store.day_of(time.time())                  # a payload of another day (midnight, a new zone) is not reused
     with _lock:
         age = time.time() - cache["at"]
+        if cache["data"] is not None and cache["data"].get("today") != today:
+            cache["at"], cache["data"] = 0.0, None
         if cache["data"] is not None and age < (FORCE_MIN_S if force else CACHE_S):
             return cache["data"]
         inflight = cache.get("inflight")

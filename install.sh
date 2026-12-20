@@ -1036,12 +1036,17 @@ align_tz() {
   cur=$(system_tz)
   [ "$TIMEZONE" = "$cur" ] && return 0
   [ "$SYSTEM_CLOCK" = keep ] && return 0
-  if timedatectl set-timezone "$TIMEZONE" 2>/dev/null; then
-    systemctl restart "$CRON_SVC" >/dev/null 2>&1 || true
+  if timedatectl set-timezone "$TIMEZONE" 2>/dev/null && [ "$(system_tz)" = "$TIMEZONE" ]; then
     manifest "timezone $cur"
-    ok "system time zone set to $TIMEZONE (was $cur), cron restarted"
+    if systemctl restart "$CRON_SVC" >/dev/null 2>&1; then
+      ok "system time zone set to $TIMEZONE (was $cur), cron restarted"
+    else
+      warn "system time zone set to $TIMEZONE, but cron did not restart - run: systemctl restart $CRON_SVC"
+    fi
   else
-    warn "could not set the system time zone - run: timedatectl set-timezone $TIMEZONE && systemctl restart $CRON_SVC"
+    # the system clock stays on $cur: the jobs' crontab lines then check their schedule in $TIMEZONE themselves
+    SYSTEM_CLOCK=keep
+    warn "could not set the system time zone (still $cur): jobs check their schedule in $TIMEZONE themselves (system_clock = keep)"
   fi
 }
 

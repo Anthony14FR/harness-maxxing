@@ -24,9 +24,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
-from zoneinfo import ZoneInfo
 
-from . import __version__, cli, config, mac, pkg
+from . import __version__, cli, config, mac, pkg, workspace_time
 
 SERVICE = "claude-maxxing"
 UNIT_PATH = Path("/etc/systemd/system/claude-maxxing.service")
@@ -638,15 +637,12 @@ def do_init(a: argparse.Namespace) -> dict:
     if a.bind is not None and _is_public_bind(a.bind) and not _is_hostname(a.bind):
         raise SystemExit(f"Refusing to bind {a.bind!r}: use 127.0.0.1 (behind Caddy) or the Tailscale IP.")
     if a.timezone is not None:                    # same zone check as PUT /api/settings, before anything is written
-        a.timezone = flags["timezone"] = config.LEGACY_ZONES.get(a.timezone, a.timezone)
-        try:
-            if a.timezone in config.PSEUDO_ZONES:
-                raise ValueError
-            ZoneInfo(a.timezone)
-        except Exception:
-            raise SystemExit(f"Unknown time zone {a.timezone!r}: use an IANA name such as Europe/Paris.") from None
+        zone = workspace_time.valid_zone(a.timezone)
+        if zone is None:
+            raise SystemExit(f"Unknown time zone {a.timezone!r}: use an IANA name such as Europe/Paris.")
+        a.timezone = flags["timezone"] = zone
     url = a.public_url.strip().rstrip("/") if a.public_url is not None else None   # normalised once, as PUT /api/settings
-    if url and not config.PUBLIC_URL_RE.match(url):
+    if (url or (a.public_url or "").strip()) and not config.PUBLIC_URL_RE.match(url or ""):    # "///" is not empty
         raise SystemExit(f"Invalid --public-url {a.public_url!r}: it must look like https://ui.example.com")
     for k, v in flags.items():
         if v is not None:
@@ -660,7 +656,8 @@ def do_init(a: argparse.Namespace) -> dict:
         raw["files_root"] = str(h) if h == ws or h in ws.parents else str(ws)
     for k in ("bind", "port", "language"):
         raw.setdefault(k, config.DEFAULT_CONFIG[k])
-    raw.setdefault("timezone", detect_timezone())
+    # the detected zone and one saved before zones were checked go through the same check (else UTC)
+    raw["timezone"] = workspace_time.valid_zone(raw.get("timezone")) or workspace_time.valid_zone(detect_timezone()) or "UTC"
     raw.setdefault("public_url", "")
     old = _install_state()
     before_a70 = bool(old.get("default_crons"))   # an install that already had its default jobs
@@ -721,9 +718,10 @@ def do_init(a: argparse.Namespace) -> dict:
     report["cpu_priorities"] = ensure_cpu_slices(report["jobs_slice"])
     report["service_memory"] = ensure_service_memory()
     cr = _optional("crons")
-    # lines are guarded or not depending on the clock mode; older lines get `--detach` (job units)
-    with contextlib.suppress(Exception):
-        cr and cr.sync_crontab()
+    # the system zone follows config.timezone (else the clock is kept and the lines guarded), then the lines are
+    # written for that mode; older lines get `--detach` (job units)
+    if cr and not cr.apply_timezone():
+        report["crons_sync"] = "the crontab could not be written: `maxxing doctor`"
     _save_install_state(version=__version__, code_dir=str(config.CODE), initialized=time.time())
     from . import security
     if not security.password_is_set():
@@ -1253,12 +1251,23 @@ def check_crontab() -> Check | None:
     if missing:
         return _c("crontab", WARN, f"{len(missing)} enabled job(s) missing from the crontab",
                   ", ".join(map(str, missing)), "maxxing cron sync")
+    try:                                    # the lines themselves: written for another zone or clock mode (a restore)
+        want = crons.managed_lines(jobs)
+        have = [ln for ln in crons.split_crontab(text)[1] if crons._ours(ln)]   # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        want = have = []
+    if sorted(want) != sorted(have):
+        return _c("crontab", WARN, "crontab lines written for another time zone or clock mode",
+                  "jobs may fire at other times than the UI shows", "maxxing cron sync")
     return _c("crontab", OK, f"crontab in sync ({len(enabled)} enabled job(s))")
 
 
 def check_timezone(cfg: dict) -> Check:
     """cron fires in the SYSTEM zone while next runs are computed in config timezone."""
     want, sys_tz = cfg.get("timezone") or "UTC", detect_timezone()
+    if workspace_time.valid_zone(want) is None:
+        return _c("timezone", WARN, f"unknown time zone {want!r} in config.json: dates and jobs use UTC",
+                  "", "Settings -> General -> Time zone")
     if want == sys_tz:
         return _c("timezone", OK, f"time zone {want} (config = system)")
     if cfg.get("system_clock") == "keep":
@@ -2391,7 +2400,7 @@ def _update_code(a) -> int:
     web = [f for f in customs.dirty_files() if f.startswith("web/dist/")]
     if web:                                            # the shipped build is never a customization: kept aside (the
         code, out = customs.git("stash", "push", "-u", "-q", "-m",  # sources under web/ are saved like the rest)
-                                f"maxxing update {time.strftime('%Y-%m-%d %H:%M')}: edits of the web UI", "--", "web/dist")
+                                f"maxxing update {workspace_time.fmt(time.time())}: edits of the web UI", "--", "web/dist")
         if code != 0:
             line(FAIL, "edits of the shipped web build cannot be set aside", out.strip()[-300:])
             return 1
@@ -2852,6 +2861,9 @@ def collect_status() -> dict:
         "state": str(config.STATE),
         "code": str(config.CODE),
         "pages": {name: bool(cfg.get(key)) for key, name in OPTIONAL_PAGES},
+        # the zone every date, day and schedule uses (the server's clock may differ): what a session reads for "today"
+        "timezone": workspace_time.zone().key,
+        "workspace_time": workspace_time.now().isoformat(timespec="seconds"),
     }
 
 
@@ -2869,6 +2881,7 @@ def cmd_status(a) -> int:
         ("Telegram", s["telegram"]),
         ("Backup", (f"{b['repo']}" + (f", {b['age_h']:.0f} h ago" if b["age_h"] is not None else ", never ran"))
          if b["repo"] else "not configured"),
+        ("Time zone", f"{s['timezone']} (now {s['workspace_time']}; dates, days and job schedules)"),
         ("Workspace", s["workspace"]),
         ("State", s["state"]),
         ("Code", s["code"]),
