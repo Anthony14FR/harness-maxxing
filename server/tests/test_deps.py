@@ -295,6 +295,25 @@ def test_clean_drops_old_versions_orphans_caches_and_big_logs(st, monkeypatch):
     assert (st / "logs/server.log").stat().st_size == deps.LOG_KEEP
 
 
+def test_dry_clean_counts_an_old_headless_shell_once(st, monkeypatch):
+    br = st / "tools/browsers"
+    (br / "chromium_headless_shell-1200").mkdir(parents=True)
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {"playwright": "1243"})
+    dry = [x for x in deps.clean(dry=True) if x["path"].endswith("chromium_headless_shell-1200")]
+    assert len(dry) == 1 and dry[0]["why"] == "browser no longer used"
+
+
+def test_in_use_matches_a_root_or_what_is_under_it(monkeypatch, tmp_path):
+    from maxxing import mac
+    monkeypatch.setattr(deps.sys, "platform", "darwin")
+    monkeypatch.setattr(deps, "Path", lambda p: tmp_path / "noproc" if p == "/proc" else Path(p))
+    roots = [Path("/r/a"), Path("/r/ab"), Path("/r/b/c"), Path("/r/d")]
+    monkeypatch.setattr(mac, "process_paths", lambda: {"/r/a//x", "/r/abc", "/r/b/c", "/r/dd/e", "rel"})
+    assert deps._in_use(roots) == {Path("/r/a"), Path("/r/b/c")}
+    monkeypatch.setattr(mac, "process_paths", lambda: {"/anything"})
+    assert deps._in_use([Path("/")]) == {Path("/")}
+
+
 # ---- check (OSV) -----------------------------------------------------------------------------------------------
 def test_check_notifies_once_per_advisory_set(mx, monkeypatch):
     from maxxing import depcheck, feed
