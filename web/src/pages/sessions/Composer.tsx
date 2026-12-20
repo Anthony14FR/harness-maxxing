@@ -19,6 +19,7 @@ import { useSettings } from '@/lib/queries'
 import { pastedFile, pastedName } from './pasteAsFile'
 import { VoiceButton } from '@/features/voice/VoiceButton'
 import { SlashMenu, slashAction, slashItems, type MenuRow, type SlashCommand } from './SlashMenu'
+import { wantSkills } from './slashCommands'
 import { mentionAt, mentionRows, targetChip, usedMentions } from './mentions'
 import { ChipBackdrop, findCommand, findNames } from '@/features/chips/Chip'
 import type { Att } from '@/features/composer/AttachmentChip'
@@ -535,11 +536,19 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const [slashOff, setSlashOff] = React.useState<string | null>(null)
   const [expanded, setExpanded] = React.useState<string[]>([])
   const menu = props.commands && noteFor === undefined && slashOff !== text ? slashItems(text, props.commands, expanded) : null
+  // a "/" typed: the topic's skills join the menu (asked now, see wantSkills)
+  const slashing = !!props.commands && text.startsWith('/')
+  React.useEffect(() => {
+    if (slashing) wantSkills(topicPath)
+  }, [slashing, topicPath])
   // The "@" menu (when no "/" menu): open while an "@name" is typed just before the caret.
   const [caret, setCaret] = React.useState(0)
   const [picked, setPicked] = React.useState<MentionTarget[]>([])
   const at = !menu && props.mentionsFor && slashOff !== text ? mentionAt(text, caret) : null
-  const { data: targets } = useMentionTargets(props.mentionsFor || '', !!props.mentionsFor && text.includes('@'))
+  // the targets are asked at the first real "@" mention (not for an e-mail address in the text), then kept
+  const [wantTargets, setWantTargets] = React.useState(false)
+  if (at && !wantTargets) setWantTargets(true)
+  const { data: targets } = useMentionTargets(props.mentionsFor || '', !!props.mentionsFor && wantTargets)
   const atRows = at && targets ? mentionRows(at.q, targets, t, expanded) : []
   // What the text names, drawn as chips behind it: the "/" command it starts with, the @ picked from the menu.
   const commands = props.commands

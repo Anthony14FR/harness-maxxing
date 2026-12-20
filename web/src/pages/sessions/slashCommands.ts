@@ -33,11 +33,26 @@ type SlashActions = {
   onTerminal?: () => void
 }
 
+/** The topics whose skills a "/" was typed for (the composer says it, wantSkills): their skills are asked then, not
+ *  by every open session's composer at mount. Once asked, they stay (and refresh like any query). */
+const wanted = new Set<string>()
+const wantedSubs = new Set<() => void>()
+export function wantSkills(path: string | null | undefined) {
+  if (!path || wanted.has(path)) return
+  wanted.add(path)
+  wantedSubs.forEach((f) => f())
+}
+const subscribeWanted = (f: () => void) => {
+  wantedSubs.add(f)
+  return () => void wantedSubs.delete(f)
+}
+
 export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] {
   const t = useT()
   const eng = useSessionEngine(a.engine)
   const { data: chat } = useChatModels(eng.id)
-  const { data: skills } = useTopicSkills(path)
+  const want = React.useSyncExternalStore(subscribeWanted, () => wanted.has(path))
+  const { data: skills } = useTopicSkills(path, want)
   const live = React.useRef(a)
   live.current = a
   const models = React.useMemo(() => (chat?.models || []).filter((m) => !m.missing), [chat]) // the model picker's list
