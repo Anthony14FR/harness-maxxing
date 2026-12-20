@@ -506,8 +506,8 @@ You, and the agent when **you** ask it in its conversation.
   --remove`), add webhooks and feed triggers, switch itself off and change its other settings (`maxxing agents set
   <agent> FIELD=VALUE`: name, model, Telegram, limits such as **New conversation after**). Only on itself: never
   another agent, never a new one. A lasting rule you give it goes in its role with `maxxing agents teach`.
-- **A rule for good, from anywhere.** `maxxing agents teach <agent> "Never post on Sundays"` adds a dated line under
-  **Owner's rules** in its role (`--section NAME` for another section), from any session or from its conversation,
+- **A rule for good, from anywhere.** `maxxing agents teach <agent> "Never post on Sundays"` adds a line dated (day in the time zone of
+  Settings -> General) under **Owner's rules** in its role (`--section NAME` for another section), from any session or from its conversation,
   never from its runs. Each change of the role (a rule taught, a proposal applied, a restore) keeps the role it
   replaced: the last 20 versions, under **History** next to **Its role** on its Profile, or `maxxing agents
   role-history <agent>` and `role-restore <agent> N`. It shows in green in its conversation: **Changed its role**.
