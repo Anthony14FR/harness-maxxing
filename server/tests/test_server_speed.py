@@ -478,3 +478,28 @@ def test_a_line_separator_inside_an_event_does_not_hide_it(mx):
 def test_runner_alive_with_a_damaged_spawned_at_looks_at_the_lock(mx):
     for bad in ("soon", ["x"], {"a": 1}):
         assert store.runner_alive("nope", {"spawned_at": bad}) is False
+
+
+def test_an_edit_that_changes_nothing_does_not_write_the_meta(mx):
+    sid = store.create(store.new_meta("", "a"))["id"]
+    p = store.meta_path(sid)
+    before, writes = os.stat(p), store.writes
+    with store.edit(sid) as m:
+        m["title"] = m["title"]                                         # same value: nothing to save
+    after = os.stat(p)
+    assert store.writes == writes and (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    with store.edit(sid) as m:
+        m["title"] = "b"
+    assert store.writes == writes + 1 and os.stat(p).st_ino != before.st_ino and store.read(sid)["title"] == "b"
+    p.write_text(json.dumps(store.read(sid), indent=1))                 # written by someone else, another layout
+    with store.edit(sid):
+        pass
+    assert store.writes == writes + 2 and "\n" not in p.read_text()     # rewritten the usual way, as before
+
+
+def test_forget_cached_drops_only_the_sessions_that_are_gone(mx):
+    a = store.create(store.new_meta("", "a"))["id"]
+    b = store.create(store.new_meta("", "b"))["id"]
+    assert store.read_cached(a) and store.read_cached(b)
+    store.forget_cached({a})
+    assert str(store.meta_path(a)) in store._cache and str(store.meta_path(b)) not in store._cache

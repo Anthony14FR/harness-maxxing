@@ -129,21 +129,28 @@ def read_cached(sid: str) -> dict | None:
 
 def forget_cached(keep: set[str]) -> None:
     """Drops cached metas of sessions that are gone (ids not in `keep`)."""
-    for k in [k for k in list(_cache) if Path(k).stem not in keep]:
-        _cache.pop(k, None)
+    # the cached meta holds its id (read() checked it is the file's): no Path built per entry; an entry replaced
+    # meanwhile (another thread read it again) is left alone
+    for k, hit in list(_cache.items()):
+        if hit[1].get("id") not in keep and _cache.get(k) is hit:
+            _cache.pop(k, None)
 
 
 writes = 0                     # metas written by this process: what budget.spent_today's cache watches
 
 
 def _write(sid: str, data: dict) -> None:
+    _write_text(sid, json.dumps(data, ensure_ascii=False))
+
+
+def _write_text(sid: str, text: str) -> None:
     global writes
     writes += 1
     p = meta_path(sid)
     tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w") as f:
-            json.dump(data, f, ensure_ascii=False)
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())                        # on disk before the rename: a power cut never leaves the
         os.chmod(tmp, 0o600)                            # meta empty (the rule config.write_json follows)
@@ -183,13 +190,22 @@ def _flock(sid: str) -> Iterator[None]:
 
 @contextmanager
 def edit(sid: str) -> Iterator[dict]:
-    """Locked read-modify-write of a meta: mutate the yielded dict in place. KeyError if missing."""
+    """Locked read-modify-write of a meta: mutate the yielded dict in place. KeyError if missing.
+    Left unchanged, the file is not written again (no fsync, same inode: readers' caches stay valid) - a runner
+    waiting on a condition edits the meta twice a second."""
     with _flock(sid):
-        d = read(sid)
-        if d is None:
+        try:
+            with open(meta_path(sid)) as f:
+                text = f.read()
+            d = json.loads(text)
+        except (OSError, ValueError):
+            d = None
+        if not isinstance(d, dict) or d.get("id") != sid:
             raise KeyError(sid)
         yield d
-        _write(sid, d)
+        out = json.dumps(d, ensure_ascii=False)
+        if out != text:
+            _write_text(sid, out)
 
 
 def update(sid: str, **changes: Any) -> dict:
@@ -508,14 +524,15 @@ def append_log_line(sid: str, line: str) -> None:
     for attempt in range(5):
         with open(path, "a+", opener=_private) as f:      # a+: the last byte is read below (pread)
             fcntl.flock(f, fcntl.LOCK_EX)
+            st = os.fstat(f.fileno())                   # taken under the lock: its size is the end we write at
             try:
-                current = os.fstat(f.fileno()).st_ino == os.stat(path).st_ino
+                current = st.st_ino == os.stat(path).st_ino
             except FileNotFoundError:
                 current = False
             if current or attempt == 4:
                 # a runner killed in the middle of a long line (OOM) left it without its end: this line is
                 # not glued to it (the merged line would be invalid JSON, dropped by every reader)
-                size = os.fstat(f.fileno()).st_size
+                size = st.st_size
                 if size and os.pread(f.fileno(), 1, size - 1) != b"\n":
                     line = "\n" + line
                 f.write(line)
