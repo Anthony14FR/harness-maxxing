@@ -13,6 +13,7 @@ import (
 
 type xdgEntry struct {
 	Name, Exec string
+	WMClass    string // StartupWMClass: the WM_CLASS of its windows (private mode, background targets)
 }
 
 // parseDesktopFile reads the [Desktop Entry] group; ok is false for entries that are not launchable apps
@@ -47,6 +48,8 @@ func parseDesktopFile(r io.Reader) (xdgEntry, bool) {
 			e.Name = unescapeDesktopValue(v)
 		case "Exec":
 			e.Exec = unescapeDesktopValue(v)
+		case "StartupWMClass":
+			e.WMClass = unescapeDesktopValue(v)
 		case "NoDisplay", "Hidden":
 			hidden = hidden || v == "true"
 		case "Terminal":

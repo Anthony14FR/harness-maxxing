@@ -8,8 +8,10 @@ render is posted to the feed (`maxxing video rendered`, fm's FM_ON_RENDER). The 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -192,6 +194,27 @@ def render(project: Path, comp: str = "Intro", out: str | None = None) -> int:
     return cmd_heavy.run(render_cmd(entry, comp, out), cwd=project)
 
 
+def fm_next_output(project: Path, ext: str = "mp4") -> str:
+    """Like fm's own numbering: out/<folder>-v<N>.<ext>, the next free N."""
+    base = project.resolve().name
+    d = project / "out"
+    top = 0
+    with contextlib.suppress(OSError):
+        for f in d.iterdir():
+            m = re.match(re.escape(base) + r"-v(\d+)", f.name)
+            if m:
+                top = max(top, int(m.group(1)))
+    return f"out/{base}-v{top + 1}.{ext}"
+
+
+def fm_rendered(file: Path) -> None:
+    """The feed post fm makes after a render here (FM_ON_RENDER), for a film rendered on a computer."""
+    with contextlib.suppress(OSError):
+        os.environ["FM_FILE"] = str(file.resolve())
+        os.environ["FM_SUMMARY"] = f"{file.stat().st_size / 1e6:.1f} MB, rendered on a computer"
+        rendered()
+
+
 def render_on_device(project: Path, comp: str, out: str, device: str) -> int | None:
     """Render on one of the person's computers (Devices, Compute function): the server bundles, the computer renders.
     None: no such device right now (`auto`: the caller renders here)."""
@@ -254,9 +277,10 @@ def _configure_video(p) -> None:
     r.add_argument("--id", default="Intro", help="Remotion: the composition to render (default: Intro)")
     r.add_argument("--out", help="the file to write (default: a new numbered file in out/ for Frame Maxxing, "
                                  "out/video.mp4 for Remotion)")
-    r.add_argument("--device", default="auto",
-                   help="render on one of your computers (Devices, Compute function on): its name, `auto` (default: "
-                        "one that is online with Compute on, else this server) or `server`")
+    r.add_argument("--device", default=None,
+                   help="render on one of your computers (Devices, Compute function on): its name, `auto` (one that "
+                        "is online with Compute on, else this server) or `server`. Default: `auto` for Remotion, this "
+                        "server for Frame Maxxing (a Frame Maxxing film on a computer also needs its Terminal function)")
 
 
 def _video(a) -> int:
@@ -275,6 +299,21 @@ def _video(a) -> int:
         return rendered()
     if a.video_cmd == "render":
         project = Path(a.dir).expanduser()
+        if a.device not in (None, "server") and not is_remotion(project) and (project / "index.html").is_file():
+            from . import devices
+            if not devices.feature_on():
+                print("Devices are off (Settings -> Features): rendering on this server")
+                return render(project, a.id, a.out)
+            out = a.out or fm_next_output(project)
+            done = render_on_device(project, a.id, out, a.device)
+            if done == 0:
+                fm_rendered(project / out)
+                return 0
+            if done is None or a.device == "auto":
+                print("Rendering on this server instead.")
+                return render(project, a.id, a.out)
+            return done
+        a.device = a.device or "auto"
         if a.device != "server" and is_remotion(project):
             from . import devices
             if devices.feature_on():

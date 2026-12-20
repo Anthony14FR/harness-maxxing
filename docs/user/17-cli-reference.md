@@ -89,7 +89,7 @@ with a git older than 2.34 cannot check: it says so and updates. With `true`, su
 | Command | Effect |
 |---|---|
 | `maxxing video new DIR [--fm]` | create a Remotion project in DIR (node_modules linked to the shared install); `--fm`: a Frame Maxxing project (`fm new`) |
-| `maxxing video render [DIR] [--out FILE] [--id Intro] [--device auto\|NAME\|server]` | render a video project with the background priority (through `maxxing heavy`). Frame Maxxing: `fm render`, a new numbered file in `out/`, posted to the feed. Remotion (`--id`: the composition, default `out/video.mp4`): on one of your computers whose Compute function is on (Devices), else on this server |
+| `maxxing video render [DIR] [--out FILE] [--id Intro] [--device auto\|NAME\|server]` | render a video project with the background priority (through `maxxing heavy`). Frame Maxxing: `fm render`, a new numbered file in `out/`, posted to the feed; on one of your computers only with `--device NAME\|auto` (Compute and Terminal on). Remotion (`--id`: the composition, default `out/video.mp4`): on one of your computers whose Compute function is on (Devices), else on this server |
 | `maxxing video status` | Node.js, Frame Maxxing (its commit, `fm doctor`), Remotion and the headless browser on this server (exit 1 if Frame Maxxing is not ready) |
 | `fm …` | Frame Maxxing in a session (`fm help`): Harness sets its Chromium and posts each finished render to the feed (`FM_ON_RENDER`, set it empty for no post) |
 | `maxxing pdf IN.html OUT.pdf` | print an HTML file or an `https://` URL to PDF (A4, backgrounds) |

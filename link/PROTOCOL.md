@@ -9,7 +9,7 @@ server says. Five functions (v3):
 
 | function | what the server may ask | default on the device |
 |---|---|---|
-| `screen` | screenshots, pointer, keys, text, the app list, opening a listed app (`shot`, `input`, `apps`, `open`, `tree`, `tap_node`, `set_text`) | on |
+| `screen` | screenshots, pointer, keys, text, the app list, opening a listed app (`shot`, `input`, `apps`, `open`, `tree`, `tap_node`, `set_text`, `settle`) | on |
 | `browser` | TCP connections of the Harness Browser to addresses of the public internet (`tcp`), never a private address (the house's network, the device itself) nor port 25 | on |
 | `models` | `stream` kind `local`: the model servers of the computer only (127.0.0.1, a port the app found, see `models`) | off |
 | `compute` | renders in a folder of their own (`job`, `job_clean`, `file_*` with a `job`): no shell, arguments that name nothing outside that folder | off |
@@ -54,14 +54,17 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     "caps":["screen","input","apps"],"screen":{"w":2560,"h":1440,"scale":1},"note":"..."}`
   - desktop, optional: `"screens":[{"i":0,"name":"Display 1","w":1920,"h":1080,"main":true},...]` and
     `"display":0` (the one `screen` describes and requests use).
-  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android only), `relay` (0.1.2+: `tcp` and binary frames,
+  - `caps`: subset of `screen`, `input`, `apps`, `tree` (Android; macOS and Linux X11 0.4+), `relay` (0.1.2+: `tcp` and binary frames,
     always there, it needs no screen nor permission), and (desktop 0.2+) `exec`, `files`, `pty`, `compute`, `local`,
-    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below):
+    (0.2+) `update`, `bundles`, `follow` (picks its screen itself, below), (0.4+) `settle` (the `settle` request), `modules` (`module_install` / `module_remove`),
+    `banner` (the `done` and `accent` fields of `state`), and `tree` on macOS (with Accessibility) and Linux X11 (AT-SPI accessibility bus):
     what this version of the app can do. Missing = requests of that kind fail.
   - `allow` (v3): the functions the person turned on on the device (`["screen","browser"]` by default). Absent (an
     older app) = `screen` and `browser`, as before.
   - `models` (v3, desktop, while `models` is on): the model servers found on 127.0.0.1, looked for every 30 s:
     `[{"name":"ollama","port":11434}]` (also `lmstudio` 1234, `llamacpp` 8080, `jan` 1337, `vllm` 8000).
+  - `modules` (desktop, 0.3+): the modules installed here, the whole list (`[]` when none):
+    `[{"id":"demo","version":"1.2","caps":["render"]}]`. Sent again after an install or a removal.
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
   - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off
@@ -117,7 +120,21 @@ never run on the next one (the server retries them); one that waited more than 2
 - `{"t":"tree","id"}` -> Android: `{"t":"ok","id","nodes":[{"id","role","text","desc","b":[x,y,w,h],"click",
   "edit","focus"}],"sw","sh"}`; `{"t":"tap_node","id","node"}`, `{"t":"set_text","id","node","text"}`. Node ids
   are never reused from one tree to the next: an id of an older tree -> `bad_request` (ask for a new tree).
-  Desktop: `unsupported` in this version.
+  macOS (cap `tree`, 0.4+, needs Accessibility) and Linux X11 (cap `tree`, 0.4+, needs the AT-SPI bus,
+  at-spi2-core): the same frames over the accessibility tree of the frontmost app
+  (`nodes` as above, `sw`,`sh` the screen); with `"app":"<name>"` the tree of that app, in front or not (a background
+  target), and `tap_node` / `set_text` / `input` (`key`, `type` only: never the pointer) carry the same `app` and act
+  on it without bringing it forward (Linux: keys to a background GTK / Chromium app -> `unsupported`, text goes through
+  AT-SPI). Other desktops: `unsupported`.
+- `{"t":"settle","id","ms":5000,"app"?}` -> `{"t":"ok","id","changed":bool,"ms":n}` (cap `settle`, 0.4+): waits until
+  what Claude sees changed and then stayed still for 600 ms (the screen, or the tree of `app`), at most `ms` (default
+  5000, at most 10000). Not in the queue's 20 s limit. A device without the cap is not sent it: the server waits.
+- Private mode (0.4+, desktop): the person picks one app on the computer (`harness-link private "<app>"`, stored in
+  `<config>/private.json`). Whatever the server asks, captures show only that app (the rest is masked), `tree` /
+  `settle` / `tap_node` / `set_text` read and act on that app only, and `open` of another app, or `input` while it is
+  not the app in front, fail with `private`; `module_install` / `module_remove` are refused. The server cannot change it.
+  It covers the screen requests only: `exec`, the files, `pty` and the browser relay are governed by their functions
+  (`terminal`, `browser`), not by the private mode.
 - `{"t":"tcp","id","c":n,"ip":"203.0.113.7","port":443}` -> `ok` once connected (`relay`): a connection of the
   Harness Browser going out through this device (a browser exit). `c` (1 to 2^32-1, chosen by the server) numbers it in
   the binary frames; `ip` is always an address (the server resolved and checked the name), never a name. Refused
@@ -138,7 +155,10 @@ never run on the next one (the server retries them); one that waited more than 2
   `ok` is then ignored). Bytes for an unknown `c` are ignored. A connection with no byte either way for 10 min is
   closed; one whose peer ignores the window (256 frames waiting) is cut. The channel going down ends them all, and a
   connection's bytes only ever go on the websocket it was opened on.
-- `{"t":"state","busy":bool,"by":"claude"|"human"}` (no reply): Android shows it; desktop only logs it.
+- `{"t":"state","busy":bool,"by":"claude"|"human","done"?:bool,"accent"?:"<name>"}` (no reply): Android shows it;
+  desktop logs it. `accent` (0.4+) is the accent of Harness's look (`blue`, `violet`...) and `done:true` says Claude's
+  turn ended: sent only to an app with the cap `banner`, which then shows the "Claude is driving this Mac" banner (Linux X11: "this computer")
+  while `busy` and `by` is `claude`, turns it to "done" on `done`, and removes it when the person took over.
 - `{"t":"display","i":n}` (no reply): use screen `n` of `hello.screens` (`-1`: the main one) for pictures and input;
   the app sends its hello again. Sent on connect when a screen was chosen, and when it changes. Not sent to an app with the cap
   `follow`.
@@ -177,7 +197,10 @@ answered on the connection it came on, only once the device is accepted (`refuse
 - `{"t":"job","id","job","kind","args","version","timeout"}` (`compute`) -> `{code, out, err, ms}`. In the job's folder
   (`<user cache>/HarnessLink/jobs/<job>`). `kind` `remotion`: `node <toolkit>/remotion-cli.js render <args>` with
   `@remotion/cli@<version>` installed once by `npm install --ignore-scripts` in `<user cache>/HarnessLink/compute/
-  remotion-<version>`; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
+  remotion-<version>`; `fm` (cap `fm`, 0.4+, needs `terminal` too): `node <toolkit>/harness-render.mjs <project> <video>` (two
+  arguments, the video ends in .mp4/.webm/.mov/.gif) with the Frame Maxxing release `v<version>` downloaded once from
+  GitHub (makushingu/frame-maxxing) into `compute/fm-<version>`: the film as the server prepared it (no soundtrack
+  rebuilt), `FM_ON_RENDER` removed; Node.js 22+, ffmpeg and ffprobe needed; `ffmpeg`: the computer's ffmpeg, else the toolkit's (`version` given). No shell; every argument
   refused if it holds `/`, `\`, `..`, `~`, a drive, or `ladspa`, `frei0r`, `lv2`, `--config`, `--env-file`,
   `executable`, `--browser`. `timeout` default 3600 s, at most 4 h. Harness Link writes `jobs/package.json` (job ids
   `node_modules` and `public` are refused): Remotion keeps its Chrome in `jobs/node_modules/.remotion`, downloaded once
@@ -191,6 +214,24 @@ answered on the connection it came on, only once the device is accepted (`refuse
   `<job>/<dir>/<rel>` are hard links to the store (copies if links fail). `rel` and `dir` follow the rules of
   `file_write` in a job folder. A file neither in the store nor in the archive -> `missing`. At start, job folders
   older than a day (a connection lost before `job_clean`) are removed.
+- Modules (desktop; packs described by the server's cards, `GET /api/devices/modules`; the app also fetches that list
+  with its token on every connect and caches it in `<config>/modules/available.json`). Installed in
+  `<config>/modules/<id>/<version>/`, state in `<config>/modules/installed.json`.
+  `{"t":"module_install","id","module":"<id>","manifest":{...card...}}` -> `{"t":"ok","id","module":{"id","version",
+  "caps","path","commands"}}` (`commands` values are relative to `path`; `module` must equal the card's id). Each file
+  of the card is downloaded (`GET /api/devices/modules/<id>/files/<name>`, `Authorization: Bearer <device token>` of
+  an accepted device: 403 `not_confirmed` before the owner accepts it), checked for size and SHA-256, then the closed
+  steps run (`unpack` of a tar / tar.gz: no absolute name, no `..`, no link leaving the folder, no device file, modes
+  without group/other write; `chmod`, same mask; `symlink`, its `link` inside the folder or exactly
+  `~/harness-<name>`; `write_file`), then `verify` (exit code 0 required): an argv whose program is a file of the
+  module (`./name` or `dir/name`; never absolute, never a bare name, never a `write_file` file, links resolved inside
+  the folder), run without a shell, killed after 2 minutes (output cut 5 s later). Any failure removes the version folder and records nothing. A card whose `platforms` lacks
+  `<os>/<arch>` -> `unsupported`. `{"t":"module_remove","id","module":"<id>"}` -> `{"removed":"<id>"}` (folder and
+  `~/` links deleted). `{"t":"module_list","id"}` -> `{"modules":[{"id","version","caps","path","commands"}]}`.
+  Install and remove need the `terminal` function (else `off`; `compute` alone is not enough, since `verify` runs a
+  program) and are refused in private mode
+  (`private`); list is always answered. Errors: `bad_request` (invalid card or step), `not_found` (remove),
+  `failed` (download, checksum, step, verify). While installing, the menu bar shows an `install` activity with progress.
 - `{"t":"stream","id","c","kind",...}`: a stream like `tcp` (same binary frames, window and acks). `kind` `tcp` (=
   the `tcp` request), `local` + `port` (`models`: 127.0.0.1, a port of `models` only, else `refused`), `pty` + `cols`,
   `rows` (`terminal`: the login shell / PowerShell (ConPTY) in the home folder, `TERM=xterm-256color`; no byte either
@@ -202,7 +243,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | code | meaning |
 |---|---|
 | `bad_request` | missing / invalid field, unknown action, key or button |
-| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on a computer, unknown request) |
+| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on Windows or Wayland, unknown request) |
 | `permission` | an OS permission is missing (macOS Accessibility); see the hello `note` |
 | `no_display` | no graphical session / screen |
 | `protected` | the screen cannot be captured now (locked, secure desktop, Android FLAG_SECURE) |
@@ -212,6 +253,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | `view_only` | desktop and Android: an acting request while the last `access` said View only or not accepted |
 | `busy` | too many requests waiting |
 | `paused` | Android: paused by the user |
+| `private` | 0.4+: the private mode of this computer lets Claude use one app only |
 | `refused` | `tcp`: not an address of the public internet, or port 25 |
 | `off` | v3: a function the person turned off on the device (`harness-link allow <function>` turns it on) |
 | `missing` | v3 `job`: Node.js or ffmpeg is not installed on the computer |

@@ -33,14 +33,14 @@ import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
 from .. import config, devices, downloads
-from ..devices import asks, dist, store, tools, turns
+from ..devices import asks, dist, modules, store, tools, turns
 from ..devices.hub import DeviceError, Offline, hub
-from ..security import COOKIE, client_key, cookie_valid, hold_socket, loopback, require_auth
+from ..security import COOKIE, client_key, cookie_valid, hold_socket, is_authenticated, loopback, require_auth
 from .browser import LiveTokens
 
 log = logging.getLogger("maxxing.api.devices")
@@ -117,7 +117,7 @@ def _view(dev: dict) -> dict:
 
 def _status() -> dict:
     return {"feature": devices.feature_on(), "available": dist.available(), "latest": dist.latest_version(),
-            "devices": [_view(d) for d in store.devices()], "invites": store.invites_public(),
+            "mac_app": dist.mac_app_offered(), "devices": [_view(d) for d in store.devices()], "invites": store.invites_public(),
             "actions": store.actions(30)}
 
 
@@ -263,6 +263,27 @@ async def install(name: str, request: Request):
     return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
 
 
+_MAC_ZIP_BUILD = asyncio.Semaphore(1)
+
+
+@router.get(P + "/download/mac-app")
+async def download_mac_app(request: Request, code: str = ""):
+    """`Harness Link.zip` for an Apple Silicon Mac, carrying the pairing code. The code is checked as for any download and
+    is not used up: the app pairs with it at its first run."""
+    _gate(request)
+    await _code_ok(request, store.invite, code)
+    server = await asyncio.to_thread(_server_url, request, code)
+    try:
+        # one build (rcodesign) at a time, waiting here rather than in the thread pool; a code's zip is
+        # cached, so asking again with the same code costs nothing
+        async with _MAC_ZIP_BUILD:
+            data = await asyncio.to_thread(dist.mac_app_zip_cached, code, server)
+    except devices.DevicesError as e:
+        raise _err(e) from None
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": downloads.content_disposition("Harness Link.zip"), "Cache-Control": "no-store"})
+
+
 @router.get(P + "/download/{target}")
 async def download(target: str, request: Request, code: str = ""):
     if target not in dist.TARGETS:
@@ -286,17 +307,70 @@ async def download(target: str, request: Request, code: str = ""):
         "Cache-Control": "no-store"})
 
 
+async def _device_token(request: Request):
+    """The paired device behind the request's bearer token, or None."""
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    return await asyncio.to_thread(store.device_for_token, token) if token else None
+
+
+async def _confirmed_device(request: Request) -> dict:
+    """The paired AND accepted device behind the bearer token (a device the owner has not accepted yet gets
+    neither the module cards, nor their archives, nor an update). 401 (counted as a failure) without a valid token,
+    403 while the device waits for the owner's answer."""
+    dev = await _device_token(request)
+    if dev is None:
+        _failed(request)
+        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    if not dev.get("confirmed"):
+        raise HTTPException(403, detail={"error": "not_confirmed",
+                                         "message": "This device has not been accepted yet in Settings -> Devices"})
+    return dev
+
+
+@router.get(P + "/modules")
+async def modules_list(request: Request) -> dict:
+    """The module cards (Link modules): for the UI (signed in) or for a paired device (its token)."""
+    if not is_authenticated(request):
+        _gate(request)
+        await _confirmed_device(request)
+    else:
+        await require_auth(request)
+    return {"modules": await asyncio.to_thread(modules.load_all)}
+
+
+@router.get(P + "/modules/{mid}/files/{name}")
+async def modules_file(mid: str, name: str, request: Request):
+    """One file of a module for a paired device (its token only); header X-SHA256 is the hash from the card. A file
+    with a url in its card is downloaded into the server's cache first (once), then streamed from the cache."""
+    _gate(request)
+    await _confirmed_device(request)
+    try:
+        card = await asyncio.to_thread(modules.get, mid)
+        sha = modules.file_entry(card, name)["sha256"]
+        path = await modules.ensure_file(mid, card["version"], name)
+        f = open(path, "rb")
+    except modules.ModuleError as e:
+        raise HTTPException(e.status, detail={"error": "module", "message": str(e)}) from None
+    except OSError:
+        raise HTTPException(404, detail={"error": "module", "message": "module file unreadable"}) from None
+    size = os.fstat(f.fileno()).st_size
+
+    def body():
+        with f:
+            while chunk := f.read(1 << 20):
+                yield chunk
+
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        "Content-Length": str(size), "Cache-Control": "no-store", "X-SHA256": sha})
+
+
 @router.get(P + "/update/{target}")
 async def update_download(target: str, request: Request):
     """The generic app for a paired computer updating itself (`harness-link update`): its own token, no code, no
     trailer (it keeps its pairing). Headers: X-Link-Version, X-Link-SHA256 (checked before the app is replaced)."""
     _gate(request)
-    auth = request.headers.get("authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-    dev = await asyncio.to_thread(store.device_for_token, token) if token else None
-    if dev is None:
-        _failed(request)
-        raise HTTPException(401, detail={"error": "unpaired", "message": "This device is not paired"})
+    await _confirmed_device(request)          # an unaccepted device gets no update either
     try:
         f, version, sha = await asyncio.to_thread(dist.update_file, target)    # hashed and sent: the same open file
     except devices.DevicesError as e:
@@ -335,7 +409,7 @@ class PairIn(BaseModel):
     os: str = Field(default="", max_length=32)
     arch: str = Field(default="", max_length=32)
     version: str = Field(default="", max_length=64)
-    caps: list[str] = Field(default_factory=list, max_length=20)
+    caps: list[str] = Field(default_factory=list, max_length=store.MAX_CAPS)
 
 
 @router.post(P + "/pair")
@@ -703,7 +777,16 @@ async def mcp(sid: str, request: Request):
     return JSONResponse({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}})
 
 
+async def _turn_end(session: dict, result: dict | None) -> None:
+    """A session's turn ended: the devices it piloted say Claude is done ("Claude is driving this Mac" banner)."""
+    sid = str((session or {}).get("id") or "")
+    if sid:
+        await hub().turn_ended(sid)
+
+
 async def startup() -> None:
+    from ..sessions import service
+    service.on_turn_end(_turn_end)
     await asyncio.to_thread(turns.clear_turns)
 
 

@@ -338,18 +338,19 @@ const TARGET_OF: Record<Tab, string[]> = {
 }
 
 /** A one-time code, the command or the QR code of each system, a countdown; the device that pairs shows up here. */
-/** A newer Harness Link: "Update" asks a connected computer that can update itself (the person types `update` in its
- *  window); a phone, an older app or a device offline is added again, on its own tab. */
+/** A newer Harness Link: "Update" asks a connected computer that can update itself (in Control mode with its Terminal on
+ *  it installs and restarts by itself; elsewhere the person types `update` in its window); a phone, an older app or a
+ *  device offline is added again, on its own tab. */
 function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddAgain: () => void }) {
   const t = useT()
   const update = useUpdateDevice()
-  const [sent, setSent] = React.useState(false)
+  const [sent, setSent] = React.useState<'' | 'sent' | 'installing'>('')
   const busy = React.useRef(false) // a double click comes before the re-render that disables the button
   const go = () => {
     if (busy.current || sent) return
     busy.current = true
     update.mutate(d.id, {
-      onSuccess: (r) => (r.status === 'sent' ? setSent(true) : onAddAgain()),
+      onSuccess: (r) => (r.status === 'sent' || r.status === 'installing' ? setSent(r.status) : onAddAgain()),
       onSettled: () => {
         busy.current = false
       },
@@ -357,7 +358,7 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground sm:pl-12" data-testid="device-outdated">
-      <span className="min-w-0">{sent ? t('devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
+      <span className="min-w-0">{sent ? t(sent === 'installing' ? 'devices.update.installing' : 'devices.update.sent', { name: d.name }) : t('devices.outdated', { version: latest })}</span>
       {!sent && (
         <Button size="sm" variant="outline" loading={update.isPending} onClick={go} data-testid="device-update">
           <Download className="size-3.5" /> {t('devices.update')}
@@ -369,12 +370,56 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
 
 function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceOs; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
   const t = useT()
+  const [macBusy, setMacBusy] = React.useState(false)
+  const [macError, setMacError] = React.useState('')
+  // The Mac app is signed by the server when it is asked for: a refusal (the signing tool is not installed) comes as
+  // JSON, which a plain download link would save as the app. Fetch it, show the reason, save the zip only when it is one.
+  // One download per invitation: closing the dialog or a new code cancels it, and a late answer of an older one is dropped.
+  const macRun = React.useRef<{ gen: number; ctl?: AbortController }>({ gen: 0 })
+  const resetMac = React.useCallback(() => {
+    macRun.current.ctl?.abort()
+    macRun.current = { gen: macRun.current.gen + 1 }
+    setMacBusy(false)
+    setMacError('')
+  }, [])
+  const downloadMacApp = async (code: string) => {
+    macRun.current.ctl?.abort()
+    const ctl = new AbortController()
+    const gen = macRun.current.gen + 1
+    macRun.current = { gen, ctl }
+    const mine = () => macRun.current.gen === gen
+    setMacBusy(true)
+    setMacError('')
+    try {
+      const r = await fetch(`/api/devices/download/mac-app?code=${encodeURIComponent(code)}`, { signal: ctl.signal })
+      if (!r.ok) {
+        const body = (await r.json().catch(() => ({}))) as { error?: string; message?: string }
+        if (mine()) setMacError(body.error === 'sign_tool_missing' ? t('devices.add.macAppNoTool') : t('devices.add.macAppFailed', { message: body.message || String(r.status) }))
+        return
+      }
+      const blob = await r.blob()
+      if (!mine()) return
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'Harness Link.zip'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      if (mine()) setMacError(t('devices.add.macAppFailed', { message: t('common.networkError') }))
+    } finally {
+      if (mine()) setMacBusy(false)
+    }
+  }
   const make = useNewInvite()
   const [inv, setInv] = React.useState<DeviceInvite | null>(null)
   const [tab, setTab] = React.useState<Tab>(() => (/Android/i.test(navigator.userAgent) ? 'android' : /Mac/i.test(navigator.platform) ? 'darwin' : /Win/i.test(navigator.platform) ? 'windows' : 'linux'))
   const known = React.useRef<Set<string>>(new Set())
   const left = useCountdown(inv?.expires_at)
   const fresh = React.useCallback(() => make.mutate({}, { onSuccess: setInv }), [make])
+  React.useEffect(() => {
+    resetMac() // another invitation, or closed: nothing of the last one (error, busy, a late zip)
+  }, [inv?.code, open, resetMac])
   React.useEffect(() => {
     if (!open) return setInv(null)
     if (os && os in TARGET_OF) setTab(os as Tab)
@@ -389,6 +434,18 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
   const done = ready.length > 0 && pending.length === 0
   const available = TARGET_OF[tab].some((x) => st.available.includes(x))
   const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+  // the pasted command of a computer (also the "Other method" of the Mac app)
+  const commandBlock = inv && (
+    <>
+      <p>{t(tab === 'windows' ? 'devices.add.cmdWindows' : tab === 'darwin' ? 'devices.add.cmdMac' : 'devices.add.cmdLinux')}</p>
+      <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3 font-mono text-[12px]">
+        <code className="min-w-0 flex-1 break-all">{tab === 'windows' ? inv.commands.ps1 : inv.commands.sh}</code>
+        <CopyButton text={tab === 'windows' ? inv.commands.ps1 : inv.commands.sh} />
+      </div>
+      <p className="text-muted-foreground">{t('devices.add.after')}</p>
+      {tab === 'darwin' && <p className="text-muted-foreground">{t('devices.add.macHelp')}</p>}
+    </>
+  )
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl" data-testid="devices-add-dialog">
@@ -447,16 +504,25 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
               </dl>
             </div>
           </div>
-        ) : (
-          <div className="grid gap-2 text-[13px]" data-testid="devices-add-command">
-            <p>{t(tab === 'windows' ? 'devices.add.cmdWindows' : tab === 'darwin' ? 'devices.add.cmdMac' : 'devices.add.cmdLinux')}</p>
-            <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3 font-mono text-[12px]">
-              <code className="min-w-0 flex-1 break-all">{tab === 'windows' ? inv.commands.ps1 : inv.commands.sh}</code>
-              <CopyButton text={tab === 'windows' ? inv.commands.ps1 : inv.commands.sh} />
+        ) : tab === 'darwin' && st.mac_app ? (
+          // Apple Silicon: the ready-to-run app (the zip carries the code); the Terminal command stays folded below
+          <div className="grid gap-3 text-[13px]" data-testid="devices-add-macapp">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button loading={macBusy} onClick={() => downloadMacApp(inv.code)} data-testid="devices-add-macapp-download">
+                <Download /> {t('devices.add.macApp')}
+              </Button>
+              <Badge variant="muted">{t('devices.add.macAppChip')}</Badge>
             </div>
-            <p className="text-muted-foreground">{t('devices.add.after')}</p>
-            {tab === 'darwin' && <p className="text-muted-foreground">{t('devices.add.macHelp')}</p>}
+            {macError && <Callout tone="warning">{macError}</Callout>}
+            <p>{t('devices.add.macAppHelp')}</p>
+            <p className="text-muted-foreground">{t('devices.add.macIntel')}</p>
+            <details className="rounded-lg border" data-testid="devices-add-terminal">
+              <summary className="cursor-pointer px-3 py-2 font-medium select-none">{t('devices.add.macTerminal')}</summary>
+              <div className="grid gap-2 border-t p-3">{commandBlock}</div>
+            </details>
           </div>
+        ) : (
+          <div className="grid gap-2 text-[13px]" data-testid="devices-add-command">{commandBlock}</div>
         )}
         {inv && left > 0 && !done && (
           <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">

@@ -37,11 +37,44 @@ def test_the_offer_reaches_an_app_that_can_update_only(dv, tmp_path):
         _online(dv, new["device_id"])
         assert dv.post(f"/api/devices/{new['device_id']}/update").json() == {"status": "sent", "version": "9.9.9"}
         wait_for(lambda: fd.of("update"), 5)
-        assert fd.of("update")[0] == {"t": "update", "version": "9.9.9"}
+        assert fd.of("update")[0] == {"t": "update", "version": "9.9.9", "install": True}
     phone = _pair(dv, name="Pixel")
     assert dv.post(f"/api/devices/{phone['device_id']}/update").json()["status"] == "unsupported"
     assert dv.post("/api/devices/dev_nope/update").status_code == 404
 
+
+
+class _TerminalDevice(FakeDevice):
+    """A Harness Link 0.4.1+ whose Terminal function is on."""
+
+    def hello(self) -> None:
+        orig = self.ws.send_json
+        self.ws.send_json = lambda m: orig({**m, "allow": ["screen", "browser", "terminal"]})
+        try:
+            super().hello()
+        finally:
+            self.ws.send_json = orig
+
+
+def test_the_update_installs_by_itself_in_control_mode_with_the_terminal_on(dv, tmp_path):
+    from maxxing.devices import store
+    (tmp_path / "bins" / "VERSION").write_text("9.9.9")
+    caps = CAPS_PC + ["update", "autoupdate", "exec"]
+    p = _pair(dv, os_name="windows", name="pc", caps=caps)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        _TerminalDevice(ws, os_name="windows", caps=caps).start()
+        _online(dv, did)
+        store.update(did, mode="control")
+        assert dv.post(f"/api/devices/{did}/update").json()["status"] == "installing"
+        store.update(did, mode="view")            # View only: the person types `update` in its window
+        assert dv.post(f"/api/devices/{did}/update").json()["status"] == "sent"
+    p2 = _pair(dv, os_name="windows", name="pc2", caps=caps)
+    with _ws(dv, p2["token"]) as ws:
+        FakeDevice(ws, os_name="windows", caps=caps).start()   # Terminal off
+        _online(dv, p2["device_id"])
+        store.update(p2["device_id"], mode="control")
+        assert dv.post(f"/api/devices/{p2['device_id']}/update").json()["status"] == "sent"
 
 def test_local_sha_stale_after_inplace_copy_preserving_mtime(tmp_path, monkeypatch):
     """A new local build of the same size copied over the old one with its date kept (`cp -p`): new hash."""

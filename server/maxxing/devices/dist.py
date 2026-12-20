@@ -10,11 +10,17 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import io
 import os
+import platform
+import shutil
+import stat
 import struct
+import subprocess
 import tempfile
 import time
 import threading
+import zipfile
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import quote
@@ -95,6 +101,23 @@ def latest_version() -> str:
         except OSError:
             pass
     return str(manifest().get("version") or "")
+
+
+# The first Harness Link with the 0.4.0 caps (settle, modules, banner, tree on macOS) and the Mac app
+# (`mac-info-plist`). Detection on a device is by the caps of its hello; this version gates what the server hands out.
+MIN_LINK = "0.4.0"
+
+
+def _version(v: str) -> tuple[int, ...]:
+    """"0.10.1" -> (0, 10, 1); a part that is not a number counts as 0 (compared as numbers, not as text)."""
+    return tuple(int(p) if p.isdigit() else 0 for p in str(v or "").strip().lstrip("v").split("-")[0].split("."))
+
+
+def mac_app_offered() -> bool:
+    """The ready-to-run Mac app can be built: the Harness Link this server hands out is MIN_LINK or later (an older
+    build cannot print its `mac-info-plist`) and an Apple Silicon build of it is available."""
+    v = latest_version()
+    return bool(v) and _version(v) >= _version(MIN_LINK) and "darwin-arm64" in available()
 
 
 def available() -> list[str]:
@@ -214,6 +237,187 @@ def personalised(target: str, code: str, server_url: str) -> tuple[str, Path, by
     return SAVE_AS[os_name], f, (b"" if target == "android" else trailer(server_url, code))
 
 
+# ---- the Mac app (a zip of Harness Link.app that already carries its pairing code) -----------------------------------
+MAC_APP = "Harness Link.app"
+MAC_EXE = "Harness Link"
+MAC_BUNDLE_ID = "com.harnessmaxxing.link.menubar"   # identifier of the signature: the CFBundleIdentifier of the agent's Info.plist
+_plist_cache: dict[tuple, str] = {}                   # (binary path, mtime_ns, size) -> its Info.plist
+
+
+def _server_binary() -> Path:
+    """The Linux binary of this server's architecture, from the build it hands out (blocking: may download it)."""
+    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+    if not arch:
+        raise DevicesError(502, "plist", f"No Harness Link binary runs on this server ({platform.machine()})")
+    return app_file(f"linux-{arch}")
+
+
+_PLIST_HEAD = b'<?xml version="1.0" encoding="UTF-8"?>'
+_PLIST_END = b"</plist>\n"
+PLIST_MAX = 16 * 1024                                 # the Info.plist is about 1 KB; anything bigger is not it
+
+
+def plist_in_binary(data: bytes) -> str | None:
+    """The Info.plist constant of the menu bar app, read in the bytes of a Harness Link build (Go keeps a string
+    constant whole in the binary): the one that names MAC_BUNDLE_ID. Never runs the binary. None when absent."""
+    start = 0
+    while (i := data.find(_PLIST_HEAD, start)) >= 0:
+        j = data.find(_PLIST_END, i, i + PLIST_MAX)
+        if j < 0:
+            start = i + 1
+            continue
+        chunk = data[i:j + len(_PLIST_END)]
+        if f"<string>{MAC_BUNDLE_ID}</string>".encode() in chunk and b"\x00" not in chunk:
+            try:
+                return chunk.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+        start = j
+    return None
+
+
+def mac_info_plist() -> str:
+    """The Info.plist of the menu bar app of the very build this server serves (the agent compares its own text with
+    the installed app, so the zip must carry exactly it): read in the bytes of the server's Linux build, which embeds
+    the same constant (menubar_plist.go), without running it. Cached per binary and date; DevicesError 502 when it is
+    not there."""
+    exe = _server_binary()
+    try:
+        st = exe.stat()
+    except OSError as e:
+        raise DevicesError(502, "plist", f"The Harness Link binary of this server cannot be read: {e.strerror or e}") from None
+    key = (str(exe), st.st_mtime_ns, st.st_size)
+    if key in _plist_cache:
+        return _plist_cache[key]
+    try:
+        text = plist_in_binary(exe.read_bytes())
+    except OSError as e:
+        raise DevicesError(502, "plist", f"The Harness Link binary of this server cannot be read: {e.strerror or e}") from None
+    if not text:
+        raise DevicesError(502, "plist", f"The Mac app needs Harness Link {MIN_LINK} or later on this server: use the "
+                                         "Terminal command below meanwhile")
+    _plist_cache.clear()
+    _plist_cache[key] = text
+    return text
+
+
+# Longest the ad hoc signing of the bundle may take (it takes about 80 ms): a hung tool must not hang the download.
+SIGN_TIMEOUT_S = 30
+
+
+INSTALL_HINT = "run `maxxing deps update rcodesign` on the server (as root), then try again"
+
+
+# a server running on a Mac: macOS's own signing tool (deps.wanted skips rcodesign there)
+CODESIGN = "/usr/bin/codesign"
+
+
+def _on_mac() -> bool:
+    return platform.system() == "Darwin"
+
+
+def _rcodesign() -> str:
+    """The signing tool: `MAXXING_RCODESIGN` when set (a path), else the copy Harness installs (`maxxing update`,
+    `maxxing deps update rcodesign`: deps' bin folder), else `rcodesign` from the PATH. DevicesError 503
+    `sign_tool_missing`, saying how to install it, when it is nowhere: the zip is never served unsigned (macOS would call
+    the app damaged)."""
+    from .. import deps
+    path = os.environ.get("MAXXING_RCODESIGN") or str(deps.LINK_DIR / "rcodesign")
+    if not os.environ.get("MAXXING_RCODESIGN") and not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        path = shutil.which("rcodesign") or ""
+    if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        if _on_mac() and os.access(CODESIGN, os.X_OK):  # a server on a Mac: deps skips rcodesign, its own codesign signs
+            return CODESIGN
+        raise DevicesError(503, "sign_tool_missing",
+                           f"The Mac app cannot be built: the signing tool (rcodesign) is not installed on this server - {INSTALL_HINT}")
+    return path
+
+
+def _sign_bundle(app_dir: Path) -> None:
+    """Ad hoc signs the bundle in place with rcodesign (what `codesign -s -` does on a Mac): it seals the resources
+    (writes `Contents/_CodeSignature/CodeResources`), without which macOS reports a quarantined app as damaged.
+    DevicesError 503 with a short reason; the tool's own output (paths, maybe the pairing file's) is never returned."""
+    tool = _rcodesign()
+    cmd = ([tool, "--force", "--sign", "-", "--identifier", MAC_BUNDLE_ID, str(app_dir)] if tool == CODESIGN else
+           [tool, "sign", "--binary-identifier", MAC_BUNDLE_ID, str(app_dir)])
+    try:
+        r = subprocess.run(cmd,
+                           capture_output=True, timeout=SIGN_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise DevicesError(503, "sign", f"The Mac app cannot be built: signing failed ({type(e).__name__})") from None
+    if r.returncode != 0:
+        raise DevicesError(503, "sign", "The Mac app cannot be built: signing failed")
+
+
+def mac_app_zip(code: str, server_url: str) -> bytes:
+    """`Harness Link.zip` for an Apple Silicon Mac (blocking): the app bundle with the Info.plist of the agent, the plain
+    darwin-arm64 binary (no pairing trailer: the signature would not cover it) and `Resources/pairing.json`, so its
+    first run pairs by itself. The bundle is written to a throw-away directory, ad hoc signed there with rcodesign
+    (mandatory on arm64, and the seal of the resources `_CodeSignature/CodeResources`, done after the pairing file is
+    in place so it covers it), then every file of it is zipped with its unix mode. The caller has checked the code.
+    DevicesError 502 when the Info.plist cannot be made, 503 when the signing fails."""
+    binary = app_file("darwin-arm64").read_bytes()
+    plist = mac_info_plist()
+    # the pairing code is a secret: it only goes to the file and the zip, never to a log or an error message
+    pairing = json.dumps({"server": server_url, "code": store.normalize_code(code)}).encode()
+    buf = io.BytesIO()
+    now = time.localtime()[:6]
+    # a fresh directory per call, always removed (it holds the pairing code)
+    with tempfile.TemporaryDirectory(prefix="hl-macapp-") as tmp:
+        app_dir = Path(tmp) / MAC_APP
+        # 1. the bundle: (relative path, content, mode) as the Mac must see them
+        for rel, data, mode in (("Contents/Info.plist", plist.encode(), 0o644),
+                                (f"Contents/MacOS/{MAC_EXE}", binary, 0o755),
+                                ("Contents/Resources/pairing.json", pairing, 0o600)):
+            f = app_dir / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+            f.chmod(mode)
+        # 2. ad hoc signature of the whole bundle (adds _CodeSignature/CodeResources, signs the executable)
+        _sign_bundle(app_dir)
+        # 3. zip everything the bundle now holds, in a stable order, as `Harness Link.app/...`
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(p for p in app_dir.rglob("*") if p.is_file()):
+                zi = zipfile.ZipInfo(f"{MAC_APP}/{f.relative_to(app_dir).as_posix()}", date_time=now)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.create_system = 3                      # Unix: the mode below is read by unzip and Finder
+                zi.external_attr = (0o100000 | stat.S_IMODE(f.stat().st_mode)) << 16
+                z.writestr(zi, f.read_bytes())
+    return buf.getvalue()
+
+
+# The code is not used up by the download, so one code could rebuild and re-sign the zip in a
+# loop for 15 minutes. The signed zip is kept in memory per (code, server, binary) for the life of a code, at most a
+# few of them; the route also lets only one build run at a time (api/devices.py).
+MAC_ZIP_TTL = store.INVITE_TTL
+MAC_ZIP_KEEP = 4
+_mac_zips: dict[tuple, tuple[float, bytes]] = {}
+_mac_zips_lock = threading.Lock()
+
+
+def mac_app_zip_cached(code: str, server_url: str) -> bytes:
+    """mac_app_zip, built once per code, server address and served binary for MAC_ZIP_TTL (blocking)."""
+    try:
+        st = app_file("darwin-arm64").stat()
+        binary = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return mac_app_zip(code, server_url)         # raises the usual error
+    key = (hashlib.sha256(store.normalize_code(code).encode()).hexdigest(), server_url, binary)
+    now = time.time()
+    with _mac_zips_lock:
+        for k in [k for k, (t, _) in _mac_zips.items() if now - t > MAC_ZIP_TTL]:
+            del _mac_zips[k]
+        hit = _mac_zips.get(key)
+    if hit:
+        return hit[1]
+    data = mac_app_zip(code, server_url)
+    with _mac_zips_lock:
+        _mac_zips[key] = (now, data)
+        while len(_mac_zips) > MAC_ZIP_KEEP:          # the oldest goes first
+            del _mac_zips[min(_mac_zips, key=lambda k: _mac_zips[k][0])]
+    return data
+
+
 # "LINK" in big letters, as the Harness Maxxing installer writes "MAXXING" (same blues, top to bottom); the app
 # prints it too when it starts (link/console.go), except right after the install (HARNESS_LINK_NO_LOGO).
 LOGO = ('██╗     ██╗███╗   ██╗██╗  ██╗',
@@ -320,7 +524,7 @@ def install_script(kind: str, code: str, server_url: str) -> str:
                 "Write-Host '  How to use it'\n"
                 "function Cmd($c, $d) { Write-Host ('    ' + $c.PadRight(24)) -ForegroundColor Magenta -NoNewline; "
                 "Write-Host (' ' + $d) }\n"
-                "Cmd 'harness-link' 'start it: Claude can use this computer while the window stays open'\n"
+                "Cmd 'harness-link' 'start it: Harness can use this computer while the window stays open'\n"
                 "Cmd 'Ctrl+C' 'stop it (closing the window does the same)'\n"
                 "Cmd 'harness-link status' 'what is paired and what this computer allows'\n"
                 "Cmd 'harness-link uninstall' 'remove Harness Link from this computer'\n"
@@ -376,7 +580,7 @@ def install_script(kind: str, code: str, server_url: str) -> str:
             'printf \'\\n  %sDone.%s Harness Link is installed.\\n\\n\' "$G" "$R"\n'
             'printf \'  %sHow to use it%s\\n\' "$B" "$R"\n'
             'cmd() { printf \'    %s%-24s%s %s\\n\' "$A" "$1" "$R" "$2"; }\n'
-            'cmd "harness-link" "start it: Claude can use this computer while the window stays open"\n'
+            'cmd "harness-link" "start it: Harness can use this computer while the window stays open"\n'
             'cmd "Ctrl+C" "stop it (closing the window does the same)"\n'
             'cmd "harness-link status" "what is paired and what this computer allows"\n'
             'cmd "harness-link uninstall" "remove Harness Link from this computer"\n'

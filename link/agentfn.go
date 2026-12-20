@@ -38,6 +38,9 @@ func (a *agent) watchFunctions(ctx context.Context) {
 			a.functionsChanged(changed)
 			probed = time.Time{}
 		}
+		if a.priv.reload() { // `harness-link private` in another terminal
+			a.privateChanged()
+		}
 	}
 }
 
@@ -105,8 +108,14 @@ func (a *agent) typedCommands(ctx context.Context, in io.Reader) {
 			}
 		case "update":
 			a.selfUpdate(ctx)
+		case "private":
+			if !privateSupported {
+				a.say(lWarn, "Private mode works on a Mac, a Windows PC or Linux (X11) only for now.")
+				continue
+			}
+			a.typedPrivate(f[1:])
 		default:
-			a.say(lInfo, `Type "allow <function>", "deny <function>", "functions" or "update" (`+strings.Join(functionIDs, ", ")+`). Ctrl+C stops Harness Link.`)
+			a.say(lInfo, `Type "allow <function>", "deny <function>", "functions", "private <app>|off" or "update" (`+strings.Join(functionIDs, ", ")+`). Ctrl+C stops Harness Link.`)
 		}
 	}
 }
@@ -123,6 +132,8 @@ func (a *agent) serveWork(r request) map[string]any {
 		}
 	case "file_info", "file_read", "file_write":
 		res, err = a.serveFile(r)
+	case "module_install", "module_remove", "module_list":
+		res, err = a.serveModule(r)
 	case "blobs_have", "bundle_build":
 		if err = a.need("compute"); err == nil {
 			if r.T == "blobs_have" {

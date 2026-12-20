@@ -5,6 +5,8 @@ package main
 //   - remotion: `remotion render <bundle> <composition> <output> [flags]` on a bundle made by the server (web files
 //     run in Remotion's headless Chrome), with a pinned @remotion/cli that Harness Link installs once per version
 //     (npm, --ignore-scripts) in workDir()/compute/remotion-<version>;
+//   - fm: a Frame Maxxing film the server prepared, rendered with a release Harness Link downloads once per version
+//     (compute_fm.go; needs the Terminal function too);
 //   - ffmpeg: the computer's ffmpeg, else the one shipped with that Remotion toolkit.
 // No shell: the program runs with its arguments as given, which must stay inside the job folder (no / \ .. :// nor
 // absolute paths, no filters that load code), in the job folder, which never holds a config file, a package.json or
@@ -181,8 +183,25 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 		} else {
 			return nil, &opError{"missing", "ffmpeg is not installed on this computer"}
 		}
+	case "fm":
+		if err := a.need("terminal"); err != nil {
+			return nil, &opError{"off", "a Frame Maxxing render also needs the Terminal function: the film's page runs with " +
+				"access to this computer's files (harness-link allow terminal)"}
+		}
+		if err := fmArgs(r.Args); err != nil {
+			return nil, err
+		}
+		node, err := fmTools(ctx)
+		if err != nil {
+			return nil, err
+		}
+		script, err := a.fmToolkit(ctx, r.Version)
+		if err != nil {
+			return nil, err
+		}
+		prog, args = node, append([]string{script}, r.Args...)
 	default:
-		return nil, badRequest("kind: remotion or ffmpeg")
+		return nil, badRequest("kind: remotion, fm or ffmpeg")
 	}
 	// the job folder is the working folder (relative names); `.run` holds the program's temporary files
 	run := filepath.Join(dir, runFolder)
@@ -202,11 +221,19 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	what := "ffmpeg"
 	if r.Kind == "remotion" && len(r.Args) > 1 {
 		what = "Remotion " + shortText(r.Args[1], 40)
+	} else if r.Kind == "fm" {
+		what = "Frame Maxxing " + shortText(r.Args[0], 40)
 	}
 	a.say(lAction, "Render started: "+what+" (job "+r.Job+")")
+	defer a.declare(kindRender, r.Job)()
 	c := exec.CommandContext(ctx, prog, args...)
 	c.Dir = dir
-	c.Env = append(os.Environ(), "HARNESS_LINK=1", "NO_COLOR=1", "TMPDIR="+run, "TEMP="+run, "TMP="+run)
+	c.Env = append(fmEnv(os.Environ()), "HARNESS_LINK=1", "NO_COLOR=1")
+	if r.Kind != "fm" {
+		// Frame Maxxing keeps the system's temporary folder (and cleans its own files there): Chrome's socket under
+		// a job folder can pass the 104-108 bytes a Unix socket path may have, and Chrome then stops at start
+		c.Env = append(c.Env, "TMPDIR="+run, "TEMP="+run, "TMP="+run)
+	}
 	var out, errb headTail
 	c.Stdout, c.Stderr = &out, &errb
 	killTree(c)
@@ -219,6 +246,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	case err == nil:
 	case ctx.Err() == context.DeadlineExceeded:
 		a.say(lActionFail, fmt.Sprintf("Render stopped after %d s (time limit)", secs))
+		a.flagError(r.Job)
 		return nil, &opError{"timeout", fmt.Sprintf("the render ran longer than %d s", secs)}
 	case ctx.Err() == context.Canceled:
 		a.say(lActionFail, "Render stopped (Compute turned off)")
@@ -226,6 +254,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 	case errors.As(err, &ee):
 		code = ee.ExitCode()
 	default:
+		a.flagError(r.Job)
 		return nil, &opError{"failed", "cannot start the render: " + shortErr(err)}
 	}
 	_ = os.RemoveAll(run)
@@ -233,6 +262,7 @@ func (a *agent) runJob(r request) (map[string]any, error) {
 		a.say(lOK, fmt.Sprintf("Render done (%s)", took.Round(time.Second)))
 	} else {
 		a.say(lActionFail, fmt.Sprintf("Render failed (exit %d)", code))
+		a.flagError(r.Job)
 	}
 	return map[string]any{"code": code, "out": out.String(), "err": errb.String(), "ms": took.Milliseconds()}, nil
 }

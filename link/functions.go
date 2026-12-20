@@ -28,7 +28,7 @@ var functionIDs = []string{"screen", "browser", "models", "compute", "terminal"}
 var defaultOn = map[string]bool{"screen": true, "browser": true, "models": true, "compute": true, "terminal": true}
 
 var functionText = map[string]string{
-	"screen":   "Screen: Claude sees the screen, and clicks and types in the Control mode",
+	"screen":   "Screen: Harness sees the screen, and clicks and types in the Control mode",
 	"browser":  "Browser exit: Harness Browser pages go out through this computer's internet connection",
 	"models":   "Models: Harness uses the AI models served on this computer (Ollama, LM Studio, llama.cpp)",
 	"compute":  "Compute: video renders (Remotion, ffmpeg) in a folder of their own",
@@ -288,7 +288,7 @@ func functionsText(on map[string]bool) string {
 	b.WriteString("\n  harness-link deny <function>    turn one off here, whatever Harness says (also: type \"deny terminal\"\n")
 	b.WriteString("                                  in the running window)\n")
 	b.WriteString("  harness-link allow <function>   turn it back on\n")
-	b.WriteString("  Harness Maxxing chooses what Claude uses with the device's mode (Settings > Devices): View only,\n")
+	b.WriteString("  Harness Maxxing chooses what it may use with the device's mode (Settings > Devices): View only,\n")
 	b.WriteString("  Power (+ models, compute, browser exit) or Control (+ clicks, typing, terminal).\n")
 	return b.String()
 }

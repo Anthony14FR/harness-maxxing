@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"io"
 	"log"
 	"os"
@@ -25,7 +27,7 @@ import (
 // The app runs from a terminal of the graphical session, so DISPLAY / XAUTHORITY come from it.
 
 const waylandNote = "This computer uses a Wayland session: screenshots and mouse / keyboard control are not " +
-	"supported yet. Choose an X11 session at login (for example \"Ubuntu on Xorg\") to let Claude see and use it."
+	"supported yet. Choose an X11 session at login (for example \"Ubuntu on Xorg\") to let Harness see and use it."
 
 func init() { xgb.Logger = log.New(io.Discard, "", 0) }
 
@@ -46,6 +48,7 @@ type x11Backend struct {
 	infoAt  time.Time
 	scratch map[xproto.Keycode]xproto.Keysym // spare keycodes remapped to type characters missing from the layout
 	restore *time.Timer
+	bgMods  uint16 // modifiers held for keys sent to an app in the background (bgkeys_linux.go)
 }
 
 func newBackend(dir string, logf func(string, ...any)) backend {
@@ -106,11 +109,15 @@ func (b *x11Backend) Close() {
 
 func (b *x11Backend) Info() backendInfo {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if time.Since(b.infoAt) < 2*time.Second {
+		defer b.mu.Unlock()
 		return b.info
 	}
-	inf := backendInfo{Apps: true}
+	b.mu.Unlock()
+	tree := !isWayland() && os.Getenv("DISPLAY") != "" && a11yCap() // outside the lock: D-Bus calls (ax_linux.go)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	inf := backendInfo{Apps: true, Tree: tree}
 	if isWayland() {
 		inf.Note, inf.Code = waylandNote, "unsupported"
 	} else if err := b.connect(); err != nil {
@@ -125,7 +132,7 @@ func (b *x11Backend) Info() backendInfo {
 		inf.Screen = &screenInfo{W: b.cur.W, H: b.cur.H, Scale: 1}
 		inf.Input = b.xtestOK
 		if !b.xtestOK {
-			inf.Note, inf.Code = "The X server has no XTEST extension: Claude can see the screen but not use the mouse or keyboard.", "unsupported"
+			inf.Note, inf.Code = "The X server has no XTEST extension: Harness can see the screen but not use the mouse or keyboard.", "unsupported"
 		}
 	}
 	b.info, b.infoAt = inf, time.Now()
@@ -203,10 +210,23 @@ func (b *x11Backend) SetDisplay(i int) {
 	b.want, b.infoAt = i, time.Time{}
 }
 
-func (b *x11Backend) Capture() (image.Image, error) {
+// Capture is the screen without the "Claude is driving" banner (banner_linux.go): what Claude gets.
+func (b *x11Backend) Capture() (image.Image, error) { return b.capture(true) }
+
+// CaptureRaw is the screen as the person sees it, banner included (backend.go rawCapturer).
+func (b *x11Backend) CaptureRaw() (image.Image, error) { return b.capture(false) }
+
+func (b *x11Backend) capture(noBanner bool) (image.Image, error) {
 	inf := b.Info()
 	if inf.Screen == nil {
 		return nil, &opError{"no_display", inf.Note}
+	}
+	var still image.Rectangle // the banner's hopping logo, kept still in a raw capture (taken before b.mu: lock order)
+	var stillC color.RGBA
+	if noBanner {
+		defer bannerOffForCapture()()
+	} else {
+		still, stillC = bannerLogoArea()
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -264,6 +284,9 @@ func (b *x11Backend) Capture() (image.Image, error) {
 				o += 4
 			}
 		}
+	}
+	if r := still.Sub(image.Pt(b.cur.X, b.cur.Y)).Intersect(img.Bounds()); !r.Empty() {
+		draw.Draw(img, r, &image.Uniform{stillC}, image.Point{}, draw.Src) // settle compares pictures: no hop in them
 	}
 	return img, nil
 }
@@ -519,6 +542,9 @@ func (b *x11Backend) Key(name string, down bool) error {
 	if !ok {
 		return badRequest("unknown key %q", name)
 	}
+	if pid := postTarget(); pid != 0 { // an app in the background (apptarget_linux.go)
+		return b.bgKey(pid, ks, down)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, err := b.keymap()
@@ -536,6 +562,9 @@ func (b *x11Backend) Key(name string, down bool) error {
 }
 
 func (b *x11Backend) Text(s string) error {
+	if pid := postTarget(); pid != 0 { // an app in the background (apptarget_linux.go)
+		return b.bgText(pid, s)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, err := b.keymap()

@@ -925,6 +925,8 @@ export type DevicesStatus = {
   /** download targets this server can hand out (linux-amd64, …, android) */
   available: string[]
   latest: string
+  /** the ready-to-run Mac app can be built (a Harness Link 0.4.0 or later for Apple Silicon is published) */
+  mac_app?: boolean
   devices: Device[]
   invites: { os: string; expires_at: number }[]
   asks: DeviceAsk[]

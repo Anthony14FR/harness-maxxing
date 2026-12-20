@@ -33,6 +33,9 @@ func exitPause() {}
 // enableANSI reports whether the terminal understands colours and cursor moves (always, on Unix).
 func enableANSI(*os.File) bool { return true }
 
+// noQuickEdit: nothing to do outside Windows (a selection in a terminal never pauses the program).
+func noQuickEdit() {}
+
 // termWidth is the width of the terminal on stdout, 80 when unknown.
 func termWidth() int {
 	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
@@ -45,7 +48,7 @@ func termWidth() int {
 // relaunch replaces this process with the app at path (after an update), in the same terminal; it returns only
 // when that fails.
 func relaunch(path string) int {
-	err := syscall.Exec(path, []string{path}, append(os.Environ(), "HARNESS_LINK_NO_LOGO=1"))
+	err := syscall.Exec(path, []string{path}, append(os.Environ(), "HARNESS_LINK_NO_LOGO=1", resumeEnv+"=1"))
 	os.Stderr.WriteString("Harness Link: cannot start the new version (" + err.Error() + "): type harness-link\n")
 	return 1
 }

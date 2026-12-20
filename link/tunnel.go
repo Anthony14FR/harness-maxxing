@@ -31,7 +31,7 @@ var acting = map[string]bool{"input": true, "open": true, "tap_node": true, "set
 
 // screenReq are the requests of the Screen function: refused while the person turned it off on this computer.
 var screenReq = map[string]bool{"shot": true, "input": true, "apps": true, "open": true, "tree": true, "tap_node": true,
-	"set_text": true}
+	"set_text": true, "settle": true}
 
 var (
 	pingEvery   = 30 * time.Second
@@ -161,6 +161,9 @@ type agent struct {
 	access  string      // "" (not told yet), "wait", "view", "power" or "control", from the last "access" frame
 	watched bool        // someone watches the live view, from the last "watch" frame
 	noAct   atomic.Bool // the last "access" frame said View only / not accepted (read by the worker)
+	// treeApp: the app (r.App) of the latest element tree read ("" = the app in front); private mode refuses element
+	// ids of a tree that was not read in the private app (apptarget.go privateGate)
+	treeApp atomic.Pointer[string]
 
 	connMu    sync.Mutex
 	conn      *websocket.Conn
@@ -170,12 +173,20 @@ type agent struct {
 	reqs  chan queued
 	relay *relay
 
-	fn     *functions // what the person allows on this computer (functions.go)
-	jobs   *jobs      // commands and renders running now (exec.go, compute.go)
-	models *localModels
+	fn       *functions // what the person allows on this computer (functions.go)
+	priv     *privacy   // private mode: the one app Claude may see and use (apptarget.go)
+	stateDir string     // config folder where the connection state is noted for the menu bar icon (menubar.go)
+	jobs     *jobs      // commands and renders running now (exec.go, compute.go)
+	models   *localModels
+
+	// module list of the server (modules.go): the connection's context, and whether this connection got the list.
+	// A Mac that pairs before the owner accepts it gets 403 at connect; acceptance fetches it again.
+	modsCtx     context.Context
+	modsFetched atomic.Bool
 
 	stop    context.CancelFunc // ends run (an update installed: main starts the new version)
 	offered string             // the version the server offered last ("update" frame)
+	updating atomic.Bool        // an update asked by the owner is being installed
 }
 
 // queued is a request waiting for the worker, with the connection it came on: it is run only if that
@@ -244,6 +255,7 @@ func (a *agent) run(ctx context.Context) error {
 			a.say(lWarn, "Cannot reach Harness Maxxing ("+shortErr(err)+"), retrying...")
 		}
 		a.online = false
+		a.noteOnline(false)
 		t := time.NewTimer(d)
 		select {
 		case <-ctx.Done():
@@ -272,6 +284,13 @@ func (a *agent) hello() map[string]any {
 	}
 	if inf.Note != "" {
 		h["note"] = inf.Note
+	}
+	if a.stateDir != "" { // the modules installed here (modules.go): the whole list, empty when there is none
+		l := []map[string]any{}
+		for _, m := range installedModules(a.stateDir) {
+			l = append(l, moduleSummary(m))
+		}
+		h["modules"] = l
 	}
 	if a.fn != nil {
 		h["allow"] = a.fn.list()
@@ -338,6 +357,16 @@ func (a *agent) session(ctx context.Context) (err error) {
 		a.say(lOK, fmt.Sprintf("Connected to %s as %s", hostOf(a.cfg.Server), deviceName()))
 	}
 	a.online = true
+	a.noteOnline(true)
+	a.connMu.Lock()
+	a.modsCtx = sctx
+	a.connMu.Unlock()
+	a.modsFetched.Store(false)
+	a.refreshModules() // the module list is cached for the menu and `module adopt`; a failure is only logged
+
+	if a.stateDir != "" { // installs and removals asked from the menu bar app (request.json)
+		go safely(a.logf, "module requests", func() { a.serveModuleRequests(sctx) })
+	}
 
 	go safely(a.logf, "ping", func() {
 		t := time.NewTicker(pingEvery)
@@ -470,6 +499,9 @@ func (a *agent) handle(r request) bool {
 		}
 		a.logf("access: %s", now)
 		a.noAct.Store(now != "control")
+		if now != "wait" && !a.modsFetched.Load() {
+			a.refreshModules() // accepted now: the list refused (403) while it waited is fetched again
+		}
 		if now != a.access {
 			a.say(accessLine(a.access, now))
 			a.access = now
@@ -483,14 +515,15 @@ func (a *agent) handle(r request) bool {
 		if r.Busy == nil || !*r.Busy {
 			by = ""
 		}
+		a.noteBanner(by, r.Done, r.Accent)
 		if by != a.busyBy {
 			switch by {
 			case "claude":
-				a.say(lClaude, "Claude is using this computer")
+				a.say(lClaude, "Harness is using this computer")
 			case "human":
-				a.say(lWarn, "Someone took over in Harness Maxxing: Claude waits")
+				a.say(lWarn, "Someone took over in Harness Maxxing: Harness waits")
 			default:
-				a.say(lInfo, "Claude is not using this computer right now")
+				a.say(lInfo, "Harness is not using this computer right now")
 			}
 			a.busyBy = by
 			a.claude.Store(by == "claude")
@@ -509,6 +542,17 @@ func (a *agent) handle(r request) bool {
 		ws := a.current()
 		go safely(a.logf, "relay open", func() { a.relay.open(ws, r) })
 	case "update":
+		if r.Version != "" && r.Version != version && r.Install && a.autoUpdateOK() {
+			if a.updating.CompareAndSwap(false, true) { // one at a time; this process stops once it is installed
+				go safely(a.logf, "update", func() {
+					defer a.updating.Store(false)
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					defer cancel()
+					a.selfUpdate(ctx)
+				})
+			}
+			break
+		}
 		if r.Version != "" && r.Version != version && r.Version != a.offered {
 			a.offered = r.Version
 			a.say(lWarn, "Harness Link "+clean(r.Version)+" is available (this one is "+version+
@@ -516,7 +560,8 @@ func (a *agent) handle(r request) bool {
 		}
 	case "pty_size":
 		a.relay.resize(r.C, r.Cols, r.Rows)
-	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build":
+	case "exec", "file_info", "file_read", "file_write", "job", "job_clean", "blobs_have", "bundle_build",
+		"module_install", "module_remove", "module_list":
 		if len(r.ID) == 0 {
 			return false
 		}
@@ -538,7 +583,7 @@ func (a *agent) handle(r request) bool {
 				}
 			}
 		})
-	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text":
+	case "shot", "input", "apps", "open", "tree", "tap_node", "set_text", "settle":
 		if len(r.ID) == 0 {
 			a.logf("%s without id ignored", r.T)
 			return false
@@ -590,9 +635,9 @@ func accessLine(before, now string) (lineKind, string) {
 		return lWarn, "Waiting for your OK: accept this computer in Harness Maxxing (Settings > Devices)"
 	}
 	what := map[string]string{
-		"view":    "View only): Claude can look at the screen, not click or type",
-		"power":   "Power): Claude can look and use this computer's models, renders and connection, not click or type",
-		"control": "Control): Claude can look, click, type, open apps and use the terminal",
+		"view":    "View only): Harness can look at the screen, not click or type",
+		"power":   "Power): Harness can look and use this computer's models, renders and connection, not click or type",
+		"control": "Control): Harness can look, click, type, open apps and use the terminal",
 	}[now]
 	switch {
 	case before == "wait":
@@ -607,5 +652,58 @@ func accessLine(before, now string) (lineKind, string) {
 func (a *agent) helloAgain() {
 	if c := a.current(); c != nil {
 		_ = a.sendHello(c, false)
+	}
+}
+
+// refreshModules fetches the server's module list in the background for the current connection (cache
+// <config>/modules/available.json, written only on success: a refusal never wipes a good list). It notes a success so
+// that the "access" frame of an accepted device fetches it only when the connect-time fetch failed.
+func (a *agent) refreshModules() {
+	a.connMu.Lock()
+	ctx := a.modsCtx
+	a.connMu.Unlock()
+	if a.stateDir == "" || ctx == nil {
+		return
+	}
+	go safely(a.logf, "module list", func() {
+		if err := fetchModuleList(ctx, a.cfg, a.stateDir); err != nil {
+			a.logf("module list: %v", err)
+			return
+		}
+		a.modsFetched.Store(true)
+	})
+}
+
+// autoUpdateOK: an update the owner asks for in Harness Maxxing installs without a word typed here only where Harness
+// may already run commands (Control mode and the Terminal function on): it gives the server no power it has not got.
+// Elsewhere the window asks the person to type "update".
+func (a *agent) autoUpdateOK() bool {
+	return a.access == "control" && a.fn != nil && a.fn.allowed("terminal")
+}
+
+// noteBanner mirrors a "state" frame into the menu bar banner file ("Claude is driving this Mac"): shown while Claude has
+// the device, marked done when its turn ended, removed when the person took over or Claude stopped without a turn end.
+func (a *agent) noteBanner(by string, done bool, accent string) {
+	if a.stateDir == "" {
+		return
+	}
+	cur, shown := readPilotBanner(a.stateDir)
+	var err error
+	switch {
+	case by == "claude":
+		if shown && cur.DoneAt.IsZero() && cur.PID == os.Getpid() {
+			return // the same pilot: keep its start
+		}
+		err = writePilotBanner(a.stateDir, pilotBanner{PID: os.Getpid(), Since: time.Now(), Accent: accent})
+	case done && shown && cur.DoneAt.IsZero():
+		cur.DoneAt = time.Now()
+		err = writePilotBanner(a.stateDir, cur)
+	case done && shown:
+		return // already done
+	default:
+		removePilotBanner(a.stateDir)
+	}
+	if err != nil {
+		a.logf("cannot write the banner state: %v", err)
 	}
 }

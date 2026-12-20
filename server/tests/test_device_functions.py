@@ -22,8 +22,9 @@ CAPS_V3 = CAPS_PC + ["relay", "exec", "files", "pty", "compute", "local"]
 class V3Device:
     """Harness Link 0.2 on the other end of WS /api/devices/ws: functions, commands, files, a terminal that echoes."""
 
-    def __init__(self, ws, allow=("screen", "browser"), caps=None) -> None:
+    def __init__(self, ws, allow=("screen", "browser"), caps=None, modules=()) -> None:
         self.ws, self.allow, self.caps = ws, list(allow), caps or CAPS_V3
+        self.modules = list(modules)                               # what its hello announces (installed modules)
         self.got: list[dict] = []
         self.files: dict[str, bytes] = {"~/report.txt": b"hello from the laptop"}
         self.ends: list[int] = []
@@ -46,7 +47,7 @@ class V3Device:
     def hello(self) -> None:
         self.send({"t": "hello", "v": "0.2.0", "os": "linux", "arch": "amd64", "name": "fake", "caps": self.caps,
                    "screen": {"w": 1920, "h": 1080, "scale": 1}, "note": "", "allow": self.allow,
-                   "models": [{"name": "ollama", "port": 11434}]})
+                   "models": [{"name": "ollama", "port": 11434}], "modules": self.modules})
 
     def of(self, t: str) -> list[dict]:
         return [m for m in self.got if m.get("t") == t]
@@ -87,7 +88,8 @@ class V3Device:
                 self.files[key] = old[:msg["offset"]] + data
                 self.send({"t": "ok", "id": rid, "path": "/home/me/" + msg["path"].lstrip("~/"), "size": len(data)})
             elif t == "job":
-                self.files[f"job:{msg['job']}/out.mp4"] = b"MP4" * 4
+                name = msg["args"][-1] if msg.get("kind") == "fm" else "out.mp4"
+                self.files[f"job:{msg['job']}/{name}"] = b"MP4" * 4
                 self.send({"t": "ok", "id": rid, "code": 0, "out": "", "err": "", "ms": 5})
             elif t == "blobs_have":
                 self.send({"t": "ok", "id": rid, "missing": [x for x in msg["hashes"] if x not in self.store]})
@@ -127,6 +129,19 @@ class V3Device:
             elif t == "stream" and msg.get("kind") == "pty":
                 self.ptys.add(msg["c"])
                 self.send({"t": "ok", "id": rid})
+            elif t == "module_install":
+                man = msg["manifest"]
+                self.modules = [{"id": man["id"], "version": man["version"], "caps": man.get("caps") or []}]
+                self.send({"t": "ok", "id": rid, "module": {**self.modules[0], "path": "/cfg/modules/" + man["id"],
+                                                             "commands": man.get("commands") or {}}})
+                self.hello()
+            elif t == "module_remove":
+                self.modules = [x for x in self.modules if x["id"] != msg["module"]]
+                self.send({"t": "ok", "id": rid, "removed": msg["module"]})
+                self.hello()
+            elif t == "module_list":
+                self.send({"t": "ok", "id": rid, "modules": [{**x, "path": "/cfg/" + x["id"], "commands": {}}
+                                                             for x in self.modules]})
             elif t == "shot":
                 self.send({"t": "ok", "id": rid, "jpeg": base64.b64encode(b"\xff\xd8JPEG").decode(), "w": 1280,
                            "h": 720, "sw_screen": 1920, "sh_screen": 1080})
@@ -438,6 +453,70 @@ def test_a_video_renders_on_a_computer(dv, monkeypatch, tmp_path):
         assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" * 4
         assert not [k for k in d.files if k.startswith("job:")]
         assert go(token="nope") == ['{"error":"forbidden","message":"Only `maxxing` commands of this server"}']
+
+
+def test_a_frame_maxxing_film_renders_on_a_computer_with_its_terminal(dv, monkeypatch, tmp_path):
+    """The server makes the soundtrack (fm sound), sends the film without .fm, out/ or links leading out, the device
+    renders it with the server's Frame Maxxing version; it needs the fm capability and the Terminal function."""
+    from maxxing.devices import render as dr
+    proj = tmp_path / "film"
+    (proj / "assets").mkdir(parents=True)
+    (proj / "index.html").write_text('<html><audio id="fm-sound" src="assets/sound.wav"></audio></html>')
+    (proj / "assets" / "sound.wav").write_bytes(b"RIFF")
+    (proj / ".fm").mkdir()
+    (proj / ".fm" / "history.jsonl").write_text("{}")
+    (proj / "out").mkdir()
+    (proj / "out" / "film-v1.mp4").write_bytes(b"old")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("no")
+    (proj / "assets" / "leak.txt").symlink_to(secret)
+    sounds = []
+
+    async def fake_sound(project):
+        sounds.append(project)
+    monkeypatch.setattr(dr, "_fm_sound", fake_sound)
+    monkeypatch.setattr(dr, "fm_version", lambda: "0.1.0")
+
+    def go(out="out/film-v2.mp4"):
+        return dv.post("/api/devices/render", json={"device": "laptop", "project": str(proj), "out": out},
+                       headers={"x-maxxing-local": dr.local_token()}).text.splitlines()
+    p = _pair(dv, "linux", "laptop", CAPS_V3 + ["fm"])
+    did = p["device_id"]
+    assert dv.put(f"/api/devices/{did}", json={"mode": "power"}).status_code == 200
+    with _ws(dv, p["token"]) as ws:                             # Power: no terminal, no film
+        V3Device(ws, allow=["screen", "compute"], caps=CAPS_V3 + ["fm"])
+        _online(dv, did)
+        lines = go()
+        assert lines[-1].startswith("error laptop: a Frame Maxxing render also needs the Terminal"), lines
+    assert dv.put(f"/api/devices/{did}", json={"mode": "control"}).status_code == 200
+    with _ws(dv, p["token"]) as ws:                             # an older Link
+        V3Device(ws, allow=["screen", "compute", "terminal"])
+        _online(dv, did)
+        assert "update it" in go()[-1]
+    with _ws(dv, p["token"]) as ws:
+        d = V3Device(ws, allow=["screen", "compute", "terminal"], caps=CAPS_V3 + ["fm"])
+        _online(dv, did)
+        assert go("../x.mp4")[-1] == "error --out must stay inside the project"
+        assert go("out/x.avi")[-1].startswith("error --out must end in")
+        lines = go()
+        assert lines[-1] == f"done {(proj / 'out' / 'film-v2.mp4').resolve()}", lines
+        assert sounds == [proj]
+        assert (proj / "out" / "film-v2.mp4").read_bytes() == b"MP4" * 4
+        job = d.of("job")[-1]
+        assert job["kind"] == "fm" and job["version"] == "0.1.0" and job["args"] == ["film", "film.mp4"]
+        assert {m["path"] for m in d.of("file_write")} == {"film/index.html", "film/assets/sound.wav"}
+        assert any("assets/leak.txt" in x for x in lines)
+        assert not [k for k in d.files if k.startswith("job:")]
+
+
+def test_the_next_fm_output_follows_fm_numbering(tmp_path):
+    from maxxing import cmd_video
+    proj = tmp_path / "promo"
+    (proj / "out").mkdir(parents=True)
+    assert cmd_video.fm_next_output(proj) == "out/promo-v1.mp4"
+    (proj / "out" / "promo-v3.mp4").write_bytes(b"")
+    (proj / "out" / "other-v9.mp4").write_bytes(b"")
+    assert cmd_video.fm_next_output(proj, "webm") == "out/promo-v4.webm"
 
 
 def test_a_terminal_without_the_browser_never_becomes_control(dv):

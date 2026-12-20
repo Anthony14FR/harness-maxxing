@@ -22,12 +22,14 @@ from typing import Any, Callable
 from starlette.websockets import WebSocketDisconnect
 
 from . import MODE_NAMES, store
+from . import modules as link_modules
 
 log = logging.getLogger("maxxing.devices")
 _ENDS: set[asyncio.Task] = set()     # "end" frames sent after a failed open (kept from the garbage collector)
 
 MAX_FRAME = 16 * 1024 * 1024
 CLAUDE_BUSY_S = 15.0                 # Claude's last action this long ago: the device stops showing "Claude is using it"
+PILOT_IDLE_S = 600.0                 # a pilot (Claude acting in a turn) with no action this long: dropped, no "done"
 LIVE_FPS = 3.0
 LIVE_MAX_W = 1280
 LIVE_QUALITY = 55
@@ -40,6 +42,8 @@ TIMEOUTS = {"tcp": 20.0, "stream": 20.0, "shot": 20.0, "input": 15.0, "tree": 20
             "blobs_have": 60.0}
 STREAM_FUNCTION = {"tcp": "browser", "local": "models", "pty": "terminal"}
 MAX_MODELS = 10
+SEND_TIMEOUT_S = 15.0                  # one frame to the app (hub.send)
+MAX_MODULES = 20                       # installed Link modules kept from a hello
 
 
 def finite(v) -> bool:
@@ -96,8 +100,16 @@ class Hub:
         self.conns: dict[str, Conn] = {}
         self.seen: dict[str, list[str]] = {}          # device id -> its own public addresses (websockets, egress)
         self.human: dict[str, tuple[int, float]] = {}          # device -> (viewer id, since): the person has it
-        self.claude_at: dict[str, float] = {}                 # device -> Claude's last action
+        self.claude_at: dict[str, float] = {}                 # device -> Claude's last action (click, type...)
+        self.looked_at: dict[str, float] = {}                 # device -> Claude's last look (screenshot, ui_tree, run...)
+        # device -> {session, owner, n}: an `act` batch running (its waits can outlast CLAUDE_BUSY_S): no other session
+        # acts on the device until it ends
+        self.held: dict[str, dict] = {}
         self.used_by: dict[str, dict] = {}                    # device -> {session, owner, at}: who used it last
+        # device -> {session: {since, last}}: sessions that acted on it (click, type...) in a turn not over yet; the
+        # device shows "Claude is using it" until the last of those turns ends (state frame with done), a take, an
+        # ask_human (the person is asked to act) or PILOT_IDLE_S without action of that session
+        self.pilot: dict[str, dict[str, dict]] = {}
         self.shots: dict[tuple[str, str], tuple[int, int]] = {}  # (device, session) -> (w, h) of its last picture
         self.viewers: dict[str, dict[int, Callable[[Any], None]]] = {}
         self._frames: dict[str, asyncio.Task] = {}
@@ -123,13 +135,13 @@ class Hub:
     def public(self, device_id: str) -> dict:
         c = self.conns.get(device_id)
         u = self.used_by.get(device_id)
-        claude = time.time() - self.claude_at.get(device_id, 0) < CLAUDE_BUSY_S
+        claude = time.time() - self._claude_seen(device_id) < CLAUDE_BUSY_S
         return {"online": c is not None, "paused": bool(c and c.paused), "human": device_id in self.human,
                 "claude": claude, "used_by": u if u and claude else None, "watched": bool(self.viewers.get(device_id)),
                 "relay": {"open": sum(1 for x in c.streams.values() if x.kind == "tcp"), "at": c.relay_at or None}
                 if c else None,
                 "hello": ({k: c.hello.get(k) for k in ("v", "os", "arch", "caps", "screen", "note", "screens", "display",
-                                                       "allow", "models")}
+                                                       "allow", "models", "modules")}
                           if c else None)}
 
     # ---- functions (two keys: Harness and the device) ----
@@ -226,7 +238,7 @@ class Hub:
             scr = msg.get("screen") if isinstance(msg.get("screen"), dict) else {}
             screen = {k: scr.get(k) for k in ("w", "h", "scale")
                       if finite(scr.get(k))} or None
-            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:16] if isinstance(x, str)]
+            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:store.MAX_CAPS] if isinstance(x, str)]
             screens = []
             for x in (msg.get("screens") or [])[:MAX_SCREENS] if isinstance(msg.get("screens"), list) else []:
                 if isinstance(x, dict) and isinstance(x.get("i"), int) and not isinstance(x.get("i"), bool) \
@@ -241,11 +253,22 @@ class Hub:
                 port = x.get("port") if isinstance(x, dict) else None
                 if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
                     models.append({"name": store._text(x.get("name"), 32), "port": port})
+            modules = []                                  # installed Link modules: id, version, caps (never paths)
+            for x in (msg.get("modules") or [])[:MAX_MODULES] if isinstance(msg.get("modules"), list) else []:
+                # id, version and caps must match the card charsets (a module that does not is dropped,
+                # a cap that does not is left out), so this device text can never carry markup or prose to Claude
+                if isinstance(x, dict) and link_modules.valid_id(x.get("id")):
+                    ver = x.get("version") if isinstance(x.get("version"), str) and \
+                        link_modules.valid_version(x["version"]) else ""
+                    modules.append({"id": x["id"], "version": ver,
+                                    "caps": [k for k in (x.get("caps") or [])[:16]
+                                             if isinstance(k, str) and link_modules.CAP.match(k)]
+                                    if isinstance(x.get("caps"), list) else []})
             c.hello = {"v": store._text(msg.get("v"), 32), "os": store._text(msg.get("os"), 16),
                        "arch": store._text(msg.get("arch"), 16), "name": store._text(msg.get("name"), 64),
                        "caps": caps, "screen": screen, "note": store._text(msg.get("note"), NOTE_MAX),
                        "screens": screens, "display": msg.get("display") if isinstance(msg.get("display"), int) else None,
-                       "allow": allow, "models": models}
+                       "allow": allow, "models": models, "modules": modules}
             await self._functions_moved(c)
             await self._access(c, await asyncio.to_thread(store.get, c.id))   # "power" once it says it knows it
             await self.store_hello(c)
@@ -262,7 +285,8 @@ class Hub:
         (a flood of hellos costs no write; the latest one is written when the delay is over)."""
         h = c.hello
         fields = {"version": h.get("v"), "arch": h.get("arch"), "caps": h.get("caps"), "screen": h.get("screen"),
-                  "note": h.get("note"), "screens": h.get("screens"), "allow": h.get("allow"), "models": h.get("models")}
+                  "note": h.get("note"), "screens": h.get("screens"), "allow": h.get("allow"), "models": h.get("models"),
+                  "modules": h.get("modules")}
         if fields == c.stored:
             c.unstored = None
             return
@@ -344,24 +368,36 @@ class Hub:
         await self._close(c, 4001)
 
     async def offer_update(self, device_id: str, version: str) -> str:
-        """Tell a connected computer that `version` is available: its window asks the person to type `update`.
-        "sent", "offline" or "unsupported" (an app without the `update` capability: it is added again by hand)."""
+        """The owner clicked Update: a computer in Control mode with its Terminal on installs `version` at once and
+        restarts on the same Harness (Harness Link 0.4.1+); elsewhere its window asks the person to type `update`.
+        "installing", "sent" (the person types `update`), "offline" or "unsupported" (an app without the `update`
+        capability: it is added again by hand)."""
         c = self.conns.get(device_id)
         if c is None:
             return "offline"
         if "update" not in (c.hello.get("caps") or []):
             return "unsupported"
-        await self.send(c, {"t": "update", "version": version})
+        await self.send(c, {"t": "update", "version": version, "install": True})
+        from . import function_state, wire_mode
+        dev = await asyncio.to_thread(store.get, device_id)
+        if dev and "autoupdate" in (c.hello.get("caps") or []) and wire_mode(dev, c.hello) == "control" \
+                and function_state(dev, c.hello, "terminal") == "on":
+            return "installing"                         # it installs and restarts by itself
         return "sent"
 
     # ---- requests ----
     async def send(self, c: Conn, msg: dict) -> None:
-        async with c.lock:
-            await c.ws.send_text(json.dumps(msg))
+        # bounded: an app that stopped reading (a Windows console paused by a click in it) must not hold the lock,
+        # and every tool call behind it, forever; the caller sees the error (request: Offline)
+        await asyncio.wait_for(self._send(c, c.ws.send_text, json.dumps(msg)), SEND_TIMEOUT_S)
 
     async def send_bytes(self, c: Conn, data: bytes) -> None:
+        await asyncio.wait_for(self._send(c, c.ws.send_bytes, data), SEND_TIMEOUT_S)
+
+    @staticmethod
+    async def _send(c: Conn, fn, data) -> None:
         async with c.lock:
-            await c.ws.send_bytes(data)
+            await fn(data)
 
     async def open_tcp(self, device_id: str, ip: str, port: int):
         """A TCP connection from the device to ip:port (a browser exit): a relay.Stream once the device connected.
@@ -493,16 +529,26 @@ class Hub:
 
     # ---- who has it ----
     async def _state(self, c: Conn) -> None:
+        now = time.time()
+        p = self.pilot.get(c.id)
+        if p:                                           # forgotten (no turn end seen): no "done" for it
+            for sid in [k for k, v in p.items() if now - v["last"] >= PILOT_IDLE_S]:
+                p.pop(sid, None)
+            if not p:
+                self.pilot.pop(c.id, None)
         if c.id in self.human:
             want = (True, "human")
-        elif time.time() - self.claude_at.get(c.id, 0) < CLAUDE_BUSY_S:
+        elif p or now - self.claude_at.get(c.id, 0) < CLAUDE_BUSY_S:
             want = (True, "claude")
         else:
             want = (False, "")
         if want != c.busy:
             c.busy = want
+            frame = {"t": "state", "busy": want[0], "by": want[1] or None}
+            if want[1] == "claude" and _has_banner(c):  # the banner of the Mac takes the accent of Harness's look
+                frame["accent"] = _banner_accent()
             with contextlib.suppress(Exception):
-                await self.send(c, {"t": "state", "busy": want[0], "by": want[1] or None})
+                await self.send(c, frame)
 
     async def _access(self, c: Conn, dev: dict | None) -> None:
         """Tell the app whether it is accepted and its mode, when that changed (its terminal says it)."""
@@ -536,28 +582,86 @@ class Hub:
         if c is not None:
             await self._access(c, await asyncio.to_thread(store.get, device_id))
 
+    def _claude_seen(self, device_id: str) -> float:
+        """When Claude last used the device, an action or a look."""
+        return max(self.claude_at.get(device_id, 0.0), self.looked_at.get(device_id, 0.0))
+
+    def hold(self, device_id: str, session: str, owner: str = "") -> None:
+        """An `act` batch of `session` starts: other sessions are refused until `unhold` (in a finally)."""
+        h = self.held.get(device_id)
+        if h and h["session"] == session:
+            h["n"] += 1
+        else:
+            self.held[device_id] = {"session": session, "owner": owner, "n": 1}
+
+    def unhold(self, device_id: str, session: str) -> None:
+        h = self.held.get(device_id)
+        if h and h["session"] == session:
+            h["n"] -= 1
+            if h["n"] <= 0:
+                self.held.pop(device_id, None)
+
     def other_session(self, device_id: str, session: str) -> dict | None:
-        """Another session acted on this device less than CLAUDE_BUSY_S ago: {session, owner, at}."""
+        """Another session acted on this device less than CLAUDE_BUSY_S ago, or runs an `act` batch on it now:
+        {session, owner, at}."""
+        h = self.held.get(device_id)
+        if h and h["session"] != session:
+            return {"session": h["session"], "owner": h["owner"], "at": time.time()}
         u = self.used_by.get(device_id)
         if u and u.get("session") != session and time.time() - float(u.get("at") or 0) < CLAUDE_BUSY_S:
             return u
         return None
 
-    async def claude_acted(self, device_id: str, session: str = "", owner: str = "", acting: bool = True) -> None:
-        """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it."""
+    async def claude_acted(self, device_id: str, session: str = "", owner: str = "", acting: bool = True,
+                           pilot: bool = True) -> None:
+        """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it.
+        `pilot` False (voice Live mode: no turn ends after its actions): no banner pilot, the CLAUDE_BUSY_S tail only."""
         now = time.time()
-        fresh = now - self.claude_at.get(device_id, 0) >= CLAUDE_BUSY_S or \
+        fresh = now - self._claude_seen(device_id) >= CLAUDE_BUSY_S or \
             (self.used_by.get(device_id) or {}).get("session") != session
-        self.claude_at[device_id] = now
+        # only an action makes the device say "Claude is using it" (state frame): a look (a screenshot, a tree, a
+        # command, a module list) is kept apart and never shows the driving banner
+        (self.claude_at if acting else self.looked_at)[device_id] = now
         if acting or not self.other_session(device_id, session):
             self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
+        if acting and pilot:                           # only an action starts the banner, a look does not
+            self.pilot.setdefault(device_id, {}).setdefault(session, {"since": now})["last"] = now
         c = self.conns.get(device_id)
         if c is not None:
             await self._state(c)
         if fresh:
             _invalidate()
 
+    async def turn_ended(self, session: str) -> None:
+        """A turn of `session` ended: every device it was piloting is told "done" (its banner says Claude is done)."""
+        for did, p in list(self.pilot.items()):
+            if p.pop(session, None) is None or p:      # not this session's, or another session still drives it
+                continue
+            self.pilot.pop(did, None)
+            self.claude_at[did] = 0.0                  # no 15 s tail: done now
+            c = self.conns.get(did)
+            if c is not None and did not in self.human:
+                c.busy = (False, "")
+                with contextlib.suppress(Exception):   # bounded: other turn-end callbacks wait for this one
+                    frame = {"t": "state", "busy": False, "by": None}
+                    if _has_banner(c):                 # `done` is the banner's: an older Link gets a plain busy=False
+                        frame["done"] = True
+                    await asyncio.wait_for(self.send(c, frame), 5)
+            _invalidate()
+
+    async def hand_to_person(self, device_id: str) -> None:
+        """ask_human: the person is asked to act on the device, so its banner must not say "don't touch" (no done)."""
+        if self.pilot.pop(device_id, None) is None:
+            return
+        self.claude_at[device_id] = 0.0
+        c = self.conns.get(device_id)
+        if c is not None:
+            await self._state(c)
+        _invalidate()
+
     async def take(self, device_id: str, vid: int) -> None:
+        self.pilot.pop(device_id, None)                # the person took over: no banner, no "done"
+        self.claude_at[device_id] = 0.0                # nor the 15 s tail once they hand it back
         cur = self.human.get(device_id)
         if cur is None or cur[0] != vid:
             self.human[device_id] = (vid, time.time())
@@ -659,6 +763,21 @@ class Hub:
         for c in list(self.conns.values()):
             with contextlib.suppress(Exception):
                 await c.ws.close(code=1001)
+
+
+def _has_banner(c) -> bool:
+    """Only a Harness Link that announces the `banner` cap gets the `done` / `accent` fields of a state frame (an older
+    one ignores unknown fields, but nothing is sent to it that it does not know)."""
+    return "banner" in ((getattr(c, "hello", None) or {}).get("caps") or [])
+
+
+def _banner_accent() -> str:
+    """Accent of the look last chosen in Harness (Settings -> Appearance), for the banner of a device Claude drives;
+    the violet of the Harness logo when none was chosen."""
+    with contextlib.suppress(Exception):
+        from ..api.settings import look
+        return str((look() or {}).get("accent") or "violet")
+    return "violet"
 
 
 def _invalidate() -> None:

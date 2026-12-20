@@ -35,7 +35,7 @@ type fakeBackend struct {
 
 func newFakeBackend() *fakeBackend {
 	return &fakeBackend{
-		info: backendInfo{Screen: &screenInfo{W: 1920, H: 1080, Scale: 1}, Input: true, Apps: true},
+		info:  backendInfo{Screen: &screenInfo{W: 1920, H: 1080, Scale: 1}, Input: true, Apps: true},
 		apps:  []app{{ID: "org.example.Editor", Name: "Editor", target: "/x/editor.desktop"}, {ID: "calc", Name: "Calculator"}},
 		focus: -1,
 	}
@@ -253,10 +253,10 @@ func TestProtocol(t *testing.T) {
 	c := fs.next(t)
 	hello := c.recv(t)
 	if hello["t"] != "hello" || hello["v"] != version || hello["kind"] != "desktop" || fmt.Sprint(hello["allow"]) != "[screen browser models compute terminal]" ||
-		fmt.Sprint(hello["caps"]) != "[screen input apps relay exec files pty compute bundles local update follow]" || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
+		fmt.Sprint(hello["caps"]) != wantHelloCaps() || fmt.Sprint(hello["screen"]) != "map[h:1080 scale:1 w:1920]" {
 		t.Fatalf("hello %v", hello)
 	}
-	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != "[screen input apps relay exec files pty compute bundles local update follow]" || pb["os"] == "" {
+	if pb := fs.pairBody.Load().(map[string]any); pb["code"] != "GOOD" || fmt.Sprint(pb["caps"]) != wantHelloCaps() || pb["os"] == "" {
 		t.Fatalf("pair body %v", pb)
 	}
 	cfg, err := loadConfig(dir)
@@ -383,7 +383,7 @@ func TestProtocol(t *testing.T) {
 	closeOnce(c.done)
 	c = fs.next(t)
 	h2 := c.recv(t)
-	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute bundles local update follow]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
+	if h2["t"] != "hello" || fmt.Sprint(h2["caps"]) != "[apps relay exec files pty compute bundles fm local update follow settle modules banner autoupdate]" || h2["note"] != "Screen Recording is off" || h2["screen"] != nil {
 		t.Fatalf("hello after reconnect %v", h2)
 	}
 
@@ -590,6 +590,27 @@ func TestChooseAmongSavedServers(t *testing.T) {
 	}
 }
 
+// Restarted by an update: the server in use (the last one used) at once, no question that would leave it offline.
+func TestAnUpdateRestartAsksNoChoice(t *testing.T) {
+	fs := newFakeServer(t)
+	dir := filepath.Join(t.TempDir(), "cfg")
+	usePairing(dir, &Config{Server: "http://127.0.0.1:1", DeviceID: "o", Token: "o"})
+	usePairing(dir, &Config{Server: fs.URL, DeviceID: "dev1", Token: "tok1"}) // in use when the update came
+	t.Setenv(resumeEnv, "1")
+	asked := false
+	startAgentWith(t, dir, nil, newFakeBackend(), func(o *runOpts) {
+		o.choose = func(l []*Config) *Config { asked = true; return l[1] }
+	})
+	select {
+	case <-fs.conns:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server in use was not used again")
+	}
+	if asked || os.Getenv(resumeEnv) != "" {
+		t.Fatalf("asked %v, env %q", asked, os.Getenv(resumeEnv))
+	}
+}
+
 // A servers.json that cannot be read is never rewritten with the part of it that was understood.
 func TestUnreadablePairingListIsKept(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "cfg")
@@ -644,4 +665,13 @@ func TestPairingList(t *testing.T) {
 	if cfg, _ := loadConfig(dir); cfg != nil {
 		t.Fatal("config.json left")
 	}
+}
+
+// wantHelloCaps: the caps of the fake backend's hello; "bgapp" where private mode / background apps exist.
+func wantHelloCaps() string {
+	bg := ""
+	if privateSupported {
+		bg = " bgapp"
+	}
+	return "[screen input apps" + bg + " relay exec files pty compute bundles fm local update follow settle modules banner autoupdate]"
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,8 @@ type request struct {
 	// open
 	App string `json:"app"`
 
+	Node string `json:"node"` // tap_node, set_text: an element id of the latest tree
+
 	// tcp: a connection of the Harness Browser through this device (relay.go)
 	C    uint32 `json:"c"`
 	IP   string `json:"ip"`
@@ -92,13 +95,23 @@ type request struct {
 	// job (compute.go): kind is remotion or ffmpeg; Version is also the one an "update" frame offers
 	Args    []string `json:"args"`
 	Version string   `json:"version"`
+	// update: the owner clicked Update in Harness Maxxing (installed at once where Harness may already run commands)
+	Install bool `json:"install"`
+
+	// module_install: the manifest of the module (server card); module_install / module_remove: its id
+	Manifest json.RawMessage `json:"manifest"`
+	Module   string          `json:"module"`
 
 	// state
-	Busy *bool  `json:"busy"`
-	By   string `json:"by"`
+	Busy   *bool  `json:"busy"`
+	By     string `json:"by"`     // with Done (above): Claude's turn ended, the banner says it is done
+	Accent string `json:"accent"` // accent of Harness's look (blue, violet...): the banner's colour
 }
 
 type cropRect struct{ X, Y, W, H float64 }
+
+// captureMask hides what must not leave this computer (private mode, apptarget.go); nil = the capture as is.
+var captureMask func(image.Image) (image.Image, error)
 
 // opError is answered as {"t":"err","id","code","message"}.
 type opError struct{ Code, Message string }
@@ -127,6 +140,9 @@ const (
 // serve answers one request (run by the worker, one at a time).
 func (a *agent) serve(r request) map[string]any {
 	done := func(kv ...any) map[string]any {
+		if !r.Live || r.T != "shot" { // live view captures are not Claude's actions
+			a.refreshPilot()
+		}
 		m := map[string]any{"t": "ok", "id": r.ID}
 		for i := 0; i+1 < len(kv); i += 2 {
 			m[kv[i].(string)] = kv[i+1]
@@ -147,7 +163,11 @@ func (a *agent) serve(r request) map[string]any {
 		return done(kv...)
 	}
 	var err error
+	if screenReq[r.T] && a.fn.allowed("screen") && !(acting[r.T] && a.viewOnly()) {
+		err = a.privateGate(&r) // private mode (apptarget.go): checked here, whatever the server asks
+	}
 	switch t := r.T; {
+	case err != nil:
 	case screenReq[t] && !a.fn.allowed("screen"): // turned off on this computer: whatever the server says
 		err = &opError{"off", "the Screen function is turned off on this computer (harness-link allow screen turns it on)"}
 	case acting[t] && a.viewOnly(): // defence in depth: the server refuses these too
@@ -155,7 +175,11 @@ func (a *agent) serve(r request) map[string]any {
 	case t == "shot":
 		a.screenForShot(r)
 		var s *shotResult
-		if s, err = doShot(a.be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
+		be := a.be
+		if r.Live { // the person's live view: what they see, banner included (no blink on Linux); Claude's never
+			be = rawView{be}
+		}
+		if s, err = doShot(be, r.MaxW, r.Quality, r.Crop, r.SW, r.SH); err == nil {
 			return ok("jpeg", base64.StdEncoding.EncodeToString(s.JPEG), "w", s.W, "h", s.H,
 				"sw_screen", s.SW, "sh_screen", s.SH, "display", a.be.Info().Display)
 		}
@@ -163,8 +187,28 @@ func (a *agent) serve(r request) map[string]any {
 		if r.Display != nil {
 			a.useScreen(*r.Display)
 		}
+		if r.App != "" { // keys for an app in the background (apptarget.go): never the pointer
+			if r.A != "key" && r.A != "type" {
+				err = badRequest("in the background only key and type: use tap_element / set_text on its ui_tree")
+				break
+			}
+			pid := appPID(r.App)
+			if pid == 0 {
+				err = &opError{"not_found", r.App + " is not running"}
+				break
+			}
+			if err = postToApp(pid, func() error { return doInput(a.be, r) }); err == nil {
+				return ok()
+			}
+			break
+		}
 		if err = doInput(a.be, r); err == nil {
 			return ok()
+		}
+	case t == "settle":
+		var res map[string]any
+		if res, err = a.settle(context.Background(), r); err == nil {
+			return done("changed", res["changed"], "ms", res["ms"])
 		}
 	case t == "apps":
 		var l []app
@@ -180,7 +224,36 @@ func (a *agent) serve(r request) map[string]any {
 			return ok()
 		}
 	case t == "tree", t == "tap_node", t == "set_text":
-		err = &opError{"unsupported", "the element tree is not available on computers in this version: use screenshots"}
+		tb, has := a.be.(treeBackend) // macOS; other computers: screenshots
+		if !has {
+			err = &opError{"unsupported", "the element tree is not available on this computer: use screenshots"}
+			break
+		}
+		switch t {
+		case "tree":
+			if r.Display != nil { // the screen of Claude's latest picture: the frames are given in its space
+				a.useScreen(*r.Display)
+			}
+			var nodes []map[string]any
+			if r.App != "" { // a named app, in front or not (background target, private mode)
+				nodes, err = tb.TreeOf(r.App, r.SW, r.SH)
+			} else {
+				nodes, err = tb.Tree(r.SW, r.SH)
+			}
+			if err == nil {
+				app := r.App
+				a.treeApp.Store(&app)
+				return ok("nodes", nodes)
+			}
+		case "tap_node":
+			if err = tb.TapNode(r.Node); err == nil {
+				return ok()
+			}
+		default:
+			if err = tb.SetText(r.Node, r.Text); err == nil {
+				return ok()
+			}
+		}
 	default:
 		err = &opError{"unsupported", "unknown request"}
 	}
@@ -207,6 +280,11 @@ func doShot(be backend, maxW, quality int, crop *cropRect, sw, sh float64) (*sho
 	img, err := be.Capture()
 	if err != nil {
 		return nil, err
+	}
+	if captureMask != nil { // private mode (apptarget.go): only the chosen app leaves this computer
+		if img, err = captureMask(img); err != nil {
+			return nil, err
+		}
 	}
 	b := img.Bounds()
 	var src image.Image = img

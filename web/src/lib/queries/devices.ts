@@ -42,7 +42,7 @@ export function useRemoveDevice() {
 /** Offer the latest Harness Link to a connected computer: its window asks the person to type `update`. "unsupported"
  *  (a phone, an app too old to update itself) and "offline": the device is added again instead. */
 export function useUpdateDevice() {
-  return useMut((id: string) => api.post<{ status: 'sent' | 'offline' | 'unsupported'; version?: string }>(`/api/devices/${seg(id)}/update`, {}))
+  return useMut((id: string) => api.post<{ status: 'installing' | 'sent' | 'offline' | 'unsupported'; version?: string }>(`/api/devices/${seg(id)}/update`, {}))
 }
 
 /** What a session's line shows: the devices its Claude uses now and its requests waiting. */

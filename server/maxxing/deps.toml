@@ -43,6 +43,20 @@ owner = "root"
 osv = { ecosystem = "PyPI", name = "uv" }
 source = "https://github.com/astral-sh/uv/releases (sha256.sum of the release)"
 
+[rcodesign]
+title = "rcodesign (signs the Mac app of Settings -> Devices)"
+kind = "archive"
+version = "0.29.0"
+url = "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/{version}/apple-codesign-{version}-{arch}-unknown-linux-musl.tar.gz"
+arch = { x86_64 = "x86_64", aarch64 = "aarch64" }
+sha256 = { x86_64 = "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002", aarch64 = "4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f" }
+path = "/usr/local/bin/rcodesign"
+files = ["rcodesign"]
+remove = ["/usr/local/bin/rcodesign"]
+update = "auto"
+owner = "root"
+source = "https://github.com/indygreg/apple-platform-rs/releases (apple-codesign, MPL-2.0; the .sha256 of each archive matches the pins)"
+
 [python]
 title = "Python (managed by uv: the server and Scrapling)"
 kind = "uv-python"

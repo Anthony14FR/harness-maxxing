@@ -138,7 +138,7 @@ function buildState(scenario) {
     loginFails: [], // timestamps
     lockUntil: 0,
     onboarding_completed: ready,
-    settings: { timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
+    settings: { devices_feature: ready, timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
       ...Object.fromEntries(PAGE_FLAGS.map((k) => [k, MOCK_ALL])), sidebar_order: [], nav_badges_hidden: [] },
     claude: {
       installed: true, version: '2.4.1',
@@ -1248,6 +1248,14 @@ const MOCK_BROWSERS = { legacy: true, list: [
   { id: 'b2', label: 'Safari · iPhone', ip: '198.51.100.24', current: false, age: 5400 },
   { id: 'b3', label: 'Firefox · Linux', ip: '2001:db8::42', current: false, age: 3 * 86400 },
 ] }
+// Settings -> Devices: the status (a server that can hand out the Mac app) and the one-time code of "Add a device"
+R('GET', '/api/devices', () => ({ feature: true, available: ['windows-amd64', 'darwin-arm64', 'darwin-amd64', 'linux-amd64', 'android'], latest: '0.4.0', mac_app: true, devices: [], invites: [], asks: [], actions: [] }))
+R('POST', '/api/devices/invites', ({ body }) => {
+  const code = 'K7QF-M3XP', server = 'https://ui.example.com'
+  return { code, os: body.os || '', expires_at: Math.floor(Date.now() / 1000) + 900, expires_in: 900, server,
+    commands: { sh: `curl -fsSL ${server}/api/devices/install/sh?code=${code} | sh`, ps1: `irm ${server}/api/devices/install/ps1?code=${code} | iex` },
+    link: `${server}/link/${code}`, deeplink: `harnesslink://pair?code=${code}`, downloads: {} }
+})
 R('GET', '/api/auth/devices', () => ({
   devices: MOCK_BROWSERS.list.map(({ age, ...d }) => ({ ...d, created: Math.floor(Date.now() / 1000) - age - 3600, seen: Math.floor(Date.now() / 1000) - age })),
   legacy: MOCK_BROWSERS.legacy, legacy_current: false,

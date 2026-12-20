@@ -327,6 +327,14 @@ func (b *macBackend) askOnce(what, pane string, request func() bool) {
 		return
 	}
 	b.asked[what] = true
+	// remembered on disk too: the agent restarts often (menu bar app, updates), and System Settings must not open
+	// again at each start while a permission is still off; at most once every 6 hours
+	mark := filepath.Join(b.dir, "asked-"+what)
+	if st, err := os.Stat(mark); err == nil && time.Since(st.ModTime()) < 6*time.Hour {
+		return
+	}
+	_ = os.WriteFile(mark, nil, 0o600)
+	_ = os.Chtimes(mark, time.Now(), time.Now())
 	if request != nil {
 		runOnMain(func() { request() })
 	}
@@ -337,6 +345,9 @@ func (b *macBackend) askOnce(what, pane string, request func() bool) {
 
 // terminalApp is the app macOS gives the permissions to: the terminal Harness Link was started from.
 func terminalApp() string {
+	if os.Getenv(backgroundEnv) == "1" { // started by the menu bar app: the permissions are its own
+		return "Harness Link"
+	}
 	switch os.Getenv("TERM_PROGRAM") {
 	case "Apple_Terminal":
 		return "Terminal"
@@ -361,10 +372,18 @@ func terminalApp() string {
 	return "your terminal app"
 }
 
+// restartHint ends a permission note: how to start again so that macOS applies the permission.
+func restartHint(t string) string {
+	if os.Getenv(backgroundEnv) == "1" {
+		return ", then choose Restart in the menu of the Harness Link icon (menu bar)."
+	}
+	return ", quit " + t + " (cmd+Q), open it again and type harness-link."
+}
+
 func screenOffText() string {
 	t := terminalApp()
-	return "Screen Recording is off for " + t + ": Claude cannot see the screen. In System Settings > Privacy & " +
-		"Security > Screen Recording, turn on " + t + ", quit " + t + " (cmd+Q), open it again and type harness-link."
+	return "Screen Recording is off for " + t + ": Harness cannot see the screen. In System Settings > Privacy & " +
+		"Security > Screen Recording, turn on " + t + restartHint(t)
 }
 
 func (b *macBackend) Info() backendInfo {
@@ -382,6 +401,7 @@ func (b *macBackend) Info() backendInfo {
 	inf.Displays, inf.Display = ds, i
 	inf.Screen = &screenInfo{W: cur.pw, H: cur.ph, Scale: float64(cur.pw) / cur.bounds.W}
 	inf.Input = inputAllowed()
+	inf.Tree = inf.Input && loadAX() == nil // ax_darwin.go: the element tree uses the same permission
 	var notes []string
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -389,15 +409,14 @@ func (b *macBackend) Info() backendInfo {
 	t := terminalApp()
 	switch {
 	case !scr && !inf.Input:
-		notes = append(notes, "Screen Recording and Accessibility are off for "+t+": Claude cannot see the screen "+
+		notes = append(notes, "Screen Recording and "+accessibilityPane+" are off for "+t+": Harness cannot see the screen "+
 			"nor use the mouse or keyboard. In System Settings > Privacy & Security, turn on "+t+" under Screen "+
-			"Recording and under Accessibility, quit "+t+" (cmd+Q), open it again and type harness-link.")
+			"Recording and under "+accessibilityPane+restartHint(t))
 	case !scr:
 		notes = append(notes, screenOffText())
 	case !inf.Input:
-		notes = append(notes, "Accessibility is off for "+t+": Claude cannot use the mouse or keyboard. In System "+
-			"Settings > Privacy & Security > Accessibility, turn on "+t+", quit "+t+" (cmd+Q), open it again and "+
-			"type harness-link.")
+		notes = append(notes, accessibilityPane+" is off for "+t+": Harness cannot use the mouse or keyboard. In System "+
+			"Settings > Privacy & Security > "+accessibilityPane+", turn on "+t+restartHint(t))
 	}
 	if !inf.Input {
 		inf.Code = "permission"
@@ -466,7 +485,11 @@ func post(ev uintptr) error {
 	if ev == 0 {
 		return &opError{"failed", "cannot create the input event"}
 	}
-	cgEventPost(hidTap, ev)
+	if pid := postTarget(); pid != 0 && cgEventPostToPid != nil { // keys for an app in the background (apptarget_darwin.go)
+		cgEventPostToPid(pid, ev)
+	} else {
+		cgEventPost(hidTap, ev)
+	}
 	cfRelease(ev)
 	return nil
 }

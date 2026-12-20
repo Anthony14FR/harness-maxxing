@@ -552,7 +552,8 @@ Device = {id:"dev_<8 hex>", name, os:"linux"|"darwin"|"windows"|"android", os_na
   models:[{name, port}] (model servers of the computer, last hello), functions:[function] (Harness's switches, default
   ["screen","browser"]), function_states:{<function>: "on"|"harness_off"|"device_off"|"unsupported"}}
 function = "screen"|"browser"|"models"|"compute"|"terminal"   (two keys: on in `functions` AND in the hello's `allow`)
-DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), devices:[Device],
+DevicesStatus = {feature, available:[<target>…] (what can be downloaded now), latest (link.json version), mac_app (the
+  ready-to-run Mac app can be built: latest >= 0.4.0 and darwin-arm64 available), devices:[Device],
   invites:[{os, expires_at}] (codes not used yet), asks:[DeviceAsk], actions:[{at,device,tool,args,ok,ms,session,owner,error?}]}
 DeviceInvite = {code (8 characters, once, 15 min), os, expires_at, expires_in, server, commands:{sh, ps1}, link
   (<server>/link/<code>, the phone's page = the QR code), deeplink (harnesslink://pair?s=<server>&c=<code>),
@@ -570,6 +571,10 @@ build), else the release of `maxxing/link.json` (`{version, url, files:{<name>: 
 `<state>/devices/bin/`, checked). A desktop binary is sent with the trailer `<json {server, code}><uint32 BE
 len>HMLINK01`; the APK as it is. The public code routes count wrong codes per client: 20 in 10 min -> `429 throttled`.
 They answer `404 off` while the feature is off.
+Tools that need a newer Harness Link are refused by the server from the caps of the device's hello (`act` needs
+`settle`, `module` needs `modules`, `ui_tree` / `tap_element` / `set_text` on a Mac need `tree`), with a message naming
+`MIN_LINK` (0.4.0): the call never reaches the device. The `state` frame carries `done` and `accent` only for a
+device with the cap `banner`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
@@ -578,6 +583,9 @@ They answer `404 off` while the feature is off.
 | POST | `/api/devices/{id}/confirm` | `{ok}` | `{ok}` - yes: the device may be used; no: it is dropped and its app gets `unpair` · `ok:false` when it does not wait |
 | PUT | `/api/devices/{id}` | `{name?, mode?: view\|power\|control, scope?, display?: -1..15 (screen used, -1 = main)}` | `Device` (+ `screens`: the last `hello.screens`, kept offline); the mode gives the functions Harness uses (`devices.MODE_FUNCTIONS`: view = screen; power = + browser, models, compute; control = all), a function the new mode leaves out ends its streams at once · `400 bad_scope`, `404`, `422` |
 | POST | `/api/devices/{id}/update` | – | `{status: sent\|offline\|unsupported, version?}` - offers the latest Harness Link (`dist.latest_version()`) to a connected computer whose hello has the cap `update`: its window asks the person to type `update`; `unsupported` for a phone or an older app (the UI opens Add a device instead) · `404` |
+| GET | `/api/devices/download/mac-app` | – | the signed zip of the Harness Link menu bar app for macOS, carrying the pairing `code` (`?code=`, not used up) · `404` Harness Link not available for macOS yet, `502` the build could not be downloaded or checked, `503` code `sign_tool_missing`: the signing tool (`rcodesign`) is not installed on the server (the message gives the command) |
+| GET | `/api/devices/modules` | – | the Link module cards: the catalog `<code>/link/modules/`, then `<workspace>/link-modules/` (same id: the workspace's wins), validated (`modules.validate`; a file may carry an https `url`), UI or device token |
+| GET | `/api/devices/modules/{mid}/files/{name}` | – | a module file, streamed from the server's cache `<state>/devices/modules/<id>/<version>/<name>` with its SHA-256 (`X-SHA256`), device token only; a file with a `url` is downloaded into the cache first (once, size and SHA-256 checked) · `404` unknown or missing, `502` download failed or did not match, `507` disk |
 | DELETE | `/api/devices/{id}` | – | `{ok}` - its token is revoked at once, its app gets `unpair` (forgets this server, stops), its requests are skipped |
 | GET | `/api/devices/session/{sid}` | – | `{using:[{id,name,os,online,human,at}], asks:[DeviceAsk]}` - the session's line ("Claude is using …") |
 | GET | `/api/devices/asks?session=` | – | `{asks:[DeviceAsk]}` (pending) |
