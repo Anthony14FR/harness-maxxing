@@ -4104,6 +4104,8 @@ export const zh: Record<keyof typeof en, string> = {
   "agents.side.waiting": "等你处理",
   "agents.side.toRead": "待阅读",
   "agents.side.markAllRead": "全部标为已读",
+  "agents.side.expandAll": "展开所有项目",
+  "agents.side.collapseAll": "折叠所有项目",
   "agents.side.running": "运行中",
   "agents.side.active": "已开启",
   "agents.side.off": "已关闭",

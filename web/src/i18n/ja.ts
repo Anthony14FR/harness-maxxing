@@ -4104,6 +4104,8 @@ export const ja: Record<keyof typeof en, string> = {
   "agents.side.waiting": "対応待ち",
   "agents.side.toRead": "未読",
   "agents.side.markAllRead": "すべて既読にする",
+  "agents.side.expandAll": "すべてのプロジェクトを展開",
+  "agents.side.collapseAll": "すべてのプロジェクトを折りたたむ",
   "agents.side.running": "実行中",
   "agents.side.active": "アクティブ",
   "agents.side.off": "オフ",
