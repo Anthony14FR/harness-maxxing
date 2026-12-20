@@ -33,6 +33,18 @@ const subscribe = (cb: () => void) => {
   return () => listeners.delete(cb)
 }
 
+/** Chunks arriving together (a page's groups, core + a group) tell the screen once (one microtask later). */
+let queued = false
+function changed() {
+  if (queued) return
+  queued = true
+  queueMicrotask(() => {
+    queued = false
+    version++
+    listeners.forEach((cb) => cb())
+  })
+}
+
 /** Loads one chunk of a language (once); `useT` re-renders when it arrives. Never rejects: when it cannot be
  * loaded, the English one is loaded instead (retried on a call 30 s later at the earliest). */
 function loadPart(lang: Language, part: Part): Promise<void> {
@@ -48,8 +60,7 @@ function loadPart(lang: Language, part: Part): Promise<void> {
         dicts[lang] = Object.assign(dicts[lang] ?? {}, m.default)
         loaded.add(id)
         failed.delete(id)
-        version++
-        listeners.forEach((cb) => cb())
+        changed()
       })
       .catch(() => {
         pending.delete(id)

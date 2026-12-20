@@ -874,6 +874,23 @@ function NameParts({ parts: [head, rest] }: { parts: [string, string] }) {
   )
 }
 
+/** The agents of each topic (`project/topic`), indexed once per agents list instead of filtered by every topic row. */
+const agentsIndex = new WeakMap<Agent[], Map<string, Agent[]>>()
+function agentsOf(all: Agent[], project: string, topic: string): Agent[] {
+  let idx = agentsIndex.get(all)
+  if (!idx) {
+    idx = new Map()
+    for (const a of all) {
+      const k = `${a.project}\u0000${a.topic}`
+      const l = idx.get(k)
+      if (l) l.push(a)
+      else idx.set(k, [a])
+    }
+    agentsIndex.set(all, idx)
+  }
+  return idx.get(`${project}\u0000${topic}`) || []
+}
+
 function TopicAgents({ topic, className }: { topic: Topic; className?: string }) {
   const t = useT()
   const { data: settings } = useSettings()
@@ -881,7 +898,7 @@ function TopicAgents({ topic, className }: { topic: Topic; className?: string })
   const { data } = useAgents(on)
   const list = React.useMemo(() => {
     if (!on) return []
-    const own: Agent[] = data ? data.agents.filter((a) => a.project === topic.project && a.topic === topic.name) : topic.agents || []
+    const own: Agent[] = data ? agentsOf(data.agents, topic.project, topic.name) : topic.agents || []
     return [...own].sort((x, y) => AGENT_RANK[agentState(x)] - AGENT_RANK[agentState(y)] || x.display_name.localeCompare(y.display_name))
   }, [on, data, topic])
   if (!list.length) return null
@@ -1205,13 +1222,15 @@ function SessionRows({
     'y',
     ms,
   )
-  // Read once per list, not once per row (each reader subscribes to the media queries).
+  // Read once per list, not once per row (each reader subscribes to the media queries; the models' names to the
+  // Claude status).
   const touchLayout = useCompact()
+  const models = useClaudeStatus().data?.models
   return (
     <div ref={box} className="relative">
       {rows.map((p, i) => (
         <RowPresence key={p.key} id={p.key} leaving={p.leaving} appear={p.appear} rise={rise ? Math.min(i, 10) : undefined}>
-          <SessionRow s={p.item} open={openIds.has(p.item.id)} focused={focusedId === p.item.id} onOpen={onOpen} depth={depth} label={labelOf?.(p.item)} compact={compact} touchLayout={touchLayout} onPlace={onPlace} />
+          <SessionRow s={p.item} open={openIds.has(p.item.id)} focused={focusedId === p.item.id} onOpen={onOpen} depth={depth} label={labelOf?.(p.item)} compact={compact} touchLayout={touchLayout} models={models} onPlace={onPlace} />
         </RowPresence>
       ))}
     </div>
@@ -1245,6 +1264,7 @@ const SessionRow = React.memo(function SessionRow({
   label,
   compact,
   touchLayout,
+  models,
   onPlace,
 }: {
   s: Session
@@ -1256,11 +1276,11 @@ const SessionRow = React.memo(function SessionRow({
   compact?: boolean
   /** Touch layout: two lines (title, then where and when) even in the Favorites / Recent blocks. */
   touchLayout: boolean
+  models: Parameters<typeof modelLabel>[1]
   onPlace?: (dragged: string, target: string, before: boolean) => void
 }) {
   const t = useT()
   const lang = useLang()
-  const { data: claude } = useClaudeStatus()
   const [menu, setMenu] = React.useState(false)
   const [rename, setRename] = React.useState(false)
   const patch = usePatchSession()
@@ -1362,7 +1382,7 @@ const SessionRow = React.memo(function SessionRow({
                 <span className="truncate"><Sensitive length={8}>{s.worktree.branch}</Sensitive></span>
               </span>
             ) : (
-              model && !label && <span className="truncate">· {modelLabel(model, claude?.models)}</span>
+              model && !label && <span className="truncate">· {modelLabel(model, models)}</span>
             )}
             {s.queue > 0 && <span className="shrink-0">· {t('sessions.queue.short', { count: s.queue })}</span>}
           </span>
