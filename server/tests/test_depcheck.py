@@ -229,3 +229,14 @@ def test_a_listing_line_with_non_text_content_is_skipped(tmp_path):
         live = depcheck.last_listing(claude / "projects")
         assert live is not None and live["count"] == 3 and live["dropped"] == ["maxxing-cron"]
         _listing(claude, "Skills:\n- memory: Update memory\n- maxxing-cron\n- pdf: Make a PDF")
+
+
+def test_an_osv_advisory_without_an_id_does_not_stop_the_doctor(monkeypatch):
+    monkeypatch.setattr(depcheck, "lockfiles", lambda: [("core", "PyPI", None)])
+    monkeypatch.setattr(depcheck, "python_packages", lambda lock: [("fastapi", "0.1.0")])
+    monkeypatch.setattr(depcheck, "_post_json", lambda *a, **k: {
+        "results": [{"vulns": [{"modified": "x"}, {"id": None}, "GHSA-bad", {"id": 7}, {"id": "GHSA-ok"}]}]})
+    r = depcheck.osv_scan()
+    assert r["vulnerable"][0]["ids"] == ["GHSA-ok"]
+    c = cmd_core.check_deps()
+    assert "fastapi 0.1.0 (GHSA-ok)" in c["detail"]

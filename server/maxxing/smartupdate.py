@@ -480,10 +480,23 @@ def start_assist(rep: dict | None = None, unattended: bool = False) -> dict:
                                   sender={"kind": "system"})
 
 
+def _entries(rep: dict, key: str) -> list[dict]:
+    """The failed entries of a report list (a report edited by hand, half written or of an older format: what is not
+    a list or not an entry is skipped)."""
+    v = rep.get(key)
+    return [x for x in v if isinstance(x, dict) and not x.get("ok")] if isinstance(v, list) else []
+
+
+def broken(rep: dict) -> list[str]:
+    """One line per extension or customization check the report found broken."""
+    bad = [f"- extension `{x.get('id', '?')}`: {x.get('error') or '?'}" for x in _entries(rep, "extensions")]
+    bad += [f"- customization `{x.get('id', '?')}` \"{x.get('title', '')}\": its check `{x.get('check', '')}` fails: "
+            f"{str(x.get('output') or '')[-200:]}" for x in _entries(rep, "checks")]
+    return bad
+
+
 def fix_prompt(rep: dict) -> str:
-    bad = [f"- extension `{x['id']}`: {x['error']}" for x in rep.get("extensions", []) if not x["ok"]]
-    bad += [f"- customization `{x['id']}` \"{x['title']}\": its check `{x['check']}` fails: {x['output'][-200:]}"
-            for x in rep.get("checks", []) if not x["ok"]]
+    bad = broken(rep)
     return ("These stopped working after the update to " + str(rep.get("version")) + ":\n" + "\n".join(bad)
             + "\n\nFix them (skills maxxing-extension / maxxing-customize), run `maxxing update --verify` until "
               "everything passes, then tell me what you changed." + _reply_in())

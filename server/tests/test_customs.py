@@ -389,7 +389,7 @@ def test_listing_the_customizations_runs_one_git_log_whatever_their_number(code,
         assert run_cli("custom", "save", f"Add extra {i}", "--why", "line one\n\nline two") == 0
     calls = []
     real = customs.git
-    monkeypatch.setattr(customs, "git", lambda *a, **kw: calls.append(a[0]) or real(*a, **kw))
+    monkeypatch.setattr(customs, "git", lambda *a, **kw: calls.append(a[2] if a[0] == "-c" else a[0]) or real(*a, **kw))
     items = customs.list_customs()
     assert [c["files"] for c in items] == [[f"server/maxxing/extra{i}.py"] for i in range(3)]
     assert all(c["why"].startswith("line one") for c in items)
@@ -489,3 +489,65 @@ def test_save_and_drop_are_refused_while_an_update_runs(code):
         lock.close()
     customs.save("after the update", why="test")
     assert [it["title"] for it in customs.list_customs()] == ["after the update"]
+
+
+def _beta_with_a_customization(code):
+    """origin/beta = main + 3 product commits, checked out as beta with one customization on top."""
+    work, clone = code["work"], code["clone"]
+    _git("checkout", "-q", "-b", "beta", cwd=work)
+    for i in range(3):
+        (work / f"b{i}.txt").write_text(str(i))
+        _git("add", "-A", cwd=work)
+        _git("commit", "-q", "-m", f"beta {i}", cwd=work)
+    _git("push", "-q", "origin", "beta", cwd=work)
+    _git("fetch", "-q", "origin", cwd=clone)
+    _git("checkout", "-q", "-b", "beta", "origin/beta", cwd=clone)
+    (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 50\n")
+    customs.save("mine", why="test")
+    assert [c["title"] for c in customs.list_customs()] == ["mine"]
+
+
+def test_detached_head_during_a_rebase_of_beta_keeps_beta_as_upstream(code):
+    """A rebase stopped on a conflict leaves HEAD detached: the branch being rebased (head-name) is the upstream,
+    not origin/main (every commit of beta would pass for a customization)."""
+    _beta_with_a_customization(code)
+    clone = code["clone"]
+    _git("checkout", "-q", "--detach", cwd=clone)
+    rm = clone / ".git" / "rebase-merge"
+    rm.mkdir()
+    (rm / "head-name").write_text("refs/heads/beta\n")
+    try:
+        assert customs.upstream() == "origin/beta"
+        assert [c["title"] for c in customs.list_customs()] == ["mine"]
+    finally:
+        (rm / "head-name").unlink()
+        rm.rmdir()
+
+
+def test_detached_head_uses_the_recorded_start_branch_else_refuses(code):
+    _beta_with_a_customization(code)
+    clone, ws = code["clone"], code["ws"]
+    _git("checkout", "-q", "--detach", cwd=clone)
+    # nothing tells which branch: no customization guessed from origin/main, the registry is left as it was
+    assert customs.list_customs() == []
+    with pytest.raises(customs.CustomError):
+        customs.list_customs(strict=True)
+    before = sorted(p.name for p in (ws / "customizations").glob("*.patch"))
+    assert customs.export().get("error")
+    assert sorted(p.name for p in (ws / "customizations").glob("*.patch")) == before == ["0001-custom-mine.patch"]
+    # the branch an update started from (recorded for its rollback) is the upstream
+    config.write_json(config.STATE / cmd_core.PRE_UPDATE_BRANCH, {"commit": _head(clone), "branch": "beta"})
+    assert [c["title"] for c in customs.list_customs()] == ["mine"]
+    assert customs.list_customs("main")[-1]["title"] == "mine" and len(customs.list_customs("main")) == 4
+
+
+def test_a_saved_web_source_with_an_accent_is_seen_as_web(code):
+    """git log quotes a non-ASCII path ("web/src/caf\\303\\251.tsx") unless core.quotePath=false: it then no longer
+    starts with web/ and the customized web UI is not rebuilt after an update."""
+    from maxxing import webbuild
+    clone = code["clone"]
+    (clone / "web" / "src").mkdir(parents=True)
+    (clone / "web" / "src" / "café.tsx").write_text("x\n")
+    customs.save("accent", why="test")
+    assert customs.list_customs()[0]["files"] == ["web/src/café.tsx"]
+    assert webbuild.customized_files() == ["web/src/café.tsx"]

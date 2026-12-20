@@ -630,3 +630,53 @@ def test_a_session_without_a_log_is_not_read_again_while_nothing_changes(client,
     search.refresh()
     search.refresh()
     assert reads == []
+
+
+def test_a_file_swapped_for_an_outside_link_after_its_check_is_not_indexed(client, mx, monkeypatch, tmp_path):
+    # notes.md is vetted as a real file, then replaced by a link to a file outside the workspace before it is read
+    secret = tmp_path / "outside" / "key.md"
+    secret.parent.mkdir()
+    secret.write_text("zqxswapsecret987\n")
+    d = config.workspace() / "projects" / "acme" / "topics" / "blog"
+    d.mkdir(parents=True)
+    for name in ("a.md", "b.md"):
+        (d / name).write_text("plain note\n")
+    real_check = search._file_stat
+
+    def racy_check(fp, base):
+        st = real_check(fp, base)
+        if st is not None and os.path.basename(fp) in ("a.md", "b.md"):
+            os.unlink(fp)
+            os.symlink(secret, fp)
+            if os.path.basename(fp) == "b.md":            # the stat itself already saw the outside file
+                st = os.stat(fp)
+        return st
+
+    monkeypatch.setattr(search, "_file_stat", racy_check)
+    search.refresh(True, True)
+    assert search._db().execute("SELECT count(*) FROM items WHERE body LIKE '%zqxswapsecret987%'").fetchone()[0] == 0
+    monkeypatch.setattr(search, "_file_stat", real_check)
+    (d / "c.md").write_text("zqxswapsecret987 in a real note\n")
+    os.symlink(d / "c.md", d / "inside.md")                  # a link inside the workspace is still read
+    search.refresh(True, True)
+    assert sorted(r["title"] for r in _q(client, "zqxswapsecret987")) == ["c.md", "inside.md"]
+
+
+def test_a_container_folder_linked_to_a_hidden_folder_is_not_indexed(client, mx):
+    ws = config.workspace()
+    (ws / ".private" / "x").mkdir(parents=True)
+    (ws / ".private" / "x" / "memory.md").write_text("zqxhiddenagent741\n")
+    (ws / ".private" / "x" / "notes.md").write_text("zqxhiddenagent741\n")
+    (ws / "node_modules" / "t").mkdir(parents=True)
+    (ws / "node_modules" / "t" / "memory.md").write_text("zqxhiddenagent741\n")
+    t = ws / "projects" / "p" / "topics" / "t"
+    t.mkdir(parents=True)
+    os.symlink(ws / ".private", t / "agents")
+    (ws / "projects" / "q").mkdir()
+    os.symlink(ws / "node_modules", ws / "projects" / "q" / "topics")
+    (t / "notes.md").write_text("zqxhiddenagent741 in a real note\n")
+    mem, buckets = search._layout(str(ws))                   # the walk never enters them (not only the read refusing)
+    assert not [d for d in mem + [b for b, _ in buckets] if "/agents/" in d or "/projects/q/" in d]
+    search.refresh(True, True)
+    hits = [r["path"] for r in _q(client, "zqxhiddenagent741")]
+    assert len(hits) == 1 and hits[0].endswith("projects/p/topics/t/notes.md")

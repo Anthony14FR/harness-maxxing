@@ -379,9 +379,8 @@ def _index_one(con: sqlite3.Connection, base: str, fp: str, st: os.stat_result, 
     sig = f"{st.st_mtime_ns}:{st.st_size}"
     if known.get(key) == sig:
         return
-    try:
-        raw = Path(fp).read_bytes()
-    except OSError:
+    raw = _read_vetted(fp, base, st)
+    if raw is None:
         return
     _drop(con, key)
     if b"\0" in raw[:4096]:                                  # binary with a text extension: no rows
@@ -399,6 +398,47 @@ def _index_one(con: sqlite3.Connection, base: str, fp: str, st: os.stat_result, 
     con.execute(_SIGN, (key, sig))
 
 
+def _read_vetted(fp: str, base: str, st: os.stat_result) -> bytes | None:
+    """Bytes of `fp` when the file opened is still the one _file_stat vetted, else None. `fp` can be swapped between
+    the check and the read (a real file replaced by a link to a key outside the workspace): the file is opened once,
+    then its inode must be the vetted one, its real path (from the open descriptor) inside the workspace and not in a
+    skipped folder, and only the size cap + 1 bytes are read."""
+    cap = MAX_MEMORY_BYTES if os.path.basename(fp).lower() in MEMORY_NAMES else MAX_FILE_BYTES
+    try:
+        fd = os.open(fp, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return None
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino) or fst.st_size > cap:
+            return None
+        try:
+            real = os.readlink(f"/proc/self/fd/{fd}")
+        except OSError:
+            real = None                                      # no /proc: the inode check above still holds
+        if real is not None:
+            root = os.path.realpath(base)
+            if not _within(real, root):
+                return None
+            if real != os.path.abspath(fp) and not _link_target_ok(real, root):
+                return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            raw = f.read(cap + 1)
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+    return raw if len(raw) <= cap else None
+
+
+def _link_target_ok(real: str, root: str) -> bool:
+    """A linked file's target may be indexed: not hidden, a text file name, not under a folder the walk skips."""
+    target = os.path.basename(real)
+    if target.startswith(".") or not _text_file(target):
+        return False
+    return not any(d in SKIP_DIRS or d.startswith(".") for d in Path(os.path.relpath(real, root)).parts[:-1])
+
+
 def _file_stat(fp: str, base: str) -> os.stat_result | None:
     """stat of a file worth reading, else None: only regular files (reading a FIFO named notes.md would block
     the whole index), and a link only when it points inside the workspace (else any file the service can
@@ -414,12 +454,9 @@ def _file_stat(fp: str, base: str) -> os.stat_result | None:
             real = os.path.realpath(fp)
             if not _within(real, root):
                 return None
-            # a link named notes.md must not bring in a file the walk would not index under its own name (.env)
-            target = os.path.basename(real)
-            if target.startswith(".") or not _text_file(target):
-                return None
-            # the folders the walk skips stay skipped through a link
-            if any(d in SKIP_DIRS or d.startswith(".") for d in Path(os.path.relpath(real, root)).parts[:-1]):
+            # a link named notes.md must not bring in a file the walk would not index under its own name (.env),
+            # and the folders the walk skips stay skipped through a link
+            if not _link_target_ok(real, root):
                 return None
     except (OSError, ValueError):                            # UnicodeEncodeError is a ValueError
         return None
@@ -437,7 +474,11 @@ def _subdirs(d: str, base: str) -> list[str]:
     """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files)."""
     try:
         out, root = [], os.path.realpath(base)
-        if not _within(os.path.realpath(d), root):                       # projects/, topics/, agents/ linked outside
+        real = os.path.realpath(d)
+        if not _within(real, root):                                      # projects/, topics/, agents/ linked outside
+            return []
+        # projects/, topics/, agents/ linked to a folder the walk skips (.private, .git, node_modules): same rule as below
+        if os.path.islink(d) and any(n in SKIP_DIRS or n.startswith(".") for n in Path(os.path.relpath(real, root)).parts):
             return []
         for e in os.scandir(d):
             if not e.is_dir(follow_symlinks=True) or e.name in SKIP_DIRS or e.name.startswith("."):

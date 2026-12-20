@@ -52,6 +52,16 @@ API_MODELS = {"groq": "whisper-large-v3-turbo", "openai": "gpt-4o-mini-transcrib
 DEFAULTS = {"engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True,
             "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
 TELEGRAM_REPLIES = ("off", "voice", "all")   # the bot also sends its answer as a voice note: never / after a voice note / always
+# Language codes Whisper knows (faster_whisper/tokenizer.py _LANGUAGE_CODES, copied: faster_whisper is optional).
+# Any other code makes model.transcribe raise ValueError.
+WHISPER_LANGUAGES = frozenset({
+    "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el",
+    "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "ha", "haw", "he", "hi", "hr", "ht", "hu", "hy",
+    "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi",
+    "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru",
+    "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl",
+    "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh", "yue",
+})
 
 # Tests: httpx transport for the API engines (httpx.MockTransport).
 http_transport: Any = None
@@ -95,9 +105,9 @@ def normalise_language(lang: Any) -> str:
     s = str(lang or "auto").strip().lower()
     if s == "auto":
         return s
-    if len(s) in (2, 3) and s.isascii() and s.isalpha():   # isalpha() alone accepts "éé"
+    if s in WHISPER_LANGUAGES:                      # an unknown "zz" would make every local transcription fail
         return s
-    raise VoiceError(400, "invalid_language", "language must be 'auto' or an ISO 639-1 code such as 'en'")
+    raise VoiceError(400, "invalid_language", "language must be 'auto' or a language code Whisper knows, such as 'en'")
 
 
 def update_settings(**kw: Any) -> dict:
@@ -377,8 +387,11 @@ def _engine_local(wav: Path, language: str, s: dict) -> dict:
     among = [lang for lang in (s.get("among") or ()) if lang != language]
 
     def run(lang: str) -> tuple[str, float, Any]:
-        segments, info = model.transcribe(str(wav), language=None if lang == "auto" else lang,
-                                          beam_size=1, vad_filter=True, condition_on_previous_text=False)
+        try:
+            segments, info = model.transcribe(str(wav), language=None if lang == "auto" else lang,
+                                              beam_size=1, vad_filter=True, condition_on_previous_text=False)
+        except ValueError as e:                     # a language code this Whisper version does not know
+            raise VoiceError(400, "invalid_language", str(e)) from e
         segs = list(segments)
         n = sum(len(seg.text) for seg in segs) or 1
         score = sum(seg.avg_logprob * len(seg.text) for seg in segs) / n if segs else 0.0

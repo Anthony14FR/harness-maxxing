@@ -76,16 +76,48 @@ def is_git() -> bool:
     return (config.CODE / ".git").exists()
 
 
+def _detached_branch() -> str | None:
+    """The branch a detached HEAD belongs to: the one being rebased (a rebase stopped on a conflict), else the one
+    the last update started from (recorded for its rollback). None when nothing says it."""
+    g = config.CODE / ".git"
+    for d in ("rebase-merge", "rebase-apply"):
+        try:
+            name = (g / d / "head-name").read_text().strip()
+        except OSError:
+            continue
+        if name.startswith("refs/heads/"):
+            return name.removeprefix("refs/heads/")
+    for rel in ("update/in-progress.json", "update/pre-update-branch.json"):
+        d = config.read_json(config.STATE / rel)
+        b = d.get("branch") if isinstance(d, dict) else None
+        if isinstance(b, str) and b.strip() and b.strip() != "HEAD":
+            return b.strip()
+    return None
+
+
 def upstream(branch: str | None = None) -> str:
-    """The remote branch customizations sit on (origin/<current branch>)."""
+    """The remote branch customizations sit on (origin/<current branch>). A detached HEAD: see _detached_branch;
+    when nothing says which branch, CustomError rather than a guess (on beta, origin/main would make every commit
+    of beta pass for a customization)."""
     if branch is None:
         code, out = git("rev-parse", "--abbrev-ref", "HEAD")
-        branch = out.strip() if code == 0 and out.strip() not in ("", "HEAD") else "main"
+        if code != 0:
+            branch = "main"
+        elif out.strip() in ("", "HEAD"):
+            branch = _detached_branch()
+            if not branch:
+                raise CustomError("detached HEAD: the branch the customizations sit on is unknown")
+        else:
+            branch = out.strip()
     return f"origin/{branch}"
 
 
 def _base(branch: str | None = None) -> str | None:
-    code, out = git("merge-base", "HEAD", upstream(branch))
+    try:
+        up = upstream(branch)
+    except CustomError:
+        return None
+    code, out = git("merge-base", "HEAD", up)
     return out.strip() if code == 0 and out.strip() else None
 
 
@@ -151,7 +183,11 @@ def same_code_upstream(branch: str | None = None) -> bool:
     code, tree = git("rev-parse", "HEAD^{tree}")
     if code != 0 or not tree.strip():
         return False
-    code, out = git("log", "--format=%T", upstream(branch))
+    try:
+        up = upstream(branch)
+    except CustomError:
+        return False
+    code, out = git("log", "--format=%T", up)
     return code == 0 and tree.strip() in out.split()
 
 
@@ -160,13 +196,20 @@ def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = F
     another local branch for instance). `strict`: a git failure raises CustomError instead of reading as "none"."""
     if not is_git():
         return []
-    code, out = git("rev-parse", "-q", "--verify", upstream(branch))
+    try:
+        up = upstream(branch)
+    except CustomError:
+        if strict:
+            raise
+        return []
+    code, out = git("rev-parse", "-q", "--verify", up)
     if code != 0:
         if strict and (code != 1 or out.strip()):    # -q: a missing ref says nothing and exits 1
             raise CustomError(f"git rev-parse failed: {out.strip()[-300:]}")
         return []
-    # one git call for all of them (the files of each commit follow its \x1d)
-    code, out = git("log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
+    # one git call for all of them (the files of each commit follow its \x1d); quotePath off: a path with an accent
+    # stays raw ("web/src/café.tsx", not "web/src/caf\\303\\251.tsx", which no longer starts with web/)
+    code, out = git("-c", "core.quotePath=false", "log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
     if code != 0:
         if strict:
             raise CustomError(f"git log failed: {out.strip()[-300:]}")
