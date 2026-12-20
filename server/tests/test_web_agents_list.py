@@ -28,3 +28,19 @@ def test_the_agents_list_marks_every_unread_agent_and_group_read_at_once():
 
     for lang in ("en", "fr"):
         assert "'agents.side.markAllRead':" in (WEB / "i18n" / f"{lang}.ts").read_text()
+
+
+def test_the_agents_list_folds_or_unfolds_every_project_in_one_click():
+    src = (WEB / "features" / "agents" / "AgentsList.tsx").read_text()
+    # as the Sessions tree's fold button: something open -> fold all (only the projects left), all folded -> unfold all
+    assert "shownProjects.length > 0 && shownProjects.every((p) => s.folded[p])" in src
+    assert 'data-testid="agents-fold-all"' in src and "foldAll(shownProjects, !allFolded)" in src
+    # hidden while a filter, a search or a topic narrows the list: every match is shown unfolded then
+    assert "{groups.length > 0 && !narrowing && (" in src and "narrowing={narrowing}" in src
+    store = src[src.index("const useAgentsFold = create<") :]
+    store = store[: store.index("\n)\n")]
+    # only the projects listed change; the fold of the others (another project in focus) is kept
+    assert "folded: { ...s.folded, ...Object.fromEntries(projects.map((p) => [p, folded])) }" in store
+    for lang in ("en", "fr"):
+        text = (WEB / "i18n" / f"{lang}.ts").read_text()
+        assert "'agents.side.expandAll':" in text and "'agents.side.collapseAll':" in text
