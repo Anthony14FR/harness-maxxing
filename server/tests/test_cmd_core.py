@@ -52,6 +52,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cmd_core, "systemctl", fake_systemctl)
     monkeypatch.setattr(cmd_core, "run", fake_run)
     monkeypatch.setattr(cmd_core, "http_get", lambda url, timeout=6: (0, "connection refused"))
+    monkeypatch.setattr(cmd_core, "http_fetch", lambda url, timeout=6: (0, "connection refused", {}))
     return {"state": state, "home": home, "ws": ws, "etc": etc, "calls": calls, "tmp": tmp_path}
 
 
@@ -815,11 +816,12 @@ def test_shipped_upgrade_notes_are_well_named():
 
 def test_public_url_behind_cloudflare_is_a_warning(monkeypatch):
     from maxxing import cmd_core
-    monkeypatch.setattr(cmd_core, "http_get", lambda url, timeout=6: (200, '{"version":"x"}'))
-    monkeypatch.setattr(cmd_core, "http_headers", lambda url, timeout=6: {"server": "cloudflare", "cf-ray": "1"})
+    gets = []
+    monkeypatch.setattr(cmd_core, "http_fetch", lambda url, timeout=6: gets.append(url) or (
+        200, '{"version":"x"}', {"server": "cloudflare", "cf-ray": "1"}))
     c = cmd_core.check_public_url({"public_url": "https://ui.example.com"})
-    assert c["level"] == cmd_core.WARN and "Cloudflare" in c["title"]
-    monkeypatch.setattr(cmd_core, "http_headers", lambda url, timeout=6: {"server": "Caddy"})
+    assert c["level"] == cmd_core.WARN and "Cloudflare" in c["title"] and len(gets) == 1
+    monkeypatch.setattr(cmd_core, "http_fetch", lambda url, timeout=6: (200, "{}", {"server": "Caddy"}))
     assert cmd_core.check_public_url({"public_url": "https://ui.example.com"})["level"] == cmd_core.OK
 
 

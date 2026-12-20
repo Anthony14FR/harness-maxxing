@@ -122,30 +122,22 @@ def systemctl(*args: str, timeout: float = 60) -> tuple[int, str]:
 
 def http_get(url: str, timeout: float = 6) -> tuple[int, str]:
     """-> (status, body[:500]); status 0 = connection error (body = reason)."""
+    return http_fetch(url, timeout)[:2]
+
+
+def http_fetch(url: str, timeout: float = 6) -> tuple[int, str, dict[str, str]]:
+    """-> (status, body[:500], headers with lower-case names); status 0 = connection error (body = reason, no
+    headers), an HTTP error has an empty body."""
     import urllib.error
     import urllib.request
     try:
         req = urllib.request.Request(url, headers={"User-Agent": f"maxxing-doctor/{__version__}"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read(500).decode("utf-8", "replace")
+            return r.status, r.read(500).decode("utf-8", "replace"), {k.lower(): v for k, v in r.headers.items()}
     except urllib.error.HTTPError as e:
-        return e.code, ""
+        return e.code, "", {k.lower(): v for k, v in (e.headers or {}).items()}
     except Exception as e:  # noqa: BLE001 - any network failure is a diagnosis, not a crash
-        return 0, str(getattr(e, "reason", e))
-
-
-def http_headers(url: str, timeout: float = 6) -> dict[str, str]:
-    """Response headers of GET url (lower-case names), {} on any failure."""
-    import urllib.error
-    import urllib.request
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": f"maxxing-doctor/{__version__}"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return {k.lower(): v for k, v in r.headers.items()}
-    except urllib.error.HTTPError as e:
-        return {k.lower(): v for k, v in (e.headers or {}).items()}
-    except Exception:  # noqa: BLE001
-        return {}
+        return 0, str(getattr(e, "reason", e)), {}
 
 
 def home() -> Path:
@@ -1198,9 +1190,8 @@ def check_public_url(cfg: dict) -> Check:
     if not url:
         return _c("public_url", INFO, "no public URL (local / SSH tunnel access)", "",
                   "domain access: re-run install.sh with ACCESS=domain DOMAIN=ui.example.com")
-    status, body = http_get(url + "/api/auth/state", timeout=10)
+    status, body, h = http_fetch(url + "/api/auth/state", timeout=10)   # one GET: status and headers
     if status == 200:
-        h = http_headers(url + "/api/auth/state", timeout=10)
         if "cf-ray" in h or h.get("server", "").lower() == "cloudflare":
             return _c("public_url", WARN, f"{url} reachable, but through the Cloudflare proxy",
                       "the server sees Cloudflare's addresses: sign-in alerts and login throttling cannot see the "
@@ -1243,8 +1234,9 @@ def check_crontab() -> Check | None:
     crons = _optional("crons")
     if crons is None:
         return None
-    try:
-        jobs = crons.list_jobs()
+    try:                                    # id, name and enabled: no next runs, history nor lock probes
+        with crons._lock:                   # noqa: SLF001 - as list_jobs reads jobs.json
+            jobs = [{**crons.DEFAULTS, **j} for j in crons._load_raw()]   # noqa: SLF001
     except Exception as e:  # noqa: BLE001
         return _c("crontab", WARN, "cannot list scheduled jobs", str(e))
     enabled = [j for j in jobs if j.get("enabled")]
@@ -1438,7 +1430,7 @@ def check_agent_sandbox() -> Check | None:
     """Only when a sandboxed agent exists: bubblewrap, socat and (Ubuntu 24.04+) the AppArmor profile."""
     from . import agent_guard, agents
     try:
-        boxed = [a["path"] for a in agents.list_agents() if a.get("sandbox") and a.get("enabled")]
+        boxed = [a["path"] for a in agents.list_agents(counts=False) if a.get("sandbox") and a.get("enabled")]
     except Exception:  # noqa: BLE001 - no workspace yet
         return None
     if not boxed:
