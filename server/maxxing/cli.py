@@ -97,6 +97,16 @@ def register(name: str, help: str, configure, handler) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["--version"]:                       # nothing to load nor check (argparse prints the same and exits)
+        try:
+            print(__version__)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            if not _stdout_gone():
+                raise
+            return 141
+        raise SystemExit(0)
     p = argparse.ArgumentParser(prog="maxxing", description="Harness Maxxing " + __version__)
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -106,15 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--reset", action="store_true", help="forget the password and start the setup again")
     s.set_defaults(fn=cmd_setup_link)
     sub.add_parser("password", help="set a new UI password").set_defaults(fn=cmd_password)
-    _load_plugins()
-    args = sys.argv[1:] if argv is None else argv
+    chosen = next((x for x in args if not x.startswith("-")), None)
+    _load_plugins(chosen, args)
     from . import agent_guard                       # a sandboxed agent turn: only a few sub-commands
     refused = agent_guard.check_cli(args)
     if refused:
         print(refused, file=sys.stderr)
         return 2
     os.environ.pop(agent_guard.RELAY_ENV, None)     # said once: what this command starts is not run by the relay
-    chosen = next((x for x in args if not x.startswith("-")), None)
     for name, (hlp, configure, handler) in COMMANDS.items():
         s = sub.add_parser(name, help=hlp)
         if name == chosen:                          # only the command being run builds its options
@@ -151,12 +160,24 @@ def _stdout_gone() -> bool:
     return True
 
 
-def _load_plugins() -> None:
-    """Domain modules that add sub-commands (import errors must not break the CLI)."""
+BUILTIN = ("setup-link", "password")   # defined here: nothing else to load (`serve` still loads every domain)
+
+
+def _load_plugins(chosen: str | None = None, args: list[str] | None = None) -> None:
+    """Domain modules that add sub-commands (import errors must not break the CLI). Only the module of the command
+    being run, unless the whole list shows: help asked before the command, no command, an unknown one."""
     try:
-        from . import commands  # noqa: F401
+        from . import commands
     except ModuleNotFoundError:
-        pass
+        return
+    args = args or []
+    before = args[:args.index(chosen)] if chosen in args else args
+    if chosen is None or chosen == "serve" or any(x != "--version" for x in before):   # -h, --he...: root help
+        commands.load_all()
+    elif chosen not in BUILTIN:
+        commands.load(chosen)
+        if chosen not in COMMANDS:                  # a command its module did not register: the full list decides
+            commands.load_all()
 
 
 if __name__ == "__main__":
