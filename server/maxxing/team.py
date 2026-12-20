@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from . import bus, config, teampeer
+from . import bus, config, teampeer, workspace_time
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ def _load() -> dict:
     doc = config.read_json(_path(), None)
     if not isinstance(doc, dict):
         if doc is not None or _path().exists():      # unreadable: moved aside (never overwritten, no chat lost)
-            stamp = time.strftime('%Y%m%d-%H%M%S')
+            stamp = workspace_time.stamp()
             dest, n = _path().with_name(f"team.json.damaged-{stamp}"), 1
             while dest.exists():                     # two in the same second: the first copy stays
                 dest, n = _path().with_name(f"team.json.damaged-{stamp}-{n}"), n + 1
@@ -300,7 +300,7 @@ def _info(chat: dict, who: str, what: str, **extra) -> None:
 
 def files_dir() -> Path:
     """Files sent in the chats: <workspace>/team/attachments/YYYY-MM/ (inside the files root: the viewer opens them)."""
-    d = config.workspace() / "team" / "attachments" / time.strftime("%Y-%m")
+    d = config.workspace() / "team" / "attachments" / workspace_time.month_key()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -685,6 +685,18 @@ def _transcript(msgs: list[dict]) -> list[str]:
     return lines
 
 
+def _recv(m: dict) -> float:
+    """When a message reached this server (its own: when it was written)."""
+    return float(_finite(m.get("recv", m.get("at")), 0))
+
+
+def _covered(summary: dict) -> float:
+    """The newest message a summary covers, on this server's clock: `upto` for ours (a message that arrived while it
+    was being written is in the next one), when it arrived for a contact's."""
+    s = summary.get("summary") if isinstance(summary.get("summary"), dict) else {}
+    return float(_finite(s.get("upto"), 0)) or _recv(summary)
+
+
 def summarize(cid: str, ids: list[str] | None = None, since: float | None = None) -> dict:
     """Summarize the chosen messages (`ids`), else those after `since` (default: after the last summary); the
     summary is posted as a message of the user."""
@@ -696,13 +708,16 @@ def summarize(cid: str, ids: list[str] | None = None, since: float | None = None
         chat = _writable(doc, cid)           # a group left: refused before Claude is paid (the summary could not be posted)
         # only what Claude reads counts (a summary, a "joined" line or a deleted message has no line for it)
         msgs = [m for m in chat["messages"] if m.get("kind") not in ("summary", "info") and not m.get("deleted")]
+        # one order, this server's: when a message reached it (`recv`), never its sender's clock (`at`); the newest
+        # are kept, the oldest cut first
+        msgs.sort(key=_recv)
         if ids:
             want = set(ids)
             part = [m for m in msgs if m["id"] in want]
         else:
-            if since is None:                # on this server's clock: a contact's clock may be slow (`at` is theirs)
-                since = next((m.get("recv", m["at"]) for m in reversed(chat["messages"]) if m.get("kind") == "summary"), 0)
-            part = [m for m in msgs if m.get("recv", m["at"]) > since]
+            if since is None:                # after the newest summary, on this server's clock: a contact's may be slow
+                since = max((_covered(m) for m in chat["messages"] if m.get("kind") == "summary"), default=0)
+            part = [m for m in msgs if _recv(m) > since]
         part = part[-SUMMARY_MESSAGES:]
         if len(part) < 2:
             raise TeamError(409, "nothing_new", "Choose at least two messages to summarize")
@@ -724,6 +739,7 @@ def summarize(cid: str, ids: list[str] | None = None, since: float | None = None
             raise TeamError(502, "summary_failed", out or r["error"])
         return _post_mine(cid, out, kind="summary",
                           summary={"from": part[0]["at"], "to": part[-1]["at"], "count": len(part),
+                                   "upto": max(map(_recv, part)),     # the next "since the last summary" starts here
                                    "cost_usd": round(float(r.get("cost") or 0), 4),
                                    "duration_ms": int(r.get("duration_ms") or (time.time() - t0) * 1000)})
     finally:

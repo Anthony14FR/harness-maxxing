@@ -919,3 +919,22 @@ def test_pins_are_capped_and_follow_the_group(client, sent, monkeypatch):
     assert client.get(f"/api/team/chats/{g}").json()["chat"]["pins"][-1] == {"msg": ids[0], "by": tom, "at": pytest.approx(time.time(), abs=5)}
     client.post(f"/api/team/chats/{g}/leave")
     assert client.post(f"/api/team/chats/{g}/messages/{ids[0]}/pin", json={"pinned": False}).status_code == 409
+
+
+def test_the_newest_summary_is_the_last_to_arrive_even_from_a_slow_clock(client, sent, monkeypatch):
+    seen: list[str] = []
+    _fake_claude(monkeypatch, seen)
+    cid = team.create_chat("dm", [teampeer.pid(LEA)])["id"]
+    team.send(cid, "one")
+    team.send(cid, "two")
+    first = team.summarize(cid)
+    slow = first["at"] - 300                           # Lea's clock is 5 minutes slow
+    for i, t in enumerate(("three", "four")):
+        team.apply_remote(LEA, True, {"type": "message", "chat": cid,
+                                      "message": {"id": f"m_0123abc{i}", "at": slow + i, "text": t}})
+    team.apply_remote(LEA, True, {"type": "message", "chat": cid,   # Lea summarized them: written "before" ours
+                                  "message": {"id": "m_0123abc9", "at": slow + 3, "text": "summary", "kind": "summary",
+                                              "summary": {"count": 2}}})
+    with pytest.raises(team.TeamError) as e:           # her summary came last: nothing new since
+        team.summarize(cid)
+    assert e.value.code == "nothing_new" and len(seen) == 1
