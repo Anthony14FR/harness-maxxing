@@ -40,7 +40,7 @@ the service is the user's own - add `--user` to every `systemctl` and `journalct
 | Session stuck "running" | turn unit died | `systemctl list-units 'maxxing-*'`; press Stop in the UI; check the unit journal |
 | "resume failed" note in a session | Claude transcript missing | normal fallback: a new Claude context is started automatically |
 | Scheduled job never runs | crontab block out of sync, cron daemon stopped, job disabled | `maxxing cron list`, `crontab -l`, `maxxing cron sync`, `systemctl status cron` |
-| Job fires at the wrong hour | config time zone differs from the system zone (cron uses the system one) | `timedatectl set-timezone <Zone> && systemctl restart cron`; `maxxing init --timezone <Zone>`; restart the service |
+| Job fires at the wrong hour | config time zone differs from the system zone and the crontab lines are not guarded (doctor `timezone`, `crontab`) | `maxxing init --timezone <Zone>` (switches the system zone, else keeps the clock and guards the lines), then `maxxing cron sync`; schedules stay in the workspace zone |
 | Job runs but fails | command error | `maxxing cron run <id>` and read the output; Settings -> Crons -> history |
 | Telegram silent | token revoked, chat unlinked, another program polls the same bot | `maxxing telegram status`, `maxxing telegram test`; see `maxxing-telegram` |
 | Backup fails | token expired, repo became public, secret detected | `maxxing backup status`; see `maxxing-backup` |

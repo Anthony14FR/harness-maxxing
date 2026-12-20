@@ -56,5 +56,5 @@ tmp = p + ".tmp"; json.dump(d, open(tmp, "w"), indent=2, ensure_ascii=False); os
 ```
 
 ## Answering questions
-"What is due today?" -> tasks with `status != done` and `due <= today` (in the configured time zone,
-`maxxing status`/config), overdue first, then by priority. Quote titles, keep it short.
+"What is due today?" -> tasks with `status != done` and `due <= today` (in the workspace time zone,
+`maxxing status` line `Time zone`, never the server's `date`), overdue first, then by priority. Quote titles, keep it short.

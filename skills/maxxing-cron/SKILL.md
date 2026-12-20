@@ -21,7 +21,7 @@ timeout. "Run now" and history are there too.
 | Field | Meaning |
 |---|---|
 | `name` | short label (max 80 chars) |
-| `schedule` | 5-field cron expression (`""` for a one-time job) in the **server system time zone** (keep it equal to the config time zone - `maxxing doctor` checks it) - `min hour day month weekday`; also `@daily`, `@hourly`, `@weekly`, `@monthly`, `@reboot` |
+| `schedule` | 5-field cron expression (`""` for a one-time job) in the **workspace time zone** (Settings -> General, `maxxing status` line `Time zone`), never converted to the server's clock: Harness makes cron fire at those times (it switches the system zone, or with `system_clock = keep` the crontab lines check the schedule themselves) - `min hour day month weekday`; also `@daily`, `@hourly`, `@weekly`, `@monthly`, `@reboot` |
 | `kind` | `shell` (runs `command` with bash) or `claude` (sends `prompt` to a Claude session in `topic_path`) |
 | `command` | shell only, e.g. `{{WORKSPACE}}/projects/acme/scripts/report.sh` |
 | `topic_path` | claude only: `projects/acme/topics/blog` (`""` = workspace root) |
@@ -43,7 +43,7 @@ Schedule examples: `0 7 * * *` every day 07:00 · `*/15 * * * *` every 15 min ·
 weekdays 08:30 · `0 9 1 * *` 1st of the month 09:00 · `0 */6 * * *` every 6 h.
 
 ## One-time jobs ("remind me in 30 min", "tomorrow at 9")
-Turn the request into a `once_at` in the configured time zone (`maxxing status` or config `timezone`; compute it with
+Turn the request into a `once_at` in the configured time zone (`maxxing status` line `Time zone`; compute it with
 `TZ=<zone> date -d '+30 min' +%Y-%m-%dT%H:%M`), with `schedule: ""`. A reminder = a Claude job whose prompt writes the
 reminder text, with `notify: "always"` so it arrives on Telegram, and usually `delete_after: true`. Tell the user the
 exact date and time you set. A past `once_at` is refused.

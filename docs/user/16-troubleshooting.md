@@ -140,10 +140,10 @@ context was started automatically. The history stays visible.
 managed block?), `maxxing cron sync`, `systemctl status cron`. Run it by hand: `maxxing cron run <id>`.
 
 **A job runs at the wrong hour.** The cron daemon uses the system time zone, the UI uses the one
-from Settings -> General. `maxxing doctor` shows both. On a shared server, keep the server clock
-and let jobs follow your zone: `maxxing init --system-clock keep`. Otherwise align them:
-`timedatectl set-timezone <Zone> && systemctl restart cron`, and
-`maxxing init --timezone <Zone> && systemctl restart claude-maxxing`.
+from Settings -> General. `maxxing doctor` shows both (checks `timezone` and `crontab`). On a shared server, keep the
+server clock and let jobs follow your zone: `maxxing init --system-clock keep`. Otherwise
+`maxxing init --timezone <Zone>` switches the system zone (or keeps the clock when it cannot) and rewrites the
+crontab; then `systemctl restart claude-maxxing`.
 
 **Telegram is silent.** `maxxing telegram status` shows the last error; `maxxing telegram test`.
 See [Telegram](telegram).

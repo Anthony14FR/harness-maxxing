@@ -7,7 +7,7 @@ description: Configure, run, check or restore the Harness Maxxing memory backup 
 
 The most valuable part of the installation is the knowledge in the workspace (CLAUDE.md, memory.md,
 notes, tasks, extensions, skills). The backup copies a **whitelist** of those files into a git
-working copy and pushes it to a **private** GitHub repository, daily (default 04:40, server time
+working copy and pushes it to a **private** GitHub repository, daily (default 04:40, workspace time
 zone) and on demand.
 
 ## What is saved

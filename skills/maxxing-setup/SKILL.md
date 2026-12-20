@@ -43,10 +43,11 @@ Never echo a token back in the conversation or write it to a file other than thr
 Verify with `maxxing doctor --live` (makes one real one-line call).
 
 ## 5. Preferences
-- Time zone (schedules, daily figures): the cron daemon uses the **system** zone, the UI the config
-  zone - keep them equal (doctor check `timezone`). To change both:
-  `timedatectl set-timezone Europe/Paris && systemctl restart cron` then
-  `maxxing init --timezone Europe/Paris && systemctl restart claude-maxxing`. Language: `--language en|fr`.
+- Time zone (dates, daily figures, job schedules): Settings -> General, or
+  `maxxing init --timezone Europe/Paris`. Harness switches the system zone to it and restarts cron; with
+  `system_clock = keep` (a shared server) or when the system zone cannot be switched, the server clock stays and the
+  crontab lines check each schedule in the workspace zone (doctor checks `timezone` and `crontab`). Schedules are
+  always written in the workspace zone, never converted. Language: `--language en|fr`.
 - Workspace path is in `maxxing status`.
 
 ## 6. Telegram (optional)

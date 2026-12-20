@@ -193,9 +193,9 @@ saved in this browser). The notification when a session finishes is in **Setting
 widget in **Settings -> Usage**, the presentation mode by default in **Settings -> Security**, the Telegram mode in
 **Settings -> Telegram**.
 
-Changing the **time zone** (Settings -> General) does not change the server clock: run
-`timedatectl set-timezone <Zone> && systemctl restart cron` too, so scheduled jobs follow (see
-[Crons](crons)).
+Changing the **time zone** (Settings -> General) also switches the server's system zone and restarts cron (mode
+`follow`); on a server whose clock is kept, or when the system zone cannot be switched, the crontab lines check each
+schedule in the new zone. Either way scheduled jobs follow (see [Crons](crons)).
 
 ## Apps panel
 

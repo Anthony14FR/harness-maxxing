@@ -7,6 +7,54 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Time policy: `tests/test_workspace_time_policy.py` walks `server/maxxing/**` (AST, import aliases followed) and fails on
+  a naive `datetime.now()` / `datetime.today()` / `date.today()`, `fromtimestamp` without a zone, `date.fromtimestamp`,
+  `astimezone()` without argument, `time.localtime`, `time.mktime`, `time.strftime` without a time tuple, outside
+  `workspace_time.py`. Exceptions: `ALLOWED` keyed `file:function` with a reason (one: `mail/imap.py:_idate`), a stale
+  entry fails too. Behaviour tests: `tests/test_workspace_time.py` (server in UTC, Paris / Kathmandu).
+- `workspace_time.valid_zone(name)`: the one zone check (legacy names mapped, `PSEUDO_ZONES` refused) of
+  `PUT /api/settings`, `maxxing init` (given, detected, or saved before checks: else UTC) and a restored backup;
+  `zone()` and `env()` use it. `crons.apply_timezone()` (align the system zone in `follow`, else `system_clock = keep`,
+  then `sync_crontab()`, never raises) after Settings, `init` (was `sync_crontab()` only) and a restore.
+  `backup._apply` restores `config.json` BEFORE `jobs.json` (the crontab was written for the old zone) and applies a
+  restored zone even without a jobs file. `crons._offset_gaps()` samples every 30 min over 370 days (cached per hour
+  and zone pair; monthly samples saw Athens and Jerusalem as one clock). Doctor: `crontab` compares the managed lines
+  with `managed_lines(jobs)`, `timezone` warns on an unknown zone. `install.sh` `align_tz`: a failed
+  `timedatectl set-timezone` (or a zone that did not take) sets `SYSTEM_CLOCK=keep` for `init`; a cron restart failure
+  is said. `config.PUBLIC_URL_RE` takes ports 1-65535 only; `public_url` "///" is refused (was saved as "").
+  `maxxing status` shows `Time zone` (JSON `timezone`, `workspace_time`). `stats.tokens()` drops a cached payload whose
+  `today` is not today's (midnight, a new zone); a zone change in Settings calls `stats.invalidate()`.
+- Child processes that work for the workspace get `TZ` (`workspace_time.env()`): `crons._job_env` (shell jobs and
+  checks), `claude_code.claude_env`, `helper.launch` (other engines). The server process itself never sets TZ.
+- Mail: `send._take()` returns the day it counted (workspace day, read under the lock) and `_give_back(acc, n, day)`
+  refunds that day only (a failure after midnight no longer takes off the new day's count); `sent_today` uses the
+  workspace day. Quote / forward dates and the prompt's `Date:` (`poll._head`) are in the workspace zone with their
+  offset; the outgoing `Date` header carries the workspace offset (`format_datetime`).
+- Tasks: `api/tasks._num()` reads an ISO date without offset with `workspace_time.to_ts` (the workspace's time, was
+  the server's via `astimezone()`); the read cache key holds the zone (a new zone reads the file again). `_today()`
+  and `summary()` use one zone, UTC when unknown. `taskflow` (waiting, split freshness) follows through `_num`.
+- Days and names in the workspace zone: browser blocked-domain feed dedupe (`browsersite:<day>:<path>|<host>`, day
+  first), webhooks `data_stats` (`day_bounds`: a 25 h day counts its last hour), `claude_costfix` (`store.day_of`;
+  a rebuilt day missing from `days` is added), memory clean title, `importer` (one instant in the plan, `at`: folder
+  `imports/<stamp>`, merged sections, report), `customs.save` (Custom-Id day and `Saved:` from one instant), update
+  stash message, attachments month folders (`service.month_dir`, Team, Telegram, other messengers, voice: one
+  instant for folder and name), infra DB backups (`-YYYYMMDD-HHMM`, `b` suffix in the repeated autumn hour; rotation
+  regex takes both), `backup-restore-<stamp>`, trash ids, damaged copies (feed, devices, team, webpush; `config.json`
+  uses UTC with `Z`), sandbox swept folders, hub logs, `maxxing logs` rows, DKIM selector, zip entry dates of
+  downloads; `api/files` reads a zip's DOS dates in the workspace zone. Session upkeep runs at 04:30 workspace time
+  (real seconds to the next run). Teams package: fixed entry dates. Machine ISO stamps without offset (Claude
+  credentials, health, transcripts, token report, Codex, RDAP) are read as UTC (`to_ts(v, UTC)`).
+- `memory_review`: `_day()` via `workspace_time`, "unknown date" for 0 / milliseconds / out of range; `dated()` only
+  counts a date at the start (`- 2026-11-02: ...`) or the end (`(2026-11-02)`), a deadline inside the text no longer
+  stops the dating. `agent_role._today()` via `workspace_time.day_key()`.
+- `cli.local_time(ts, fmt, default="?")`: None, bool, non-numeric text, NaN / infinity and out of range dates give
+  `default` (never raise; 0 is an instant). `agents role-history` no longer prints 1970 for a missing date.
+- Team `summarize()`: messages ordered and cut by `recv` (this server's clock); "since the last summary" = the newest
+  `summary.upto` (ours: max `recv` covered, a message arriving during the generation goes into the next one) or `recv`
+  of a contact's summary, not the last one by `at`.
+- Skills (cron, setup, doctor, backup, tasks, agents): schedules are in the workspace zone, never converted to the
+  server's clock; `maxxing status` line `Time zone`.
+
 - `agent_role.teach()` dates the rule with `_today()` (`crons.tz()`, workspace zone) instead of `time.strftime` (server's local zone).
 - `memory_review.review()` starts its payload with `TODAY: _day()` and `write_skill()` dates the SKILL.md with `_day()` (workspace zone), no longer `time.strftime` (server's local zone).
 - Sessions runner: one delivery rule for every user message (send, steer, inject, voice, Telegram, agents, crons): with protected work (sub-agents, background tasks, Monitor, workflows, async agent launch not yet confirmed within 15 s) the message waits or is injected when the driver can; settings changes (model, effort, plan, permission mode, env) wait for that work, then restart the process. A steer on a turn with no protected work still ends it (also one landing before the process starts). Steer never escalates to a kill (no 15 s escalation, no SIGTERM fallback in `service.steer`, no kill on closed stdin / missing interrupt command); Codex and OpenCode interrupts are soft. Notes carry `wait: "tasks"|"turn"`, session meta `turn_wait: "tasks"`, steer answer `deferred`; `interrupted` only means a signal was sent. `keep_proc`/`warm_proc` set after a limit retry; early returns keep a handed-over process. Tests: `test_steer_background.py` (kill expectations inverted, scenario tests added).
