@@ -1,4 +1,4 @@
-// Formatting helpers. Always pass the user's language/timezone (useFormat() hook in i18n).
+// Formatting helpers. Dates: in the workspace time zone (useWorkspaceTime(), lib/workspaceTime.ts), never the browser's.
 
 /** The first `n` UTF-16 units of `s`, never ending on half of an emoji (a lone surrogate shows a broken character and
  *  makes encodeURIComponent throw). */
@@ -54,15 +54,25 @@ export function fmtNumber(n: number, lang: string, opts?: Intl.NumberFormatOptio
   return cached('n', lang, opts, () => new Intl.NumberFormat(lang, opts)).format(n)
 }
 
+// The workspace time zone (Settings -> General), fed by useSettings() as soon as the settings are read: fmtDate without
+// an explicit zone reads in it. Before the settings have loaded (first paint only): the browser's zone.
+let workspaceTz: string | undefined
+export function setWorkspaceZone(tz: string | undefined) {
+  if (tz) workspaceTz = tz
+}
+/** The workspace zone, or undefined while the settings have not loaded (Intl then uses the browser's). */
+export const workspaceZone = () => workspaceTz
+
+/** `at` (Unix seconds) shown in `tz`, by default the workspace zone; a zone this browser does not know reads in UTC. */
 export function fmtDate(at: number, lang: string, tz?: string, opts?: Intl.DateTimeFormatOptions) {
-  const o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short', timeZone: tz || undefined, ...opts }
+  const o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short', ...opts, timeZone: opts?.timeZone || tz || workspaceTz || undefined }
   const d = new Date(at * 1000)
   if (Number.isNaN(d.getTime())) return ''          // out of the Date range: format() would throw
   return cached('d', lang, o, () => {
     try {
       return new Intl.DateTimeFormat(lang, o)
-    } catch {                                       // a zone this browser does not know (e.g. Factory): its own zone,
-      return new Intl.DateTimeFormat(lang, { ...o, timeZone: undefined })   // kept under the asked key (built once)
+    } catch {                                       // a zone this browser does not know (e.g. Factory): UTC, as the
+      return new Intl.DateTimeFormat(lang, { ...o, timeZone: 'UTC' })   // server reads it; kept under the asked key
     }
   }).format(d)
 }

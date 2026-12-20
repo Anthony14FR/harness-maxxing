@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { setWorkspaceZone } from '../format'
 import type { Ok, Profile, RegisterState, Settings } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
-export const settingsQuery = () => ({ queryKey: qk.settings, queryFn: () => api.get<Settings>('/api/settings') })
+export const settingsQuery = () => ({ queryKey: qk.settings, queryFn: () => api.get<Settings>('/api/settings').then((s) => (setWorkspaceZone(s?.timezone), s)) })
 export function useSettings(enabled = true) {
-  return useQuery({ ...settingsQuery(), enabled })
+  const q = useQuery({ ...settingsQuery(), enabled })
+  setWorkspaceZone(q.data?.timezone) // fmtDate's default zone: idempotent, the newest settings read win
+  return q
 }
 
 /** Optimistic: PUT only the changed fields (the server takes a partial object, so a setting changed elsewhere since
