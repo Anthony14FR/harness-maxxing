@@ -142,7 +142,8 @@ export default function FilesPage() {
           }
           qc.removeQueries({ queryKey: qk.files.read(p) })
           qc.removeQueries({ queryKey: ['files', 'kind', p] })
-          await Promise.all([qc.invalidateQueries({ queryKey: qk.files.list(parent) }), qc.invalidateQueries({ queryKey: qk.files.list(dirname(to)) })])
+          // a rename in place: one folder to read again, not twice
+          await Promise.all([...new Set([parent, dirname(to)])].map((d) => qc.invalidateQueries({ queryKey: qk.files.list(d) })))
           toast.success(t('files.renamed'))
           if (path === p) go(to, kindQ.data === 'dir' ? 'dir' : 'file', true)
           else if (path.startsWith(p + '/')) go(to + path.slice(p.length), undefined, true)

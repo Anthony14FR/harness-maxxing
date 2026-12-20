@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Bell, Bot, CheckCheck, Clock, Hand, HeartPulse, type LucideIcon, Rss, Server, Settings2, ShieldCheck, Webhook } from 'lucide-react'
-import { feedReadUpto, useFeedPages, useFeedSettings, useMarkFeedRead } from '@/lib/queries'
+import { feedFilter, feedReadUpto, useFeedPages, useFeedSettings, useMarkFeedRead } from '@/lib/queries'
 import type { FeedEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
@@ -35,7 +35,7 @@ export default function FeedPage() {
     if (next.unread !== undefined) set('unread', next.unread ? '1' : null)
     setParams(p, { replace: true })
   }
-  const pages = useFeedPages(pendingOnly ? null : source, unreadOnly, pendingOnly)
+  const pages = useFeedPages(...feedFilter(params))
   const read = useMarkFeedRead()
   const events = pages.data?.pages.flatMap((p) => p.events) ?? []
   // Every page carries the totals of all sources (whatever the filter): keep the last ones while a filter loads.

@@ -16,6 +16,7 @@ import {
   docQuery,
   docsQuery,
   extensionsQuery,
+  feedFilter,
   feedPagesQuery,
   feedQuery,
   fileKindQuery,
@@ -97,7 +98,7 @@ export function prefetchPageData(qc: QueryClient, pathname: string, search = '')
       }, () => undefined)
       break
     case 'feed':
-      void qc.prefetchInfiniteQuery(feedPagesQuery(null, false))
+      void qc.prefetchInfiniteQuery(feedPagesQuery(...feedFilter(params)))
       break
     case 'settings':
       if (Object.hasOwn(SETTINGS, sub)) queries.push(...SETTINGS[sub]())   // never constructor, __proto__…

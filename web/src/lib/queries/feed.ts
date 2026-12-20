@@ -28,6 +28,12 @@ export const feedPagesQuery = (source: string | null = null, unread = false, pen
     return e ? { id: e.id, at: e.at } : undefined
   },
 })
+/** The filter of the Notifications page's address (`?source=`, `?pending=1`, `?unread=1`): the page and its prefetch
+ *  ask the same list. */
+export function feedFilter(params: URLSearchParams): [source: string | null, unread: boolean, pending: boolean] {
+  const pending = params.get('pending') === '1'
+  return [pending ? null : params.get('source'), params.get('unread') === '1', pending]
+}
 /** Every event, page by page (the "See all" page). `pending`: only the alerts waiting for a click. */
 export function useFeedPages(source: string | null = null, unread = false, pending = false) {
   return useInfiniteQuery(feedPagesQuery(source, unread, pending))
