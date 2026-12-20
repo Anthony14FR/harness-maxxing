@@ -550,7 +550,7 @@ def _collect() -> dict:
     acct = engines.driver(eng).account()
     auth = bool(acct["ok"])
     ast = {"error": (acct["error"] if not auth else None), "checked_at": acct.get("checked_at")}
-    if auth and eng == "claude-code":             # a sign-in whose end has passed is expired, not "ending soon"
+    if auth and acct.get("ends"):                 # a sign-in whose end has passed is expired, not "ending soon"
         ends_at = claude_auth_state().get("ends_at")
         if isinstance(ends_at, (int, float)) and ends_at <= now:
             auth, ast["error"] = False, "its sign-in expired"
