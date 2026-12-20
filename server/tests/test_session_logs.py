@@ -544,6 +544,22 @@ def test_a_page_without_the_task_start_still_knows_the_agent(client, topic):
         ("agent", True, "Audit", "Explore")
 
 
+def test_a_page_without_the_task_start_still_knows_the_agent_in_a_v2_journal(client, topic):
+    """B2.14: since the journal holds Harness's own v2 events, a task's start is a `task` event with its kind - found
+    too when the page holds its progress only."""
+    head = _line({"v": 2, "type": "task", "id": "a3", "state": "running", "kind": "agent", "background": True,
+                  "description": "Audit", "agent_type": "Explore", "at": 1.0})
+    body = "".join(_turn_lines(i) for i in range(400))
+    tail = _line({"v": 2, "type": "task", "id": "a3", "state": "running", "activity": "Reading", "at": 500.0})
+    sid = _session_with_log(topic, head + body + tail + _turn_lines(400))
+    r = client.get(f"/api/sessions/{sid}/events", params={"tail": 20}).json()
+    assert r["more_before"] is True
+    tasks = [e for e in r["events"] if e["type"] == "task"]
+    assert len(tasks) == 1 and tasks[0]["activity"] == "Reading"
+    assert (tasks[0]["kind"], tasks[0]["background"], tasks[0]["description"], tasks[0]["agent_type"]) == \
+        ("agent", True, "Audit", "Explore")
+
+
 def test_task_event_states_and_noise():
     n = service.normalize.normalize
     assert n({"type": "system", "subtype": "task_updated", "task_id": "x", "patch": {"status": "killed"}})[0]["state"] == "stopped"

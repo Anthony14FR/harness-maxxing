@@ -1327,7 +1327,8 @@ _task_starts_lock = threading.Lock()
 def _add_task_starts(f, before: int, events: list[dict]) -> None:
     """A task whose task_started line is before the page (a long agent: its progress lines only) would show
     without its kind (the UI hides tasks of unknown kind): copy kind / background / description / agent_type
-    of that line onto the task's first event of the page. Only lines holding `task_started` are parsed."""
+    of that line onto the task's first event of the page. Only lines that can be a start are parsed (`task_started`,
+    or a Harness `task` event with its kind)."""
     first: dict[str, dict] = {}
     for e in events:
         if e["type"] == "task":
@@ -1361,7 +1362,9 @@ def _add_task_starts(f, before: int, events: list[dict]) -> None:
         if pos > 0 and i < 0:
             carry, body = buf, b""
         for ln in reversed(body.split(b"\n")):
-            if b"task_started" not in ln:
+            # the start of a task: Claude's own `task_started` line (an old log) or Harness's `task` event with its
+            # kind (the journal since its v2 events)
+            if b"task_started" not in ln and not (b'"type": "task"' in ln and b'"kind"' in ln):
                 continue
             for ev in normalize.normalize_lines([ln.decode("utf-8", "replace")]):
                 tgt = want.pop(ev["id"], None) if ev["type"] == "task" and "kind" in ev else None
