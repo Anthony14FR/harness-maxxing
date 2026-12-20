@@ -637,3 +637,14 @@ def test_a_saved_or_sent_unknown_language_is_not_a_500(client, mx, tmp_path, mon
     monkeypatch.setattr(voice, "WHISPER_LANGUAGES", voice.WHISPER_LANGUAGES | {"qq"})    # an older Whisper
     r = client.post("/api/voice/transcribe", files=files, data={"language": "qq"})
     assert r.status_code == 400 and r.json()["error"] == "invalid_language"
+
+
+@pytest.mark.parametrize("path", [" ", ".", "/./", "/ /"])
+def test_a_dot_or_blank_path_never_keeps_the_audio_at_the_workspace_root(client, mx, tmp_path, fake_engine, path):
+    client.put("/api/voice/settings", json={"engine": "local", "model": "base"})
+    audio = make_audio(tmp_path / "rec.webm", 1.0, ["-c:a", "libopus"])
+    r = client.post("/api/voice/transcribe", data={"path": path},
+                    files={"audio": ("rec.webm", audio.read_bytes(), "audio/webm")})
+    assert r.status_code == 400 and r.json()["error"] == "bad_path"
+    from maxxing import workspace
+    assert not (workspace.root() / "attachments").exists() and not fake_engine     # refused before transcribing

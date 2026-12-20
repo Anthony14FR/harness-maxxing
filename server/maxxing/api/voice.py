@@ -118,10 +118,11 @@ def _save(up: UploadFile, dest: Path, limit: int = 0) -> int:
 
 def _topic_folder(topic: str) -> Path:
     from .. import workspace
-    if not topic:                                      # "/" would be the workspace root, not a topic
-        raise VoiceError(400, "bad_path", "path must be a topic")
     try:
-        return workspace.topic_dir(topic) / "attachments" / "voice" / time.strftime("%Y-%m")
+        p = workspace.normalize_path(topic)
+        if not p:                                      # "", "/", ".", " " would be the workspace root, not a topic
+            raise ValueError("path must be a topic")
+        return workspace.topic_dir(p) / "attachments" / "voice" / time.strftime("%Y-%m")
     except ValueError as e:
         raise VoiceError(400, "bad_path", str(e)) from None
 
