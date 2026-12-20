@@ -32,6 +32,9 @@ Click **New job** and fill in:
 | Timeout | maximum duration (default 1 hour) |
 | Retries after a failure | shell: try a failed command again, up to 5 times (none by default) |
 
+If you set the budget per run through the API, use `0` for no cap or a value from `0.001` to `10000` dollars.
+The server checks the amount before rounding it to four decimal places. If it rejects an edit, the old cap stays in place.
+
 **Run now** starts a job immediately. The history shows the last runs with their output tail; for
 Claude jobs, a link opens the session.
 

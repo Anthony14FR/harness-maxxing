@@ -700,9 +700,10 @@ def _clean(job: dict) -> dict:
     for b in ("enabled", "reuse_session", "delete_after", "catch_up"):
         j[b] = bool(j[b])
     try:
-        j["budget_usd"] = round(float(j["budget_usd"] or 0), 4)
-        if not (j["budget_usd"] == 0 or 0.001 <= j["budget_usd"] <= 10000):     # a cap that rounds to 0 is no cap
+        budget = float(j["budget_usd"] or 0)
+        if not (budget == 0 or 0.001 <= budget <= 10000):  # check before rounding: zero means no cap
             raise ValueError
+        j["budget_usd"] = round(budget, 4)
     except (TypeError, ValueError, OverflowError):
         raise CronError("budget_usd must be a number of dollars between 0.001 and 10000, or 0 for no cap", "invalid_budget") from None
     try:

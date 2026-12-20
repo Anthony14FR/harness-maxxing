@@ -607,6 +607,25 @@ def test_claude_job_end_to_end(mx, monkeypatch, tmp_path):
     assert not r3["ok"] and r3["session_id"] != r["session_id"]
 
 
+def test_api_checks_the_job_budget_before_rounding(client):
+    from maxxing import workspace
+    workspace.create_project("acme")
+    workspace.create_topic("acme", "blog")
+    job = {"name": "Report", "kind": "claude", "topic_path": "projects/acme/topics/blog",
+           "prompt": "Report", "enabled": False}
+    for bad in (0.00001, -0.00001, 0.00099, 10000.00001):
+        r = client.post("/api/crons", json={**job, "budget_usd": bad})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_budget"
+
+    saved = client.post("/api/crons", json={**job, "budget_usd": 0.25}).json()
+    url = f"/api/crons/{saved['id']}"
+    r = client.patch(url, json={"budget_usd": 0.00001})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_budget"
+    assert client.get(url).json()["budget_usd"] == 0.25
+    for amount, expected in ((0.001, 0.001), (10000, 10000), (0.12346, 0.1235), (0, 0)):
+        assert client.patch(url, json={"budget_usd": amount}).json()["budget_usd"] == expected
+
+
 def test_claude_job_budget_per_run(mx, monkeypatch, tmp_path):
     """`budget_usd`: --max-budget-usd of the job's turn; a run cut by it is reported as such and not tried again."""
     import json
