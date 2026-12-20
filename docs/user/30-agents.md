@@ -24,7 +24,7 @@ skipped when you turn it back on (each agent says how many in its thread).
 itself lives. Agents' runs never show in Sessions: the Agents page has its own list of every agent (its face, its
 topic, a dot for running / waiting for you / to read / failed / off), grouped by project, in the second bar next to
 the sidebar on a computer (see [Sessions](04-sessions.md#layout)). From top to bottom: the **Overview**, then chips on one line that filter by state (**All**, *Waiting for you*, *To read*,
-*Running*, *Active*, *Off*, each with its count; a state no agent is in is hidden). **New agent** sits at the top
+*Running*, *Active*, *Off*, each with its count; a state no agent is in is hidden; the chip you pick stays picked in this browser until you press **All**). **New agent** sits at the top
 right of the page (its **▾** holds **New group**); the **🔍** facing the list's title filters the agents by name, and
 **Ctrl/⌘+K** finds an agent or a group from anywhere. In the Sessions list, a topic's agents show **under its row**: their
 face, their name and a dot when one works, waits for you, has something to read or failed (the ones that need you
