@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import threading
+import weakref
 from pathlib import Path
 
 from . import store
@@ -33,7 +34,8 @@ class _Hub:
         self.loop = loop
         self.stop = threading.Event()
         self.ok = False
-        self.events: dict[str, asyncio.Event] = {}
+        # weak: the event of a key nobody waits on any more (its last stream closed) goes with its last holder
+        self.events: weakref.WeakValueDictionary[str, asyncio.Event] = weakref.WeakValueDictionary()
         self.changed: set[str] = set()              # sessions whose meta changed since the last take_changed
         self.fresh = True                           # nothing taken since the watch started: changes may be missing
         self.thread = threading.Thread(target=self._run, name="session-wake", daemon=True)
@@ -113,9 +115,10 @@ def stop() -> None:
 
 def active() -> bool:
     h = _hub
-    if h is None or not h.ok or not h.thread.is_alive() or h.folder != store.sessions_dir():
+    if h is None or not h.ok or not h.thread.is_alive():
         return False
-    if h.ident is None or h.ident != _ident(h.folder):
+    folder, ident = store.sessions_dir_ident()          # one stat: the same folder path, and the same folder
+    if h.folder != folder or h.ident is None or h.ident != ident:
         return False
     try:
         return asyncio.get_running_loop() is h.loop

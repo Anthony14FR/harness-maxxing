@@ -90,19 +90,20 @@ def plan(session: dict, result: dict | None, now: float | None = None) -> float 
     from .. import crons
     from . import service
     sid = session.get("id") or ""
-    meta = store.read(sid)
+    meta = store.read_cached(sid)       # only read here (the plan itself is written under store.edit below)
     if not meta or not owned(session, meta):
         return None
     ok = bool(result.get("ok")) if isinstance(result, dict) and "ok" in result else session.get("state") != "error"
     turn = session.get("last_turn") or {}
     at_ = turn.get("at")
+    retry = not ok and on()             # off (the default): the turn's text is not read from its log for nothing
     try:                                # this turn's own text, never the answer of the turn before
-        text = "" if ok else service.ended_turn_text(sid, float(at_) if isinstance(at_, (int, float)) else None,
-                                                     bool(session.get("turn_died")))
+        text = "" if not retry else service.ended_turn_text(sid, float(at_) if isinstance(at_, (int, float)) else None,
+                                                            bool(session.get("turn_died")))
     except Exception:  # noqa: BLE001
         text = ""
     error = str(session.get("error") or "")
-    if ok or not on() or crons.classify_failure(text or error, error) != "limit":
+    if not retry or crons.classify_failure(text or error, error) != "limit":
         if meta.get("limit_retry"):
             _clear(sid)
         return None

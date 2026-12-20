@@ -346,7 +346,3 @@ def check(path: str) -> dict:
     return {"path": path, "display_name": a.get("name") or agents.parse(path)[2], "ready": problems == 0,
             "problems": problems, "errors": sum(1 for x in items if x["level"] == "error"), "items": items,
             "runs": runs}
-
-
-def check_all() -> list[dict]:
-    return [check(x["path"]) for x in agents.list_agents(counts=False)]

@@ -61,6 +61,7 @@ from starlette.websockets import WebSocketDisconnect
 from .. import agents, browser, bus, config
 from ..browser import asks, domains, exits, navs, pool as pool_mod, replays, unit, vnc
 from ..security import COOKIE, cookie_valid, hold_socket, is_authenticated, loopback as _loopback, require_auth
+from . import stop_task
 
 log = logging.getLogger("maxxing.api.browser")
 router = APIRouter(prefix="/api/browser", tags=["browser"])
@@ -1117,10 +1118,7 @@ async def startup() -> None:
 
 async def shutdown() -> None:
     global _task
-    if _task is not None:
-        _task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await _task
-        _task = None
+    await stop_task(_task)
+    _task = None
     with contextlib.suppress(Exception):
         await asyncio.wait_for(pool_mod.pool().stop_all(), 10)

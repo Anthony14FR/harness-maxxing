@@ -5,6 +5,19 @@ expose `async def startup()` / `async def shutdown()` (background tasks: Telegra
 session watcher, …). Routers protect themselves with `dependencies=[Depends(require_auth)]`
 except the public auth endpoints.
 """
+from __future__ import annotations
+
+import asyncio
+import contextlib
+
+
+async def stop_task(task: asyncio.Task | None) -> None:
+    """A router's shutdown(): cancel its background task and wait for it to end (whatever it raised)."""
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task
+
 ROUTERS = [
     "auth",
     "onboarding",

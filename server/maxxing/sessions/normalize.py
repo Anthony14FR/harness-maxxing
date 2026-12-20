@@ -11,10 +11,9 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from maxxing import engines
 from maxxing.engines import contract as C
@@ -26,11 +25,15 @@ _LONE_SURROGATE = re.compile(r"\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])"
                              r"|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}")
 _SURROGATE_ESC = re.compile(r"\\u[dD][89a-fA-F]")
 _MX_TYPE = re.compile(r'"type"\s*:\s*"mx_')
-_JSON_STR = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
 def normalize_lines(lines: Iterable[str]) -> list[dict]:
-    out: list[dict] = []
+    return list(iter_normalized(lines))
+
+
+def iter_normalized(lines: Iterable[str]) -> Iterator[dict]:
+    """normalize_lines, one event at a time: a caller reading a whole journal (memory_review.transcript) never holds
+    it all in memory."""
     for line in lines:
         line = line.strip()
         if not line or _sub_agent_line(line):
@@ -43,11 +46,12 @@ def normalize_lines(lines: Iterable[str]) -> list[dict]:
         except (ValueError, RecursionError):                # not JSON, or nested too deep to read
             continue
         if isinstance(ev, dict):
+            got: list[dict] = []
             try:
-                out.extend(e for e in normalize(ev) if _finite(e))   # a NaN anywhere: the item, not the thread
+                got.extend(e for e in normalize(ev) if _finite(e))   # a NaN anywhere: the item, not the thread
             except (AttributeError, TypeError, ValueError, ArithmeticError, RecursionError):
-                continue                                    # a field of an unexpected type or size: skip that line
-    return out
+                pass                                        # a field of an unexpected type or size: the rest of that line
+            yield from got
 
 
 def _sub_agent_line(line: str) -> bool:

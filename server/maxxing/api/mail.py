@@ -30,6 +30,7 @@ from .. import config, mail
 from ..mail import imap, outbox, poll, send, store
 from ..mail.imap import MailError
 from ..security import require_auth
+from . import stop_task
 
 log = logging.getLogger("maxxing.mail")
 router = APIRouter(prefix="/api/mail", tags=["mail"], dependencies=[Depends(require_auth)])
@@ -628,8 +629,5 @@ async def startup() -> None:
 
 async def shutdown() -> None:
     global _task
-    if _task is not None:
-        _task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await _task
-        _task = None
+    await stop_task(_task)
+    _task = None

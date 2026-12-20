@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 
 from . import config
@@ -54,14 +55,16 @@ def _env(extra: dict | None = None) -> dict:
 
 
 def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIMEOUT, write: bool = False,
-         check: bool = True, raw: bool = False) -> subprocess.CompletedProcess:
-    """`raw`: stdout and stderr as bytes (a file name that is not UTF-8 stays itself, verify.py hashes them)."""
+         check: bool = True, raw: bool = False, stdin: str | None = None) -> subprocess.CompletedProcess:
+    """`raw`: stdout and stderr as bytes (a file name that is not UTF-8 stays itself, verify.py hashes them).
+    `stdin`: text given to the command (not with `raw`)."""
     pre = ["git", *(_SAFE_W if write else SAFE_GIT), "-C", str(repo)]
     text = {} if raw else {"text": True, "errors": "replace"}
     run_env = ({**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})} if write
                else _env({**(env or {}), **_filter_overrides(repo)}))
     try:
-        r = subprocess.run([*pre, *args], capture_output=True, timeout=timeout, **text, env=run_env)
+        r = subprocess.run([*pre, *args], capture_output=True, timeout=timeout, **text, env=run_env,
+                           **({"input": stdin} if stdin is not None else {}))
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
     except ValueError:
@@ -138,12 +141,18 @@ def _inside_root(p: Path) -> bool:
     return p == root or root in p.parents
 
 
-def repo_of(path: str | Path) -> Path | None:
-    """The repository holding `path` (a file that may not exist yet, or a folder), inside the files root."""
+def _folder_of(path: str | Path) -> Path:
+    """The folder repo_of asks git about: `path` itself when a folder, else the closest existing parent."""
     p = Path(path)
     d = p if p.is_dir() else p.parent
     while not d.exists() and d != d.parent:
         d = d.parent
+    return d
+
+
+def repo_of(path: str | Path, _folder: Path | None = None) -> Path | None:
+    """The repository holding `path` (a file that may not exist yet, or a folder), inside the files root."""
+    d = _folder if _folder is not None else _folder_of(path)
     try:
         top = subprocess.run(["git", *SAFE_GIT, "-C", str(d), "rev-parse", "--path-format=absolute", "--show-toplevel",
                               "--absolute-git-dir", "--git-common-dir"], capture_output=True,
@@ -187,6 +196,9 @@ def head_sha(repo: Path) -> str | None:
 SNAP_TTL = 3.0                      # seconds a photo taken for a view is reused by the next view / file diff
 _snaps: dict[str, tuple[tuple, float, str]] = {}
 _snaps_lock = threading.Lock()
+_snaps_running: dict[tuple[str, tuple], Future] = {}   # (repo, key) -> a photo for a view being taken: shared
+_trees: dict[str, str] = {}        # photo sha -> its tree (photos this process took): same trees, nothing to compare
+TREES_KEEP = 512
 
 
 def _index_stamp(index: Path) -> tuple | None:
@@ -201,18 +213,41 @@ def snapshot(repo: Path, ref: str | None = None) -> str:
     """Photograph the working tree; returns a commit sha (kept under `ref` when given). Without `ref` (a view, a
     file's diff), a photo taken less than SNAP_TTL seconds ago with the same HEAD and index is reused: opening the
     Changes view and its files does not hash the whole tree again each time."""
-    real_index = Path(_git(repo, "rev-parse", "--git-path", "index").strip())
-    if not real_index.is_absolute():
-        real_index = repo / real_index
+    paths = _git(repo, "rev-parse", "--git-path", "index", "--git-path", PHOTO_INDEX).splitlines()
+    if len(paths) < 2:
+        raise GitError(500, "git_failed", "git did not give the index paths")
+    real_index, cache = (Path(x.strip()) if Path(x.strip()).is_absolute() else repo / x.strip() for x in paths[:2])
     key = (head_sha(repo), _index_stamp(real_index))
-    if ref is None:
+    if ref is not None:
+        sha = _photo(repo, real_index, key[0], ref, cache)
         with _snaps_lock:
-            got = _snaps.get(str(repo))
+            _snaps[str(repo)] = (key, time.monotonic(), sha)
+        return sha
+    # a view: the photo of the same HEAD and index taken less than SNAP_TTL ago, or the one being taken by another
+    # request right now (four views opened at once take one photo)
+    run_key = (str(repo), key)
+    with _snaps_lock:
+        got = _snaps.get(str(repo))
         if got and got[0] == key and time.monotonic() - got[1] < SNAP_TTL:
             return got[2]
-    sha = _photo(repo, real_index, key[0], ref)
+        fut = _snaps_running.get(run_key)
+        mine = fut is None
+        if mine:
+            fut = _snaps_running[run_key] = Future()
+    assert fut is not None
+    if not mine:
+        return fut.result()
+    try:
+        sha = _photo(repo, real_index, key[0], None, cache)
+    except BaseException as e:
+        with _snaps_lock:
+            _snaps_running.pop(run_key, None)
+        fut.set_exception(e)
+        raise
     with _snaps_lock:
         _snaps[str(repo)] = (key, time.monotonic(), sha)
+        _snaps_running.pop(run_key, None)
+    fut.set_result(sha)
     return sha
 
 
@@ -251,12 +286,13 @@ def _drop_ignored(repo: Path, env: dict) -> None:
         spec.unlink(missing_ok=True)
 
 
-def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
+def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None, cache: Path | None = None) -> str:
     # the photo index is kept in the git directory between two photos: its stat cache spares hashing again the
     # untracked files that did not change (a copy of the real index knows none of them)
-    cache = Path(_git(repo, "rev-parse", "--git-path", PHOTO_INDEX).strip())
-    if not cache.is_absolute():
-        cache = repo / cache
+    if cache is None:
+        cache = Path(_git(repo, "rev-parse", "--git-path", PHOTO_INDEX).strip())
+        if not cache.is_absolute():
+            cache = repo / cache
     big = _big_untracked(repo)
     fd, tmp = tempfile.mkstemp(prefix=PHOTO_INDEX + ".", dir=cache.parent)
     os.close(fd)
@@ -291,6 +327,10 @@ def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> s
     sha = _git(repo, "commit-tree", tree, *(["-p", head] if head else []), "-m", "Harness photo", env=ident).strip()
     if ref:
         _git(repo, "update-ref", ref, sha)
+    with _snaps_lock:
+        if len(_trees) >= TREES_KEEP:
+            _trees.clear()
+        _trees[sha] = tree
     return sha
 
 
@@ -313,8 +353,12 @@ def turn_end(sid: str, n: int, pre: dict[str, str], touched: set[str], cwd: str 
     """Photos after turn `n`, and what the turn changed: `{"n", "repos": [...]}`, or None when nothing changed.
     Repositories first touched during the turn have no photo from before: compared with HEAD (`approx`)."""
     roots = dict.fromkeys(pre)
+    found: dict[str, Path | None] = {}                 # folder -> its repository: one git call per folder, not per file
     for p in touched:
-        r = repo_of(p if os.path.isabs(p) or not cwd else os.path.join(cwd, p))
+        d = _folder_of(p if os.path.isabs(p) or not cwd else os.path.join(cwd, p))
+        if str(d) not in found:
+            found[str(d)] = repo_of(d, d)
+        r = found[str(d)]
         if r is not None:
             roots.setdefault(str(r), None)
     repos = []
@@ -325,7 +369,9 @@ def turn_end(sid: str, n: int, pre: dict[str, str], touched: set[str], cwd: str 
             base = pre.get(root)
             approx = base is None
             base = base or head_sha(repo) or EMPTY_TREE
-            files = numstat(repo, base, post)
+            with _snaps_lock:
+                same = base in _trees and _trees.get(base) == _trees.get(post)
+            files = [] if same else numstat(repo, base, post)   # same tree before and after: nothing changed
         except (GitError, OSError):
             continue
         if not files:
@@ -706,6 +752,9 @@ def new_branch(repo: Path, name: str) -> dict:
     return repo_head(repo)
 
 
+PRUNE_BATCH = 100                   # photo refs deleted by one git call
+
+
 def prune(keep_days: int = KEEP_DAYS, live: set[str] | None = None) -> int:
     """Delete photos older than `keep_days`, or of sessions no longer in `live` (8-char prefixes)."""
     from .gitview import local_repos
@@ -715,13 +764,24 @@ def prune(keep_days: int = KEEP_DAYS, live: set[str] | None = None) -> int:
         repo = Path(r.get("path") or r.get("root") or "")
         if not repo.is_dir():
             continue
-        out = _run(repo, "for-each-ref", "--format=%(refname) %(creatordate:unix)", REF_ROOT, check=False).stdout
+        out = _run(repo, "for-each-ref", "--format=%(refname) %(objectname) %(creatordate:unix)", REF_ROOT,
+                   check=False).stdout
+        doomed: list[tuple[str, str]] = []
         for ln in out.splitlines():
-            ref, _, when = ln.rpartition(" ")
+            head, _, when = ln.rpartition(" ")
+            ref, _, sha = head.rpartition(" ")
             parts = ref.split("/")
             old = int(when or 0) < cutoff
             dead = live is not None and len(parts) > 2 and parts[2] != "undo" and parts[2] not in live
-            if old or dead:
-                _run(repo, "update-ref", "-d", ref, check=False)
-                gone += 1
+            if ref and (old or dead):
+                doomed.append((ref, sha))
+        for i in range(0, len(doomed), PRUNE_BATCH):
+            batch = doomed[i:i + PRUNE_BATCH]
+            # one transaction per batch, each ref deleted only if it still points where it did (a ref written again
+            # meanwhile stays); a batch that fails is done one ref at a time, as before
+            todo = "".join(f"delete {ref} {sha}\n" for ref, sha in batch)
+            if _run(repo, "update-ref", "--stdin", stdin=todo, check=False).returncode != 0:
+                for ref, sha in batch:
+                    _run(repo, "update-ref", "-d", ref, sha, check=False)
+            gone += len(batch)
     return gone
