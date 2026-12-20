@@ -21,8 +21,10 @@ def _groups() -> dict[str, str]:
 def test_network_error_is_translated():
     lib = WEB / "lib"
     assert "throw networkError()" in (lib / "api.ts").read_text(encoding="utf-8")
+    # both uploads (files, attachments) go through the shared XHR transport
+    assert "reject(networkError())" in (lib / "xhrUpload.ts").read_text(encoding="utf-8")
     for f in ("files.ts", "sessions.ts"):
-        assert "reject(networkError())" in (lib / "queries" / f).read_text(encoding="utf-8"), f
+        assert "xhrUpload(" in (lib / "queries" / f).read_text(encoding="utf-8"), f
     for f in lib.rglob("*.ts*"):
         assert "ApiError(0, 'network', 'network')" not in f.read_text(encoding="utf-8"), f
     for lang in ("en", "fr"):
