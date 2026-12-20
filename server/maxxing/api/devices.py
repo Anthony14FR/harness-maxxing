@@ -409,7 +409,7 @@ class PairIn(BaseModel):
     os: str = Field(default="", max_length=32)
     arch: str = Field(default="", max_length=32)
     version: str = Field(default="", max_length=64)
-    caps: list[str] = Field(default_factory=list, max_length=20)
+    caps: list[str] = Field(default_factory=list, max_length=store.MAX_CAPS)
 
 
 @router.post(P + "/pair")

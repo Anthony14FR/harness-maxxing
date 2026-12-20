@@ -1,5 +1,5 @@
-"""`maxxing devices` - the person's devices Claude may use (maxxing/devices), from a terminal.
-Claude uses them with the tools of the `harness-devices` MCP server, never with this command.
+"""`maxxing devices` - the person's devices Harness may use (maxxing/devices), from a terminal.
+Harness uses them with the tools of the `harness-devices` MCP server, never with this command.
 
     maxxing devices list [--json]               devices (online, rights, access), codes and requests waiting
     maxxing devices add [--os linux|darwin|windows|android]
@@ -8,10 +8,10 @@ Claude uses them with the tools of the `harness-devices` MCP server, never with 
     maxxing devices confirm ID [--refuse]       accept (or refuse) a device that paired and waits
     maxxing devices remove ID                   remove it: its app forgets this server and stops
     maxxing devices rename ID NAME
-    maxxing devices mode ID view|power|control  view: Claude looks and guides; power: + the computer's models, renders
+    maxxing devices mode ID view|power|control  view: Harness looks and guides; power: + the computer's models, renders
                                                 and connection (browser exit); control: + clicks, typing, terminal
     maxxing devices screen ID N|main            an older Harness Link (before 0.2) with several screens: the one
-                                                Claude sees and uses; Harness Link 0.2 follows the active window
+                                                Harness sees and uses; Harness Link 0.2 follows the active window
     maxxing devices access ID --all | [--project NAME ...] [--agent PATH ...]
                                                 who may use it: every project and agent, or the ones named (an agent
                                                 also needs it in its agent.json `devices`, unless it is free and named
@@ -49,11 +49,11 @@ def _configure(p) -> None:
     s = sub.add_parser("rename", help="rename a device")
     s.add_argument("id")
     s.add_argument("name")
-    s = sub.add_parser("mode", help="view (Claude looks), power (+ the computer's models, renders and connection) or "
+    s = sub.add_parser("mode", help="view (Harness looks), power (+ the computer's models, renders and connection) or "
                                     "control (+ clicks, typing, terminal)")
     s.add_argument("id")
     s.add_argument("mode", choices=["view", "power", "control"])
-    s = sub.add_parser("screen", help="several screens, Harness Link before 0.2: the one Claude sees and uses")
+    s = sub.add_parser("screen", help="several screens, Harness Link before 0.2: the one Harness sees and uses")
     s.add_argument("id")
     s.add_argument("screen", help="the screen number (maxxing devices list) or main")
     s = sub.add_parser("access", help="which projects and agents may use it")
@@ -61,7 +61,7 @@ def _configure(p) -> None:
     s.add_argument("--all", action="store_true", help="every project and agent")
     s.add_argument("--project", action="append", default=[], help="a project name (repeatable)")
     s.add_argument("--agent", action="append", default=[], help="an agent path, projects/<p>/topics/<t>/agents/<a>")
-    s = sub.add_parser("functions", help="what Claude may use on it now: its mode, and what the device itself turned off "
+    s = sub.add_parser("functions", help="what Harness may use on it now: its mode, and what the device itself turned off "
                                          "(there: harness-link deny / allow ...)")
     s.add_argument("id")
     s = sub.add_parser("modules", help="Link modules: list them, or publish one of your own")
@@ -175,7 +175,7 @@ def _modules(a) -> int:
         modules.write_hash_record(dest, by_name[name]["sha256"])
     _copy_atomic(Path(a.card), modules.cards_dir() / f"{card['id']}.json")    # the card last: its files are in place
     print(f"{card['id']} {card['version']} published: {len(given)} file(s) copied; install it on a device with the "
-          "`module` tool of Claude")
+          "`module` tool of Harness")
     return 0
 
 
@@ -259,7 +259,7 @@ def _handler(a) -> int:
             print("Then accept the device: maxxing devices confirm <id> (or Settings -> Devices).")
             if a.os != "android":
                 print("On a computer, Harness Link runs only in that terminal window; later, type harness-link in a "
-                      "terminal whenever Claude may use it.")
+                      "terminal whenever Harness may use it.")
             return 0
         dev = store.resolve(a.id)
         if dev is None:
@@ -290,7 +290,7 @@ def _handler(a) -> int:
             n = -1 if want == "main" else int(want)
             if "follow" in (dev.get("caps") or []):
                 print(f"{dev['name']}: Harness Link shows the screen of the active window by itself, nothing to choose "
-                      "(Claude looks at another one with screenshot `screen`)")
+                      "(Harness looks at another one with screenshot `screen`)")
                 return 0
             out = store.update(dev["id"], display=n)
             print(f"{dev['name']}: " + ("the main screen" if out.get("display", -1) < 0 else f"screen {out['display']}") +
@@ -316,4 +316,4 @@ def _handler(a) -> int:
     return 2
 
 
-cli.register("devices", "the person's devices Claude may use (computers, phones with Harness Link)", _configure, _handler)
+cli.register("devices", "the person's devices Harness may use (computers, phones with Harness Link)", _configure, _handler)

@@ -42,6 +42,7 @@ TIMEOUTS = {"tcp": 20.0, "stream": 20.0, "shot": 20.0, "input": 15.0, "tree": 20
             "blobs_have": 60.0}
 STREAM_FUNCTION = {"tcp": "browser", "local": "models", "pty": "terminal"}
 MAX_MODELS = 10
+SEND_TIMEOUT_S = 15.0                  # one frame to the app (hub.send)
 MAX_MODULES = 20                       # installed Link modules kept from a hello
 
 
@@ -99,7 +100,11 @@ class Hub:
         self.conns: dict[str, Conn] = {}
         self.seen: dict[str, list[str]] = {}          # device id -> its own public addresses (websockets, egress)
         self.human: dict[str, tuple[int, float]] = {}          # device -> (viewer id, since): the person has it
-        self.claude_at: dict[str, float] = {}                 # device -> Claude's last action
+        self.claude_at: dict[str, float] = {}                 # device -> Claude's last action (click, type...)
+        self.looked_at: dict[str, float] = {}                 # device -> Claude's last look (screenshot, ui_tree, run...)
+        # device -> {session, owner, n}: an `act` batch running (its waits can outlast CLAUDE_BUSY_S): no other session
+        # acts on the device until it ends
+        self.held: dict[str, dict] = {}
         self.used_by: dict[str, dict] = {}                    # device -> {session, owner, at}: who used it last
         # device -> {session: {since, last}}: sessions that acted on it (click, type...) in a turn not over yet; the
         # device shows "Claude is using it" until the last of those turns ends (state frame with done), a take, an
@@ -130,7 +135,7 @@ class Hub:
     def public(self, device_id: str) -> dict:
         c = self.conns.get(device_id)
         u = self.used_by.get(device_id)
-        claude = time.time() - self.claude_at.get(device_id, 0) < CLAUDE_BUSY_S
+        claude = time.time() - self._claude_seen(device_id) < CLAUDE_BUSY_S
         return {"online": c is not None, "paused": bool(c and c.paused), "human": device_id in self.human,
                 "claude": claude, "used_by": u if u and claude else None, "watched": bool(self.viewers.get(device_id)),
                 "relay": {"open": sum(1 for x in c.streams.values() if x.kind == "tcp"), "at": c.relay_at or None}
@@ -233,7 +238,7 @@ class Hub:
             scr = msg.get("screen") if isinstance(msg.get("screen"), dict) else {}
             screen = {k: scr.get(k) for k in ("w", "h", "scale")
                       if finite(scr.get(k))} or None
-            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:16] if isinstance(x, str)]
+            caps = [store._text(x, 16) for x in (msg.get("caps") or [])[:store.MAX_CAPS] if isinstance(x, str)]
             screens = []
             for x in (msg.get("screens") or [])[:MAX_SCREENS] if isinstance(msg.get("screens"), list) else []:
                 if isinstance(x, dict) and isinstance(x.get("i"), int) and not isinstance(x.get("i"), bool) \
@@ -363,24 +368,36 @@ class Hub:
         await self._close(c, 4001)
 
     async def offer_update(self, device_id: str, version: str) -> str:
-        """Tell a connected computer that `version` is available: its window asks the person to type `update`.
-        "sent", "offline" or "unsupported" (an app without the `update` capability: it is added again by hand)."""
+        """The owner clicked Update: a computer in Control mode with its Terminal on installs `version` at once and
+        restarts on the same Harness (Harness Link 0.4.1+); elsewhere its window asks the person to type `update`.
+        "installing", "sent" (the person types `update`), "offline" or "unsupported" (an app without the `update`
+        capability: it is added again by hand)."""
         c = self.conns.get(device_id)
         if c is None:
             return "offline"
         if "update" not in (c.hello.get("caps") or []):
             return "unsupported"
-        await self.send(c, {"t": "update", "version": version})
+        await self.send(c, {"t": "update", "version": version, "install": True})
+        from . import function_state, wire_mode
+        dev = await asyncio.to_thread(store.get, device_id)
+        if dev and "autoupdate" in (c.hello.get("caps") or []) and wire_mode(dev, c.hello) == "control" \
+                and function_state(dev, c.hello, "terminal") == "on":
+            return "installing"                         # it installs and restarts by itself
         return "sent"
 
     # ---- requests ----
     async def send(self, c: Conn, msg: dict) -> None:
-        async with c.lock:
-            await c.ws.send_text(json.dumps(msg))
+        # bounded: an app that stopped reading (a Windows console paused by a click in it) must not hold the lock,
+        # and every tool call behind it, forever; the caller sees the error (request: Offline)
+        await asyncio.wait_for(self._send(c, c.ws.send_text, json.dumps(msg)), SEND_TIMEOUT_S)
 
     async def send_bytes(self, c: Conn, data: bytes) -> None:
+        await asyncio.wait_for(self._send(c, c.ws.send_bytes, data), SEND_TIMEOUT_S)
+
+    @staticmethod
+    async def _send(c: Conn, fn, data) -> None:
         async with c.lock:
-            await c.ws.send_bytes(data)
+            await fn(data)
 
     async def open_tcp(self, device_id: str, ip: str, port: int):
         """A TCP connection from the device to ip:port (a browser exit): a relay.Stream once the device connected.
@@ -565,8 +582,31 @@ class Hub:
         if c is not None:
             await self._access(c, await asyncio.to_thread(store.get, device_id))
 
+    def _claude_seen(self, device_id: str) -> float:
+        """When Claude last used the device, an action or a look."""
+        return max(self.claude_at.get(device_id, 0.0), self.looked_at.get(device_id, 0.0))
+
+    def hold(self, device_id: str, session: str, owner: str = "") -> None:
+        """An `act` batch of `session` starts: other sessions are refused until `unhold` (in a finally)."""
+        h = self.held.get(device_id)
+        if h and h["session"] == session:
+            h["n"] += 1
+        else:
+            self.held[device_id] = {"session": session, "owner": owner, "n": 1}
+
+    def unhold(self, device_id: str, session: str) -> None:
+        h = self.held.get(device_id)
+        if h and h["session"] == session:
+            h["n"] -= 1
+            if h["n"] <= 0:
+                self.held.pop(device_id, None)
+
     def other_session(self, device_id: str, session: str) -> dict | None:
-        """Another session acted on this device less than CLAUDE_BUSY_S ago: {session, owner, at}."""
+        """Another session acted on this device less than CLAUDE_BUSY_S ago, or runs an `act` batch on it now:
+        {session, owner, at}."""
+        h = self.held.get(device_id)
+        if h and h["session"] != session:
+            return {"session": h["session"], "owner": h["owner"], "at": time.time()}
         u = self.used_by.get(device_id)
         if u and u.get("session") != session and time.time() - float(u.get("at") or 0) < CLAUDE_BUSY_S:
             return u
@@ -577,9 +617,11 @@ class Hub:
         """`acting` False (a look: screenshot, wait...): it does not take the device from a session acting on it.
         `pilot` False (voice Live mode: no turn ends after its actions): no banner pilot, the CLAUDE_BUSY_S tail only."""
         now = time.time()
-        fresh = now - self.claude_at.get(device_id, 0) >= CLAUDE_BUSY_S or \
+        fresh = now - self._claude_seen(device_id) >= CLAUDE_BUSY_S or \
             (self.used_by.get(device_id) or {}).get("session") != session
-        self.claude_at[device_id] = now
+        # only an action makes the device say "Claude is using it" (state frame): a look (a screenshot, a tree, a
+        # command, a module list) is kept apart and never shows the driving banner
+        (self.claude_at if acting else self.looked_at)[device_id] = now
         if acting or not self.other_session(device_id, session):
             self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
         if acting and pilot:                           # only an action starts the banner, a look does not
@@ -619,6 +661,7 @@ class Hub:
 
     async def take(self, device_id: str, vid: int) -> None:
         self.pilot.pop(device_id, None)                # the person took over: no banner, no "done"
+        self.claude_at[device_id] = 0.0                # nor the 15 s tail once they hand it back
         cur = self.human.get(device_id)
         if cur is None or cur[0] != vid:
             self.human[device_id] = (vid, time.time())

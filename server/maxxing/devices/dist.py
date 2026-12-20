@@ -241,7 +241,6 @@ def personalised(target: str, code: str, server_url: str) -> tuple[str, Path, by
 MAC_APP = "Harness Link.app"
 MAC_EXE = "Harness Link"
 MAC_BUNDLE_ID = "com.harnessmaxxing.link.menubar"   # identifier of the signature: the CFBundleIdentifier of the agent's Info.plist
-PLIST_TIMEOUT_S = 10
 _plist_cache: dict[tuple, str] = {}                   # (binary path, mtime_ns, size) -> its Info.plist
 
 
@@ -253,10 +252,35 @@ def _server_binary() -> Path:
     return app_file(f"linux-{arch}")
 
 
+_PLIST_HEAD = b'<?xml version="1.0" encoding="UTF-8"?>'
+_PLIST_END = b"</plist>\n"
+PLIST_MAX = 16 * 1024                                 # the Info.plist is about 1 KB; anything bigger is not it
+
+
+def plist_in_binary(data: bytes) -> str | None:
+    """The Info.plist constant of the menu bar app, read in the bytes of a Harness Link build (Go keeps a string
+    constant whole in the binary): the one that names MAC_BUNDLE_ID. Never runs the binary. None when absent."""
+    start = 0
+    while (i := data.find(_PLIST_HEAD, start)) >= 0:
+        j = data.find(_PLIST_END, i, i + PLIST_MAX)
+        if j < 0:
+            start = i + 1
+            continue
+        chunk = data[i:j + len(_PLIST_END)]
+        if f"<string>{MAC_BUNDLE_ID}</string>".encode() in chunk and b"\x00" not in chunk:
+            try:
+                return chunk.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+        start = j
+    return None
+
+
 def mac_info_plist() -> str:
-    """The Info.plist of the menu bar app, printed by `harness-link mac-info-plist` of the very build this server serves:
-    the agent compares its own text with the installed app, so the zip must carry exactly it (no guess). Cached per
-    binary and date; DevicesError 502 when it cannot be run."""
+    """The Info.plist of the menu bar app of the very build this server serves (the agent compares its own text with
+    the installed app, so the zip must carry exactly it): read in the bytes of the server's Linux build, which embeds
+    the same constant (menubar_plist.go), without running it. Cached per binary and date; DevicesError 502 when it is
+    not there."""
     exe = _server_binary()
     try:
         st = exe.stat()
@@ -266,11 +290,10 @@ def mac_info_plist() -> str:
     if key in _plist_cache:
         return _plist_cache[key]
     try:
-        r = subprocess.run([str(exe), "mac-info-plist"], capture_output=True, timeout=PLIST_TIMEOUT_S, check=False)
-    except (OSError, subprocess.SubprocessError) as e:
-        raise DevicesError(502, "plist", f"The Mac app cannot be built: the server's Harness Link did not answer ({type(e).__name__})") from None
-    text = r.stdout.decode("utf-8", "replace")
-    if r.returncode != 0 or "<plist" not in text:
+        text = plist_in_binary(exe.read_bytes())
+    except OSError as e:
+        raise DevicesError(502, "plist", f"The Harness Link binary of this server cannot be read: {e.strerror or e}") from None
+    if not text:
         raise DevicesError(502, "plist", f"The Mac app needs Harness Link {MIN_LINK} or later on this server: use the "
                                          "Terminal command below meanwhile")
     _plist_cache.clear()
@@ -285,6 +308,14 @@ SIGN_TIMEOUT_S = 30
 INSTALL_HINT = "run `maxxing deps update rcodesign` on the server (as root), then try again"
 
 
+# a server running on a Mac: macOS's own signing tool (deps.wanted skips rcodesign there)
+CODESIGN = "/usr/bin/codesign"
+
+
+def _on_mac() -> bool:
+    return platform.system() == "Darwin"
+
+
 def _rcodesign() -> str:
     """The signing tool: `MAXXING_RCODESIGN` when set (a path), else the copy Harness installs (`maxxing update`,
     `maxxing deps update rcodesign`: deps' bin folder), else `rcodesign` from the PATH. DevicesError 503
@@ -295,6 +326,8 @@ def _rcodesign() -> str:
     if not os.environ.get("MAXXING_RCODESIGN") and not (os.path.isfile(path) and os.access(path, os.X_OK)):
         path = shutil.which("rcodesign") or ""
     if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        if _on_mac() and os.access(CODESIGN, os.X_OK):  # a server on a Mac: deps skips rcodesign, its own codesign signs
+            return CODESIGN
         raise DevicesError(503, "sign_tool_missing",
                            f"The Mac app cannot be built: the signing tool (rcodesign) is not installed on this server - {INSTALL_HINT}")
     return path
@@ -305,8 +338,10 @@ def _sign_bundle(app_dir: Path) -> None:
     (writes `Contents/_CodeSignature/CodeResources`), without which macOS reports a quarantined app as damaged.
     DevicesError 503 with a short reason; the tool's own output (paths, maybe the pairing file's) is never returned."""
     tool = _rcodesign()
+    cmd = ([tool, "--force", "--sign", "-", "--identifier", MAC_BUNDLE_ID, str(app_dir)] if tool == CODESIGN else
+           [tool, "sign", "--binary-identifier", MAC_BUNDLE_ID, str(app_dir)])
     try:
-        r = subprocess.run([tool, "sign", "--binary-identifier", MAC_BUNDLE_ID, str(app_dir)],
+        r = subprocess.run(cmd,
                            capture_output=True, timeout=SIGN_TIMEOUT_S, check=False)
     except (OSError, subprocess.SubprocessError) as e:
         raise DevicesError(503, "sign", f"The Mac app cannot be built: signing failed ({type(e).__name__})") from None
@@ -489,7 +524,7 @@ def install_script(kind: str, code: str, server_url: str) -> str:
                 "Write-Host '  How to use it'\n"
                 "function Cmd($c, $d) { Write-Host ('    ' + $c.PadRight(24)) -ForegroundColor Magenta -NoNewline; "
                 "Write-Host (' ' + $d) }\n"
-                "Cmd 'harness-link' 'start it: Claude can use this computer while the window stays open'\n"
+                "Cmd 'harness-link' 'start it: Harness can use this computer while the window stays open'\n"
                 "Cmd 'Ctrl+C' 'stop it (closing the window does the same)'\n"
                 "Cmd 'harness-link status' 'what is paired and what this computer allows'\n"
                 "Cmd 'harness-link uninstall' 'remove Harness Link from this computer'\n"
@@ -545,7 +580,7 @@ def install_script(kind: str, code: str, server_url: str) -> str:
             'printf \'\\n  %sDone.%s Harness Link is installed.\\n\\n\' "$G" "$R"\n'
             'printf \'  %sHow to use it%s\\n\' "$B" "$R"\n'
             'cmd() { printf \'    %s%-24s%s %s\\n\' "$A" "$1" "$R" "$2"; }\n'
-            'cmd "harness-link" "start it: Claude can use this computer while the window stays open"\n'
+            'cmd "harness-link" "start it: Harness can use this computer while the window stays open"\n'
             'cmd "Ctrl+C" "stop it (closing the window does the same)"\n'
             'cmd "harness-link status" "what is paired and what this computer allows"\n'
             'cmd "harness-link uninstall" "remove Harness Link from this computer"\n'

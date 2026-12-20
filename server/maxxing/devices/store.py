@@ -35,6 +35,7 @@ INVITE_KEEP = 24 * 3600              # an expired code still answers `expired` (
 CANDIDATE_TTL = 15 * 60
 MAX_INVITES = 10
 MAX_DEVICES = 30
+MAX_CAPS = 32                        # capabilities kept from a hello (Harness Link 0.4.0 on a Mac announces 17)
 MAX_ACTIONS = 500
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: read on a phone, typed by hand
 CODE_LEN = 8
@@ -260,7 +261,7 @@ def pair(code: str, info: dict, ip: str = "") -> dict:
             name = f"{base[:NAME_MAX - len(str(n)) - 1]} {n}"
         dev = {"id": did, "name": name, "os": os_name,
                "kind": kind_of(os_name), "arch": _text(info.get("arch"), 16), "version": _text(info.get("version"), 32),
-               "caps": [_text(c, 16) for c in (info.get("caps") or [])[:16] if isinstance(c, str)],
+               "caps": [_text(c, 16) for c in (info.get("caps") or [])[:MAX_CAPS] if isinstance(c, str)],
                "token_hash": _hash(token), "created": now, "last_seen": now, "confirmed": False,
                "mode": "control", "scope": ["*"], "screen": None, "note": "", "ip": _text(ip, 64)}
         d["devices"].append(dev)

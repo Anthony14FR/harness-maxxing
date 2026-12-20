@@ -75,7 +75,7 @@ _in_batch: contextvars.ContextVar[bool] = contextvars.ContextVar("device_batch",
 ACT_STEPS = frozenset({"click", "long_press", "move", "drag", "scroll", "type", "key", "tap_element", "set_text",
                        "open_app", "wait", "wait_change"})
 SETTLE_MAX_S = 10.0          # wait_change: at most this long for the screen to change then stay still
-_APP = {"app": {"type": "string", "description": "Mac: an app NOT in front (its name), to work in it in the "
+_APP = {"app": {"type": "string", "description": "Computers (Mac, Windows, Linux X11): an app NOT in front (its name), to work in it in the "
                                                   "background without taking the person's pointer or keyboard."}}
 ACT_MAX_STEPS = 25
 ACT_SETTLE_S = 0.12
@@ -132,12 +132,12 @@ TOOLS = [
                  "order (\"ctrl+a ctrl+v\", \"ctrl+l ctrl+c\", \"tab tab enter\"; at most 60 characters) when you "
                  "know the result of each: one call instead of several. With app: sent to that app in the background.",
           {"keys": {"type": "string"}, **_APP}, ["keys"]),
-    _spec("ui_tree", "The elements on the screen: the accessibility tree (Android; macOS: the frontmost app's focused "
-                     "window and its open menus) - id, role, text, frame x,y,w,h in pixels of the latest screenshot, "
+    _spec("ui_tree", "The elements on the screen: the accessibility tree (Android; Mac, Windows (UI Automation), Linux X11 "
+                     "(AT-SPI): the frontmost app's focused window and its open menus) - id, role, text, frame x,y,w,h in pixels of the latest screenshot, "
                      "click / edit / focus. Far cheaper than a picture and more precise for tapping and typing: on a "
-                     "Mac, prefer it to screenshots for buttons, links, fields and menus; a picture for what it does "
-                     "not show (canvas, images, layout). Ids change with every tree. Not on Windows / Linux yet. "
-                     "Background (Mac): app = the name of an app not in front; its elements are read, and tap_element "
+                     "computer, prefer it to screenshots for buttons, links, fields and menus; a picture for what it does "
+                     "not show (canvas, images, layout). Ids change with every tree. "
+                     "Background (computers): app = the name of an app not in front; its elements are read, and tap_element "
                      "/ set_text on them act through accessibility, without bringing it forward nor moving the "
                      "pointer (the person keeps working). In private mode the screen tools only reach its chosen app.",
           _APP),
@@ -155,7 +155,11 @@ TOOLS = [
                  "`then`: \"screenshot\" (default), \"tree\" (the new ui_tree, cheapest) or \"none\" (look before the "
                  "next action at a position).",
           {"steps": {"type": "array", "items": {"type": "object"}, "description": f"1 to {ACT_MAX_STEPS} steps."},
-           "then": {"type": "string", "enum": ["screenshot", "tree", "none"]}}, ["steps"]),
+           "then": {"type": "string", "enum": ["screenshot", "tree", "none"]},
+           "app": {"type": "string", "description": "then: \"tree\", computers: the app whose tree to read at the end "
+                                                    "(default: the app the steps name, else the app of the latest "
+                                                    "ui_tree when steps use its elements, else the app in front)."}},
+          ["steps"]),
     _spec("apps", "The apps that can be opened on the device."),
     _spec("open_app", "Open an app by its name or id (see apps).", {"name": {"type": "string"}}, ["name"]),
     _spec("wait", "Wait a few seconds (a page loading, an animation); answers with a new screenshot (no need to call "
@@ -203,6 +207,8 @@ TOOLS = [
                    "a secret off the screen and type it into a command yourself."}}, ["message"]),
 ]
 NAMES = {t["name"] for t in TOOLS}
+# the arguments each tool needs (`act` checks every step with them before the first one runs)
+REQUIRED = {t["name"]: [k for k in t["inputSchema"]["required"] if k != "device"] for t in TOOLS}
 
 
 class Refused(Exception):
@@ -231,21 +237,21 @@ def _too_old(dev: dict, what: str) -> "Refused":
 
 
 def _need_background(dev: dict, args: dict) -> None:
-    """`app` (type, key, ui_tree, wait_change in an app not in front): a Mac whose Harness Link announces "settle"
-    (MIN_LINK on). Another system or an older Link would ignore it, and keys meant for that app would land in the app
+    """`app` (type, key, ui_tree, wait_change in an app not in front): a computer whose Harness Link announces "bgapp"
+    (Mac, Windows, Linux X11; a Mac Link that predates it: "settle"). Another system or an older Link would ignore it, and keys meant for that app would land in the app
     in front: refused before anything is sent."""
     if not str(args.get("app") or "").strip():
         return
-    if dev.get("os") != "darwin":
-        raise Refused(f"app (an app in the background) is Mac only: on {dev['name']}, open the app in front "
-                      "(open_app), then act without app.")
-    if link_lacks(dev, "settle"):
+    if dev.get("os") not in ("darwin", "windows", "linux"):
+        raise Refused(f"app (an app in the background) works on a computer only: on {dev['name']}, open the app in "
+                      "front (open_app), then act without app.")
+    if link_lacks(dev, "bgapp") and (dev.get("os") != "darwin" or link_lacks(dev, "settle")):
         raise _too_old(dev, "working in an app in the background (app)")
 
 
 def _need_tree(did: str, dev: dict) -> None:
     """ui_tree, tap_element and set_text need the "tree" cap: Android announces it, a Mac only from Harness Link
-    MIN_LINK on and with Accessibility on; other computers never."""
+    MIN_LINK on and with Accessibility on, Windows (UI Automation) and Linux X11 (AT-SPI) from the Link that announces it."""
     c = hub().conn(did)
     if "tree" in (dev.get("caps") or []) or "tree" in ((c.hello if c else {}).get("caps") or []):
         return
@@ -254,7 +260,14 @@ def _need_tree(did: str, dev: dict) -> None:
                       f"version {MIN_LINK} or later announces it), or Accessibility is off for Harness Link on this "
                       "Mac (macOS 27 and later: Device Control and Data Access; turn it on, then Restart from the "
                       "menu bar icon). Use screenshot meanwhile.")
-    raise Refused(f"{dev['name']} has no element tree (computers other than a Mac: not available yet): use screenshot.")
+    if dev.get("os") == "linux":
+        raise Refused(f"{dev['name']} has no element tree: its Harness Link is too old (version {MIN_LINK} or later), "
+                      "or the accessibility bus does not answer (at-spi2-core missing, or a Wayland session: X11 "
+                      "only). Use screenshot meanwhile.")
+    if dev.get("os") == "windows":
+        raise Refused(f"{dev['name']} has no element tree: its Harness Link is too old (version {MIN_LINK} or later), "
+                      "or UI Automation did not start. Use screenshot meanwhile.")
+    raise Refused(f"{dev['name']} has no element tree: use screenshot.")
 
 
 def _text(t: str) -> dict:
@@ -375,6 +388,8 @@ def _follows(did: str) -> bool:
 
 # the screen of Claude's latest picture of each device and session (cap follow): its inputs go there
 _screen_of: dict[tuple[str, str], int] = {}
+# the app of the latest ui_tree of each device and session ("" = the app in front): `act` with then: tree reads it again
+_tree_app: dict[tuple[str, str], str] = {}
 
 
 async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
@@ -557,7 +572,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         if name == "wait":
             s = min(30.0, max(0.5, _num(args, "s", args.get("seconds", 2))))   # `seconds`: a name models often use
             if args.get("change") and hub().online(did) and not hub().paused(did):
-                s = await _until_still(did, min(s, SETTLE_MAX_S))
+                s = await _until_still(did, dev, min(s, SETTLE_MAX_S))
             else:
                 await asyncio.sleep(s)
             ok = True
@@ -602,7 +617,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             _blind_going[_k(did)] = name in KEYBOARD
         try:
             await hub().claude_acted(did, sid, owner, acting=acts, pilot=not _live.get())
-            res = await _run(did, dev, name, args)
+            res = await _run(did, dev, name, args, alive)
         finally:
             if mine:
                 _blind_going.pop(_k(did), None)
@@ -651,7 +666,7 @@ async def _answer(did: str, dev: dict, d: dict) -> dict:
     return {"content": [_text("The request was cancelled.")]}
 
 
-async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
+async def _run(did: str, dev: dict, name: str, args: dict, alive: Alive | None = None) -> dict:
     h = hub()
     if name == "screenshot":
         if args.get("screen") is None:
@@ -667,7 +682,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
                           + ".")
         return {"content": await _picture(did, dev, "", display=n)}
     if name == "act":
-        return await _act(did, dev, args)
+        return await _act(did, dev, args, alive)
     sw, sh = _space(did, dev)
     done = "Done. "
     if name == "zoom":
@@ -687,11 +702,14 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         _need_background(dev, args)
         _need_tree(did, dev)
         tmsg: dict = {"t": "tree", "sw": sw, "sh": sh}
+        if _follows(did) and _k(did) in _screen_of:
+            tmsg["display"] = _screen_of[_k(did)]           # frames in the space of Claude's picture, of its screen
         if str(args.get("app") or "").strip():
             tmsg["app"] = str(args["app"]).strip()[:120]
         r = await _req(did, tmsg)
         nodes = r.get("nodes") if isinstance(r.get("nodes"), list) else []
         _blind.pop(_k(did), None)                         # fresh element ids
+        _tree_app[_k(did)] = tmsg.get("app") or ""        # the app its element ids belong to (act, then: tree)
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
     if name == "apps":
@@ -715,12 +733,14 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         return await _after(did, dev, f"Opened {store._text(app.get('name'), 80)}. ", name, args)
     if name in ("tap_element", "set_text"):
         _need_tree(did, dev)
-        node = str(args.get("element") or "").strip()[:200]
+        node = str(args.get("element") or args.get("id") or "").strip()[:200]
         if not node:
             raise Refused("element: an id from ui_tree")
         msg: dict = {"t": "tap_node" if name == "tap_element" else "set_text", "node": node}
         if name == "set_text":
-            text = str(args.get("text") if args.get("text") is not None else "")
+            if args.get("text") is None:                   # never an empty field by mistake: "" clears it on purpose
+                raise Refused("text: the text to put in the element (\"\" to empty it)")
+            text = str(args["text"])
             if len(text) > MAX_TEXT:
                 raise Refused(f"text: at most {MAX_TEXT} characters at once")
             msg["text"] = text
@@ -772,7 +792,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused("keys: at most 60 characters at once (nothing was pressed): split it into two calls")
         inp.update(a="key", keys=keys)
     if name in ("key", "type") and str(args.get("app") or "").strip():
-        inp["app"] = str(args["app"]).strip()[:120]        # keys for an app in the background (Mac)
+        inp["app"] = str(args["app"]).strip()[:120]        # keys for an app in the background (computers)
     await _req(did, inp)
     return await _after(did, dev, done, name, args)
 
@@ -950,6 +970,8 @@ def _offered(did: str, dev: dict) -> str:
 async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict:
     """The `module` tool: list / install / remove Link modules on a computer. Install sends the validated card of
     this server; the device downloads, checks and installs (minutes). Raises Refused for what Claude must fix."""
+    if dev.get("os") == "android":                   # Harness Link for Android has no modules
+        raise Refused(f"{dev['name']} is a phone: modules are for computers (Harness Link for Mac, Windows, Linux).")
     action = str(args.get("action") or "")
     if action not in ("list", "install", "remove"):
         raise Refused("action: list, install or remove")
@@ -1012,8 +1034,10 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
     return {"content": await _picture(did, dev, f"Now on screen {want} ({name}). ")}
 
 
-async def _act(did: str, dev: dict, args: dict) -> dict:
-    """`act`: the steps one after the other through `_run` (same checks as the single tools), then one look."""
+async def _act(did: str, dev: dict, args: dict, alive: Alive | None = None) -> dict:
+    """`act`: the steps one after the other through `_run` (same checks as the single tools), then one look. The
+    device is held for this session the whole time (its waits can outlast CLAUDE_BUSY_S); a turn that ends (cancelled)
+    stops it before its next step."""
     steps = args.get("steps")
     if not isinstance(steps, list) or not steps:
         raise Refused("steps: a list of 1 to %d steps, each {\"tool\": ..., its arguments}" % ACT_MAX_STEPS)
@@ -1026,9 +1050,17 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
         tool = str(st.get("tool") or "") if isinstance(st, dict) else ""
         if tool not in ACT_STEPS:
             raise Refused(f"step {i}: tool must be one of " + ", ".join(sorted(ACT_STEPS)) + " (nothing was done)")
+        if tool in ("tap_element", "set_text") and st.get("element") is None and st.get("id") is not None:
+            st["element"] = st.pop("id")              # `id`: the name models often give an element of ui_tree
+        missing = [k for k in REQUIRED.get(tool, []) if st.get(k) is None]
+        if missing:                                   # set_text without text would empty the field
+            raise Refused(f"step {i} ({tool}): " + ", ".join(missing) + " missing (nothing was done)")
+    sid = _session.get()
     done: list[str] = []
     stop = ""
+    ended = False                                     # the turn that called it is over: no look either
     token = _in_batch.set(True)
+    hub().hold(did, sid)
     try:
         for i, st in enumerate(steps, 1):
             tool = str(st["tool"])
@@ -1036,6 +1068,9 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
             t0 = time.time()
             ok, error = False, ""
             try:
+                if i > 1 and alive is not None and not await alive():
+                    ended = True
+                    raise Refused("the turn ended (cancelled): nothing more was done")
                 if not hub().online(did):
                     raise Offline()
                 if hub().paused(did):
@@ -1046,7 +1081,8 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
                     await asyncio.sleep(min(ACT_WAIT_MAX_S, max(0.1, _num(sub, "s", 1))))
                 elif tool == "wait_change":
                     _need_background(dev, sub)
-                    await _until_still(did, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"))
+                    await _until_still(did, dev, min(SETTLE_MAX_S, max(0.5, _num(sub, "s", 5))), sub.get("app"),
+                                       strict=True)
                 else:
                     res = await _run(did, dev, tool, sub)
                     if res.get("isError"):
@@ -1063,43 +1099,72 @@ async def _act(did: str, dev: dict, args: dict) -> dict:
             finally:
                 if tool not in ("wait", "wait_change"):
                     await asyncio.to_thread(store.log_action, did, tool, sub, ok, int((time.time() - t0) * 1000),
-                                            _session.get(), "", error)
+                                            sid, "", error)
             if not ok:
                 stop = f"Stopped at step {i} ({tool}): {error} "
                 break
     finally:
+        hub().unhold(did, sid)
         _in_batch.reset(token)
     said = (f"{len(done)} of {len(steps)} steps done. " if stop else f"All {len(steps)} steps done. ") + stop
-    if then == "none" and not stop:
-        _blind[_k(did)] = (MAX_BLIND, False)            # the screen is unknown: look before any action at a position
-        return {"content": [_text(said + "No look (then: none): take a screenshot or ui_tree before any action at a "
-                                  "position.")]}
+    fail = {"isError": True} if stop else {}        # a stopped batch is a failed call (and logged as one)
+    if done and (then == "none" or stop):
+        _blind[_k(did)] = (MAX_BLIND, False)            # the screen is unknown until a look that succeeds
+    if then == "none" or ended:
+        return {**fail, "content": [_text(said + "No look: take a screenshot or ui_tree before any action at a "
+                                          "position.")]}
     await asyncio.sleep(SETTLE_S)
     try:
         if then == "tree" and not stop:
+            app = str(args.get("app") or "").strip()
+            if not app:                                  # the app the steps worked in (a batch in the background)
+                named = {str(st.get("app")).strip() for st in steps if str(st.get("app") or "").strip()}
+                if len(named) == 1:
+                    app = named.pop()
+                elif not named and any(st.get("tool") in ("tap_element", "set_text") for st in steps):
+                    app = _tree_app.get(_k(did), "")
             with contextlib.suppress(Refused):           # no element tree on this device: a picture instead
-                res = await _run(did, dev, "ui_tree", {})
+                res = await _run(did, dev, "ui_tree", {"app": app} if app else {})
                 return {"content": [_text(said + "Now: ")] + res.get("content", [])}
-        return {"content": await _picture(did, dev, said + "Now: ")}
+        return {**fail, "content": await _picture(did, dev, said + "Now: ")}
     except (Offline, DeviceError, asyncio.TimeoutError):
-        return {"content": [_text(said + "(no new look: take a screenshot)")]}
+        if done:
+            _blind[_k(did)] = (MAX_BLIND, False)        # no new look: the earlier coordinates are void
+        return {**fail, "content": [_text(said + "(no new look: take a screenshot)")]}
 
 
-async def _until_still(did: str, s: float, app=None) -> float:
+def _can_settle(did: str, dev: dict) -> bool:
+    """The device waits for its screen to settle itself (cap settle: Harness Link 0.4.0 on a computer; never Android
+    so far, nor an older Link)."""
+    if dev.get("os") != "android":
+        return not link_lacks(dev, "settle")
+    c = hub().conn(did)
+    return "settle" in (((c.hello if c else None) or {}).get("caps") or [])
+
+
+async def _until_still(did: str, dev: dict, s: float, app=None, strict: bool = False) -> float:
     """Wait until the device's screen changed then stayed still, at most s seconds; the seconds waited. A device
-    without it (an older Harness Link, Android) waits the whole s."""
+    without it (an older Harness Link, Android) waits the whole s here, nothing is sent. `strict` (a step of `act`):
+    an error of the device (the app closed...) or no answer stops the batch instead of passing for a wait."""
     t0 = time.time()
+    if not _can_settle(did, dev):
+        await asyncio.sleep(s)
+        return round(time.time() - t0, 1)
     msg: dict = {"t": "settle", "ms": int(s * 1000)}
     if isinstance(app, str) and app.strip():
         msg["app"] = app.strip()[:120]
     try:
         await hub().request(did, msg, timeout=s + 8, claude=True)
-    except DeviceError:
+    except DeviceError as e:
+        if strict and e.code != "unsupported":           # unsupported: a Link that does not know it, a plain wait
+            raise
         left = s - (time.time() - t0)
         if left > 0:
             await asyncio.sleep(left)
     except asyncio.TimeoutError:
-        pass                                             # the next look says what the screen shows
+        if strict:
+            raise
+        # alone (wait change: true): the next look says what the screen shows
     return round(time.time() - t0, 1)
 
 

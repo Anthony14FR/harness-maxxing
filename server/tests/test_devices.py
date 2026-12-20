@@ -36,6 +36,8 @@ def dv(client, mx, monkeypatch, tmp_path):
     monkeypatch.setattr(devices_api, "loopback", lambda conn: True)
     monkeypatch.setattr(devices_api, "_fails", {})
     monkeypatch.setattr("maxxing.devices.tools.SETTLE_S", 0.0)
+    # a test's turn has no running session: alive as a real one (`act` checks it between its steps)
+    monkeypatch.setattr(turns, "turn_alive", lambda sid: True)
     assert client.put("/api/settings", json={"devices_feature": True}).status_code == 200
     return client
 
@@ -87,7 +89,7 @@ class FakeDevice:
                 code, msg = self.errors[t]
                 ws.send_json({"t": "err", "id": rid, "code": code, "message": msg})
                 continue
-            if "follow" in self.caps and self.screens and t in ("shot", "input"):    # as Harness Link 0.2 (screen.go)
+            if "follow" in self.caps and self.screens and t in ("shot", "input", "tree"):  # as Harness Link (screen.go)
                 want = m.get("display")
                 if want is None and t == "shot" and not m.get("crop") and self.focus >= 0:
                     want = self.focus
@@ -684,7 +686,7 @@ def test_ui_tree_refusal_names_the_mac_permission(dv):
             r = _call(dv, "sess-mac" + os_name, "ui_tree", {"device": did}, tok)
             assert r["isError"]
             assert ("Accessibility is off" in _text(r) and "Device Control and Data Access" in _text(r)) == mac
-            assert ("not available yet" in _text(r)) == (not mac)
+            assert ("accessibility bus" in _text(r)) == (not mac)   # Linux: AT-SPI missing or Wayland
 
 
 def test_view_only_device(dv):
@@ -1374,7 +1376,7 @@ def test_harness_link_follows_the_active_window(dv, capsys):
     """Harness Link 0.2 (cap follow): the screen of the active window, nothing to choose; a click goes to the screen of
     Claude's last picture; screenshot `screen` looks at another one; no display frame, no choice in the menus."""
     from maxxing import cli
-    caps = CAPS_PC + ["follow"]
+    caps = CAPS_PC + ["follow", "tree"]
     p = _pair(dv, "darwin", "mac", caps)
     did = p["device_id"]
     with _ws(dv, p["token"]) as ws:
@@ -1394,6 +1396,9 @@ def test_harness_link_follows_the_active_window(dv, capsys):
         assert dev.of("shot")[-1]["display"] == 0 and not r.get("isError")
         r = _call(dv, "sessfw", "screenshot", {"device": did, "screen": 1}, tok)
         assert dev.of("shot")[-1]["display"] == 1 and "Screen 1 (Display 2) of 2." in _text(r)
+        dev.focus = 0                                          # the tree is read on the screen of that picture
+        _call(dv, "sessfw", "ui_tree", {"device": did}, tok)
+        assert dev.of("tree")[-1]["display"] == 1 and dev.display == 1
         assert "no screen 5" in _text(_call(dv, "sessfw", "screenshot", {"device": did, "screen": 5}, tok))
         assert not dev.of("display")                           # Harness never sends a screen choice to it
         assert (store.get(did) or {}).get("display") in (None, -1)

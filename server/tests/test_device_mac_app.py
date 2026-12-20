@@ -4,6 +4,8 @@ from __future__ import annotations
 import io
 import json
 import os
+from pathlib import Path
+import subprocess
 import platform
 import shutil
 import stat
@@ -175,41 +177,46 @@ def test_zip_plist_failure_is_a_5xx_not_a_guess(dv, monkeypatch):
     assert r.status_code == 502 and "cannot be built" in r.json()["message"]
 
 
-# ---- mac_info_plist: runs the server's own binary ----------------------------------------------------------------------
-def _fake_linux(dv_bins, body: str, monkeypatch):
+# ---- mac_info_plist: read in the server's own binary, never run ------------------------------------------------------
+def _fake_linux(dv_bins, body: bytes, monkeypatch):
     arch = "arm64" if platform.machine().lower() in ("aarch64", "arm64") else "amd64"
     f = dv_bins / f"harness-link-linux-{arch}"
-    f.write_text(body)
-    f.chmod(0o755)
+    f.write_bytes(body)
+    f.chmod(0o644)                                                             # not executable: it is only read
     monkeypatch.setattr(dist, "_plist_cache", {})
     return f
 
 
-def test_plist_comes_from_the_binary_and_is_cached(dv, tmp_path, monkeypatch):
-    f = _fake_linux(tmp_path / "bins", f"#!/bin/sh\n[ \"$1\" = mac-info-plist ] || exit 3\necho x >> {tmp_path}/calls\n"
-                    f"printf '%s' '{PLIST.strip()}'\n", monkeypatch)
-    assert dist.mac_info_plist() == PLIST.strip()
-    assert dist.mac_info_plist() == PLIST.strip()
-    assert len((tmp_path / "calls").read_text().split()) == 1                  # second answer from the cache
-    f.write_text(f.read_text().replace("<dict/>", "<dict>2</dict>"))           # same path, new contents/mtime
-    os.utime(f, ns=(1, 1))
-    assert "<dict>2</dict>" in dist.mac_info_plist()
+def test_plist_is_read_in_the_binary_and_cached(dv, tmp_path, monkeypatch):
+    other = b'<?xml version="1.0" encoding="UTF-8"?>\n<plist><dict><string>other</string></dict></plist>\n'
+    f = _fake_linux(tmp_path / "bins", b"\x7fELF\x00junk" + other + b"\x00\x01" + BUNDLE_PLIST.encode() + b"\x00tail",
+                    monkeypatch)
+    assert dist.mac_info_plist() == BUNDLE_PLIST                               # the one naming the bundle id
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(AssertionError("cache missed")))
+    assert dist.mac_info_plist() == BUNDLE_PLIST                               # second answer from the cache
+    monkeypatch.undo()
 
 
-def test_plist_failure_and_timeout(dv, tmp_path, monkeypatch):
-    _fake_linux(tmp_path / "bins", "#!/bin/sh\nexit 2\n", monkeypatch)
+def test_plist_missing_is_a_502(dv, tmp_path, monkeypatch):
+    _fake_linux(tmp_path / "bins", b"\x7fELF an old Harness Link without the menu bar app", monkeypatch)
     with pytest.raises(DevicesError) as e:
         dist.mac_info_plist()
     assert e.value.status == 502
-    _fake_linux(tmp_path / "bins", "#!/bin/sh\nsleep 5\n", monkeypatch)
-    monkeypatch.setattr(dist, "PLIST_TIMEOUT_S", 0.3)
-    with pytest.raises(DevicesError) as e:
-        dist.mac_info_plist()
-    assert e.value.status == 502
-    _fake_linux(tmp_path / "bins", "not executable at all", monkeypatch)
-    (tmp_path / "bins" / f"harness-link-linux-{'arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'amd64'}").chmod(0o644)
-    with pytest.raises(DevicesError):
-        dist.mac_info_plist()
+
+
+def test_plist_of_a_real_build_is_the_one_it_prints(tmp_path):
+    """The bytes of a real Linux build hold exactly what `harness-link mac-info-plist` prints (needs Go)."""
+    go = shutil.which("go") or "/root/work/gotool/go/bin/go"
+    link = Path(__file__).resolve().parents[2] / "link"
+    if not Path(go).exists() or not link.is_dir():
+        pytest.skip("no Go toolchain")
+    exe = tmp_path / "hl"
+    env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "linux"}
+    if subprocess.run([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", str(exe), "."], cwd=link, env=env,
+                      capture_output=True, timeout=600).returncode:
+        pytest.skip("build failed")
+    printed = subprocess.run([str(exe), "mac-info-plist"], capture_output=True, timeout=30).stdout.decode()
+    assert dist.plist_in_binary(exe.read_bytes()) == printed
 
 
 # ---- the Mac app is only offered once a Harness Link that builds it is published ---------------------------------------
@@ -229,7 +236,26 @@ def test_status_offers_the_mac_app_only_from_a_published_link_that_builds_it(dv,
 
 
 def test_an_old_server_binary_says_the_mac_app_needs_a_newer_link(dv, monkeypatch):
-    _fake_linux(dist.Path(os.environ["MAXXING_LINK_BIN_DIR"]), "#!/bin/sh\necho unknown command >&2\nexit 2\n", monkeypatch)
+    _fake_linux(dist.Path(os.environ["MAXXING_LINK_BIN_DIR"]), b"\x7fELF old build, unknown command mac-info-plist", monkeypatch)
     with pytest.raises(DevicesError) as e:
         dist.mac_info_plist()
     assert e.value.status == 502 and dist.MIN_LINK in e.value.message and "rebuild" not in e.value.message
+
+
+def test_a_server_on_a_mac_signs_with_its_own_codesign(monkeypatch, tmp_path):
+    """deps skips rcodesign on a Mac (it has codesign): the bundle is then signed with /usr/bin/codesign, never a 503."""
+    _no_tool(monkeypatch, tmp_path)
+    fake = tmp_path / "codesign"
+    seen = tmp_path / "args"
+    fake.write_text(f"#!/bin/sh\necho \"$@\" > {seen}\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(dist, "CODESIGN", str(fake))
+    monkeypatch.setattr(dist.platform, "system", lambda: "Darwin")
+    assert dist._rcodesign() == str(fake)
+    app = tmp_path / "Harness Link.app"
+    app.mkdir()
+    dist._sign_bundle(app)
+    assert seen.read_text().split()[:5] == ["--force", "--sign", "-", "--identifier", dist.MAC_BUNDLE_ID]
+    monkeypatch.setattr(dist.platform, "system", lambda: "Linux")   # elsewhere: still the clear 503
+    with pytest.raises(dist.DevicesError):
+        dist._rcodesign()

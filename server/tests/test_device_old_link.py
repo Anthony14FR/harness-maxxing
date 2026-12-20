@@ -82,10 +82,10 @@ def test_app_in_the_background_needs_a_mac_with_harness_link_0_4_0(dv):
         _online(dv, lin["device_id"])
         tok = turns.write_turn("sess02", T)
         r = _call(dv, "sess02", "key", {"device": "box", "keys": "ctrl+w", "app": "Firefox"}, tok)
-        assert r.get("isError") and "Mac only" in _text(r), r
+        assert r.get("isError") and "too old" in _text(r), r   # a Linux Link without "bgapp"
         r = _call(dv, "sess02", "act", {"device": "box", "then": "none",
                                         "steps": [{"tool": "type", "text": "x", "app": "Firefox"}]}, tok)
-        assert "0 of 1" in _text(r) and "Mac only" in _text(r), r      # act tells the step that stopped it
+        assert "0 of 1" in _text(r) and "too old" in _text(r), r      # act tells the step that stopped it
         assert not d.of("input")
     a = _pair(dv)
     assert dv.put(f"/api/devices/{a['device_id']}", json={"mode": "control"}).status_code == 200
@@ -93,7 +93,7 @@ def test_app_in_the_background_needs_a_mac_with_harness_link_0_4_0(dv):
         d = FakeDevice(ws).start()
         _online(dv, a["device_id"])
         r = _call(dv, "sess03", "ui_tree", {"device": "Pixel 7", "app": "Chrome"})
-        assert r.get("isError") and "Mac only" in _text(r), r
+        assert r.get("isError") and "computer only" in _text(r), r
         assert not d.of("tree")
 
 
@@ -106,6 +106,21 @@ def test_new_mac_link_takes_app_in_the_background(dv):
         r = _call(dv, "sess01", "key", {"device": "mac", "keys": "cmd+w", "app": "Safari", "look": False}, tok)
         assert not r.get("isError"), r
         assert d.of("input")[-1]["app"] == "Safari"
+
+
+def test_windows_and_linux_links_with_bgapp_take_app_in_the_background(dv):
+    """Windows (UI Automation) and Linux X11 (AT-SPI) Links that announce "bgapp" get `app` like a Mac."""
+    for os_name, name in (("windows", "pc"), ("linux", "box")):
+        caps = CAPS_PC + ["settle", "modules", "banner", "bgapp"]
+        p = _pair(dv, os_name=os_name, name=name, caps=caps)
+        assert dv.put(f"/api/devices/{p['device_id']}", json={"mode": "control"}).status_code == 200
+        with _ws(dv, p["token"]) as ws:
+            d = FakeDevice(ws, os_name, caps).start()
+            _online(dv, p["device_id"])
+            tok = turns.write_turn("sess0" + name, T)
+            r = _call(dv, "sess0" + name, "type", {"device": name, "text": "hi", "app": "Notepad", "look": False}, tok)
+            assert not r.get("isError"), r
+            assert d.of("input")[-1]["app"] == "Notepad"
 
 
 def test_android_is_not_judged_by_the_computer_caps(dv):
