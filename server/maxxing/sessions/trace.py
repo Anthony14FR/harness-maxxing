@@ -16,7 +16,8 @@ Steps of a sub-agent have `sub: true`.
 A log compacted by `maxxing sessions compact-logs` keeps every line this reads (it clips tool outputs only).
 
 The list of turns (`turns`) is cached per session, keyed on the log's inode, size and mtime: the same log is not read
-again, and a log that only grew is read from the start of its last turn (the turns before it are final).
+again, and a log that only grew is read from the start of its last turn (the turns before it are final). The cache
+keeps where each turn starts: one turn step by step (`turn`) is read from there, not from the start of the log.
 """
 from __future__ import annotations
 
@@ -179,8 +180,8 @@ _TYPES = ("mx_user", "mx_note", "mx_done", "assistant", "thinking", "tool_use", 
 def _lines(f, want: int | None, n: int = 0, pos: list | None = None):
     """The lines worth parsing: none before the first message, none of another turn than `want` (found by the cheap
     `mx_user` check; the few message lines are read to tell an added message from a new turn), none after it.
-    `n`: turns before the first line. `pos` ([offset of the next line, of the current line, of the last turn]): the
-    byte offsets, kept up to date (a binary file)."""
+    `n`: turns before the first line. `pos` ([offset of the next line, of the current line, of the last turn, and
+    optionally a list the offset of every turn start is added to]): the byte offsets, kept up to date (a binary file)."""
     for raw in f:
         if pos is not None:
             if not raw.endswith(b"\n"):         # still being written: the next read starts at this line
@@ -199,6 +200,8 @@ def _lines(f, want: int | None, n: int = 0, pos: list | None = None):
                 n += 1
                 if pos is not None:
                     pos[2] = pos[1]
+                    if len(pos) > 3:
+                        pos[3].append(pos[1])
                 if want is not None and n > want:
                     return
             if want is None or n == want:
@@ -265,12 +268,12 @@ def _mark(f, start: int) -> bytes:
     return f.read(start - max(0, start - 256))
 
 
-def turns(sid: str) -> list[dict]:
-    """Every turn of the session, oldest first, without the steps (cached: see the top of this file)."""
+def _index(sid: str) -> dict | None:
+    """The cache entry of the session, brought up to date with its log (None: no log)."""
     try:
         f = open(store.log_path(sid), "rb")
     except (OSError, KeyError):
-        return []
+        return None
     with f:
         st = os.fstat(f.fileno())
         key = (st.st_dev, st.st_ino)
@@ -279,32 +282,68 @@ def turns(sid: str) -> list[dict]:
             if c is not None:
                 _cache.move_to_end(sid)
         if c is not None and c["key"] == key and st.st_size == c["size"] and st.st_mtime_ns == c["mtime"]:
-            return [dict(t) for t in c["done"] + c["last"]]     # the callers only read: no deep copy
+            return c
         if c is not None and c["key"] == key and st.st_size > c["size"] and _mark(f, c["start"]) == c["mark"]:
             done, start = c["done"], c["start"]        # only grew: from the start of its last turn
+            starts = c["starts"][:-1] if c["starts"] and c["starts"][-1] == start else list(c["starts"])
         else:
-            done, start = [], 0
+            done, start, starts = [], 0, []
         f.seek(start)
-        pos = [start, start, None]
+        pos = [start, start, None, starts]
         got = _parse(f, None, len(done), pos)
         if done and not got:                           # its last turn is gone: not an appended log, read it all
-            done, pos = [], [0, 0, None]
+            done, pos = [], [0, 0, None, []]
             f.seek(0)
             got = _parse(f, None, 0, pos)
         if pos[2] is None:                             # no turn yet: the next read starts where this one ended
             pos[2] = pos[0]
         done, last = done + got[:-1], got[-1:]
         entry = {"key": key, "size": pos[0], "mtime": st.st_mtime_ns if pos[0] == st.st_size else -1,
-                 "done": done, "last": last, "start": pos[2], "mark": _mark(f, pos[2])}
+                 "done": done, "last": last, "start": pos[2], "mark": _mark(f, pos[2]), "starts": pos[3]}
     with _cache_lock:
         _cache[sid] = entry
         _cache.move_to_end(sid)
         while len(_cache) > CACHE_KEEP:
             _cache.popitem(last=False)
-    return [dict(t) for t in done + last]
+    return entry
+
+
+def turns(sid: str) -> list[dict]:
+    """Every turn of the session, oldest first, without the steps (cached: see the top of this file)."""
+    c = _index(sid)
+    return [dict(t) for t in c["done"] + c["last"]] if c else []     # the callers only read: no deep copy
+
+
+def _seek_read(sid: str, n: int) -> list[dict] | None:
+    """Turn `n` read from where it starts (the index of `turns`); None when the index cannot tell (the log was
+    rewritten since, a turn it has not seen yet): read the whole log then."""
+    c = _index(sid)
+    if c is None:
+        return None
+    try:
+        f = open(store.log_path(sid), "rb")
+    except (OSError, KeyError):
+        return None
+    with f:
+        st = os.fstat(f.fileno())
+        if (st.st_dev, st.st_ino) != c["key"] or st.st_size < c["size"] or _mark(f, c["start"]) != c["mark"]:
+            return None
+        if not 1 <= n <= len(c["starts"]):
+            return []                                  # every complete line is indexed: no such turn
+        at = c["starts"][n - 1]
+        f.seek(at)
+        if '"mx_user"' not in f.read(64).decode("utf-8", "replace"):
+            return None                                # not the line it was: read it all
+        f.seek(at)
+        return _parse(f, n, n - 1, [at, at, None])
 
 
 def turn(sid: str, n: int) -> dict | None:
     """Turn `n` (1 = the first) with its steps; None when the session has no such turn."""
-    found = _read(sid, n)
-    return found[0] if found else None
+    found = _seek_read(sid, n)
+    if found is None:
+        found = _read(sid, n)
+    if not found:
+        return None
+    found[0]["n"] = n
+    return found[0]

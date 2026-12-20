@@ -892,3 +892,31 @@ def test_a_tab_in_a_file_name_keeps_its_line_counts(repo):
     files = {f["path"]: f for f in codediff.numstat(repo, a, b)}
     assert (files["x\ty.txt"]["add"], files["x\ty.txt"]["del"]) == (3, 0)
     assert (files["a.txt"]["add"], files["a.txt"]["del"]) == (0, 1)
+
+
+def test_turn_entries_read_only_what_was_appended(mx):
+    from maxxing.api import code as code_api
+    from maxxing.sessions import store
+    sid = store.create(store.new_meta("", "S"))["id"]
+    p = store.log_path(sid)
+
+    def add(*evs):
+        with open(p, "a") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in evs))
+    add({"type": "mx_user", "text": "x"}, {"type": "mx_changes", "n": 1, "repos": []})
+    assert [e["n"] for e in code_api._turn_entries(sid)] == [1]
+    with open(p, "a") as f:
+        f.write('{"type": "mx_changes", "n": 2, "rep')                 # still being written
+    assert [e["n"] for e in code_api._turn_entries(sid)] == [1]
+    with open(p, "a") as f:
+        f.write('os": []}\n')
+    add({"type": "mx_changes", "n": 3, "repos": []})
+    assert [e["n"] for e in code_api._turn_entries(sid)] == [1, 2, 3]
+    assert code_api._changes_seen[sid][1] == p.stat().st_size          # read up to the end, kept for next time
+    body = p.read_bytes()                                              # rewritten in place, same size, other content
+    p.write_bytes(body.replace(b'"n": 1', b'"n": 7'))
+    assert [e["n"] for e in code_api._turn_entries(sid)] == [7, 2, 3]
+    tmp = p.with_name("t.tmp")                                         # replaced (a compaction): read again
+    tmp.write_text(json.dumps({"type": "mx_changes", "n": 9}) + "\n")
+    os.replace(tmp, p)
+    assert [e["n"] for e in code_api._turn_entries(sid)] == [9]

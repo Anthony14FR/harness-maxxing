@@ -222,3 +222,28 @@ def test_a_cached_turn_list_is_not_deep_copied(mx, monkeypatch):
     again[0]["prompt"] = "changed"
     again.append({})
     assert trace.turns(sid) == first
+
+
+def test_one_turn_is_read_from_where_it_starts(mx, monkeypatch):
+    """GET /turns/{n}: the index of the list of turns gives where turn n starts; the answer is the full read's."""
+    sid = _make()
+    full = {n: trace._read(sid, n) for n in (1, 2, 3)}
+    reads = {"n": 0}
+    real = trace._read
+
+    def counting(sid_, n):
+        reads["n"] += 1
+        return real(sid_, n)
+    monkeypatch.setattr(trace, "_read", counting)
+    for n in (1, 2, 3):
+        t = trace.turn(sid, n)
+        assert t == {**full[n][0], "n": n}
+    assert trace.turn(sid, 4) is None and trace.turn(sid, 0) is None and reads["n"] == 0
+    with open(store.log_path(sid), "a") as f:                          # a new turn: the index follows
+        f.write(json.dumps({"type": "mx_user", "text": "four", "at": 500.0}) + "\n")
+    assert trace.turn(sid, 4)["prompt"] == "four" and reads["n"] == 0
+    p = store.log_path(sid)                                            # rewritten (a compaction): another inode
+    tmp = p.with_name("x.tmp")
+    tmp.write_bytes(p.read_bytes())
+    os.replace(tmp, p)
+    assert trace.turn(sid, 2) == {**full[2][0], "n": 2}

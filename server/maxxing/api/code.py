@@ -6,7 +6,10 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional
 
@@ -47,22 +50,51 @@ def _meta(sid: str) -> dict:
     return m
 
 
+# session -> ((dev, inode), bytes read, the 256 bytes before that end, the log's mx_changes events): a log that only
+# grew is read from where the last look stopped, not from its start (a long session's log is hundreds of MB)
+_changes_seen: OrderedDict[str, tuple[tuple[int, int], int, bytes, list[dict]]] = OrderedDict()
+_changes_lock = threading.Lock()
+CHANGES_KEEP = 32
+
+
 def _turn_entries(sid: str) -> list[dict]:
-    out = []
+    """The `mx_changes` events of the session's log, oldest first (never mutate them: they are cached)."""
     try:
-        with open(store.log_path(sid), errors="replace") as f:
-            for ln in f:
-                if '"mx_changes"' not in ln:
-                    continue
-                try:
-                    ev = json.loads(ln)
-                except ValueError:
-                    continue
-                if ev.get("type") == "mx_changes":
-                    out.append(ev)
-    except OSError:
-        pass
-    return out
+        f = open(store.log_path(sid), "rb")
+    except (OSError, KeyError):
+        return []
+    with f:
+        st = os.fstat(f.fileno())
+        key = (st.st_dev, st.st_ino)
+        with _changes_lock:
+            c = _changes_seen.get(sid)
+        start, out = 0, []
+        if c is not None and c[0] == key and st.st_size >= c[1]:
+            f.seek(max(0, c[1] - 256))
+            if f.read(c[1] - max(0, c[1] - 256)) == c[2]:   # the bytes before it as they were: only appended to
+                start, out = c[1], list(c[3])
+        f.seek(start)
+        end = start
+        for raw in f:
+            if not raw.endswith(b"\n"):
+                break                                       # still being written: read again next time
+            end += len(raw)
+            if b'"mx_changes"' not in raw:
+                continue
+            try:
+                ev = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "mx_changes":
+                out.append(ev)
+        f.seek(max(0, end - 256))
+        mark = f.read(end - max(0, end - 256))
+    with _changes_lock:
+        _changes_seen[sid] = (key, end, mark, out)
+        _changes_seen.move_to_end(sid)
+        while len(_changes_seen) > CHANGES_KEEP:
+            _changes_seen.popitem(last=False)
+    return list(out)
 
 
 def _changes(sid: str, scope: str, n: Optional[int], base: Optional[str]) -> dict:
