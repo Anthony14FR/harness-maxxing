@@ -79,6 +79,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   non-root user on Linux: `mcp_auto` asks for the registry at import, before the autouse fixture replaces the default
   workspace `/root/maxxing`. Test: `test_engines.py::test_an_engines_folder_that_cannot_be_read_hides_no_shipped_engine`
   (`is_dir()` failing, and a lazy `glob()` failing while it is read).
+- Dependencies: `npm update` in `web/` (package.json untouched, `overrides` untouched) and `uv lock --upgrade` in `server/`. Majors left: npm `emojibase-data` 18, `mermaid` 13; Python `flatbuffers` 26 (held at 25.12.19 with `uv lock --upgrade-package flatbuffers==25.12.19`). Server tools left at their pins: `scripts/check-tools.sh` failed on Remotion 4.0.550 (`npm ci` of `templates/remotion`: the lock keeps `semver@7.5.3`, out of sync with the `semver@7.5.3 -> 7.8.6` override), so uv 0.14.0, Claude Code 2.1.352 and Remotion 4.0.550 wait for `scripts/bump-pins.sh` to be fixed. No dependency PR or issue was open.
 - Tests: `engine_boundary.json` now counts the `hub claude` sub-command in `cmd_hub.py` and one fewer match in
   `deps.py` after the installer change. The total stays at 64.
 - `cli.local_time(ts, fmt)`: formats Unix seconds with `crons.tz()` (lazy import). Used by `cmd_feed` (list),
