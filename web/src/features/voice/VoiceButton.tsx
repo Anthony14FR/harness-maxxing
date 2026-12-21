@@ -71,7 +71,7 @@ export function VoiceButton({
 }: {
   onTranscript: (text: string, autoSend: boolean) => void
   /** The recording as a voice message (a chip of the box, sent with the message). */
-  onVoiceMessage?: (file: File, meta: VoiceMeta) => void
+  onVoiceMessage?: (file: File, meta: VoiceMeta, instant: boolean) => void
   disabled?: boolean
   /** The box already holds a voice message (one per message): a new recording would have nowhere to go, the mic waits. */
   voiceTaken?: boolean
@@ -103,17 +103,18 @@ export function VoiceButton({
   const asMessage = !!onVoiceMessage && voice?.settings.direct !== false
   // what this recording becomes, decided when it starts (a settings change meanwhile does not change it)
   const mode = React.useRef(asMessage)
+  const instant = React.useRef(false)
   const keepKey = React.useRef(draftKey)
   keepKey.current = draftKey
   /** A recording that ended: a voice chip (direct mode), else transcribed (into the box, or its draft once it is gone). */
-  const deliver = (blob: Blob, levels: number[], dur: number) => {
+  const deliver = (blob: Blob, levels: number[], dur: number, confirmed = false) => {
     if (blob.size < 1200) {
       if (mounted.current) toast.info(t('voice.tooShort'))
       return false
     }
     const send = live.current.onVoiceMessage
     if (mode.current && send) {
-      send(voiceFile(blob), { dur: Math.round(Math.max(dur, levels.length / 10) * 10) / 10, levels: waveOf(levels) })
+      send(voiceFile(blob), { dur: Math.round(Math.max(dur, levels.length / 10) * 10) / 10, levels: waveOf(levels) }, confirmed && instant.current && mounted.current)
       return false
     }
     return true // to transcribe
@@ -167,8 +168,8 @@ export function VoiceButton({
   if (active) shownElapsed.current = rec.elapsed
 
   // Transcribes a dictation (direct mode off) into the box, or its draft once the box is gone.
-  const after = async (blob: Blob, levels: number[], dur: number) => {
-    if (!deliver(blob, levels, dur)) return
+  const after = async (blob: Blob, levels: number[], dur: number, confirmed = false) => {
+    if (!deliver(blob, levels, dur, confirmed)) return
     setPhase('transcribing')
     const ctrl = new AbortController()
     abort.current = ctrl
@@ -196,7 +197,7 @@ export function VoiceButton({
       const levels = rec.levels()
       const dur = rec.elapsedNow()
       const blob = await rec.stop()
-      if (blob) await after(blob, levels, dur)
+      if (blob) await after(blob, levels, dur, true)
     } finally {
       finishing.current = false
     }
@@ -235,6 +236,7 @@ export function VoiceButton({
 
   const begin = async () => {
     mode.current = asMessage
+    instant.current = voice?.settings.send_recording === true
     try {
       await rec.start()
     } catch (e) {

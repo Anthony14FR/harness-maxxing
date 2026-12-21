@@ -1086,7 +1086,17 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
   })
   // Voice message sent directly (voice setting on by default), as in a session: the recording becomes a chip of the
   // box, sent with the message (text, files); its session transcribes it and its words fill the message.
-  const onVoiceMessage = (file: File, meta: VoiceMeta) => void files.add([file], meta)
+  const pendingRecording = React.useRef<string | null>(null)
+  const onVoiceMessage = (file: File, meta: VoiceMeta, instant: boolean) => {
+    const [lid] = files.add([file], meta)
+    pendingRecording.current = instant && lid ? lid : null
+  }
+  React.useEffect(() => {
+    const lid = pendingRecording.current
+    if (!lid || recording || files.uploading) return
+    pendingRecording.current = null
+    if (!busy && files.atts.some((f) => f.lid === lid && f.voice && f.path)) submit()
+  })
   const stopChat = useStopSession()
   const showModel = a.enabled && !replyTo
   return (

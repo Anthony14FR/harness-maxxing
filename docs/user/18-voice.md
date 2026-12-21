@@ -4,14 +4,24 @@ section: Connectivity
 # Voice messages
 
 Talk instead of typing - in the browser with the mic button, and from your phone with Telegram voice
-notes. Claude cannot listen to audio, so your recording is first turned into text **on your server**;
-the transcript is what Claude reads.
+notes. Harness reads the transcript.
 
-## Choose an engine (Settings -> Voice)
+## Choose a model (Settings -> Voice)
+
+Choose a model and connection together. A check mark marks downloaded Whisper models.
+Selecting another local model starts a download. Cloud models send your audio to the selected
+service and may incur charges. Use **Add a connection** for a missing API key.
+
+If the Keys vault already contains `OPENROUTER_API_KEY`, select a model labeled **OpenRouter**.
+Even an OpenAI model on this route uses your OpenRouter account. The list comes from the
+public transcription catalog. Key detection does not check credit or model access.
+If the catalog is unavailable, the saved model and two common choices remain available.
+Changing connections always takes a selection. Real-time calls have separate settings below.
 
 | Engine | Pros | Cons |
 |---|---|---|
 | **On this server** (Whisper, `faster-whisper`) | private (audio never leaves the server), free, no key | slower on small servers, ~0.5-1 GB RAM while in use, ~150-500 MB download |
+| **OpenRouter** | multiple transcription models with one key | audio sent through OpenRouter, pricing varies by model |
 | **Groq** (`whisper-large-v3-turbo`) | fastest and most accurate, about $0.04 per hour of audio | needs a `GROQ_API_KEY`, audio sent to Groq |
 | **OpenAI** (`gpt-4o-mini-transcribe`) | accurate, about $0.18 per hour of audio | needs an `OPENAI_API_KEY`, audio sent to OpenAI |
 | **Off** | - | no mic button; Telegram voice notes get a short hint |
@@ -39,12 +49,17 @@ Language) if you always speak the same one, or for very short or noisy notes.
 ## In the browser
 - The **mic button** sits next to *Send* in every session and in an agent's conversation (the same voice
   messages; in an agent group, the transcript is put in the box). You do not use it? Settings -> Voice ->
-  **Buttons of the message box** hides the mic button and the voice mode button, from every message box on every
+  **Preferences** hides the mic button and the voice mode button, from every message box on every
   device.
 - **Tap** to start, tap ✓ to stop; or **hold** to talk and release to stop (push-to-talk). Slide left
   while holding, press **Esc** or ✕ to cancel. While you record, only the bottom bar of the box becomes the
   recorder (✕, timer, live level, ✓ where *Send* is): your text, pictures and quotes stay in view.
-- **When you stop, the voice message joins the box** as a chip beside the attached files: play it, see its
+- In **Settings -> Voice -> After recording**, choose what happens when you finish a recording.
+  **Keep text in the box** inserts the transcript at the cursor and waits for you to send it.
+  **Send audio immediately** sends the entire draft, including text and attachments, as soon as the
+  recording uploads. Transcription starts in the conversation after sending. **Send transcribed text**
+  waits for transcription first and then sends the text. Agent groups only support text.
+- With **Attach audio to draft** (the default), **the voice message joins the box** as a chip beside the attached files: play it, see its
   length, or remove it with ✕. It uploads at once (a failed upload blocks *Send*, like a file). Type more, add
   pictures, then **Send** (or Enter) sends **one message**: your text, files, quotes, @ mentions and the voice.
   A message can hold one voice message: send or remove it to record another. The chip is kept with the draft
@@ -52,9 +67,6 @@ Language) if you always speak the same one, or for very short or noisy notes.
 - In the conversation the message reads as one: the pictures on top, then one bubble with your text and, under
   it, the voice (a round button to listen) with its transcript once the server has made it. Claude gets your text,
   then the transcript. The recording is saved in the topic (`attachments/YYYY-MM/voice-….webm`).
-- Prefer to read the text before sending? Turn off **Settings -> Voice -> Send recordings as voice
-  messages**: the transcript is then inserted at the cursor so you can fix it, or sent as text with
-  **Send automatically**.
 - If the transcription fails (or nothing was heard), the recording stays in the conversation and
   nothing is sent to Claude; send it again or type your message.
 - Browsers only give access to the microphone on **HTTPS** pages (or `localhost`). With a domain
@@ -71,35 +83,34 @@ Language) if you always speak the same one, or for very short or noisy notes.
 
 ## Listen to an answer
 **Right click** an answer (a **long press** on a phone) -> **Listen**. Harness reads it aloud with Piper, the voice of
-this server (the one of the voice mode: install it from Settings -> Voice -> Voice mode), in the language of the answer
+this server (install Piper in Settings -> Voice -> Speech synthesis), in the language of the answer
 - English, French, German, Spanish or Chinese - with the voice you chose for that language, else the default one. The
 voice is downloaded the first time a language is read (about 60 MB; the message tells you and offers to install it).
 - It starts after a second or two and goes on while the rest is prepared; a card with **Stop** shows while it reads
   (or choose *Stop listening* in the menu again). Starting another answer stops the first.
 - Code blocks, tables and addresses are skipped, links are read as their text. Only the first 6 000 characters are read.
 - **Japanese** has no voice: the only free one forbids commercial use, so the item says so and does nothing.
-- **Settings -> Voice -> Spoken answers -> Listen item** hides the item.
+- **Settings -> Voice -> Preferences -> Listen item** hides the item.
 
 ## On Telegram
 Send a **voice note** or a **round video note** in a session thread (an audio file sent as a file - music, a recording - is passed as an attachment, not transcribed):
 1. the bot replies with `🎤 <transcript>`,
 2. the transcript is sent to the topic's session as your message (the audio file is attached, saved
    under `<topic>/attachments/voice/YYYY-MM/`),
-3. Claude answers as usual.
+3. Harness answers as usual.
 
 If voice messages are off, the bot replies with a short hint instead.
 
-**The bot can answer by voice too** (off by default): Settings -> Voice -> Spoken answers -> *Answer with a voice note
+**The bot can answer by voice too** (off by default): Settings -> Voice -> Preferences -> *Answer with a voice note
 on Telegram*. *After a voice note of mine* answers a voice note with a voice note (a typed message gets text only);
 *Always* adds a voice note to every answer. The text comes first, in full, then the voice note (sent without a
 second notification). A long answer is spoken from its start - about a minute and a half - and the text has the rest.
-Code blocks and addresses are skipped. It uses the local voice of Settings -> Voice -> Voice mode (Piper must be
+Code blocks and addresses are skipped. It uses the local voice of Settings -> Voice -> Speech synthesis (Piper must be
 installed there), in the language of the answer; nothing is sent if the voice is not ready.
 
 ## Voice mode (talk with Harness)
 The **voice mode** button (sound waves, in the bar of a session, or next to *Send* on an agent's page) starts a call. A voice answers you at once and
-talks with you; anything real (look something up, check, change, create...) it hands to the session - the same
-Claude, with its files and tools - **in your own words**, and tells you the outcome when the session is done.
+talks with you; anything real (look something up, check, change, create...) it hands to the session - the session keeps its files and tools - **in your own words**, and tells you the outcome when the session is done.
 Everything handed over appears in the session as your messages, so nothing happens out of sight.
 
 - **While it works**, keep talking: ask where it is at, or add something ("also check the blog"): what you add
@@ -114,14 +125,22 @@ Everything handed over appears in the session as your messages, so nothing happe
   answers (1.8 s by default; raise it if you get cut while thinking).
 - A short rising tone tells you the call is connected, a falling one that it ended.
 - **Hang up** with the red button.
-- **Settings -> Voice -> Voice mode** also chooses the voice:
-  - **On this server** (default): free and private. It hears you with the engine above, talks with a Claude model
-    (Sonnet by default: better decisions; Haiku answers faster) and speaks with Piper (install it from the card:
-    about 150 MB). Choose its **voice** (French, English, German, Spanish and Chinese voices, each downloaded when chosen: about 60 MB,
+- In **Settings -> Voice -> Voice mode**, choose how calls work.
+  - **Standard** (default) uses the selected transcription service, the session engine and Piper.
+    Cloud transcription sends audio to that service. The conversation model receives text and can incur
+    charges according to its provider. The model is selected when the call connects.
+    **Automatic** follows the session engine and model, using the engine default when no model is selected.
+    Without a session, the server default applies. **Fast** uses the engine's small model if available,
+    otherwise the same model as Automatic. You can also pick a configured model or favorite. It only
+    applies to sessions using that engine. Other engines keep Automatic. The model that does the work
+    in the session stays unchanged.
+    In **Speech synthesis**, install Piper (about 150 MB), choose its voice and speed, and use
+    **Preview voice** to hear a sample. These settings also apply to reading answers and Telegram voice
+    replies. Available voices include French, English, German, Spanish and Chinese (about 60 MB each,
     Chinese 210 MB) and its **speed**. The voice always matches the language of what it says. There is **no Japanese
     voice**: the only free one forbids commercial use, so Japanese text is not read aloud (use a cloud voice for a call in Japanese).
-  - **Cloud (realtime)**: OpenAI Realtime or Gemini Live, under a second, very natural, about 1 to 5 cents a minute
-    on your own key, with the same rules. Harness finds the keys in the Keys vault (`OPENAI_API_KEY`,
+  - **Cloud (realtime)** uses OpenAI Realtime or Gemini Live with your own API key. The provider handles
+    speech directly and bills usage. The standard transcription and Piper settings do not apply to these calls. Harness finds the keys in the Keys vault (`OPENAI_API_KEY`,
     `GEMINI_API_KEY`, or any key whose name contains OPENAI / GEMINI) and asks which one to use when there are
     several. Your key never leaves the server: each call gets a short-lived token. The audio goes to that provider.
     A long call goes on by itself when the provider renews its connection (Gemini every 10 minutes or so), and

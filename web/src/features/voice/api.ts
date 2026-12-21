@@ -4,7 +4,7 @@ import { api, request } from '@/lib/api'
 import { useMut } from '@/lib/queries/util'
 import { qk } from '@/lib/queries/keys'
 
-export type VoiceEngine = 'off' | 'local' | 'groq' | 'openai'
+export type VoiceEngine = 'off' | 'local' | 'groq' | 'openai' | 'openrouter'
 export type VoiceModel = 'tiny' | 'base' | 'small' | 'medium'
 export type VoiceSettings = {
   /** The mic button of the message boxes (dictation, voice messages) / the voice mode button. */
@@ -14,12 +14,14 @@ export type VoiceSettings = {
   listen?: boolean
   /** The bot also sends its answers as a voice note on Telegram: never, after one of yours, always. */
   telegram_reply?: 'off' | 'voice' | 'all'
+  openrouter_model: string
   engine: VoiceEngine
   model: VoiceModel
   language: string
   auto_send: boolean
   /** The mic sends the recording at once; the server transcribes it afterwards (off: transcribe first, to review). */
   direct: boolean
+  send_recording?: boolean
 }
 export type VoiceInstall = {
   state: 'idle' | 'running' | 'done' | 'error'
@@ -43,8 +45,8 @@ export type VoiceStatus = {
     cpus: number
     models: { id: VoiceModel; size_mb: number; present: boolean }[]
   }
-  keys: { groq: boolean; openai: boolean }
-  key_names: { groq: string; openai: string }
+  keys: { groq: boolean; openai: boolean; openrouter: boolean }
+  key_names: { groq: string; openai: string; openrouter: string }
   install: VoiceInstall
   max_seconds: number
 }
@@ -130,3 +132,12 @@ export const VOICE_LANGUAGES: { id: string; label: string }[] = [
   { id: 'zh', label: '中文' },
   { id: 'ko', label: '한국어' },
 ]
+
+export function useTranscriptionModels(enabled: boolean) {
+  return useQuery({
+    queryKey: ['transcription-models'],
+    queryFn: () => api.get<{ id: string; name: string }[]>('/api/voice/transcription-models'),
+    enabled,
+    staleTime: 300_000,
+  })
+}

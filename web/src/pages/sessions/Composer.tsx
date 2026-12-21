@@ -520,7 +520,10 @@ export const Composer = React.forwardRef<ComposerHandle, {
   }, [armed, uploading, recording]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Voice message sent directly: the recording becomes a chip of the box (uploaded now), sent with the message.
-  const onVoiceMessage = (file: File, meta: VoiceMeta) => void addFiles([file], meta)
+  const onVoiceMessage = (file: File, meta: VoiceMeta, instant: boolean) => {
+    const [lid] = addFiles([file], meta)
+    if (instant && lid && !disabledReason && !failedUpload) setArmed(true)
+  }
   // a recording starts: a Send waiting for the uploads no longer goes by itself (the message is changing)
   const onRecording = (on: boolean) => {
     setRecording(on)

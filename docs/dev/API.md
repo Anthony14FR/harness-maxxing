@@ -640,14 +640,15 @@ the same refusals and the same Recent actions, answered in one line without a pi
 ## Voice (speech-to-text)
 Claude cannot listen: audio is transcribed on the server (web mic button + Telegram voice notes).
 ```
-VoiceStatus = {settings:{engine:"off"|"local"|"groq"|"openai", model:"tiny"|"base"|"small"|"medium", language:"auto"|"<iso>", auto_send:bool, direct:bool, mic:bool, call:bool, listen:bool, telegram_reply:"off"|"voice"|"all"},   // mic / call (default true): the mic button and the voice mode button of the message boxes; listen (default true): the Listen item of an answer's menu (POST /api/voice/speak; 403 listen_off when false); telegram_reply (default off): the bot also sends its answers as a voice note (never / after a voice note of yours / always);   // direct (default true): the web mic sends the recording at once
+VoiceStatus = {settings:{engine:"off"|"local"|"groq"|"openai"|"openrouter", openrouter_model:str, model:"tiny"|"base"|"small"|"medium", language:"auto"|"<iso>", auto_send:bool, direct:bool, send_recording:bool, mic:bool, call:bool, listen:bool, telegram_reply:"off"|"voice"|"all"},   // mic / call (default true): the mic button and the voice mode button of the message boxes; listen (default true): the Listen item of an answer's menu (POST /api/voice/speak; 403 listen_off when false); telegram_reply (default off): the bot also sends its answers as a voice note (never / after a voice note of yours / always);   // direct (default true): attach audio instead of dictating. With send_recording (default false), finishing the recording sends the message after upload.
   ready:bool, reason:"off"|"no_ffmpeg"|"not_installed"|"no_key"|null, ffmpeg:bool,
   local:{installed, loaded:str|null, recommended, ram_gb, cpus, models:[{id, size_mb, present}]},
-  keys:{groq:bool, openai:bool}, key_names:{groq:"GROQ_API_KEY", openai:"OPENAI_API_KEY"},
+  keys:{groq:bool, openai:bool, openrouter:bool}, key_names:{openrouter:"OPENROUTER_API_KEY", groq:"GROQ_API_KEY", openai:"OPENAI_API_KEY"},
   install:{state:"idle"|"running"|"done"|"error", step:"deps"|"model"|null, progress:0..1|null, model, message, error, at},
   max_seconds:900}
 ```
 | GET | `/api/voice` | – | `VoiceStatus` (the UI polls it every second while `install.state = running`) |
+| GET | `/api/voice/transcription-models` | - | OpenRouter transcription models as an array of {id, name}. Empty without a key or when unavailable. |
 | PUT | `/api/voice/settings` | partial settings | `{ok, settings}` · `400 invalid_language` (`auto` or a code Whisper knows; a saved unknown code reads as `auto`) · `422` bad enum. Default model when never chosen: `small` (`base` with < 4 GB RAM) |
 | POST | `/api/voice/install` | `{model?}` | starts the background job: `uv sync --extra voice` when faster-whisper is missing, then the model download → `install` object · `409 busy` |
 | DELETE | `/api/voice/models/{model}` | – | `{ok}` (deletes a downloaded local model) · `409 busy` while that model is being installed |
@@ -671,8 +672,9 @@ the browser sends the provider's transcription of the user; `session_status`, `s
 their transcriptions are sorted by `/call/sort`.
 ```
 CallStatus = {settings:{mode:"local"|"cloud", provider:"openai"|"gemini"|null, openai_key, gemini_key (vault names|null),
-    openai_model, openai_voice, gemini_model, gemini_voice, talker_model:"haiku"|"sonnet" (default sonnet), local_voice:"auto"|<voice id>,
+    openai_model, openai_voice, gemini_model, gemini_voice, talker_model:"auto"|"fast"|"<engine>:<configured model>" (default auto, legacy sonnet/haiku read as auto/fast), local_voice:"auto"|<voice id>,
     local_speed:0.8-1.5 (default 1.15), silence_ms:800-5000 (default 1800), wake:bool (default false; false without a phrase), wake_phrase:"" (1-5 words, ≤ 40 chars)},   // local_voice is used for sentences in its own language only
+  talker_options:[{id,label}], // configured models, used only with their own session engine
   provider,            // used in cloud mode: chosen, else the only one with a key
   keys:{openai|gemini:{found:[vault names that look like its key], using:name|null}},
   local:{ready, reason:"stt"|"tts"|null, tts:{ready, voices:[ids installed], catalogue:[{id, name, lang}], install:{state, error}}},
@@ -686,6 +688,7 @@ CallStatus = {settings:{mode:"local"|"cloud", provider:"openai"|"gemini"|null, o
 | POST | `/api/voice/call/{call}/turn` | multipart: `audio` (WAV) or `text` = a sentence of the user, with `context` (the session's state line), `busy`, `saying` (the sentence the voice was saying when the user started: a transcript made mostly of its words is its echo); or `event` (the answer of an ended turn) + `outcome:"answer"\|"failed"\|"done"`; or `outcome:"progress"` + `note` (the running turn's last text) / `tool` (its last tool) | NDJSON stream: `{heard, kind:"ask"\|"stop"\|"lang"\|"empty", language}` first for a sentence (`empty`: nothing follows), `{action:{type:"ask", request}}` (`request` = the user's own words since the last hand-over, with the voice's question when they answered one) or `{action:{type:"stop"}}`, `{say, url, seconds}` per sentence (WAV, `/api/voice/said/<name>`, in the call's language), `{error, code}` (the voice failed: a sentence of the user is handed over anyway), `{language}` (changed), `{done, empty?}` |
 | POST | `/api/voice/call/sort` | `{text, language, expecting?}` | `{kind, language}` — the same sorting, for a sentence transcribed by a cloud voice |
 | POST | `/api/voice/call/{call}/end` | – | `{ok}` |
+| POST | `/api/voice/tts/preview` | `{language?}` | A fixed sample in the saved Piper voice at its saved speed, returns `{url}` |
 | GET | `/api/voice/tts` | – | Piper status `{ready, engine, voices, catalogue:[{id, name, lang, license}], languages:[lang with a catalogue voice], no_voice:[lang with none we may ship: ja], install}` |
 | POST | `/api/voice/tts/install` | `{voices?}` | starts the install in `<state>/voice/tts` (own venv, GPL program run apart: `tts_worker.py` keeps the voices loaded) -> the status, `install.state` "running" |
 | POST | `/api/voice/speak` | `{text (Markdown, ≤ 100 000 chars), language? (the interface's: used when the text does not say)}` | Listen: NDJSON stream `{language, voice, parts, cut}` first, then `{say, url, seconds}` per piece (about 280 chars; the markdown, code blocks, tables and URLs are not read; only the first 6 000 spoken chars; the voice is the one of the text's language, Settings -> Voice -> Voice mode's choice when it speaks that language), `{error, code, language?, voice?}` (`tts_not_ready`, `tts_voice_missing` = installable with `/api/voice/tts/install {voices:[voice]}`, `tts_no_voice` = no voice for that language (ja), `tts_timeout`, `tts_failed`), `{done}`. Same words, same voice, ten minutes: the WAV is reused · `403 listen_off` · `422 tts_nothing_to_say` (only code) |

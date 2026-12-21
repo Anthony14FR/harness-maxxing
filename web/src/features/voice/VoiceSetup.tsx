@@ -3,20 +3,19 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import { Check, Cpu, Download, Mic, Square, Trash2, X } from 'lucide-react'
 import { useT } from '@/i18n'
-import { Badge, Button, ProgressBar, SecretInput, Select, Segmented, Spinner, Switch, confirm, toast } from '@/components/ui'
-import { Callout, OptionCard, SettingRow } from '@/features/common'
-import { cn } from '@/lib/utils'
+import { Badge, Button, ProgressBar, SecretInput, Select, Spinner, confirm, toast } from '@/components/ui'
+import { Callout, SettingRow } from '@/features/common'
 import {
   VOICE_LANGUAGES,
   transcribe,
   useSaveVoiceKey,
   useVoice,
+  useTranscriptionModels,
   useVoiceDeleteModel,
   useVoiceInstall,
   useVoiceSettings,
   type Transcript,
   type VoiceEngine,
-  type VoiceModel,
   type VoiceStatus,
 } from './api'
 import { micId, setMicId, useMics } from './mic'
@@ -29,44 +28,61 @@ export function EngineChoice({ status, compact }: { status: VoiceStatus; compact
   const save = useVoiceSettings()
   const install = useVoiceInstall()
   const engine = status.settings.engine
-  const pick = (e: VoiceEngine) => {
+  const catalog = useTranscriptionModels(!!status.keys.openrouter)
+  const providers = ['openrouter', 'openai', 'groq'] as const
+  const missing = providers.filter((p) => !status.keys[p])
+  const current = status.settings.openrouter_model || 'openai/gpt-4o-mini-transcribe'
+  const models = new Map([
+    ['openai/gpt-4o-mini-transcribe', 'GPT-4o Mini Transcribe'],
+    ['openai/whisper-large-v3-turbo', 'Whisper Large V3 Turbo'],
+  ])
+  if (catalog.data?.length) models.clear()
+  for (const m of catalog.data || []) models.set(m.id, m.name)
+  if (engine === 'openrouter' && !models.has(current)) models.set(current, current)
+  const options = [
+    { value: 'off', label: t('voice.engine.off') },
+    ...status.local.models.map((m) => ({
+      value: m.id,
+      label: `Whisper ${m.id} · ${t('voice.engine.local')} · ${m.present ? '✓' : m.size_mb + ' MB ↓'}`,
+      disabled: status.install.state === 'running',
+    })),
+    ...providers.flatMap((p) => {
+      if (!status.keys[p] && engine !== p) return []
+      const suffix = status.keys[p] ? '' : ' · ' + t('vmode.set.noKey')
+      if (p === 'openrouter')
+        return Array.from(status.keys[p] ? models : new Map([[current, current]]), ([id, name]) => ({ value: id, label: `${name} · OpenRouter${suffix}`, disabled: !status.keys[p] }))
+      return [{ value: p as string, label: (p === 'groq' ? 'Whisper Large V3 Turbo · Groq' : 'GPT-4o Mini Transcribe · OpenAI') + suffix, disabled: !status.keys[p] }]
+    }),
+  ]
+  const pick = (value: string) => {
+    const local = status.local.models.find((m) => m.id === value)
+    const e = local ? 'local' : value.includes('/') ? 'openrouter' : value as VoiceEngine
     save.mutate(
-      { engine: e },
+      local ? { engine: 'local', model: local.id } : e === 'openrouter' ? { engine: e, openrouter_model: value } : { engine: e },
       {
         onSuccess: () => {
           // Local: install / download in the background right away (progress shown below).
-          if (e === 'local' && (!status.local.installed || !status.local.models.find((m) => m.id === status.settings.model)?.present) && status.install.state !== 'running')
-            install.mutate(undefined)
+          if (local && (!status.local.installed || !local.present) && status.install.state !== 'running')
+            install.mutate(local.id)
         },
       },
     )
   }
-  const opts: { id: VoiceEngine; badge?: React.ReactNode }[] = [
-    {
-      id: 'local',
-      badge: <Badge variant="muted">{t('voice.badge.private')}</Badge>,
-    },
-    {
-      id: 'groq',
-      badge: <Badge variant="muted">{t('voice.badge.fast')}</Badge>,
-    },
-    { id: 'openai' },
-    { id: 'off' },
-  ]
   return (
-    <div className={cn('grid gap-2', !compact && 'sm:grid-cols-2')}>
-      {opts.map((o) => (
-        <OptionCard
-          key={o.id}
-          name="voice-engine"
-          value={o.id}
-          selected={engine === o.id}
-          onSelect={() => pick(o.id)}
-          title={t(`voice.engine.${o.id}` as 'voice.engine.local')}
-          description={compact ? undefined : t(`voice.engine.${o.id}.desc` as 'voice.engine.local.desc')}
-          badge={o.badge}
-        />
-      ))}
+    <div className="grid min-w-0 gap-3">
+      <Select className="w-full min-w-0" aria-label={t('voice.engine')}
+        value={engine === 'local' ? status.settings.model : engine === 'openrouter' ? current : engine} onValueChange={pick} options={options} />
+      {!compact && missing.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted-foreground">{t('voice.addConnection')}</summary>
+          {missing.map((p) => (
+            <details key={p} className="mt-3 pl-3">
+              <summary className="mb-2 cursor-pointer">{p === 'openrouter' ? 'OpenRouter' : t(`voice.engine.${p}`)}</summary>
+              <ApiEngine status={status} engine={p} />
+            </details>
+          ))}
+        </details>
+      )}
     </div>
   )
 }
@@ -74,7 +90,6 @@ export function EngineChoice({ status, compact }: { status: VoiceStatus; compact
 /** Local engine: install state, model choice, download progress. */
 export function LocalEngine({ status }: { status: VoiceStatus }) {
   const t = useT()
-  const save = useVoiceSettings()
   const install = useVoiceInstall()
   const del = useVoiceDeleteModel()
   const job = status.install
@@ -90,20 +105,6 @@ export function LocalEngine({ status }: { status: VoiceStatus }) {
           ram: status.local.ram_gb,
         })}
       </p>
-      <div className="divide-y">
-        <SettingRow label={t('voice.model')} description={t('voice.modelDesc')} htmlFor="voice-model">
-          <Select
-            id="voice-model"
-            className="w-56"
-            value={model}
-            onValueChange={(v) => save.mutate({ model: v as VoiceModel })}
-            options={status.local.models.map((m) => ({
-              value: m.id,
-              label: `${t(`voice.model.${m.id}` as 'voice.model.small')} · ${m.size_mb} MB${m.id === status.local.recommended ? ` · ${t('voice.recommended')}` : ''}${m.present ? ' ✓' : ''}`,
-            }))}
-          />
-        </SettingRow>
-      </div>
       {running ? (
         <div className="grid gap-2 rounded-lg border p-3.5" data-voice-install>
           <div className="flex items-center gap-2 text-sm font-medium">
@@ -157,7 +158,7 @@ export function LocalEngine({ status }: { status: VoiceStatus }) {
 }
 
 /** Groq / OpenAI: API key (stored in the Keys vault). */
-export function ApiEngine({ status, engine }: { status: VoiceStatus; engine: 'groq' | 'openai' }) {
+export function ApiEngine({ status, engine }: { status: VoiceStatus; engine: 'groq' | 'openai' | 'openrouter' }) {
   const t = useT()
   const [value, setValue] = React.useState('')
   const saveKey = useSaveVoiceKey()
@@ -165,7 +166,7 @@ export function ApiEngine({ status, engine }: { status: VoiceStatus; engine: 'gr
   const has = status.keys[engine]
   return (
     <div className="grid gap-3">
-      <p className="text-[13px] text-muted-foreground">{t(`voice.${engine}.how` as 'voice.groq.how')}</p>
+      <p className="text-[13px] text-muted-foreground">{engine === 'openrouter' ? 'OpenRouter · OPENROUTER_API_KEY' : t(`voice.${engine}.how` as 'voice.groq.how')}</p>
       {has && (
         <p className="flex items-center gap-2 text-sm">
           <Check className="size-4 text-success" /> {t('voice.keyFound', { name })}
@@ -222,13 +223,23 @@ export function VoiceOptions({ status }: { status: VoiceStatus }) {
         />
       </SettingRow>
       <SettingRow label={t('voice.direct')} description={t('voice.directDesc')} htmlFor="voice-direct">
-        <Switch id="voice-direct" checked={s.direct !== false} onCheckedChange={(v) => save.mutate({ direct: v })} />
+        <Select
+          id="voice-direct"
+          className="w-full sm:w-64"
+          value={s.direct === false ? (s.auto_send ? 'text' : 'draft') : (s.send_recording ? 'send' : 'attach')}
+          onValueChange={(v) => save.mutate({
+            direct: v === 'send' || v === 'attach',
+            send_recording: v === 'send',
+            auto_send: v === 'text',
+          })}
+          options={[
+            { value: 'draft', label: t('voice.keepText') },
+            { value: 'send', label: t('voice.sendAudio') },
+            { value: 'attach', label: t('voice.attachAudio') },
+            { value: 'text', label: t('voice.sendText') },
+          ]}
+        />
       </SettingRow>
-      {s.direct === false && (
-        <SettingRow label={t('voice.autoSend')} description={t('voice.autoSendDesc')} htmlFor="voice-auto">
-          <Switch id="voice-auto" checked={s.auto_send} onCheckedChange={(v) => save.mutate({ auto_send: v })} />
-        </SettingRow>
-      )}
     </div>
   )
 }
@@ -345,17 +356,7 @@ export function RecordTest({ status }: { status: VoiceStatus }) {
 export function VoiceQuickSetup() {
   const t = useT()
   const { data: s } = useVoice()
-  const save = useVoiceSettings()
-  const install = useVoiceInstall()
   if (!s) return null
-  const pick = (e: VoiceEngine) =>
-    save.mutate(
-      { engine: e },
-      {
-        onSuccess: () =>
-          e === 'local' && s.install.state !== 'running' && (!s.local.installed || !s.local.models.find((m) => m.id === s.settings.model)?.present) && install.mutate(undefined),
-      },
-    )
   return (
     <div className="grid gap-3 rounded-lg border p-4" data-voice-quick>
       <div className="grid gap-1">
@@ -364,15 +365,7 @@ export function VoiceQuickSetup() {
         </h3>
         <p className="text-[13px] text-muted-foreground">{t('voice.onb.desc')}</p>
       </div>
-      <Segmented
-        value={s.settings.engine}
-        onChange={pick}
-        aria-label={t('voice.engine')}
-        options={(['off', 'local', 'groq', 'openai'] as VoiceEngine[]).map((e) => ({
-          value: e,
-          label: t(`voice.engine.${e}` as 'voice.engine.local'),
-        }))}
-      />
+      <EngineChoice status={s} compact />
       <p className="text-[12px] text-muted-foreground">
         {s.install.state === 'running'
           ? `${s.install.step === 'deps' ? t('voice.installing') : t('voice.downloading', { model: s.install.model || s.settings.model })}${s.install.progress != null ? ` ${Math.round(s.install.progress * 100)} %` : ''}`

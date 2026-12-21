@@ -6,6 +6,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- Standard voice calls now follow the session engine and model. Choose Fast or a configured model, preview the speaking voice, and find playback and message preferences together in Settings → Voice.
+- Choose what happens after recording. Keep the transcript in the message box for review or send the voice message immediately and see its transcript in the conversation.
+- Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.
 - **Answer questions directly in a session.** Choose an option or type an answer when supported. Simple choices also work from Notifications and Telegram.
 - **Check remaining credits and filter usage.** Set low and critical alerts for DeepSeek balances and OpenRouter key limits. Filter new turns by engine, provider, model, key revision, payment and cost source. [Show me](#show:usage)
 - **Sidebar: each provider's logo in its quota ring** (Claude, OpenAI for Codex, Grok, Gemini, Antigravity, Kimi, Qwen, Alibaba, Z.AI, MiniMax, GitHub Copilot, OpenCode, Mistral, DeepSeek, OpenRouter; the initial of its name for another one). It follows the engine and the plan of the session.
