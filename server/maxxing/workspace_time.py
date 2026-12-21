@@ -120,6 +120,6 @@ def utc_now() -> datetime:
 
 def env() -> dict[str, str]:
     """`TZ` for a child process that works for the workspace (cron scripts, checks, agents' shells), so
-    `date` and naive clocks there give the workspace's time. Empty when the zone is unknown."""
-    name = valid_zone(config.load_config().get("timezone") or "")
-    return {"TZ": name} if name else {}
+    `date` and naive clocks there give the workspace's time. Always the zone Harness itself uses: UTC when
+    the saved name is unknown, never the server's clock."""
+    return {"TZ": zone().key}

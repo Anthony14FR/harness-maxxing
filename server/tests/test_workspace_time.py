@@ -67,7 +67,19 @@ def test_an_unknown_zone_is_utc_everywhere(mx, utc_server, bad):
     from maxxing import crons
     from maxxing.sessions import store
     assert workspace_time.zone().key == "UTC" and crons.tz().key == "UTC"
-    assert store.day_of(LATE) == "2026-01-31" and workspace_time.env() == {}
+    assert store.day_of(LATE) == "2026-01-31" and workspace_time.env() == {"TZ": "UTC"}
+
+
+def test_an_unknown_zone_gives_child_processes_the_same_utc_fallback(mx, monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        _zone("Mars/Olympus")
+        assert workspace_time.zone().key == "UTC"
+        assert workspace_time.env() == {"TZ": "UTC"}    # not {}: a cron script's `date` would give Tokyo's time
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_an_old_zone_name_is_read_under_its_new_one(mx):
