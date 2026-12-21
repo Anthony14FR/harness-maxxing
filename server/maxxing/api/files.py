@@ -199,7 +199,8 @@ def _scan_entry(d: os.DirEntry) -> dict | None:
             "mime": "inode/directory" if is_dir else (mimetypes.guess_type(d.name)[0] or "application/octet-stream")}
 
 
-def _list(p: Path) -> dict:
+def _list(p: Path, scanned: Callable[[], None] | None = None) -> dict:
+    """`scanned`: called as soon as the folder has been read, before the sort (a shared listing stops being shared)."""
     if not p.is_dir():
         raise _err(404, "not_found", "Not a folder")
     try:
@@ -207,6 +208,8 @@ def _list(p: Path) -> dict:
             entries = [e for e in (_scan_entry(d) for d in it) if e]
     except PermissionError:
         raise _err(403, "forbidden", "Permission denied") from None
+    if scanned:
+        scanned()
     entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
     root = _root()
     return {"path": _shown(str(p)), "parent": _shown(str(p.parent)) if p != root else None, "root": str(root),
@@ -224,11 +227,14 @@ def _shared(root: Path) -> str | None:
         return None
 
 
-# Listings in flight: str(folder) -> (folder's (dev, inode, mtime_ns) when it started, its JSON body). A request
-# for the same folder while one runs waits for that one instead of reading it again - only when the folder has not
-# changed since it started (a file added, removed or renamed in it changes its mtime): never an older listing than
-# its own request could see. The entry goes away when the listing ends.
-_listings: dict[str, tuple[tuple, asyncio.Future]] = {}
+# Listings in flight: str(folder) -> (folder's (dev, inode, mtime_ns) when it started, its JSON body, set once the
+# folder has been read). A request for the same folder while one is still reading it waits for that one instead of
+# reading it again - only when the folder has not changed since it started (a file added, removed or renamed in it
+# changes its mtime). Once the folder has been read (sort and encoding left), a new request reads it again: a file
+# rewritten in place leaves the folder's mtime as it was, and that request must see its new size. A file rewritten
+# while the folder is being read can still show its earlier size to a request that joined meanwhile, as to the first
+# one. The entry goes away when the listing ends.
+_listings: dict[str, tuple[tuple, asyncio.Future, threading.Event]] = {}
 
 
 LIST_RACY_S = 1.0             # a folder changed this recently is never shared: a change in the same clock tick
@@ -246,8 +252,8 @@ def _folder_ident(p: Path) -> tuple | None:
     return st.st_dev, st.st_ino, st.st_mtime_ns
 
 
-def _list_body(p: Path) -> bytes:
-    return JSONResponse(_list(p)).body         # encoded once for every request sharing it
+def _list_body(p: Path, scanned: Callable[[], None] | None = None) -> bytes:
+    return JSONResponse(_list(p, scanned)).body         # encoded once for every request sharing it
 
 
 @router.get("/list")
@@ -256,10 +262,11 @@ async def list_dir(path: str = ""):
     key, loop = str(p), asyncio.get_running_loop()
     ident = await _t(_folder_ident, p)
     hit = _listings.get(key)
-    if ident is None or hit is None or hit[0] != ident or hit[1].get_loop() is not loop:
-        fut = asyncio.ensure_future(_t(_list_body, p))
+    if ident is None or hit is None or hit[0] != ident or hit[2].is_set() or hit[1].get_loop() is not loop:
+        read = threading.Event()
+        fut = asyncio.ensure_future(_t(_list_body, p, read.set))
         if ident is not None:
-            _listings[key] = (ident, fut)
+            _listings[key] = (ident, fut, read)
 
             def done(f: asyncio.Future) -> None:
                 if (cur := _listings.get(key)) is not None and cur[1] is f:
