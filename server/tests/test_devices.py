@@ -308,6 +308,14 @@ def test_codes_not_used_yet_are_still_limited(mx):
     assert e.value.status == 429
 
 
+def test_the_page_gives_a_new_code_after_ten_devices_paired(dv):
+    for k in range(store.MAX_INVITES):
+        code = dv.post("/api/devices/invites", json={}).json()["code"]
+        assert dv.post("/api/devices/pair", json={"code": code, "os": "android", "name": f"phone{k}"}).status_code == 200
+    r = dv.post("/api/devices/invites", json={})
+    assert r.status_code == 200 and r.json()["code"]
+
+
 def test_phone_link_page(dv):
     code = dv.post("/api/devices/invites", json={"os": "android"}).json()["code"]
     r = dv.get(f"/link/{code}")
