@@ -118,7 +118,7 @@ from maxxing.engines import contract as C   # noqa: E402
 ID, LABEL = "claude-code", "Claude Code"
 SUBSCRIPTION = {"id": "claude", "label": "Claude subscription", "quota": "claude", "url": "https://claude.ai"}
 PROVIDERS = ("openrouter",)                  # key providers it accepts (providers.KEY_PROVIDERS)
-FALLBACK_MODELS = (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"),
+FALLBACK_MODELS = (("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6"),
                    ("claude-haiku-5-5", "Haiku 5.5"))   # offered when its list of models cannot be read
 REVIEW_MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}   # memory review: an alias -> a pinned id
 DROPS_CREDENTIALS = ()                       # its CLI reads no other vendor's key: the session's environment is kept
@@ -832,7 +832,11 @@ def text_reset(text: str, now: float) -> float | None:
 # ---- list prices ----------------------------------------------------------------------------------------------------
 # $ per million tokens: (input, output, cache read, cache write 5 min). First match on the model id wins; an
 # unknown model gets the last row (Opus list price: rather too much than a budget that never stops).
+# A version that has no row of its own (a model out after this release) takes its price from the public catalogue
+# (`listed_price`), and a row of its family only when the catalogue does not have it either.
 PRICES: tuple[tuple[str, tuple[float, float, float, float]], ...] = (
+    ("opus-5-6", (4.0, 20.0, 0.2, 5.0)),
+    ("sonnet-5-6", (2.0, 10.0, 0.1, 2.5)),
     ("opus-5-5", (4.0, 20.0, 0.2, 5.0)),
     ("sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),
     ("sonnet-5", (2.0, 10.0, 0.2, 2.5)),
@@ -853,9 +857,25 @@ CHARS_PER_TOKEN = 4.0       # rough size of a token in characters (English text,
 HIDDEN_PER_MESSAGE = 300    # reasoning tokens of a message that the stream hides (measured median ~320, p10 107, p90 563)
 
 
+_VERSION = _re.compile(r"claude-([a-z]+-\d{1,3}(?:-\d{1,3})?)(?!\d)")      # claude-opus-5-6-20261221 -> opus-5-6
+
+
+def listed_price(version: str) -> tuple[float, float, float, float] | None:
+    """The price of `opus-5-6` in the public catalogue (pricelist.kept: the list on disk, never a request here), in $
+    per million tokens; None when it is not there or says free (a budget must be able to stop)."""
+    from maxxing.engines import pricelist
+    family, _, number = version.partition("-")
+    row = pricelist._prices(pricelist.kept().get(f"anthropic/claude-{family}-{number.replace('-', '.')}"))
+    if not row or not row["prompt"] or not row["completion"]:
+        return None
+    return tuple(round(row[k] * 1e6, 6) for k in ("prompt", "completion", "cache_read", "cache_write"))
+
+
 def price(model: str) -> tuple[float, float, float, float]:
     m = (model or "").lower()
-    return next(p for k, p in PRICES if k in m)
+    key, row = next((k, p) for k, p in PRICES if k in m)
+    v = _VERSION.search(m)
+    return (listed_price(v[1]) if v and v[1] != key else None) or row
 
 
 def cost_of(usage: dict, model: str) -> float:

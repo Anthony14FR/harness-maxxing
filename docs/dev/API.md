@@ -75,7 +75,7 @@ failure. With no recent result the server verifies in the background (`claude -p
 at startup and at most every 6 h; a background timeout/network error does not mark the sign-in as failed.
 `checked_at:null` = configured but not verified yet. `ends_at` = when a stored `claude` sign-in ends (epoch; null for a token or a key, or when Claude Code did not say).
 
-`models` = the newest model of each family read from Anthropic once a day (`claude_models`; before the first read claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2) + ids observed in logs.
+`models` = the newest model of each family read from Anthropic every hour (`claude_models`; before the first read claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2) + ids observed in logs.
 
 ## Workspace
 | GET | `/api/workspace/tree` | – | `{root, projects:[Project]}` |

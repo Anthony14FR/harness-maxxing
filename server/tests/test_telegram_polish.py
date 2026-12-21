@@ -106,8 +106,8 @@ def test_reply_quote_and_forward_context():
 
 def test_resolve_model():
     models = [("", "Default"), *__import__("maxxing.engines.claude_code", fromlist=["x"]).FALLBACK_MODELS]
-    assert gateway.resolve_model("opus", models) == "claude-opus-5-5"
-    assert gateway.resolve_model("Sonnet 5.5", models) == "claude-sonnet-5-5"
+    assert gateway.resolve_model("opus", models) == "claude-opus-5-6"
+    assert gateway.resolve_model("Sonnet 5.6", models) == "claude-sonnet-5-6"
     assert gateway.resolve_model("claude-haiku-5-5", models) == "claude-haiku-5-5"
     assert gateway.resolve_model("default", models) == ""
     assert gateway.resolve_model("gpt-5", models) is None
@@ -232,10 +232,10 @@ async def test_model_command_validates(api, tg, svc):
     tg.message("/model gpt-9", thread=thread)
     await wait_for(lambda: any("Unknown model" in p["text"] for p in tg.sent()), what="unknown model")
     err = next(p for p in tg.sent() if "Unknown model" in p["text"])
-    assert "claude-opus-5-5" in err["text"] and err.get("reply_markup")
+    assert "claude-opus-5-6" in err["text"] and err.get("reply_markup")
     assert svc.sessions[sid]["model"] == ""
     tg.message("/model opus", thread=thread)
-    await wait_for(lambda: svc.sessions[sid]["model"] == "claude-opus-5-5", what="alias")
+    await wait_for(lambda: svc.sessions[sid]["model"] == "claude-opus-5-6", what="alias")
 
 
 async def test_bot_texts_follow_the_language(api, tg, svc):

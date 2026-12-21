@@ -7,6 +7,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `claude_models.CHECK_EVERY_S` 24 h -> 1 h; its loop also keeps `<state>/engines/prices.json` fresh (`pricelist.table`,
+  one read a day). `claude_code.price()`: a version without its own row in `PRICES` takes `anthropic/<family>-<x.y>` from
+  `pricelist.kept()` (the file, never a request), then its family's row. Rows, `FALLBACK` and `FALLBACK_MODELS` for 5.6.
+  This prices the calls no result reported; the cost of a finished turn is still Claude Code's own (2.1.352 counts
+  Opus 5.6 at half its price, 2.1.354 is right).
 - Agents resolve legacy model fields and sparse `engine_models` overrides at turn time. A stale `model_engine` on a model edit returns 409. Readiness and switch previews share capability checks. Daily counters retain `plan_cost` for unpriced subscription turns so usage estimates leave the metered allowance available.
 
 - Standard calls resolve the session engine and model at connection time. Legacy sonnet/haiku preferences map to auto/fast. Model pins are engine-specific. The Claude Code conversation driver now applies the selected provider environment and CLI model. Added a fixed Piper sample endpoint independent of the Listen menu.

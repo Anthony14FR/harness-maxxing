@@ -149,7 +149,7 @@ Python modules call each other only through these functions. Keep signatures sta
 
 ## maxxing.claude_models
 
-- Once a day (first pass 60 s after the start, `MAXXING_CLAUDE_MODELS_DELAY`), `refresh()` reads
+- Every hour (first pass 60 s after the start, `MAXXING_CLAUDE_MODELS_DELAY`), `refresh()` reads
   `GET https://api.anthropic.com/v1/models` with the server's Claude credentials (secrets `claude_oauth_token` /
   `anthropic_api_key`, else the `claude login` access token while valid; OAuth needs `anthropic-beta: oauth-2025-04-20`)
   and keeps the newest id of each family (opus, sonnet, haiku, fable; dates are not versions). State

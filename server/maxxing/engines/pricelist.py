@@ -22,6 +22,7 @@ MAX_AGE_S = 86400
 RETRY_S = 600                               # after a failed fetch (a turn asks at each model call)
 DIRECT_URL = os.environ.get("MAXXING_MODELS_DEV_URL") or "https://models.dev/api.json"    # tests: a file:// URL
 _mem: dict = {"at": 0.0, "models": None, "failed": 0.0}
+_disk: dict = {"key": None, "models": {}}      # kept(): the list as last read from the file
 _dmem: dict = {"at": 0.0, "providers": None, "failed": 0.0}
 
 
@@ -113,6 +114,21 @@ def table() -> dict[str, dict]:
             got = _failed(f, hit, _mem, "models") or got
     _mem.update(at=time.time(), models=got)
     return got
+
+
+def kept() -> dict[str, dict]:
+    """The last list kept on disk, whatever its age, without ever fetching one: for a caller that must not wait (a turn
+    asks at each message: read again only when the file changed)."""
+    f = _file()
+    try:
+        st = f.stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
+        if _disk["key"] != key:
+            hit = json.loads(f.read_text())
+            _disk.update(key=key, models=_kept(hit, "models")[0] if isinstance(hit, dict) else {})
+    except (OSError, ValueError):
+        return {}
+    return _disk["models"]
 
 
 def cost(model: str, usage: dict) -> float:

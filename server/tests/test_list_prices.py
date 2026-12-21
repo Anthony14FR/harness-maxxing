@@ -260,3 +260,32 @@ def test_a_codex_price_of_nan_or_inf_is_left_out(mx, monkeypatch, bad):
     assert set(codex.prices()) == {"openai/gpt-6.2-sol"}
     assert codex.cost_of("gpt-bad", USAGE) == 0.0
     assert math.isfinite(agent_cost.cost_of(USAGE, "gpt-bad", "codex"))
+
+
+def test_a_claude_model_newer_than_the_table_takes_the_catalogue_price(mx, monkeypatch):
+    """Opus 5.6 came out after the release: it was counted at the price of the last row."""
+    from maxxing.engines import claude_code
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    monkeypatch.setattr(pricelist, "URL", "http://127.0.0.1:9/never")             # pricing a turn never fetches
+    assert claude_code.price("claude-opus-9-1") == claude_code.PRICES[-1][1]       # no list kept: its family's row
+    row = {"prompt": 3e-6, "completion": 1.5e-5, "cache_read": 1.5e-7, "cache_write": 3.75e-6}
+    f = pricelist._file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": 1.0, "models": {                                # an old list is still a price
+        "anthropic/claude-opus-9.1": row, "anthropic/claude-sonnet-9": row, "anthropic/claude-opus-5.5": row,
+        "anthropic/claude-haiku-9": {**row, "prompt": 0, "completion": 0}, "anthropic/claude-fable-9": "free"}}))
+    listed = (3.0, 15.0, 0.15, 3.75)
+    for model in ("claude-opus-9-1", "claude-opus-9-1-20270101", "claude-opus-9-1[1m]", "us.anthropic.claude-opus-9-1:0",
+                  "claude-sonnet-9", "claude-sonnet-9-20270101"):
+        assert claude_code.price(model) == listed, model
+    assert claude_code.price("claude-opus-5-5") == (4.0, 20.0, 0.2, 5.0)            # a row of its own wins
+    assert claude_code.price("claude-haiku-9") == (1.0, 5.0, 0.1, 1.25)             # free or damaged: the family's
+    assert claude_code.price("claude-fable-9") == (10.0, 50.0, 1.0, 12.5)
+    assert claude_code.price("opus") == claude_code.price("") == claude_code.PRICES[-1][1]
+
+
+def test_the_prices_of_the_claude_5_6_models():
+    """platform.claude.com pricing, read on 2026-12-21: those of the 5.5."""
+    from maxxing.engines import claude_code
+    assert claude_code.price("claude-opus-5-6") == (4.0, 20.0, 0.2, 5.0)
+    assert claude_code.price("claude-sonnet-5-6") == (2.0, 10.0, 0.1, 2.5)
