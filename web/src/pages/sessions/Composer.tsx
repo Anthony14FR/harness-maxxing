@@ -8,7 +8,7 @@ import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
 import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, outboxRestored, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
 import { busyEnd, busyStart } from '@/lib/busy'
-import { joinDraft, onAppendDraft } from '@/lib/drafts'
+import { discardFiles, joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
 import { baseName, findPaths, isImage, noteOf, ownText, quotesMarkdown, thumbUrl } from './util'
@@ -251,11 +251,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
 
   const removeAtt = (lid: string) => {
     cancelUpload(lid)
+    const gone = live.current.atts.find((y) => y.lid === lid) // (a "Paste as text" toast calls this later: the live list)
     setAtts((a) => {
       const x = a.find((y) => y.lid === lid)
       releasePreview(x?.preview ?? null)
       return a.filter((y) => y.lid !== lid)
     })
+    // never sent: the server deletes it if it is an upload no message names (a file attached from elsewhere stays)
+    if (gone?.path) discardFiles([gone.path])
   }
 
   // Quote (selection in a reply): added once, sent as Markdown blockquotes above the typed text.

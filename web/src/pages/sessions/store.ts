@@ -566,7 +566,7 @@ export function loadDraft(k: string): string {
     return ''
   }
 }
-import { DRAFT_EVENT } from '@/lib/drafts'
+import { DRAFT_EVENT, reportDraftFiles } from '@/lib/drafts'
 export { DRAFT_EVENT }
 /* Files that arrive for a composer from outside it (shared to the installed app: pwa/share.ts): they wait here
  * until that composer is there. */
@@ -695,6 +695,7 @@ export function saveAtts(k: string, atts: DraftAtt[]) {
   } catch {
     /* quota / private mode */
   }
+  reportDraftFiles()
 }
 
 /* ---------------------------------------------------------------- Outbox (messages being sent)

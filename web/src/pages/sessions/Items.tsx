@@ -2,13 +2,13 @@
 // when the log grows, see log.ts), so appending events only renders the new rows.
 import * as React from 'react'
 import { authServer as authServerOf, legacyKind, ownCostTexts } from '@/engines'
-import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, FileX2, GripVertical, History, Info, MessageSquarePlus, Mic, MicOff, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, useLang, withGroups } from '@/i18n'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
-import { filePreviewUrl, fileRawUrl, fileStamp, fileThumbUrl, prefetchImage, PREVIEW_W } from '@/lib/queries/files'
+import { filePreviewUrl, fileRawUrl, fileStamp, fileThumbUrl, prefetchImage, PREVIEW_W, useAttachmentGone } from '@/lib/queries/files'
 import { Thumb } from '@/features/files/Thumb'
 import type { ChangesEvent, ClaudeModel, MessageFrom, ResultField, SentMention, ToolKind } from '@/lib/types'
 import { MessageCard, messageFrom } from './MessageCard'
@@ -438,7 +438,9 @@ export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; he
   const audio = React.useRef<HTMLAudioElement>(null)
   const [track, setTrack] = React.useState(0)
   const [playing, setPlaying] = React.useState(false)
-  const src = paths[track] ? fileRawUrl(paths[track]) : undefined
+  // its recording deleted once transcribed (Settings -> Attachments): the transcript stays, without a player
+  const lost = useAttachmentGone(paths[0] ?? '', !!paths[0] && !pending)
+  const src = paths[track] && !lost ? fileRawUrl(paths[track]) : undefined
   const toggle = () => {
     const a = audio.current
     if (!a) return
@@ -447,6 +449,13 @@ export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; he
   }
   return (
     <div className={cn('flex max-w-full items-start gap-2.5 text-[14px] leading-relaxed text-secondary-foreground', !bare && 'rounded-2xl rounded-br-md bg-secondary py-2 pr-3.5 pl-2')} data-testid="voice-note">
+      {lost ? (
+        <Tooltip content={t('sessions.fileExpired')}>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground max-md:size-10 pointer-coarse:size-10" aria-label={t('sessions.fileExpired')} data-testid="voice-expired">
+            <MicOff className="size-4" />
+          </span>
+        </Tooltip>
+      ) : (
       <button
         type="button"
         onClick={toggle}
@@ -460,6 +469,7 @@ export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; he
       >
         {playing ? <Pause className="size-3.5 fill-current" /> : <Mic className="size-4" />}
       </button>
+      )}
       {src && (
         <audio
           ref={audio}
@@ -513,48 +523,73 @@ export function AttachmentStrip({ paths, className }: { paths: string[]; classNa
   const masked = usePresentation()
   return (
     <div className={cn('flex max-w-full flex-wrap justify-end gap-1.5', className)}>
-      {paths.map((p) =>
-        isAudio(p) ? (
-          <div key={p} data-mx-file={p} className="w-72 max-w-full">
-            <MediaPlayer path={p} kind="audio" keepAlive onOpen={() => open(p)} className="gap-2 p-3" />
-          </div>
-        ) : isImage(p) || isVideo(p) ? (
-          <button
-            key={p}
-            type="button"
-            data-mx-file={p}
-            draggable
-            onClick={() => open(p)}
-            onPointerEnter={() => prefetchMedia(p)}
-            onFocus={() => prefetchMedia(p)}
-            className="relative size-20 shrink-0 overflow-hidden rounded-lg border bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            aria-label={masked ? 'Attachment' : baseName(p)}
-          >
-            {masked ? null : <Thumb path={p} w={160} h={320} anim loading="lazy" className="size-full object-cover" />}
-            {isGif(p) && <GifBadge />}
-            {isVideo(p) && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/25">
-                <Play className="size-5 fill-white text-white" />
-              </span>
-            )}
-          </button>
-        ) : (
-          <button
-            key={p}
-            type="button"
-            data-mx-file={p}
-            draggable
-            onClick={() => open(p)}
-            className="inline-flex h-8 max-w-56 items-center gap-1.5 rounded-lg border bg-card px-2 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">
-              <Sensitive length={8}>{baseName(p)}</Sensitive>
-            </span>
-          </button>
-        ),
-      )}
+      {paths.map((p) => (
+        <StripItem key={p} p={p} open={open} masked={masked} />
+      ))}
     </div>
+  )
+}
+
+/** One file of a sent message; "File expired" once it is gone (Settings -> Attachments, deleted, moved). */
+function StripItem({ p, open, masked }: { p: string; open: (p: string) => void; masked: boolean }) {
+  const t = useT()
+  const media = isImage(p) || isVideo(p)
+  if (useAttachmentGone(p))
+    return media ? (
+      <div
+        data-mx-file={p}
+        data-testid="attachment-expired"
+        title={masked ? undefined : baseName(p)}
+        className="flex size-20 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-muted px-1 text-center text-[10px] leading-tight text-muted-foreground"
+      >
+        <FileX2 className="size-4" />
+        {t('sessions.fileExpired')}
+      </div>
+    ) : (
+      <span data-mx-file={p} data-testid="attachment-expired" className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-lg border border-dashed px-2 text-xs text-muted-foreground">
+        <FileX2 className="size-3.5 shrink-0" />
+        <span className="truncate">
+          <Sensitive length={8}>{baseName(p)}</Sensitive>
+        </span>
+        <span className="shrink-0">· {t('sessions.fileExpired')}</span>
+      </span>
+    )
+  return isAudio(p) ? (
+    <div data-mx-file={p} className="w-72 max-w-full">
+      <MediaPlayer path={p} kind="audio" keepAlive onOpen={() => open(p)} className="gap-2 p-3" />
+    </div>
+  ) : media ? (
+    <button
+      type="button"
+      data-mx-file={p}
+      draggable
+      onClick={() => open(p)}
+      onPointerEnter={() => prefetchMedia(p)}
+      onFocus={() => prefetchMedia(p)}
+      className="relative size-20 shrink-0 overflow-hidden rounded-lg border bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      aria-label={masked ? 'Attachment' : baseName(p)}
+    >
+      {masked ? null : <Thumb path={p} w={160} h={320} anim loading="lazy" className="size-full object-cover" />}
+      {isGif(p) && <GifBadge />}
+      {isVideo(p) && (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+          <Play className="size-5 fill-white text-white" />
+        </span>
+      )}
+    </button>
+  ) : (
+    <button
+      type="button"
+      data-mx-file={p}
+      draggable
+      onClick={() => open(p)}
+      className="inline-flex h-8 max-w-56 items-center gap-1.5 rounded-lg border bg-card px-2 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="truncate">
+        <Sensitive length={8}>{baseName(p)}</Sensitive>
+      </span>
+    </button>
   )
 }
 

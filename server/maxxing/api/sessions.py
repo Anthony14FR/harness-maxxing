@@ -151,6 +151,8 @@ async def startup() -> None:
     limitretry.start()           # a turn stopped by the usage limit starts again after the reset
     costfix.start_background()   # one-time repair of costs counted before 2.0.0a32
     maintenance.start_background()   # nightly: compact the logs written that day, remove unused lock files
+    from .. import attachments
+    attachments.start_background()   # attachments never sent, and Settings -> Attachments (a pass every 15 min)
 
 
 async def shutdown() -> None:
@@ -584,4 +586,6 @@ def save_uploads(files: list[UploadFile], folder: Path) -> list[dict]:
 @router.post("/uploads")
 async def uploads(path: str = "", file: list[UploadFile] = File(...)):
     folder = await _call(service.uploads_dir, path.strip("/"))
-    return {"files": await asyncio.to_thread(save_uploads, file, folder)}
+    from .. import attachments
+    saved = await asyncio.to_thread(save_uploads, file, folder)
+    return {"files": await asyncio.to_thread(attachments.after_upload, saved)}   # the same file twice: kept once

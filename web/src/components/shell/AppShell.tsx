@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useThemeSync } from '@/features/themes/useThemeSync'
 import { useGlobalBus } from '@/lib/sse'
 import { api } from '@/lib/api'
+import { reportDraftFiles } from '@/lib/drafts'
 import { canPrefetch, startIdlePrefetch } from '@/lib/prefetchIdle'
 import { ConnectionBanner } from './ConnectionBanner'
 import { useAuthState, useSettings } from '@/lib/queries'
@@ -308,6 +309,7 @@ export function AppShell() {
   useShareLook()
   useThemeSync()
   useBootReadyWhenIdle()
+  React.useEffect(() => reportDraftFiles(15_000), []) // the files of this browser's drafts: never swept as unsent
   usePrefetch()
   useDoneNotifier()
   const main = React.useRef<HTMLElement>(null)

@@ -180,6 +180,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Settings -> Trash: archived sessions untouched for this many days go to the trash on the nightly pass
     # (sessions/maintenance.py; favorites, running ones and separate copies stay); 0 = never.
     "archive_keep_days": 90,
+    # Settings -> Attachments (maxxing/attachments.py): off by default. On: voice recordings deleted this many hours
+    # after their transcription (0 = once their turn ended), pictures re-encoded lighter at the same path after this
+    # many hours, videos / archives / files over attachments_big_mb MB deleted after this many days, an archived
+    # session's attachments to the trash. The first pass moves what it removes to the trash.
+    "attachments_cleanup": False,
+    "attachments_voice_hours": 0,
+    "attachments_image_hours": 24,
+    "attachments_big_days": 7,
+    "attachments_big_mb": 20,
     # true = programs a scheduled job leaves running in the background outlive it (KillMode=process), as before
     # 2.0.0a70; `maxxing init` writes true on installs that existed before (no silent change), new ones end them.
     "cron_keep_background": False,

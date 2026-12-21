@@ -178,7 +178,46 @@ In a folder (the Files page list or grid, and the folder grid of the file viewer
   it - swipe from the left edge of the screen to come back. *Open the original* also stays in the app (Safari,
   outside the app, would not be signed in).
 
+## Attachments
+
+Pictures, voice messages, videos and other files sent in a session (from the web or Telegram) are saved in the
+`attachments/YYYY-MM/` folder of the topic; the session only keeps their path. **Settings -> Attachments** decides
+how long they stay.
+
+Always on, whatever the settings:
+- **The same file twice is kept once.** Sending a file already in the attachments of the topic reuses the copy
+  that is there (same content, checked when it arrives).
+- **A file never sent is not kept.** Removing a file from the message box before sending deletes it, and so does
+  clearing a draft. A file left behind by a closed page - in no message, no queued message, no saved draft
+  (drafts are reported by your browsers), no session in the trash, no agent conversation - goes to the Harness trash
+  24 hours after it arrived.
+
+**Clean up old attachments** (off by default) applies these rules every 15 minutes, and soon after a turn ends:
+- **Voice recordings** are deleted once their transcription succeeded (right after the turn by default, or after
+  1 hour, 24 hours, 7 days). The transcript stays in the session. A recording whose transcription failed is kept.
+- **Pictures** (JPEG, PNG, WebP) older than 24 hours by default are replaced by a lighter copy, 1600 pixels at
+  most, **at the same path and in the same format**: the conversation keeps its preview and Claude can still read
+  the picture where it was named. Pictures already small are left as they are.
+- **Videos, archives and big files** (over 20 MB by default) are deleted after 7 days by default. A file you moved
+  out of the `attachments` folder is no longer an attachment and stays.
+- **An archived session, or one moved to the trash, sends its attachments to the Harness trash** - only the files
+  no other session, agent or message still uses. Unarchiving or restoring the session brings them back.
+
+Files of a session that is running, or waiting with messages in its queue, are never touched. The rules only
+look inside `attachments` folders and never follow links.
+
+**The first clean-up after you switch it on moves everything it removes to the Harness trash** (items
+"Old attachments" and "Original pictures"), so nothing is lost: **Settings -> Trash**, then **Restore** on the item,
+puts every file back where it was (a slimmed picture gets its original back). Later passes delete directly. The
+same happens with **Settings -> System -> Disk space -> Free up space -> Old attachments**, which runs the rules once
+and keeps what it removes in the trash. Files left by closed pages and the attachments of archived sessions always
+go to the trash, which keeps them 30 days.
+
+A conversation shows **File expired** where an attachment is gone; a voice message keeps its transcript, without
+a player. **Settings -> Attachments** and the **Attachments** line of **Settings -> System -> Disk space** show the space
+they take, project by project and topic by topic.
+
 ## Tips
 
-- Attachments sent in sessions and from Telegram live in `<topic>/attachments/`.
+- Attachments sent in sessions and from Telegram live in `<topic>/attachments/` (see [Attachments](#attachments)).
 - A file path printed by Claude in a session is clickable and opens in the file viewer.

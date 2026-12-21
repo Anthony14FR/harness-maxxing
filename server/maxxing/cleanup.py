@@ -11,10 +11,13 @@ measured first (`scan`), then the user picks which ones go (`run`):
 - apt: the packages the system's package manager downloaded (`apt-get clean`, `dnf clean packages`, `pacman -Scc`);
 - previews: the lighter video copies of the player and the file thumbnails, made again when shown (off by default:
   remaking them costs CPU; a copy played in the last COPY_KEEP_S stays, it may be playing);
-- trash: the Harness trash (off by default: what is in it can still be restored).
+- trash: the Harness trash (off by default: what is in it can still be restored);
+- attachments: the rules of Settings -> Attachments run once, whatever that setting (attachments.run_pass(manual)):
+  transcribed voice recordings, old videos, archives and big files, and the originals of old pictures (re-encoded
+  lighter at the same path) go to the Harness trash (off by default; items = the biggest attachment folders).
 
-Anything else (projects, attachments, renders, models, other tools' caches) is for Claude to look into with the
-user: the "Clean up with Claude" button of the same card opens a session for that.
+Anything else (projects, renders, models, other tools' caches) is for Claude to look into with the user: the
+"Clean up with Claude" button of the same card opens a session for that.
 """
 from __future__ import annotations
 
@@ -27,13 +30,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import config, deps, pkg, trash
+from . import attachments, config, deps, pkg, trash
 
 JOURNAL_KEEP = 200 * 1024 * 1024
 APT_CACHE = Path("/var/cache/apt/archives")
 JOURNAL_DIRS = (Path("/var/log/journal"), Path("/run/log/journal"))      # tests point them elsewhere
 SCAN_TTL = 60
-PARTS = ("leftovers", "caches", "journal", "apt", "previews", "trash")
+PARTS = ("leftovers", "caches", "journal", "apt", "previews", "trash", "attachments")
 DEFAULT_ON = {"leftovers", "caches", "journal", "apt"}
 
 _lock = threading.Lock()
@@ -129,6 +132,11 @@ def _measure(part: str) -> tuple[int, list[dict]]:
         return _previews(), []
     if part == "trash":
         return _trash_bytes(), []
+    if part == "attachments":
+        root = str(config.workspace()).rstrip("/")
+        items = [{"path": f"{root}/{o['path']}".rstrip("/") + "/attachments", "why": "attachments", "bytes": o["bytes"]}
+                 for o in attachments.usage(max_age=0)["owners"][:20]]
+        return attachments.due_bytes(), items
     raise ValueError(part)
 
 
@@ -179,6 +187,8 @@ def _free_part(part: str) -> None:
     elif part == "trash":
         trash.empty()
         trash.invalidate_sizes()
+    elif part == "attachments":
+        attachments.run_pass(manual=True)
 
 
 def run(parts: list[str]) -> dict:

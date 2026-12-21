@@ -132,13 +132,18 @@ async function flushStamps() {
     for (let i = 0; i < batch.length; i += 200) {
       const part = batch.slice(i, i + 200)
       let mtimes: Record<string, number | null> = {}
+      let lost: string[] = []
       try {
         const body = { paths: part.map(([p]) => p), ...(within ? { within: [within] } : {}) }
-        mtimes = (await api.post<{ mtimes: Record<string, number | null> }>('/api/files/stat', body)).mtimes
+        const r = await api.post<{ mtimes: Record<string, number | null>; gone?: string[] }>('/api/files/stat', body)
+        mtimes = r.mtimes
+        lost = r.gone ?? []
       } catch {
         // unversioned URLs (revalidated by the browser) until the next refresh
       }
       for (const [p, fns] of part) {
+        if (lost.includes(p)) gone.add(p)
+        else if (mtimes[p] != null) gone.delete(p)
         const k = knownKey(p, within)
         if (mtimes[p] == null) {
           if (!missingSince.has(k)) missingSince.set(k, Date.now())
@@ -152,6 +157,9 @@ async function flushStamps() {
   }
 }
 const seededAt = new Lru<string, number>(5000)
+/** Attachments of a conversation that are no longer there (Settings -> Attachments, deleted, moved): the server's
+ *  `gone` of /api/files/stat. */
+const gone = new Set<string>()
 /** A file named in a message before it exists (a render still running, a job that writes it after the turn): its
  *  stamp is asked again, often at first then less, for 15 minutes - no event tells the page when it lands. */
 const missingSince = new Map<string, number>()
@@ -186,6 +194,11 @@ export function useFileStamp(path: string | null | undefined, within?: string | 
   const { refetch } = q
   const recheck = React.useCallback(() => refetch(), [refetch])
   return { ready: !path || q.isFetched || q.data !== undefined, version: q.data ?? null, recheck, known: q.data !== undefined }
+}
+/** An attachment shown in a conversation whose file is gone ("File expired" instead of a broken preview). */
+export function useAttachmentGone(path: string, active = true): boolean {
+  const { known, version } = useFileStamp(path, undefined, active)
+  return known && version === null && gone.has(path)
 }
 /** The stamp already known for a path (no request), for prefetching. */
 export const knownFileStamp = (path: string) => known.get(path) ?? null

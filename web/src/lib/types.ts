@@ -716,7 +716,7 @@ export type ImportResult = {
 }
 
 /* ---------------------------------------------------------------- Trash */
-export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'previous_versions'
+export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'attachments' | 'previous_versions'
 export type TrashItem = { id: string; kind: TrashKind; name: string; original: string; at: number; size: number; sessions: number; restorable: boolean }
 export type TrashList = { items: TrashItem[]; keep_days: number }
 export type TrashRestoreResult = { ok: boolean; kind: TrashKind; restored_to: string; sessions: number }
@@ -1126,6 +1126,16 @@ export type Settings = {
   memory_max_lines: number
   /** Archived sessions untouched for this many days go to the trash on the nightly pass (0 = never, default 90). */
   archive_keep_days: number
+  /** Settings -> Attachments (server/maxxing/attachments.py): off by default. */
+  attachments_cleanup?: boolean
+  /** hours after their transcription that voice recordings are deleted (0 = once their turn ended) */
+  attachments_voice_hours?: number
+  /** hours after which pictures are re-encoded lighter at the same path */
+  attachments_image_hours?: number
+  /** days after which videos, archives and big files are deleted */
+  attachments_big_days?: number
+  /** what a big file is, in MB */
+  attachments_big_mb?: number
   /** Parts of the line under each answer that are hidden (every browser of the installation). */
   result_line_hidden?: ResultField[]
   /** Settings -> About: hide the donation links of What's new and Feedback (every browser). */
@@ -2022,7 +2032,7 @@ export type BrowserOwner = {
 }
 
 /** Settings -> System -> Disk space (GET /api/system/cleanup): what Harness can free by itself, measured only. */
-export type CleanupPartId = 'leftovers' | 'caches' | 'journal' | 'apt' | 'previews' | 'trash'
+export type CleanupPartId = 'leftovers' | 'caches' | 'journal' | 'apt' | 'previews' | 'trash' | 'attachments'
 interface CleanupPart {
   id: CleanupPartId
   bytes: number
@@ -2310,3 +2320,15 @@ export type HubEvent = { at: number; action: string; account: string; detail: st
 export type HubOrgBody = { name?: string; domain?: string; brand_name?: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, HubRule>>; keys?: string[]; share?: boolean }
 export type HubAccountBody = { id: string; name?: string; password: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, boolean>>; claude?: 'own' | 'org' }
 export type HubAccountEdit = { name?: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, boolean>>; claude?: 'own' | 'org' }
+
+/** GET /api/attachments: the size of each attachments folder (owner path: a topic, an agent, a group, '' = root). */
+export interface AttachmentsInfo {
+  attachments_cleanup: boolean
+  attachments_voice_hours: number
+  attachments_image_hours: number
+  attachments_big_days: number
+  attachments_big_mb: number
+  usage: { total: number; files: number; owners: { path: string; bytes: number; files: number }[] }
+  last: { at: number; unsent: number; voice: number; pictures: number; big: number; archived: number; freed: number } | null
+  first_done: boolean
+}

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, seg } from '../api'
-import type { Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
+import type { AttachmentsInfo, Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -125,8 +125,12 @@ export function useCleanupScan(enabled: boolean) {
 }
 export function useCleanup() {
   return useMut((parts: CleanupPartId[]) => api.post<CleanupResult>('/api/system/cleanup', { parts }), {
-    invalidate: [qk.system.cleanup, qk.health],
+    invalidate: [qk.system.cleanup, qk.health, qk.system.attachments, qk.trash],
   })
+}
+/** Settings -> Attachments and the Disk space card: the size of the attachments, folder by folder. */
+export function useAttachmentsInfo(enabled = true) {
+  return useQuery({ queryKey: qk.system.attachments, queryFn: () => api.get<AttachmentsInfo>('/api/attachments'), enabled, staleTime: 30_000 })
 }
 export function useUpdate() {
   return useMut(() => api.post<Ok>('/api/system/update'), { invalidate: [qk.system.version] })
