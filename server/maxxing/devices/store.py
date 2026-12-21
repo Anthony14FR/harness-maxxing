@@ -200,7 +200,7 @@ def new_invite(os_name: str = "", url: str = "") -> dict:
         d = load()
         now = time.time()
         _prune(d, now)
-        live = [i for i in d["invites"] if now < _num(i.get("expires"))]
+        live = [i for i in d["invites"] if now < _num(i.get("expires")) and not i.get("used")]   # waiting
         if len(live) >= MAX_INVITES:
             raise DevicesError(429, "too_many", "Too many codes waiting: use one or wait 15 minutes")
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))

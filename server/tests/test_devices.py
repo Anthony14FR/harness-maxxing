@@ -291,6 +291,31 @@ def test_codes_expire_and_wrong_codes_are_throttled(dv, monkeypatch):
     assert dv.get("/link/ZZZZZZZZ").status_code == 429
 
 
+def test_used_codes_are_not_codes_waiting(mx):
+    """Each pairing used a code that still counted until it expired: after ten devices paired within 15 minutes
+    a new code was refused ("Too many codes waiting") although none was waiting."""
+    for k in range(store.MAX_INVITES):
+        store.pair(store.new_invite("linux")["code"], {"os": "linux", "name": f"pc{k}"})
+    assert store.invites_public() == []
+    assert store.new_invite("linux")["code"]
+
+
+def test_codes_not_used_yet_are_still_limited(mx):
+    for _ in range(store.MAX_INVITES):
+        store.new_invite("linux")
+    with pytest.raises(store.DevicesError) as e:
+        store.new_invite("linux")
+    assert e.value.status == 429
+
+
+def test_the_page_gives_a_new_code_after_ten_devices_paired(dv):
+    for k in range(store.MAX_INVITES):
+        code = dv.post("/api/devices/invites", json={}).json()["code"]
+        assert dv.post("/api/devices/pair", json={"code": code, "os": "android", "name": f"phone{k}"}).status_code == 200
+    r = dv.post("/api/devices/invites", json={})
+    assert r.status_code == 200 and r.json()["code"]
+
+
 def test_phone_link_page(dv):
     code = dv.post("/api/devices/invites", json={"os": "android"}).json()["code"]
     r = dv.get(f"/link/{code}")
