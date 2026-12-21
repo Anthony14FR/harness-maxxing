@@ -1,10 +1,9 @@
 // Message composer: autosize textarea, drafts, attachments (button / drop / paste), queue stack, quotes,
 // send / stop. Enter sends, Shift+Enter = newline, Ctrl/⌘+Enter sends, Esc blurs.
 import * as React from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, CornerDownRight, ListPlus, MessageCircleQuestion, Pencil, Quote, X } from 'lucide-react'
+import { Clock, CornerDownRight, ListPlus, MessageCircleQuestion, Pencil } from 'lucide-react'
 import { loadGroups, useT } from '@/i18n'
 import { Button, Sensitive, Spinner, Tooltip, toast } from '@/components/ui'
-import { cn } from '@/lib/utils'
 import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
 import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, outboxRestored, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
@@ -12,8 +11,8 @@ import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
 import type { MentionTarget, QueueItem, SentMention } from '@/lib/types'
-import { baseName, findPaths, isImage, noteOf, ownText, QUOTE_BAR, quotedFile, quotesMarkdown, thumbUrl } from './util'
-import { QuotedFile } from './QuotedFile'
+import { baseName, findPaths, isImage, noteOf, ownText, quotesMarkdown, thumbUrl } from './util'
+import { QuoteCard } from './QuoteCard'
 import { useOpenPreview } from './FilePreview'
 import { useSettings } from '@/lib/queries'
 import { pastedFile, pastedName } from './pasteAsFile'
@@ -97,7 +96,6 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const [notes, setNotes] = React.useState<Record<string, string>>(() => loadQuoteNotes(draftKey))
   // one quote shown at a time, Previous / Next (or a swipe) to the others; `dir` = the side the shown one came from
   const [qAt, setQAt] = React.useState<{ i: number; dir: 'next' | 'prev' | null }>(() => ({ i: Math.max(0, quotes.length - 1), dir: null }))
-  const swipe = React.useRef<{ x: number; y: number } | null>(null)
   // folded: the card shrinks to its header line and the box writes the message again
   const [quotesFolded, setQuotesFolded] = React.useState(() => loadQuotesFolded(draftKey))
   const qi = Math.min(qAt.i, Math.max(0, quotes.length - 1))
@@ -830,96 +828,27 @@ export const Composer = React.forwardRef<ComposerHandle, {
         <div className="flex min-h-7 items-center gap-1.5 px-3 pt-1.5 pb-4.5 text-xs text-muted-foreground">{notice}</div>
       </TuckedCard>
       <TuckedCard open={quotes.length > 0}>
-        <div className={cn('flex items-center gap-1.5 px-3 pt-2 text-xs text-muted-foreground', quotesFolded && 'pb-4.5')} data-testid="quote-card-head">
-          <Tooltip content={t(quotesFolded ? 'qcard.unfold' : 'qcard.fold')}>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setQuotesFolded((f) => !f)
-                ta.current?.focus({ preventScroll: true })
-              }}
-              aria-expanded={!quotesFolded}
-              data-testid="quote-fold"
-              className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
-            >
-              <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', quotesFolded && '-rotate-90')} />
-              <Quote className="size-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 truncate">
-                {quotes.length > 1 && !quotesFolded ? t('qcard.position', { at: qi + 1, count: quotes.length }) : t('qcard.card', { count: quotes.length })}
-                {noteCount > 0 && ` · ${t('qcard.notes', { count: noteCount })}`}
-              </span>
-            </button>
-          </Tooltip>
-          {quotes.length > 1 && !quotesFolded && (
-            <span className="ml-auto flex items-center gap-0.5">
-              <Tooltip content={t('qcard.prev')}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => goQuote(-1)} disabled={qi === 0} aria-label={t('qcard.prev')} data-testid="quote-prev" className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-9">
-                  <ChevronLeft className="size-4" />
-                </button>
-              </Tooltip>
-              <Tooltip content={t('qcard.next')}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => goQuote(1)} disabled={qi === quotes.length - 1} aria-label={t('qcard.next')} data-testid="quote-next" className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-9">
-                  <ChevronRight className="size-4" />
-                </button>
-              </Tooltip>
-            </span>
-          )}
-          <CloseButton label={t('qcard.clear')} onClick={() => { setQuotes([]); setNotes({}) }} />
-        </div>
-        {shownQuote !== undefined && !quotesFolded && (
-          <div
-            key={shownQuote}
-            className={cn('grid gap-1.5 overflow-hidden px-3 pt-1.5 pb-5', qAt.dir === 'next' && 'mx-quote-next', qAt.dir === 'prev' && 'mx-quote-prev')}
-            data-testid="quote-shown"
-            data-own-swipe=""
-            onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
-            onTouchEnd={(e) => {
-              const s0 = swipe.current
-              swipe.current = null
-              if (!s0) return
-              const dx = e.changedTouches[0].clientX - s0.x
-              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - s0.y) * 1.5) goQuote(dx < 0 ? 1 : -1)
-            }}
-          >
-            <div className="group/quote flex items-start gap-1">
-              {quotedFile(shownQuote) ? (
-                <div className={cn('min-w-0 flex-1 pl-2', QUOTE_BAR)}>
-                  <QuotedFile path={quotedFile(shownQuote)!} className="pr-2" />
-                </div>
-              ) : (
-                <blockquote className={cn('line-clamp-3 min-w-0 flex-1 pl-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85', QUOTE_BAR)}>
-                  <Sensitive length={16}>{shownQuote}</Sensitive>
-                </blockquote>
-              )}
-              <Tooltip content={t('qcard.remove')}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => removeQuote(shownQuote)}
-                  aria-label={t('qcard.remove')}
-                  className="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/quote:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:opacity-100"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </Tooltip>
-            </div>
-            {prompt.trim() && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuotesFolded(true)
-                  ta.current?.focus({ preventScroll: true })
-                }}
-                data-testid="quote-message"
-                className="ml-3 flex min-w-0 items-center gap-1 rounded-md text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span className="shrink-0">{t('qcard.message')}</span>
-                <span className="min-w-0 truncate"><Sensitive length={16}>{prompt.trim()}</Sensitive></span>
-              </button>
-            )}
-          </div>
-        )}
+        <QuoteCard
+          quotes={quotes}
+          at={qi}
+          folded={quotesFolded}
+          noteCount={noteCount}
+          message={prompt.trim()}
+          onFold={() => {
+            setQuotesFolded((f) => !f)
+            ta.current?.focus({ preventScroll: true })
+          }}
+          onGo={goQuote}
+          onRemove={removeQuote}
+          onClear={() => {
+            setQuotes([])
+            setNotes({})
+          }}
+          onMessage={() => {
+            setQuotesFolded(true)
+            ta.current?.focus({ preventScroll: true })
+          }}
+        />
       </TuckedCard>
     </>
   )
@@ -951,6 +880,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         placeholder: noteFor !== undefined ? t('qcard.notePlaceholder') : placeholder || t('sessions.composer.placeholder'),
         'aria-label': noteFor !== undefined ? t('qcard.noteLabel') : t('sessions.composer.label'),
         'data-kbd-cap': '',
+        smooth: quotes.length > 0, // the box follows the note / message it shows without jumps (Textarea)
       }}
       onFiles={addFiles}
       toolbar={toolbar}

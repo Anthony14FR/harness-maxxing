@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { EASE_OUT, reducedMotion } from '@/lib/presence'
 import { inputBase } from './input'
 
 type Props = React.ComponentProps<'textarea'> & {
@@ -7,18 +8,36 @@ type Props = React.ComponentProps<'textarea'> & {
   autosize?: boolean
   minRows?: number
   maxRows?: number
+  /** Autosize moves to the new height (160 ms) instead of jumping a line at a time (nothing under reduced motion). */
+  smooth?: boolean
 }
 
-export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16, onChange, style, ref, ...props }: Props) {
+export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16, smooth = false, onChange, style, ref, ...props }: Props) {
   const inner = React.useRef<HTMLTextAreaElement | null>(null)
   const setRef = (el: HTMLTextAreaElement | null) => {
     inner.current = el
     if (typeof ref === 'function') ref(el)
     else if (ref) (ref as React.RefObject<HTMLTextAreaElement | null>).current = el
   }
+  // smooth: the height last set, and the motion towards it
+  const set = React.useRef<number | null>(null)
+  const anim = React.useRef<Animation | null>(null)
   const resize = React.useCallback(() => {
     const el = inner.current
     if (!el || !autosize) return
+    // where it stands now (mid-motion: the height reached); the motion stops so the measure below sees the real box
+    const from = anim.current ? el.getBoundingClientRect().height : set.current
+    anim.current?.cancel()
+    anim.current = null
+    const glide = (h: number) => {
+      set.current = h
+      if (!smooth || from == null || Math.abs(from - h) < 1 || !el.animate || reducedMotion()) return
+      const a = el.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: 160, easing: EASE_OUT })
+      anim.current = a
+      a.onfinish = () => {
+        if (anim.current === a) anim.current = null
+      }
+    }
     const cs = getComputedStyle(el)
     const line = parseFloat(cs.lineHeight) || 20
     const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)
@@ -27,6 +46,7 @@ export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16
     if (!el.value) {
       el.style.height = `${minRows * line + pad}px`
       el.style.overflowY = 'hidden'
+      glide(minRows * line + pad)
       return
     }
     // Measuring collapses the box for an instant: its parent keeps its height meanwhile, or everything around moves
@@ -38,7 +58,8 @@ export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16
     el.style.height = `${h}px`
     if (box) box.style.minHeight = ''
     el.style.overflowY = el.scrollHeight > h ? 'auto' : 'hidden'
-  }, [autosize, minRows, maxRows])
+    glide(h)
+  }, [autosize, minRows, maxRows, smooth])
   React.useLayoutEffect(resize, [resize, props.value])
   // Narrower (a column shrinks, the window resizes): the same text takes more lines - measured again on a width change
   // only (its own height changes come from resize itself)

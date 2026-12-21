@@ -16,6 +16,7 @@ Changed:
 
 Fixed:
 - **A voice message now waits in the message box.** Recording no longer hides your text and pictures: only the bottom bar becomes the recorder, with a smooth live level. When you stop, the recording becomes a chip beside your files (listen, remove), and Send sends one message with your text, pictures and the voice, shown as one bubble in the conversation.
+- **Quotes move smoothly.** In the quotes card of the message box, folding, unfolding, going to the previous or next quote, removing or adding one and typing a note no longer make things jump: the card and the box glide to their new height, the quote slides or fades out while the next one comes in, and the Quote pill of a selection glides along when the selection grows and fades out when it goes (instant when your system asks for reduced motion).
 - **Scheduled jobs: the archive keeps the last 200 removals.** A line separator in pasted text could make an older job disappear from the list too soon.
 - **Keys: the list no longer shows the start of a value.** It showed the first 4 characters of every key (the start of a password, for one); now only a public kind marker such as `sk-proj-…` or `ghp_…`, otherwise `…`. A revealed value hides again as soon as you leave the tab, and the browser never keeps the list or a revealed value.
 - **Smoother motion:** sidebar icons ease under the pointer, and notifications such as "Harness finished" glide in on a soft curve.
