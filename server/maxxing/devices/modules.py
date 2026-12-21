@@ -23,6 +23,8 @@ import os
 import re
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,6 +34,11 @@ log = logging.getLogger(__name__)
 
 MAX_MODULE_FILE = 2 * 1024 ** 3                         # the largest module file the server keeps or downloads
 DOWNLOAD_TIMEOUT = 60                                   # seconds without a byte before a download is given up
+DOWNLOAD_MAX_SECONDS = 1800                             # total duration of one download before it is given up
+# an install waiting for the same file's download gives up after that (503: retry), never a thread held forever
+LOCK_WAIT = DOWNLOAD_MAX_SECONDS + DOWNLOAD_TIMEOUT
+# ensure_file runs here, never in the default executor every asyncio.to_thread of the server shares
+_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="link-module")
 _TRANSPORT = None                                       # HTTP transport of downloads (tests: an httpx.MockTransport)
 OPS = ("unpack", "chmod", "symlink", "write_file")
 # every pattern below ends with \Z, not $: `$` also matches before a final newline
@@ -299,21 +306,29 @@ def _sidecar(path: Path) -> Path:
     return path.with_name(f".{path.name}.sha256")
 
 
+def _stamp(st: os.stat_result) -> str:
+    """What says a file was not rewritten since it was hashed: its modification time (ns), inode and size."""
+    return f"{st.st_mtime_ns} {st.st_ino} {st.st_size}"
+
+
 def write_hash_record(path: Path, sha: str) -> None:
-    """Record next to a cached file the SHA-256 it was checked against, atomically (also `devices modules add`)."""
+    """Record next to a cached file the SHA-256 it was checked against and the file's stamp (see _stamp), atomically
+    (also `devices modules add`)."""
+    record = f"{sha} {_stamp(path.stat())}"
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
     try:
         with os.fdopen(fd, "w") as out:
-            out.write(sha)
+            out.write(record)
         os.replace(tmp, _sidecar(path))
     finally:
         Path(tmp).unlink(missing_ok=True)
 
 
 def _cached(path: Path, size: int, sha: str) -> bool | None:
-    """True: the cached file is the card's (its size, and the hash recorded next to it); False: it is another file
-    (a card changed under the same version); None: not in the cache. A file without its record (put there by hand) is
-    hashed once, and recorded when it matches."""
+    """True: the cached file is the card's (its size, and the hash recorded next to it while the file keeps the stamp
+    recorded with it); False: it is another file (a card changed under the same version, or the file was changed in
+    place); None: not in the cache. A file without its record (put there by hand) or whose stamp changed is hashed
+    again, and recorded when it matches."""
     try:
         st = path.stat()
     except OSError:
@@ -323,9 +338,13 @@ def _cached(path: Path, size: int, sha: str) -> bool | None:
     if st.st_size != size:
         return False
     try:
-        return _sidecar(path).read_text().strip() == sha
+        record = _sidecar(path).read_text().split(" ", 1)
     except OSError:
-        pass
+        record = []
+    if record and record[0].strip() != sha:
+        return False
+    if len(record) == 2 and record[1].strip() == _stamp(st):
+        return True
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != sha:
             return False
@@ -351,17 +370,20 @@ def _download(url: str, dest: Path, size: int, sha: str) -> None:
     except OSError as e:                                # disk full, folder not writable: said, not a raw 500
         raise ModuleError(f"the module file could not be saved on the server: {e.strerror or e}", 507) from None
     try:
-        h, got = hashlib.sha256(), 0
+        h, got, deadline = hashlib.sha256(), 0, time.monotonic() + DOWNLOAD_MAX_SECONDS
         with os.fdopen(fd, "wb") as out:
             try:
                 with httpx.Client(transport=_TRANSPORT, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT,
                                   event_hooks={"request": [_https_only]}) as client, \
-                        client.stream("GET", url) as r:
+                        client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as r:
                     r.raise_for_status()
                     declared = r.headers.get("content-length")
                     if declared and declared.isdigit() and int(declared) > limit:
                         raise ModuleError(f"file {dest.name}: the download is larger than its size in the card", 502)
-                    for chunk in r.iter_bytes(1 << 20):
+                    for chunk in r.iter_raw(1 << 20):     # the bytes the card hashes, never decoded
+                        if time.monotonic() > deadline:
+                            raise ModuleError(f"file {dest.name}: the download took more than "
+                                              f"{DOWNLOAD_MAX_SECONDS} s", 502)
                         got += len(chunk)
                         if got > limit:
                             raise ModuleError(f"file {dest.name}: the download is larger than its size in the card",
@@ -389,7 +411,10 @@ def _ensure(mid: str, version: str, name: str) -> Path:
         raise ModuleError("unknown module version", 404)
     f = file_entry(doc, name)
     path = cache_path(mid, version, name)
-    with _lock_for(path):                               # two installs at once: the second waits, then finds the file
+    lock = _lock_for(path)
+    if not lock.acquire(timeout=LOCK_WAIT):             # two installs at once: the second waits, then finds the file
+        raise ModuleError("the module file is still being downloaded by the server, retry later", 503)
+    try:
         state = _cached(path, f["size"], f["sha256"])
         if state:
             return path
@@ -399,10 +424,14 @@ def _ensure(mid: str, version: str, name: str) -> Path:
                               "devices modules add)", 404)
         log.info("downloading link module file %s/%s/%s", mid, version, name)
         _download(f["url"], path, f["size"], f["sha256"])
+    finally:
+        lock.release()
     return path
 
 
 async def ensure_file(mid: str, version: str, name: str) -> Path:
     """The cached file `name` of module `mid` at `version` (the card's), downloaded first when the card gives its
-    url and the cache does not have it yet; ModuleError (404 unknown or missing, 502 download, 507 disk)."""
-    return await asyncio.to_thread(_ensure, mid, version, name)
+    url and the cache does not have it yet; ModuleError (404 unknown or missing, 502 download, 503 the same file is
+    still downloading, 507 disk). Runs in the module pool: installs waiting for a slow download never hold the
+    threads the rest of the server shares."""
+    return await asyncio.get_running_loop().run_in_executor(_POOL, _ensure, mid, version, name)

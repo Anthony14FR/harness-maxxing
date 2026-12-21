@@ -56,6 +56,24 @@ class _TerminalDevice(FakeDevice):
             self.ws.send_json = orig
 
 
+def test_the_offer_to_an_app_that_stopped_reading_says_offline(dv, tmp_path, monkeypatch):
+    """The send is bounded (SEND_TIMEOUT_S): an app that stopped reading (a paused Windows console) gets "offline",
+    not a 500."""
+    import asyncio
+    from maxxing.devices import hub as hub_mod
+    (tmp_path / "bins" / "VERSION").write_text("9.9.9")
+    p = _pair(dv, os_name="darwin", name="stuck mac", caps=CAPS_PC + ["update"])
+    with _ws(dv, p["token"]) as ws:
+        FakeDevice(ws, os_name="darwin", caps=CAPS_PC + ["update"]).start()
+        _online(dv, p["device_id"])
+
+        async def stuck(c, fn, data):
+            await asyncio.sleep(30)
+        monkeypatch.setattr(hub_mod.Hub, "_send", staticmethod(stuck))
+        monkeypatch.setattr(hub_mod, "SEND_TIMEOUT_S", 0.5)
+        r = dv.post(f"/api/devices/{p['device_id']}/update")
+        assert r.status_code == 200 and r.json()["status"] == "offline", r.text
+
 def test_the_update_installs_by_itself_in_control_mode_with_the_terminal_on(dv, tmp_path):
     from maxxing.devices import store
     (tmp_path / "bins" / "VERSION").write_text("9.9.9")

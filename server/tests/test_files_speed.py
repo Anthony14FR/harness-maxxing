@@ -80,10 +80,10 @@ def test_identical_listings_in_flight_are_shared_while_the_folder_is_unchanged(m
     runs = {"n": 0}
     real = files_api._list
 
-    def slow(p):
+    def slow(p, *scanned):
         runs["n"] += 1
         time.sleep(0.3)
-        return real(p)
+        return real(p, *scanned)
     monkeypatch.setattr(files_api, "_list", slow)
 
     async def two():
@@ -107,3 +107,41 @@ def test_identical_listings_in_flight_are_shared_while_the_folder_is_unchanged(m
     runs["n"] = 0                                                     # changed less than LIST_RACY_S ago: not shared
     a, b = asyncio.run(two())
     assert runs["n"] == 2
+
+
+def test_a_listing_already_read_is_not_shared_with_a_later_request(mx, monkeypatch):
+    import json
+    import threading
+    d = mx["files"] / "rewritten"
+    d.mkdir()
+    f = d / "f.txt"
+    f.write_text("12345")
+    old = time.time() - 60
+    os.utime(d, (old, old))
+    read, release, runs = threading.Event(), threading.Event(), []
+    real = files_api._list
+
+    def slow(p, *scanned):
+        out = real(p, *scanned)
+        runs.append(1)
+        if len(runs) == 1:                                            # the first listing has read the folder
+            read.set()
+            release.wait(10)
+        return out
+    monkeypatch.setattr(files_api, "_list", slow)
+
+    async def main():
+        first = asyncio.ensure_future(files_api.list_dir(str(d)))
+        await asyncio.to_thread(read.wait, 10)
+        before = os.stat(d).st_mtime_ns
+        f.write_text("x" * 100)                                       # rewritten in place: folder mtime unchanged
+        assert os.stat(d).st_mtime_ns == before
+        second = asyncio.ensure_future(files_api.list_dir(str(d)))
+        await asyncio.sleep(0.3)
+        release.set()
+        await first
+        return json.loads((await second).body)
+
+    body = asyncio.run(main())
+    assert [e["size"] for e in body["entries"] if e["name"] == "f.txt"] == [100]
+    assert len(runs) == 2 and files_api._listings == {}

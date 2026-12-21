@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import time
 
 import pytest
@@ -236,7 +237,7 @@ def _fake_http(monkeypatch, body: bytes = DATA, delay: float = 0.0, redirects: t
             return httpx.Response(302, headers={"Location": redirects[hop]})
         if delay:
             time.sleep(delay)
-        return httpx.Response(200, content=body)
+        return httpx.Response(200, content=iter([body]))     # streamed, as on the network
     monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
     return calls
 
@@ -412,9 +413,122 @@ def test_cli_modules_add_copies_card_and_file(mods, tmp_path, capsys):
     assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "pack.tar.gz")]) == 0
     assert json.loads((config.workspace() / "link-modules" / "pub.json").read_text())["id"] == "pub"
     assert (modules.cache_root() / "pub" / "3.0" / "pack.tar.gz").read_bytes() == DATA
-    assert modules._sidecar(modules.cache_path("pub", "3.0", "pack.tar.gz")).read_text() == card["files"][0]["sha256"]
+    assert modules._sidecar(modules.cache_path("pub", "3.0", "pack.tar.gz")).read_text().split()[0] == card["files"][0]["sha256"]
     assert modules.get("pub")["version"] == "3.0"
     capsys.readouterr()
     assert cli.main(["devices", "modules", "list"]) == 0
     out = capsys.readouterr().out
     assert "pub 3.0" in out and "demo 1.0" in out, out
+
+
+def test_installs_waiting_for_a_slow_download_leave_the_shared_threads_free(mods, monkeypatch):
+    """Eight installs of one file during a slow download: they wait in the module pool, never in the default
+    executor every asyncio.to_thread of the server shares; a download is also capped in total duration."""
+    from concurrent.futures import ThreadPoolExecutor
+    _catalog(_url_card())
+    _fake_http(monkeypatch, delay=3)
+
+    async def main():
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=8))
+        dl = [asyncio.create_task(modules.ensure_file("dl", "2.0", "pack.tar.gz")) for _ in range(8)]
+        await asyncio.sleep(0.3)
+        t0 = time.monotonic()
+        await asyncio.to_thread(lambda: None)                           # any other to_thread of the server
+        waited = time.monotonic() - t0
+        return waited, await asyncio.gather(*dl)
+    waited, paths = asyncio.run(main())
+    assert waited < 0.5, f"an unrelated to_thread call waited {waited:.1f}s behind one download"
+    assert all(p.read_bytes() == DATA for p in paths)
+
+    import httpx
+    def trickle(request):                                               # a byte every 0.2 s, never silent 60 s
+        def gen():
+            for b in DATA:
+                time.sleep(0.2)
+                yield bytes([b])
+        return httpx.Response(200, content=gen())
+    _catalog(_url_card(id="slow"))
+    monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(trickle))
+    monkeypatch.setattr(modules, "DOWNLOAD_MAX_SECONDS", 0.5)
+    with pytest.raises(modules.ModuleError, match="took more than") as e:
+        asyncio.run(modules.ensure_file("slow", "2.0", "pack.tar.gz"))
+    assert e.value.status == 502 and _cache_files("slow") == []
+    monkeypatch.setattr(modules, "LOCK_WAIT", 0.1)                     # a waiter gives up with a 503, not a hang
+    lock = modules._lock_for(modules.cache_path("slow", "2.0", "pack.tar.gz"))
+    with lock, pytest.raises(modules.ModuleError, match="retry") as e:
+        asyncio.run(modules.ensure_file("slow", "2.0", "pack.tar.gz"))
+    assert e.value.status == 503
+
+
+def test_cached_file_changed_in_place_at_the_same_size_is_downloaded_again(mods, monkeypatch):
+    """A cached file whose bytes change under the same size (bit rot, a partial overwrite): its record no longer
+    matches the file's stamp, so it is hashed again, found wrong and downloaded again, never served."""
+    _catalog(_url_card())
+    calls = _fake_http(monkeypatch)
+    path = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert calls == [URL]
+    asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))       # untouched: trusted, not downloaded again
+    assert calls == [URL]
+    b = bytearray(path.read_bytes())
+    b[3] ^= 0xFF
+    path.write_bytes(bytes(b))
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # coarse clocks: the write is seen anyway
+    p2 = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert p2.read_bytes() == DATA and calls == [URL, URL]
+
+
+def test_archive_served_with_content_encoding_gzip_is_kept_byte_for_byte(mods, monkeypatch):
+    """A .tar.gz a release host serves with `Content-Encoding: gzip`: the card's size and SHA-256 are those of the
+    raw bytes, so the download is neither decoded nor refused, and asks for no encoding."""
+    import gzip
+
+    import httpx
+    raw = gzip.compress(b"tar-content" * 100)
+    sent = []
+
+    def handler(request):
+        sent.append(request.headers.get("accept-encoding"))
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=iter([raw]))
+    _catalog(_url_card(files=[{"name": "pack.tar.gz", "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw),
+                               "url": URL}]))
+    monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
+    assert asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz")).read_bytes() == raw
+    assert sent == ["identity"]
+
+
+def test_module_list_reply_is_validated_and_bounded(monkeypatch):
+    """The device's reply to module_list is data: a non-list `modules` is no module (never an exception, which would
+    end the MCP call in a 500) and a huge list is cut at MAX_MODULES entries."""
+    from maxxing.devices import hub as hubmod, tools
+
+    class _Conn:
+        hello = {"caps": CAPS_V3 + ["modules"], "os": "linux", "arch": "amd64"}
+        resized = False
+
+    class _Hub(hubmod.Hub):
+        reply: dict = {}
+        def online(self, d): return True
+        def paused(self, d): return False
+        def human_has(self, d): return False
+        def conn(self, d): return _Conn()
+        def function(self, dev, f): return "on"
+        async def _state(self, c): return None
+        async def request(self, did, msg, timeout=None, claude=False): return self.reply
+
+    h = _Hub()
+    dev = {"id": "d1", "name": "laptop", "os": "linux", "mode": "control"}
+    monkeypatch.setattr(tools, "hub", lambda: h)
+    monkeypatch.setattr(tools, "visible", lambda path: [dict(dev)])
+    monkeypatch.setattr(tools, "mode_of", lambda d: "control")
+    monkeypatch.setattr(tools.store, "log_action", lambda *a, **k: None)
+    monkeypatch.setattr(tools.link_modules, "load_all", lambda: [])
+    monkeypatch.setattr(tools.link_modules, "get", lambda mid: {})
+    call = lambda: asyncio.run(tools.call({"path": "/x", "owner": "o"}, "s1", "module",  # noqa: E731
+                                          {"device": "d1", "action": "list"}))
+    h.reply = {"modules": 5}
+    r = call()
+    assert "No module installed on laptop" in r["content"][0]["text"], r
+    h.reply = {"modules": [{"id": f"m{i}", "version": "1.0", "path": "/opt/m/" + "a" * 250} for i in range(20000)]}
+    t = call()["content"][0]["text"]
+    assert len(t) < 200_000 and f"m{hubmod.MAX_MODULES - 1} " in t and f"m{hubmod.MAX_MODULES} " not in t

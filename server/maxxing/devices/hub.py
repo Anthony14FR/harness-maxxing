@@ -377,7 +377,10 @@ class Hub:
             return "offline"
         if "update" not in (c.hello.get("caps") or []):
             return "unsupported"
-        await self.send(c, {"t": "update", "version": version, "install": True})
+        try:
+            await self.send(c, {"t": "update", "version": version, "install": True})
+        except (asyncio.TimeoutError, OSError, RuntimeError, WebSocketDisconnect):
+            return "offline"                            # an app that stopped reading (send is bounded) or a gone socket
         from . import function_state, wire_mode
         dev = await asyncio.to_thread(store.get, device_id)
         if dev and "autoupdate" in (c.hello.get("caps") or []) and wire_mode(dev, c.hello) == "control" \
@@ -388,7 +391,8 @@ class Hub:
     # ---- requests ----
     async def send(self, c: Conn, msg: dict) -> None:
         # bounded: an app that stopped reading (a Windows console paused by a click in it) must not hold the lock,
-        # and every tool call behind it, forever; the caller sees the error (request: Offline)
+        # and every tool call behind it, forever; the caller sees the TimeoutError (request: Offline, offer_update:
+        # "offline")
         await asyncio.wait_for(self._send(c, c.ws.send_text, json.dumps(msg)), SEND_TIMEOUT_S)
 
     async def send_bytes(self, c: Conn, data: bytes) -> None:
