@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import time
 
 import pytest
@@ -412,7 +413,7 @@ def test_cli_modules_add_copies_card_and_file(mods, tmp_path, capsys):
     assert cli.main(["devices", "modules", "add", str(src / "pub.json"), str(src / "pack.tar.gz")]) == 0
     assert json.loads((config.workspace() / "link-modules" / "pub.json").read_text())["id"] == "pub"
     assert (modules.cache_root() / "pub" / "3.0" / "pack.tar.gz").read_bytes() == DATA
-    assert modules._sidecar(modules.cache_path("pub", "3.0", "pack.tar.gz")).read_text() == card["files"][0]["sha256"]
+    assert modules._sidecar(modules.cache_path("pub", "3.0", "pack.tar.gz")).read_text().split()[0] == card["files"][0]["sha256"]
     assert modules.get("pub")["version"] == "3.0"
     capsys.readouterr()
     assert cli.main(["devices", "modules", "list"]) == 0
@@ -457,3 +458,21 @@ def test_installs_waiting_for_a_slow_download_leave_the_shared_threads_free(mods
     with lock, pytest.raises(modules.ModuleError, match="retry") as e:
         asyncio.run(modules.ensure_file("slow", "2.0", "pack.tar.gz"))
     assert e.value.status == 503
+
+
+def test_cached_file_changed_in_place_at_the_same_size_is_downloaded_again(mods, monkeypatch):
+    """A cached file whose bytes change under the same size (bit rot, a partial overwrite): its record no longer
+    matches the file's stamp, so it is hashed again, found wrong and downloaded again, never served."""
+    _catalog(_url_card())
+    calls = _fake_http(monkeypatch)
+    path = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert calls == [URL]
+    asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))       # untouched: trusted, not downloaded again
+    assert calls == [URL]
+    b = bytearray(path.read_bytes())
+    b[3] ^= 0xFF
+    path.write_bytes(bytes(b))
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # coarse clocks: the write is seen anyway
+    p2 = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
+    assert p2.read_bytes() == DATA and calls == [URL, URL]

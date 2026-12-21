@@ -306,21 +306,29 @@ def _sidecar(path: Path) -> Path:
     return path.with_name(f".{path.name}.sha256")
 
 
+def _stamp(st: os.stat_result) -> str:
+    """What says a file was not rewritten since it was hashed: its modification time (ns), inode and size."""
+    return f"{st.st_mtime_ns} {st.st_ino} {st.st_size}"
+
+
 def write_hash_record(path: Path, sha: str) -> None:
-    """Record next to a cached file the SHA-256 it was checked against, atomically (also `devices modules add`)."""
+    """Record next to a cached file the SHA-256 it was checked against and the file's stamp (see _stamp), atomically
+    (also `devices modules add`)."""
+    record = f"{sha} {_stamp(path.stat())}"
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
     try:
         with os.fdopen(fd, "w") as out:
-            out.write(sha)
+            out.write(record)
         os.replace(tmp, _sidecar(path))
     finally:
         Path(tmp).unlink(missing_ok=True)
 
 
 def _cached(path: Path, size: int, sha: str) -> bool | None:
-    """True: the cached file is the card's (its size, and the hash recorded next to it); False: it is another file
-    (a card changed under the same version); None: not in the cache. A file without its record (put there by hand) is
-    hashed once, and recorded when it matches."""
+    """True: the cached file is the card's (its size, and the hash recorded next to it while the file keeps the stamp
+    recorded with it); False: it is another file (a card changed under the same version, or the file was changed in
+    place); None: not in the cache. A file without its record (put there by hand) or whose stamp changed is hashed
+    again, and recorded when it matches."""
     try:
         st = path.stat()
     except OSError:
@@ -330,9 +338,13 @@ def _cached(path: Path, size: int, sha: str) -> bool | None:
     if st.st_size != size:
         return False
     try:
-        return _sidecar(path).read_text().strip() == sha
+        record = _sidecar(path).read_text().split(" ", 1)
     except OSError:
-        pass
+        record = []
+    if record and record[0].strip() != sha:
+        return False
+    if len(record) == 2 and record[1].strip() == _stamp(st):
+        return True
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != sha:
             return False
