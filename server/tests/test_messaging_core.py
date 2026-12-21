@@ -263,6 +263,24 @@ def test_files_are_saved_in_the_topic(env, mx):
     assert "a.pdf" in text
 
 
+def test_a_file_with_a_long_cjk_name_reaches_the_session(env, mx):
+    """A file of 150 CJK characters (450 bytes) could not be saved ("File name too long"): the message was lost."""
+    c, ch, svc = env
+    store.update("discord", enabled=True, owners=["u1"], home="dm1")
+    raw = "\u6587" * 150 + ".pdf"
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="", msg_id="9", files=[FileIn(ref="x", name=raw)]))
+        for p in list(c._pending.values()):
+            if p.task:
+                p.task.cancel()
+    run(go())
+    _, _, files, _, _ = svc.messages[-1]
+    assert files and Path(files[0]).exists() and Path(files[0]).name.endswith(".pdf")
+    assert Path(files[0]).name.startswith("\u6587") and len(Path(files[0]).name.encode()) <= 200
+
+
 @pytest.mark.parametrize("flavour,expect", [
     ("slack", "*Title*\n• *bold* and <https://x.io|link>"),
     ("whatsapp", "*Title*\n• *bold* and link (https://x.io)"),
