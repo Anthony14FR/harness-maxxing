@@ -478,9 +478,8 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
 @keyframes mx-sheet-right { from { transform: translateX(100%); } }
 @keyframes mx-sheet-left { from { transform: translateX(-100%); } }
 @keyframes mx-fade-out { to { opacity: 0; } }
-/* the Quote pill of a selection fading out (Quote.tsx; the quotes card itself moves with Web Animations: QuoteCard.tsx) */
-[data-mx-quote-pill].mx-pill-out { animation: mx-out 120ms ease-in forwards; }
-[data-mx-quote-pill].mx-pill-out, [data-mx-quote-pill].mx-pill-out * { pointer-events: none; }
+/* the Quote pill of a selection coming in (Quote.tsx; its glide and fade out, and the quotes card, are Web Animations) */
+.mx-pill-in { animation: mx-queue-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 @keyframes mx-sheet-down { to { transform: translateY(100%); } }
 @keyframes mx-sheet-right-out { to { transform: translateX(100%); } }
 @keyframes mx-sheet-left-out { to { transform: translateX(-100%); } }

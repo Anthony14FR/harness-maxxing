@@ -19,23 +19,33 @@ export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16
     if (typeof ref === 'function') ref(el)
     else if (ref) (ref as React.RefObject<HTMLTextAreaElement | null>).current = el
   }
-  // smooth: the height last set, and the motion towards it
+  // smooth: the height last set, the motion towards it (and its target, its start), whether the last resize was smooth
+  // (the quotes card closing turns `smooth` off in the same render that gives the box back its message: it still glides)
   const set = React.useRef<number | null>(null)
-  const anim = React.useRef<Animation | null>(null)
+  const anim = React.useRef<{ a: Animation; to: number; at: number } | null>(null)
+  const wasSmooth = React.useRef(smooth)
+  React.useEffect(() => () => anim.current?.a.cancel(), [])
   const resize = React.useCallback(() => {
     const el = inner.current
     if (!el || !autosize) return
-    // where it stands now (mid-motion: the height reached); the motion stops so the measure below sees the real box
-    const from = anim.current ? el.getBoundingClientRect().height : set.current
-    anim.current?.cancel()
+    const glides = smooth || wasSmooth.current
+    wasSmooth.current = smooth
+    // where it stands now, as drawn (mid-motion, or held by a CSS max-height); the motion stops so the measure below
+    // sees the real box. Read only when it glides: a resize of every open composer must not force a layout each.
+    const from = glides && set.current != null ? el.getBoundingClientRect().height : null
+    const running = anim.current
+    running?.a.cancel()
     anim.current = null
     const glide = (h: number) => {
       set.current = h
-      if (!smooth || from == null || Math.abs(from - h) < 1 || !el.animate || reducedMotion()) return
-      const a = el.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: 160, easing: EASE_OUT })
-      anim.current = a
+      if (from == null || Math.abs(from - h) < 1 || !el.animate || reducedMotion()) return
+      // a key typed mid-motion towards the same height: the motion goes on for the time it had left (not 160 ms again)
+      const left = running && running.to === h ? Math.max(40, 160 - (performance.now() - running.at)) : 160
+      const a = el.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: left, easing: EASE_OUT })
+      const at = running && running.to === h ? running.at : performance.now()
+      anim.current = { a, to: h, at }
       a.onfinish = () => {
-        if (anim.current === a) anim.current = null
+        if (anim.current?.a === a) anim.current = null
       }
     }
     const cs = getComputedStyle(el)

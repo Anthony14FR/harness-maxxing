@@ -6,7 +6,7 @@
 import * as React from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Quote, X } from 'lucide-react'
 import { useT } from '@/i18n'
-import { Sensitive, Tooltip } from '@/components/ui'
+import { Sensitive, Tooltip, usePresentation } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
 import { useSmoothHeight } from '@/lib/smoothHeight'
@@ -86,16 +86,27 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
   const inner = React.useRef<HTMLDivElement>(null)
   const ghosts = React.useRef<HTMLDivElement>(null)
   const body = React.useRef<HTMLDivElement>(null)
-  const swipe = React.useRef<{ x: number; y: number } | null>(null)
+  const prevBtn = React.useRef<HTMLButtonElement>(null)
+  const nextBtn = React.useRef<HTMLButtonElement>(null)
+  const swipe = React.useRef<{ id: number; x: number; y: number } | null>(null)
   useSmoothHeight(outer, inner)
+  // presentation mode: a copy on its way out still holds the quote in clear, it goes at once
+  const masked = usePresentation()
+  React.useLayoutEffect(() => {
+    if (masked) ghosts.current?.replaceChildren()
+  }, [masked])
 
   // The shown quote is about to go (React replaces it on commit): a copy of it is taken now, while the page still
   // shows it, and played out after the commit. Recomputed there: a render that never commits leaves nothing behind.
   const seen = React.useRef<Seen>({ shown, folded, quotes })
-  const ghost = React.useRef<{ change: Change; node: HTMLElement; top: number } | null>(null)
+  // (its opacity and transform as drawn now: it may still be coming in)
+  const ghost = React.useRef<{ change: Change; node: HTMLElement; top: number; from: Keyframe } | null>(null)
   const now: Seen = { shown, folded, quotes }
   const change = changeOf(seen.current, now)
-  if (change && OUT[change] && body.current && !reducedMotion()) ghost.current = { change, node: body.current.cloneNode(true) as HTMLElement, top: body.current.offsetTop }
+  if (change && OUT[change] && body.current && !reducedMotion()) {
+    const cs = getComputedStyle(body.current)
+    ghost.current = { change, node: body.current.cloneNode(true) as HTMLElement, top: body.current.offsetTop, from: { opacity: +cs.opacity, transform: cs.transform } }
+  }
 
   React.useLayoutEffect(() => {
     const c = changeOf(seen.current, { shown, folded, quotes })
@@ -112,13 +123,21 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
       n.setAttribute('aria-hidden', 'true')
       n.inert = true
       Object.assign(n.style, { position: 'absolute', left: '0', right: '0', top: `${g.top}px`, pointerEvents: 'none', transformOrigin: 'left center' })
-      layer.appendChild(n)
-      const a = n.animate?.(out, { duration: c === 'remove' ? 170 : 140, easing: EASE_OUT, fill: 'forwards' })
+      // one copy at a time: a quick Next -> Previous does not pile them up
+      layer.getAnimations?.({ subtree: true }).forEach((x) => x.cancel())
+      layer.replaceChildren(n)
+      const a = n.animate?.([{ ...out[0], ...g.from }, ...out.slice(1)], { duration: c === 'remove' ? 170 : 140, easing: EASE_OUT, fill: 'forwards' })
       if (a) a.onfinish = a.oncancel = () => n.remove()
       else n.remove()
     }
     const inn = IN[c]
-    if (inn && body.current) body.current.animate?.(inn, { duration: 200, easing: EASE_OUT, delay: c === 'unfold' ? 0 : 50, fill: 'backwards' })
+    const b = body.current
+    if (inn && b?.animate) {
+      // not clickable until it shows: a second click on Remove would take the next quote (and its note) too
+      b.style.pointerEvents = 'none'
+      const a = b.animate(inn, { duration: 170, easing: EASE_OUT, delay: c === 'unfold' ? 0 : 50, fill: 'backwards' })
+      a.onfinish = a.oncancel = () => (b.style.pointerEvents = '')
+    }
   })
 
   return (
@@ -134,9 +153,9 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
               data-testid="quote-fold"
               className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
             >
-              <ChevronDown className={cn('size-3.5 shrink-0 transition-transform duration-200', folded && '-rotate-90')} />
+              <ChevronDown className={cn('size-3.5 shrink-0 transition-transform duration-200 ease-out', folded && '-rotate-90')} />
               <Quote className="size-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 truncate" aria-live="polite">
                 {quotes.length > 1 && !folded ? t('qcard.position', { at: at + 1, count: quotes.length }) : t('qcard.card', { count: quotes.length })}
                 {noteCount > 0 && ` · ${t('qcard.notes', { count: noteCount })}`}
               </span>
@@ -148,7 +167,12 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onGo(-1)}
+                  onClick={(e) => {
+                    onGo(-1)
+                    // the first quote: this button greys out, the keyboard focus goes to Next
+                    if (at === 1 && document.activeElement === e.currentTarget) nextBtn.current?.focus()
+                  }}
+                  ref={prevBtn}
                   disabled={at === 0}
                   aria-label={t('qcard.prev')}
                   data-testid="quote-prev"
@@ -161,7 +185,11 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onGo(1)}
+                  onClick={(e) => {
+                    onGo(1)
+                    if (at === quotes.length - 2 && document.activeElement === e.currentTarget) prevBtn.current?.focus()
+                  }}
+                  ref={nextBtn}
                   disabled={at === quotes.length - 1}
                   aria-label={t('qcard.next')}
                   data-testid="quote-next"
@@ -178,25 +206,31 @@ export function QuoteCard({ quotes, at, folded, noteCount, message, onFold, onGo
           <div
             key={shown}
             ref={body}
-            className="grid gap-1.5 overflow-hidden px-3 pt-1.5 pb-5"
+            className="grid grid-cols-[minmax(0,1fr)] gap-1.5 overflow-hidden px-3 pt-1.5 pb-5"
             data-testid="quote-shown"
             data-own-swipe=""
-            onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+            // one finger only (a second one cancels the swipe), followed by its identifier
+            onTouchStart={(e) => {
+              const f = e.touches[0]
+              swipe.current = e.touches.length === 1 ? { id: f.identifier, x: f.clientX, y: f.clientY } : null
+            }}
+            onTouchCancel={() => (swipe.current = null)}
             onTouchEnd={(e) => {
               const s0 = swipe.current
               swipe.current = null
-              if (!s0) return
-              const dx = e.changedTouches[0].clientX - s0.x
-              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - s0.y) * 1.5) onGo(dx < 0 ? 1 : -1)
+              const f = s0 && Array.from({ length: e.changedTouches.length }, (_, i) => e.changedTouches[i]).find((x) => x.identifier === s0.id)
+              if (!s0 || !f || e.touches.length > 0) return
+              const dx = f.clientX - s0.x
+              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(f.clientY - s0.y) * 1.5) onGo(dx < 0 ? 1 : -1)
             }}
           >
-            <div className="group/quote flex items-start gap-1">
+            <div className="group/quote flex min-w-0 items-start gap-1">
               {quotedFile(shown) ? (
                 <div className={cn('min-w-0 flex-1 pl-2', QUOTE_BAR)}>
                   <QuotedFile path={quotedFile(shown)!} className="pr-2" />
                 </div>
               ) : (
-                <blockquote className={cn('line-clamp-3 min-w-0 flex-1 pl-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85', QUOTE_BAR)}>
+                <blockquote className={cn('line-clamp-3 min-w-0 flex-1 pl-3 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground/85', QUOTE_BAR)}>
                   <Sensitive length={16}>{shown}</Sensitive>
                 </blockquote>
               )}

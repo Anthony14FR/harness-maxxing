@@ -489,7 +489,12 @@ export const Composer = React.forwardRef<ComposerHandle, {
           setPrompt(restore)
           setPicked((cur) => [...keptPicked, ...cur])
           setAtts((cur) => [...keep, ...cur])
-          setQuotes(back)
+          setQuotes((cur) => {
+            const next = back(cur)
+            // the quote shown (whose note the box writes) stays the shown one, the refused ones go before it
+            setQAt((a) => (cur.length ? { i: next.indexOf(cur[Math.min(a.i, cur.length - 1)]), dir: null } : a))
+            return next
+          })
           setNotes((cur) => ({ ...keptNotes, ...cur }))
         } else {
           const files = toDraftAtts(keep)
@@ -842,10 +847,15 @@ export const Composer = React.forwardRef<ComposerHandle, {
             ta.current?.focus({ preventScroll: true })
           }}
           onGo={goQuote}
-          onRemove={removeQuote}
+          onRemove={(q) => {
+            removeQuote(q)
+            ta.current?.focus({ preventScroll: true }) // Remove pressed from the keyboard: its button goes, the focus stays in the box
+          }}
           onClear={() => {
             setQuotes([])
             setNotes({})
+            setQuotesFolded(false) // the next quote that comes shows open
+            ta.current?.focus({ preventScroll: true })
           }}
           onMessage={() => {
             setQuotesFolded(true)
