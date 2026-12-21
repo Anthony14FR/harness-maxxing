@@ -26,7 +26,7 @@ from . import modules as link_modules
 from .dist import MIN_LINK
 from . import FUNCTIONS, MODE_NAMES, OS_NAMES, DevicesError, mode_of, store, visible
 from .asks import AskError, ask as ask_person
-from .hub import CLAUDE_BUSY_S, DeviceError, Offline, finite, hub
+from .hub import CLAUDE_BUSY_S, MAX_MODULES, DeviceError, Offline, finite, hub
 
 SHOT_MAX_W = 1280
 SHOT_QUALITY = 60                    # the picture goes up the device's upload link: smaller is faster
@@ -998,7 +998,8 @@ async def _module(did: str, dev: dict, args: dict, sid: str, owner: str) -> dict
     await hub().claude_acted(did, sid, owner, acting=False)
     r = await hub().request(did, msg, timeout=secs, claude=True)
     if action == "list":
-        mods = [m for m in (r.get("modules") or []) if isinstance(m, dict)]
+        # device-reported: a non-list is no module, and at most MAX_MODULES entries (each one reads a card)
+        mods = [m for m in _list(r.get("modules")) if isinstance(m, dict)][:MAX_MODULES]
         lines = await asyncio.to_thread(lambda: "\n".join(_module_line(m) for m in mods))   # reads the cards
         out = f"Modules on {dev['name']}:\n" + _said(lines) if mods else f"No module installed on {dev['name']}."
         offered = await asyncio.to_thread(_offered, did, dev)

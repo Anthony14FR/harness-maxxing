@@ -495,3 +495,40 @@ def test_archive_served_with_content_encoding_gzip_is_kept_byte_for_byte(mods, m
     monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
     assert asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz")).read_bytes() == raw
     assert sent == ["identity"]
+
+
+def test_module_list_reply_is_validated_and_bounded(monkeypatch):
+    """The device's reply to module_list is data: a non-list `modules` is no module (never an exception, which would
+    end the MCP call in a 500) and a huge list is cut at MAX_MODULES entries."""
+    from maxxing.devices import hub as hubmod, tools
+
+    class _Conn:
+        hello = {"caps": CAPS_V3 + ["modules"], "os": "linux", "arch": "amd64"}
+        resized = False
+
+    class _Hub(hubmod.Hub):
+        reply: dict = {}
+        def online(self, d): return True
+        def paused(self, d): return False
+        def human_has(self, d): return False
+        def conn(self, d): return _Conn()
+        def function(self, dev, f): return "on"
+        async def _state(self, c): return None
+        async def request(self, did, msg, timeout=None, claude=False): return self.reply
+
+    h = _Hub()
+    dev = {"id": "d1", "name": "laptop", "os": "linux", "mode": "control"}
+    monkeypatch.setattr(tools, "hub", lambda: h)
+    monkeypatch.setattr(tools, "visible", lambda path: [dict(dev)])
+    monkeypatch.setattr(tools, "mode_of", lambda d: "control")
+    monkeypatch.setattr(tools.store, "log_action", lambda *a, **k: None)
+    monkeypatch.setattr(tools.link_modules, "load_all", lambda: [])
+    monkeypatch.setattr(tools.link_modules, "get", lambda mid: {})
+    call = lambda: asyncio.run(tools.call({"path": "/x", "owner": "o"}, "s1", "module",  # noqa: E731
+                                          {"device": "d1", "action": "list"}))
+    h.reply = {"modules": 5}
+    r = call()
+    assert "No module installed on laptop" in r["content"][0]["text"], r
+    h.reply = {"modules": [{"id": f"m{i}", "version": "1.0", "path": "/opt/m/" + "a" * 250} for i in range(20000)]}
+    t = call()["content"][0]["text"]
+    assert len(t) < 200_000 and f"m{hubmod.MAX_MODULES - 1} " in t and f"m{hubmod.MAX_MODULES} " not in t
