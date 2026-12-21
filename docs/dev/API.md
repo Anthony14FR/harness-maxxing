@@ -543,6 +543,7 @@ taken without being chosen).
 |---|---|---|---|
 | GET | `/api/providers?usage=1` | – | `{providers:[{id, label, kind, engines:[id], env, url, key?, connected?, suggested?, usage?}], keys:[vault entry names]}` - `key`: the entry selected (key providers), `connected`: selected and still in the vault, `suggested`: an entry named like `env` not selected yet, `usage` (`usage=1`, OpenRouter): `{used, limit, remaining, free_tier}` in dollars |
 | PUT | `/api/providers/{id}` | `{key: "<vault entry>" \| ""}` | same as GET · `404 bad_provider` (unknown or a subscription), `400 no_key` (no such vault entry) |
+| PUT | `/api/providers/{pid}/alerts` | `{ref, currency, low, critical}` | `{ok}`: the low / critical alert levels of the balance of that provider's selected key · `400` invalid thresholds (critical must be below low), `409` the selected key changed |
 
 ## Devices
 `maxxing/devices/` + `api/devices.py`, feature `devices_feature` (Settings -> Features, off by default). The person's
