@@ -15,7 +15,7 @@ export type CallSettings = {
   openai_voice: string
   gemini_model: string
   gemini_voice: string
-  talker_model: 'haiku' | 'sonnet'
+  talker_model: string
   local_voice: string
   local_speed: number
   silence_ms: number
@@ -25,6 +25,7 @@ export type CallSettings = {
 }
 export type CallStatus = {
   settings: CallSettings
+  talker_options: { id: string; label: string }[]
   /** The provider used in cloud mode: chosen, else the only one with a key. */
   provider: CallProvider | null
   keys: Record<CallProvider, { found: string[]; using: string | null }>

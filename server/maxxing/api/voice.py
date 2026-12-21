@@ -206,7 +206,7 @@ class CallSettingsIn(BaseModel):
     openai_voice: Optional[str] = None
     gemini_model: Optional[str] = None
     gemini_voice: Optional[str] = None
-    talker_model: Optional[Literal["haiku", "sonnet"]] = None
+    talker_model: Optional[str] = Field(default=None, max_length=300)
     local_voice: Optional[str] = None
     local_speed: Optional[float] = None
     silence_ms: Optional[int] = None
@@ -219,6 +219,39 @@ class CallStartIn(BaseModel):
     language: str | None = Field(default=None, max_length=12)   # the interface language of the browser
     resume: str | None = Field(default=None, max_length=4000)  # cloud: a new token for the same call (reconnection)
     device: str | None = Field(default=None, max_length=64)    # live mode: the device the call sees and acts on
+
+
+class PreviewIn(BaseModel):
+    language: str = Field(default="en", max_length=12)
+
+
+@router.post("/tts/preview")
+def preview_voice(body: PreviewIn):
+    """Fixed samples only. Preview works independently of the message menu's Listen switch."""
+    from .. import tts, voicecall
+
+    samples = {"en": "Hello, this is how I sound. How can I help you today?",
+               "fr": "Bonjour, voici ma voix. Comment puis-je vous aider aujourd’hui ?",
+               "de": "Hallo, so klingt meine Stimme. Wie kann ich heute helfen?",
+               "es": "Hola, así suena mi voz. ¿En qué puedo ayudarte hoy?",
+               "it": "Ciao, questa è la mia voce. Come posso aiutarti oggi?",
+               "pt": "Olá, esta é a minha voz. Como posso ajudar hoje?",
+               "ja": "こんにちは。これが私の声です。今日は何をお手伝いしましょうか？",
+               "zh": "你好，这是我的声音。今天有什么可以帮你的吗？"}
+    s = voicecall.settings()
+    wanted = s["local_voice"]
+    lang = tts.VOICES.get(wanted, {}).get("lang") or body.language.split("-")[0].lower()
+    if wanted == "auto":
+        installed = [tts.VOICES[v]["lang"] for v in tts.installed_voices()]
+        if lang not in installed:
+            lang = installed[0] if installed else "en"
+    elif wanted not in tts.installed_voices():
+        raise HTTPException(409, detail={"error": "tts_voice_missing", "message": "Install this voice first"})
+    try:
+        out = tts.say_cached(samples[lang], None if wanted == "auto" else wanted, s["local_speed"], lang)
+    except VoiceError as e:
+        raise _http(e) from None
+    return {"url": f"/api/voice/said/{out['file']}"}
 
 
 @router.get("/tts")

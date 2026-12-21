@@ -964,13 +964,14 @@ class Talk(C.Conversation):
         import queue
         import subprocess
         import threading
+        from maxxing import providers
         self.engine = engine
         cmd = [claude_bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-               "--verbose", "--include-partial-messages", *(["--model", model] if model else []), "--tools", "",
+               "--verbose", "--include-partial-messages", *(["--model", providers.cli_model(engine.id, model)] if model else []), "--tools", "",
                "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
                "--system-prompt", system]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     text=True, bufsize=1, cwd=cwd or None, env=claude_env(None, "default"))
+                                     text=True, bufsize=1, cwd=cwd or None, env=engine._env(model, None))
         self.lines: "queue.Queue[str | None]" = queue.Queue()
         self.open_turn = False
         threading.Thread(target=self._read, daemon=True, name="conversation").start()

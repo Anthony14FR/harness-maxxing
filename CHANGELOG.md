@@ -5,6 +5,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+- Standard voice calls now follow the session engine and model. Choose Fast or a configured model, preview the speaking voice, and find playback and message preferences together in Settings → Voice.
 - Choose what happens after recording. Keep the transcript in the message box for review or send the voice message immediately and see its transcript in the conversation.
 - Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.
 

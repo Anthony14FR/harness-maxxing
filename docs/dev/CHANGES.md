@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Standard calls resolve the session engine and model at connection time. Legacy sonnet/haiku preferences map to auto/fast. Model pins are engine-specific. The Claude Code conversation driver now applies the selected provider environment and CLI model. Added a fixed Piper sample endpoint independent of the Listen menu.
 - Voice delivery adds send_recording (off by default) for automatic submission after audio upload. The existing direct and auto_send settings retain their behavior.
 - Voice adds the openrouter engine and openrouter_model setting. The authenticated transcription-models route reads the public OpenRouter catalog without credentials. Local and direct API selections keep their own settings.
 - Runner: an attempt with exit 0, no `init` and no result (not stopped, not handed over) is a failure: rc 1 and the line "<Engine> ended before starting the turn (no answer, no error)." appended to its stderr (turn error, fallback chain, `mx_done` note), as ENGINES.md already required. Test: test_turn_silent_exit.py. `providerLogos.ts` moved to `web/src/engines/` (engine boundary).

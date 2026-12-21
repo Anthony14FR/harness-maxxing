@@ -257,7 +257,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
     progressCount.current = 0
     try {
       const ui = useUI.getState().language
-      const c = await startCall(key, ui, '', withDevice)
+      const c = await startCall(live.current.sid || key, ui, '', withDevice)
       if (attempt.current !== mine) {
         // hung up while it was asked for: the local call already started on the server is ended
         if (c.mode === 'local') void endCall(c.call)
@@ -283,7 +283,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
         const lang = (ui || navigator.language || 'en').split('-')[0].toLowerCase()
         // the provider ends a connection now and then: a new token for the same call
         const renew = async (resume?: string) => {
-          const n = await startCall(key, ui, resume ?? '', withDevice)
+          const n = await startCall(live.current.sid || key, ui, resume ?? '', withDevice)
           if (n.mode !== 'cloud') throw new Error('The voice settings changed during the call')
           return n
         }

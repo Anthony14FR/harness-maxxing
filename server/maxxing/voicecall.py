@@ -7,7 +7,7 @@ the ear). Without any model, this server sets aside noise, the voice's own echo,
 keeps one language per call. The browser runs the call: it sends the messages, stops the work, and tells the voice
 when a turn ended (read out) or how it goes (said now and then). Two kinds of voice:
 
-- `local` (default): speech-to-text with the engine of Settings -> Voice, a model of the active engine kept running
+- `local` (default): speech-to-text with the engine of Settings -> Voice, a model of the session engine kept running
   for the whole call (its driver's `converse`: no tools; actions as "@ask" / "@stop" lines) and Piper for what is
   said, sentence by sentence (maxxing/tts.py). Turn-taking: "turns" (the mic is off while the voice speaks, a tap
   cuts it) or "call" (speak over it), and the silence that ends a sentence (`silence_ms`).
@@ -41,13 +41,14 @@ log = logging.getLogger("maxxing.voicecall")
 
 MODES = ("local", "cloud")
 PROVIDERS = ("openai", "gemini")
-TALKER_MODELS = ("haiku", "sonnet")
+TALKER_MODES = ("auto", "fast")
+LEGACY_TALKERS = {"sonnet": "auto", "haiku": "fast"}
 OPENAI_VOICES = ("cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
 GEMINI_VOICES = ("Charon", "Puck", "Fenrir", "Orus", "Kore", "Aoede", "Leda", "Zephyr")
 DEFAULTS = {"mode": "local", "provider": None, "openai_key": None, "gemini_key": None,
             "openai_model": "gpt-realtime-2.1", "openai_voice": "cedar",
             "gemini_model": "gemini-3.8-live", "gemini_voice": "Charon",
-            "talker_model": "sonnet", "local_voice": "auto", "local_speed": 1.15,
+            "talker_model": "auto", "local_voice": "auto", "local_speed": 1.15,
             "silence_ms": 1800,
             # wake word (wake.py): the page listens for this phrase and starts the voice mode; off by default
             "wake": False, "wake_phrase": ""}
@@ -183,8 +184,44 @@ def _with_device(device: dict | None, grid: bool) -> tuple[str, list[dict]]:
 
 
 # ---- settings ---------------------------------------------------------------------------------------------------
+def talker_options(cfg: dict) -> dict[str, str]:
+    """Only models already configured for a voice-capable engine can be pinned."""
+    options = {}
+    for eng, caps in engines.registry().items():
+        if not caps["voice"] or not engines.usable(eng):
+            continue
+        st = engines.settings_of(cfg, eng)
+        # Do not advertise a bundled default of an engine the owner has never configured.
+        own = (cfg.get("engines") or {}).get(eng) or {}
+        default = st["model"] if eng == engines.DEFAULT or own.get("model") else ""
+        for ref in (default, st["small_model"], *st["favorites"]):
+            if ref and engines.model_fits(eng, ref):
+                options[f"{eng}:{ref}"] = f"{caps['label']} · {ref}"
+    return options
+
+
+def conversation_target(sid: str, choice: str, cfg: dict) -> tuple[str, str]:
+    """Resolve once at connection time, without changing the model of the working session."""
+    from .sessions import store
+
+    meta = store.read(sid) or {}
+    eng = engines.of_session(meta, cfg)
+    ref = str(meta.get("model") or "").strip()
+    model = ref if ref and engines.model_fits(eng, ref) else engines.resolve_model(eng, "", cfg)
+    if choice == "fast":
+        small = engines.settings_of(cfg, eng)["small_model"]
+        if small and engines.model_fits(eng, small):
+            model = small
+        elif eng == engines.DEFAULT and not engines.provider_of(model):
+            model = engines.resolve_model(eng, "", cfg, small=True)
+    elif choice.startswith(eng + ":") and choice in talker_options(cfg):
+        model = choice.partition(":")[2]
+    return eng, model
+
+
 def settings() -> dict:
-    raw = config.load_config().get("voice_call")
+    cfg = config.load_config()
+    raw = cfg.get("voice_call")
     raw = raw if isinstance(raw, dict) else {}            # a hand-edited true, list or number: the defaults
     out = {**DEFAULTS, **{k: raw[k] for k in DEFAULTS if k in raw}}
     for k in ("mode", "provider", "talker_model", "local_voice", "openai_voice", "gemini_voice"):
@@ -194,8 +231,8 @@ def settings() -> dict:
         out["mode"] = "local"
     if out["provider"] not in PROVIDERS:
         out["provider"] = None
-    if out["talker_model"] not in TALKER_MODELS:
-        out["talker_model"] = "sonnet"
+    choice = LEGACY_TALKERS.get(out["talker_model"], out["talker_model"])
+    out["talker_model"] = choice if choice in TALKER_MODES or choice in talker_options(cfg) else "auto"
     try:
         out["silence_ms"] = int(min(SILENCE_RANGE[1], max(SILENCE_RANGE[0], int(out["silence_ms"]))))
     except (TypeError, ValueError, OverflowError):        # OverflowError: an infinite number (1e400)
@@ -223,8 +260,12 @@ def update_settings(**kw: Any) -> dict:
         raise VoiceError(400, "invalid_mode", f"mode must be one of {', '.join(MODES)}")
     if "provider" in changes and changes["provider"] not in (*PROVIDERS, None):
         raise VoiceError(400, "invalid_provider", f"provider must be one of {', '.join(PROVIDERS)}")
-    if "talker_model" in changes and changes["talker_model"] not in TALKER_MODELS:
-        raise VoiceError(400, "invalid_model", f"talker_model must be one of {', '.join(TALKER_MODELS)}")
+    if "talker_model" in changes:
+        choice = changes["talker_model"]
+        if not isinstance(choice, str) or (choice not in TALKER_MODES and choice not in LEGACY_TALKERS
+                                          and choice not in talker_options(config.load_config())):
+            raise VoiceError(400, "invalid_model", "Choose a configured conversation model")
+        changes["talker_model"] = LEGACY_TALKERS.get(choice, choice)
     if "openai_voice" in changes and changes["openai_voice"] not in OPENAI_VOICES:
         raise VoiceError(400, "invalid_voice", "unknown OpenAI voice")
     if "gemini_voice" in changes and changes["gemini_voice"] not in GEMINI_VOICES:
@@ -316,6 +357,7 @@ def status() -> dict:
     else:
         cloud_reason = None if keys[provider]["using"] else ("choose_key" if found[provider] else "no_key")
     return {"settings": s, "provider": provider, "keys": keys,
+            "talker_options": [{"id": k, "label": v} for k, v in talker_options(config.load_config()).items()],
             "local": {"ready": local_reason is None, "reason": local_reason, "stt_reason": stt_reason,
                       "tts": t},
             "cloud": {"ready": cloud_reason is None, "reason": cloud_reason},
@@ -561,7 +603,7 @@ MAX_PENDING = 4            # user sentences kept to hand over with the next one 
 
 
 class LocalCall:
-    """One call: its language, a few phrases kept ready, and the voice (a model of the active engine kept running, no tools)
+    """One call: its language, a few phrases kept ready, and the voice (a model of the session engine kept running, no tools)
     that talks with the user and decides when the session works."""
 
     def __init__(self, sid: str, model: str, voice_id: str | None, speed: float = 1.0, ui_language: str | None = None):
@@ -578,14 +620,16 @@ class LocalCall:
         self.pending: list[tuple[str, str]] = []           # (the voice's question before, what the user said)
         self.turns = 0
         self._phrases: dict[tuple[str, str], dict] = {}
-        # the voice: a conversation of the ACTIVE engine (its driver's `converse`), never another engine's behind it
+        from . import providers
         cfg = config.load_config()
-        eng = engines.active(cfg)
+        eng, target = conversation_target(sid, model, cfg)
+        if why := providers.missing_for(cfg, eng, target):
+            raise VoiceError(409, "provider_missing", why)
         if not engines.caps(eng)["voice"]:
             raise VoiceError(409, "engine_unsupported", f"The voice mode cannot talk through {engines.caps(eng)['label']}"
                                                          " (Settings -> Engine), or use a cloud voice (Settings -> Voice).")
         try:
-            self.talk = engines.driver(eng).converse(PROMPT + PROMPT_LOCAL, engines.resolve_model(eng, model, cfg),
+            self.talk = engines.driver(eng).converse(PROMPT + PROMPT_LOCAL, target,
                                                      str(config.state_dir("claude-titles")))
         except (OSError, ValueError) as e:
             raise VoiceError(502, "talker_failed", f"The voice could not start: {e}"[:300]) from None

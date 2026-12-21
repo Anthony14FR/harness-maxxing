@@ -35,7 +35,7 @@ def test_an_infinite_silence_gives_the_default(state):
 
 def test_defaults_are_local(state):
     s = voicecall.settings()
-    assert s["mode"] == "local" and s["provider"] is None and s["talker_model"] == "sonnet"
+    assert s["mode"] == "local" and s["provider"] is None and s["talker_model"] == "auto"
     assert s["silence_ms"] == 1800 and "turn_mode" not in s
 
 
@@ -411,3 +411,62 @@ def test_a_provider_error_that_echoes_the_key_never_shows_it(state, provider):
     with pytest.raises(voicecall.VoiceError) as e:
         voicecall.cloud_token()
     assert "sk-secret" not in e.value.message and "***" in e.value.message
+
+
+def test_conversation_uses_session_engine_and_scopes_pins(state, monkeypatch):
+    from maxxing.sessions import store
+
+    cfg = {"engine": "claude-code", "engines": {"codex": {"model": "default-gpt", "favorites": ["custom-gpt"]}}}
+    meta = {"engine_choice": "codex", "model": "session-gpt"}
+    monkeypatch.setattr(store, "read", lambda sid: meta)
+    assert voicecall.talker_options({}) == {}
+    resolve = voicecall.conversation_target
+    assert resolve("session", "auto", cfg) == ("codex", "session-gpt")
+    assert resolve("session", "fast", cfg) == ("codex", "session-gpt")
+    cfg["engines"]["codex"]["small_model"] = "small-gpt"
+    assert resolve("session", "fast", cfg) == ("codex", "small-gpt")
+    assert resolve("session", "codex:custom-gpt", cfg) == ("codex", "custom-gpt")
+    assert resolve("session", "codex:removed", cfg) == ("codex", "session-gpt")
+    meta.clear()
+    assert resolve("session", "codex:custom-gpt", cfg) == ("claude-code", "")
+    assert resolve("session", "fast", cfg) == ("claude-code", "haiku")
+
+
+def test_conversation_settings_migration_and_validation(state):
+    from maxxing import config
+
+    for old, new in [("sonnet", "auto"), ("haiku", "fast")]:
+        config.update_config(voice_call={"talker_model": old})
+        assert voicecall.settings()["talker_model"] == new
+    with pytest.raises(voicecall.VoiceError):
+        voicecall.update_settings(talker_model="codex:unknown")
+    config.update_config(engines={"codex": {"favorites": ["custom-gpt"]}})
+    assert voicecall.update_settings(talker_model="codex:custom-gpt")["talker_model"] == "codex:custom-gpt"
+
+
+def test_preview_uses_selected_voice_language_and_speed(client, monkeypatch):
+    from maxxing import tts
+
+    def preview(text, voice, speed, lang):
+        assert lang == "fr" and "Bonjour" in text
+        assert voice == "fr_FR-gilles-low" and speed == 1.3
+        return {"file": "say-123.wav"}
+
+    monkeypatch.setattr(tts, "installed_voices", lambda: ["fr_FR-gilles-low"])
+    monkeypatch.setattr(tts, "say_cached", preview)
+    voicecall.update_settings(local_voice="fr_FR-gilles-low", local_speed=1.3)
+    response = client.post("/api/voice/tts/preview", json={"language": "en"})
+    assert response.json() == {"url": "/api/voice/said/say-123.wav"}
+
+
+def test_call_opens_session_driver_with_session_model(state, monkeypatch):
+    from types import SimpleNamespace
+    from maxxing import engines
+    from maxxing.sessions import store
+
+    opened = []
+    monkeypatch.setattr(store, "read", lambda sid: {"engine_choice": "codex", "model": "session-gpt"})
+    monkeypatch.setattr(engines, "driver", lambda eng: SimpleNamespace(
+        converse=lambda system, model, cwd: opened.append((eng, model))))
+    voicecall.LocalCall("session", "auto", None)
+    assert opened == [("codex", "session-gpt")]
