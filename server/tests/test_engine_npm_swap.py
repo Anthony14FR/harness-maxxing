@@ -109,6 +109,22 @@ def test_a_folder_that_cannot_be_swapped_in_is_reported(tmp_path, monkeypatch):
     assert not ok and "Permission denied" in msg
 
 
+def test_a_crashed_install_leftover_is_cleaned_by_the_next_one(tmp_path, monkeypatch):
+    """The server stopped mid-install (restart, out of memory): its npm.new-<pid> / npm.old-<pid> (hundreds of MB)
+    are removed by the next install (installs are serialized by engines.install's lock)."""
+    _fake_npm(tmp_path / "bin")
+    monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))
+    home = tmp_path / "home"
+    (home / "npm" / "bin").mkdir(parents=True)
+    for name in ("npm.new-999999", "npm.old-999998"):
+        (home / name / "node_modules").mkdir(parents=True)
+        (home / name / "node_modules" / "big").write_bytes(b"x" * 1024)
+    (home / "npm.new-file").write_text("x")
+    ok, msg = helper.npm_install(_engine(home), "tool@1.0.0", "1.0.0")
+    assert ok, msg
+    assert sorted(p.name for p in home.iterdir()) == ["npm"]
+
+
 def test_a_first_install_creates_the_folder(tmp_path, monkeypatch):
     _fake_npm(tmp_path / "bin")
     monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))

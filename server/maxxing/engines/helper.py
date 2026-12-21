@@ -883,8 +883,13 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     if d.is_symlink() and d.is_dir():       # moved to another disk and linked back: installed into the target
         d = d.resolve()
     d.parent.mkdir(parents=True, exist_ok=True)
+    for left in (*d.parent.glob(f"{d.name}.new-*"), *d.parent.glob(f"{d.name}.old-*")):
+        # an install stopped half-way (restart, out of memory); installs never overlap (engines.install's lock)
+        if left.is_dir() and not left.is_symlink():
+            shutil.rmtree(left, ignore_errors=True)
+        else:
+            left.unlink(missing_ok=True)
     tmp = d.with_name(f"{d.name}.new-{os.getpid()}")
-    shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
     env = {**os.environ, "PATH": f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}    # npm runs `node`
     try:
