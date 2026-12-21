@@ -1,8 +1,11 @@
 """What Telegram (telegram/gateway.py) and the other apps (core.py, sync.py) share: the live status of a turn (which
 steps it made, from its events, and which lines the status message shows - each side keeps its own markup, escaping
-and length limits), which sessions get a thread/place, and the wait for a new session's short title."""
+and length limits), which sessions get a thread/place, the wait for a new session's short title, and the file name a
+received attachment is saved under."""
 from __future__ import annotations
 
+import os
+import re
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
@@ -32,6 +35,21 @@ def title_wait(s: dict) -> float:
         return left if titles.pending(s["id"]) else 0
     except Exception:  # noqa: BLE001 - never blocks a thread
         return 0
+
+
+def safe_name(name: str, default: str, strip: str = " .") -> str:
+    """The file name a received attachment is saved under: its base name with odd characters replaced, at most 120
+    characters and 200 bytes (Linux allows 255 per name, minus "-N" and ".part"; 120 CJK characters are 360 bytes),
+    the extension kept. `strip`: characters removed from both ends."""
+    name = re.sub(r"[^\w.\- ]+", "_", os.path.basename(name or "")).strip(strip)
+    if len(name) > 120 or len(name.encode()) > 200:
+        stem, dot, ext = name.rpartition(".")
+        if not dot or not stem or len(ext) > 16:
+            stem, ext = name, ""
+        room = 200 - (len(ext.encode()) + 1 if ext else 0)
+        stem = stem[:120 - (len(ext) + 1 if ext else 0)].encode()[:room].decode("utf-8", "ignore").rstrip(" .")
+        name = f"{stem}.{ext}" if ext and stem else stem
+    return name or default
 
 
 def clock(secs: float) -> str:
