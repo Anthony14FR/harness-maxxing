@@ -136,6 +136,7 @@ export type AgentSandboxStatus = { ok: boolean; missing: string[] }
 export type AgentImportResult = Agent & { ignored: string[] }
 /** An agent = a folder projects/<p>/topics/<t>/agents/<name>/ (CLAUDE.md = its role, memory.md, agent.json). */
 export type Agent = {
+  model_engine?: string
   /** answer of a save only: its first outside source (webhook, feed, mailbox) turned its sandbox on */
   sandbox_auto?: boolean
   /** projects/<p>/topics/<t>/agents/<name>: also a session path */
@@ -341,6 +342,7 @@ export type AgentInput = {
   avatar?: Partial<AgentAvatar>
   enabled?: boolean
   model?: string
+  model_engine?: string
   permission_mode?: '' | PermissionMode
   allowed_tools?: string[]
   disallowed_tools?: string[]
@@ -2193,7 +2195,7 @@ export type Engine = {
 /** ONE active engine for the whole of Harness; `default`: the engine of an installation that never chose. */
 export type EnginesState = { active: string; default: string; engines: Engine[]; problems?: Record<string, string>; fallback?: string[] }
 /** GET /api/engines/{id}/impact: what a switch to it would refuse. */
-export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; modes: string[]; aside: boolean }
+export type EngineImpact = { engine: string; plan_sessions: number; agents: number; agents_boxed: number; agent_issues?: Record<string, number>; modes: string[]; aside: boolean }
 /** GET /api/engines/models: the chat's list for the active engine (its own models, then the favourites). */
 export type ChatModel = { id: string; label?: string; provider: string; base: boolean; missing: string; free: boolean; context_window?: number | null }
 export type ChatModels = { engine: string; label: string; default: string; models: ChatModel[] }

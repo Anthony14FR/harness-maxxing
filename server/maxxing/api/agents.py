@@ -101,6 +101,7 @@ class AgentIn(BaseModel):
     avatar: Optional[Avatar] = None
     enabled: Optional[bool] = None
     model: Optional[str] = None
+    model_engine: Optional[str] = Field(default=None, max_length=48)
     permission_mode: Optional[Literal["", "bypass", "acceptEdits", "default"]] = None
     allowed_tools: Optional[list[str]] = None
     disallowed_tools: Optional[list[str]] = None

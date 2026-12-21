@@ -183,3 +183,23 @@ def test_an_entry_is_ready_with_the_key_of_its_own_model(mx, monkeypatch):
     assert fallback.next_entry(["kimi:moonshotai/kimi-k2.7-code"], [], "codex", "") == ("kimi", "moonshotai/kimi-k2.7-code")
     assert fallback.next_entry(["kimi:openrouter/moonshotai/kimi-k2"], [], "codex", "") is None
     assert fallback.next_entry(["kimi"], [], "codex", "") is None
+
+
+def test_scheduled_agent_keeps_rules_on_explicit_fallback(client, topic, cx):
+    from maxxing.engines import codex
+
+    config.update_config(engine="codex", agents_page=True)
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    (codex.codex_home() / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt"}))
+    config.set_secrets({"anthropic_api_key": "test-only"})
+    assert fallback.ready("claude-code")
+    path = agents.create(topic, "writer", {
+        "model": "sonnet", "permission_mode": "bypass", "fallback": ["claude-code"],
+        "rules": [{"tool": "Bash", "match": "example", "reason": "Blocked by owner"}],
+    })["path"]
+    agents.fire(path, trigger="cron:scheduled", prompt="Write a draft", source="schedule")
+    wait_for(lambda: any(m["kind"] == "result" for m in agents.thread(path)), timeout=15)
+    results = [m for m in agents.thread(path) if m["kind"] == "result"]
+    assert len(results) == 1 and results[0]["ok"], results
+    assert not _calls(cx)
+    assert agents.load(path)["rules"]

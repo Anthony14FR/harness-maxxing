@@ -315,6 +315,14 @@ def check(path: str) -> dict:
     if a.get("broken"):
         items.append(_item("error", "broken", f"{agents.AGENT_FILE} cannot be read: the agent is off.",
                            f"Fix or replace {path}/{agents.AGENT_FILE}."))
+    from . import config, engines
+    cfg = config.load_config()
+    eid = engines.active(cfg)
+    _, reason = agents.engine_check(eid, a, cfg)
+    if reason:
+        label = engines.caps(eid)["label"]
+        items.append(_item("error", "engine", f"{label}: {reason}.",
+                           "Check the agent's model and protections or select another engine."))
     items += _keys(path, a, text)
     items += _mcp(path, a, text)
     items += _paths(role[:TEXT_MAX])

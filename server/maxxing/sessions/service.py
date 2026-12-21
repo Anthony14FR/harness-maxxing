@@ -1043,6 +1043,8 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
             m["title"] = title.strip()[:120]
         if model is not None:
             m["model"] = model
+            if (m.get("env") or {}).get("MAXXING_AGENT_MODEL_ENGINE"):
+                m["env"].pop("MAXXING_AGENT_MODEL_ENGINE")
         if engine is not None and engine != _text(m.get("engine_choice")):
             cfg = config.load_config()
             was = engines.of_session(m, cfg)

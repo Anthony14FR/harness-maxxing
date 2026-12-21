@@ -49,9 +49,9 @@ agents, the Sandbox mode of a topic, sandboxed agents, the small calls (titles, 
   as Claude Code runs them, their secrets never in Codex's environment; otherwise their secrets go to Codex through
   its environment, never on a command line. A sign-in done in Claude Code is reused; if it has expired, see
   [Engines](engines).
-- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices. A budget (an agent's daily
-  limit) is refused when the cost cannot be known: on a ChatGPT subscription (paid by the month) or with a model that
-  has no list price.
+- **Cost**: Codex counts tokens; Harness estimates the cost at the public list prices. On a confirmed ChatGPT plan,
+  an agent's estimated usage leaves its daily API budget available. Metered calls with a budget need a known price,
+  including OpenRouter calls made while signed in to ChatGPT.
 - **Its own features** (apps, plugins, web search, memory) are left as they are, with Codex's own settings.
 
 ## Limits

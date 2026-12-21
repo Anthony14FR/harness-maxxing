@@ -836,7 +836,7 @@ def _start(path: str, me: str, item: dict, st: dict, g: dict) -> str | None:
                 # reads it (turn_outside) from another process
                 s = service.create_session(me, message=None if outside else first, title=title,
                                            attachments=None if outside else files or None,
-                                           model=a["model"] or None, source="agent", notify=False, cron=True,
+                                           model=None, source="agent", notify=False, cron=True,
                                            env=env, timeout_s=a["limits"]["timeout_s"],
                                            permission_mode=a["permission_mode"],
                                            sender=_group_sender(path, g))

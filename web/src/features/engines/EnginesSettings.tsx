@@ -134,7 +134,15 @@ function SwitchButton({ e, active }: { e: Engine; active: Engine }) {
     const refused: string[] = []
     if (imp?.plan_sessions) refused.push(t('engines.switch.plan', { count: imp.plan_sessions }))
     if (imp?.agents) refused.push(t('engines.switch.agents', { count: imp.agents, engine: e.label }))
-    if (imp?.agents_boxed) refused.push(t('engines.switch.boxed', { count: imp.agents_boxed, engine: e.label }))
+    if (imp?.agent_issues) {
+      const labels: Record<string, string> = {
+        provider: t('engines.providers.link'), budget: t('engines.cap.cost'), approvals: t('engines.cap.approvals'),
+        rules: t('engines.cap.rules'), permissions: t('engines.cap.modes'),
+      }
+      for (const [kind, count] of Object.entries(imp.agent_issues)) {
+        refused.push(`${t('nav.agents')} · ${labels[kind] || kind} (${count})`)
+      }
+    } else if (imp?.agents_boxed) refused.push(t('engines.switch.boxed', { count: imp.agents_boxed, engine: e.label }))
     if (imp?.modes.length) refused.push(t('engines.switch.modes', { modes: imp.modes.map((m) => tDyn(t, `engines.mode.${m}`, m)).join(', ') }))
     if (imp && !imp.aside) refused.push(t('engines.switch.aside'))
     const ok = await confirm({
