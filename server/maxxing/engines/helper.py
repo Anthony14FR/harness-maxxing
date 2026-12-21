@@ -34,6 +34,7 @@ Stdlib only (the runner imports the drivers; the helpers run without the server'
 from __future__ import annotations
 
 import collections
+import errno
 import ctypes
 import fcntl
 import json
@@ -523,14 +524,19 @@ class Turn:
         mine = self.eng.home() / "homes" / safe_name(self.run.tid)
         if mine.is_dir() and not mine.is_symlink():
             own.append(str(mine))
-        try:
-            self.proc = sandbox.popen(self.argv(binary), self.run.box, own, self.eng.API_DOMAINS,
-                                      cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                      preexec_fn=_child)
-        except OSError as e:                  # binary removed or not executable: the turn ends WITH a result
-            self.errors.append(f"{self.eng.LABEL} could not start: {e}"[:300])
-            return
+        for wait in (0.5, 1, 2, 4, 0):        # ETXTBSY: an install of an older Harness still writing the binary
+            try:
+                self.proc = sandbox.popen(self.argv(binary), self.run.box, own, self.eng.API_DOMAINS,
+                                          cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                          preexec_fn=_child)
+                break
+            except OSError as e:              # binary removed or not executable: the turn ends WITH a result
+                if e.errno == errno.ETXTBSY and wait:
+                    time.sleep(wait)
+                    continue
+                self.errors.append(f"{self.eng.LABEL} could not start: {e}"[:300])
+                return
         if self.interrupted:                  # the interrupt came while it was starting
             self.interrupt(hard=not getattr(self, "soft", False))
         try:
@@ -827,24 +833,63 @@ def node(install: bool = True) -> str | None:
     return str(ours) if ours else None
 
 
+def _exchange(a: Path, b: Path) -> bool:
+    """Swap two folders in one step (Linux renameat2 RENAME_EXCHANGE): a turn that starts meanwhile sees the old
+    one or the new one, never a half-written binary. False where the system cannot (then two renames)."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        f = libc.renameat2
+    except (OSError, AttributeError):
+        return False
+    f.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    at = -100                                       # AT_FDCWD
+    return f(at, os.fsencode(str(a)), at, os.fsencode(str(b)), 2) == 0     # 2 = RENAME_EXCHANGE
+
+
+def _swap_in(new: Path, d: Path) -> None:
+    """Put the freshly installed `new` folder in place of `d`; the old one is removed (a running binary keeps
+    its file until it exits)."""
+    import shutil
+    if d.is_dir() and not d.is_symlink():
+        if not _exchange(new, d):
+            old = d.with_name(f"{d.name}.old-{os.getpid()}")
+            os.rename(d, old)
+            os.rename(new, d)
+            new = old
+        shutil.rmtree(new, ignore_errors=True)
+    else:
+        os.rename(new, d)
+
+
 def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
-    """Install one npm package (the engine's binary for this platform) under <home>/npm, no install scripts."""
+    """Install one npm package (the engine's binary for this platform) under <home>/npm, no install scripts.
+    Installed in a folder beside it, then swapped in at once: an install (Settings -> Engine -> Install, also of
+    the same version) never rewrites the binary a session is starting (\"Text file busy\")."""
     import shutil
     n = node()
     npm = shutil.which("npm", path=f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}") if n else None
     if not npm:
         return False, f"npm not found (Node.js is needed to download {eng.LABEL})"
     d = eng.home() / "npm"
-    d.mkdir(parents=True, exist_ok=True)
+    d.parent.mkdir(parents=True, exist_ok=True)
+    tmp = d.with_name(f"{d.name}.new-{os.getpid()}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir()
     env = {**os.environ, "PATH": f"{Path(n).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}    # npm runs `node`
     try:
-        p = subprocess.run([npm, "install", "--prefix", str(d), "--no-save", "--ignore-scripts", "--no-audit",
-                            "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
-    except subprocess.TimeoutExpired:
-        return False, "npm install did not finish in 15 min"
-    except OSError as e:
-        return False, f"npm install could not run: {e}"[:800]
-    if p.returncode or not eng.binary():
+        try:
+            p = subprocess.run([npm, "install", "--prefix", str(tmp), "--no-save", "--ignore-scripts", "--no-audit",
+                                "--no-fund", pkg], capture_output=True, text=True, timeout=900, env=env)
+        except subprocess.TimeoutExpired:
+            return False, "npm install did not finish in 15 min"
+        except OSError as e:
+            return False, f"npm install could not run: {e}"[:800]
+        if p.returncode:
+            return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
+        _swap_in(tmp, d)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if not eng.binary():
         return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
     return True, version
 

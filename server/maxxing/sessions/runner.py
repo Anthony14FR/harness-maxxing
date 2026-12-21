@@ -1760,11 +1760,11 @@ class Runner:
 
     def _list_price(self, ev: dict, a: Attempt) -> float:
         """The built-in list price (model_prices.py) of the tokens of ONE result an engine could not price: only for
-        the engines whose results carry that turn's own tokens (model_prices.ENGINES: Codex), never one that reports
+        the engines whose results carry that turn's own tokens (model_prices.applies: an engine with LIST_PRICES, Codex), never one that reports
         its context size as usage (Kimi and the other ACP engines) or a local model; 0.0 when there is no price."""
         try:
             from maxxing import model_prices
-            if self.engine not in model_prices.ENGINES:
+            if not model_prices.applies(self.engine):
                 return 0.0
             return model_prices.estimate(a.real_model or str(ev.get("model") or ""), ev.get("usage"))
         except Exception:  # noqa: BLE001 - a price is never worth a failed turn record

@@ -37,7 +37,7 @@ def cost_of(usage: dict, model: str, engine: str = "") -> float:
     `Engine.estimate_cost`; 0 when it has none). `engine` "" = the default engine (a journal from before engines)."""
     from . import engines, model_prices
     usd = float(engines.driver(engine or engines.DEFAULT).estimate_cost(model, usage) or 0.0)
-    if not usd and engine in model_prices.ENGINES:     # its price list out of reach or without the model: OpenAI's
+    if not usd and model_prices.applies(engine):     # its price list out of reach or without the model: OpenAI's
         usd = model_prices.estimate(model, usage)       # list price, as for a turn that ended (runner._list_price)
     return usd
 

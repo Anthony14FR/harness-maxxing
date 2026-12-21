@@ -24,8 +24,16 @@ _DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 SOURCE_DATE = "2026-12-21"
 
-# the engines whose results carry the tokens of that turn only (not a context size): the only ones priced here
-ENGINES = ("codex",)
+
+
+def applies(engine: str) -> bool:
+    """Only an engine whose results carry the tokens of that turn alone (not a context size) is priced here: it says
+    so itself (`LIST_PRICES = True` in its module), Harness never guesses it from its name."""
+    try:
+        from . import engines
+        return bool(getattr(engines.module(engine), "LIST_PRICES", False))
+    except Exception:  # noqa: BLE001 - an engine that cannot load is never priced
+        return False
 
 # model id (as Codex names it) -> (input, output, cached input) in $ per million tokens
 OPENAI: dict[str, tuple[float, float, float]] = {
