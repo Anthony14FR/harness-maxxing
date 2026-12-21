@@ -4,8 +4,9 @@ import { uploadAttachment } from '@/lib/queries'
 import { busyEnd, busyStart } from '@/lib/busy'
 import { errorMessage } from '@/lib/api'
 import { loadAtts, saveAtts } from './store'
+import type { VoiceMeta } from '@/features/voice/meta'
 
-type Upload = { lid: string; key: string; name: string; size: number; progress: number; /** it failed while no box of its draft was open: shown there (it blocks the send) until removed */ error?: string }
+type Upload = { lid: string; key: string; name: string; size: number; progress: number; /** a voice message (its chip) */ voice?: VoiceMeta; /** it failed while no box of its draft was open: shown there (it blocks the send) until removed */ error?: string }
 type Event =
   | { kind: 'progress'; up: Upload }
   | { kind: 'done'; up: Upload; path: string; name: string }
@@ -23,10 +24,11 @@ const emit = (e: Event) => {
   return taken
 }
 
-/** `key`: the draft the file goes to ('' = none: lost if its box is gone). `url`: the upload route (see uploadAttachment). */
-export function startUpload(key: string, topicPath: string, f: File, lid: string, url?: string) {
+/** `key`: the draft the file goes to ('' = none: lost if its box is gone). `url`: the upload route (see uploadAttachment).
+ *  `voice`: the file is the voice message of the box (it lands in the draft as its chip). */
+export function startUpload(key: string, topicPath: string, f: File, lid: string, url?: string, voice?: VoiceMeta) {
   const ctrl = new AbortController()
-  const up = { lid, key, name: f.name || 'file', size: f.size, progress: 0, ctrl }
+  const up = { lid, key, name: f.name || 'file', size: f.size, progress: 0, ctrl, ...(voice ? { voice } : {}) }
   ups.set(lid, up)
   busyStart()
   uploadAttachment(topicPath, f, (l, tot) => {
@@ -36,7 +38,7 @@ export function startUpload(key: string, topicPath: string, f: File, lid: string
     .then((saved) => {
       ups.delete(lid)
       // no composer open on that draft: the file goes straight into the stored draft
-      if (!emit({ kind: 'done', up, path: saved.path, name: saved.name }) && up.key) saveAtts(up.key, [...loadAtts(up.key), { path: saved.path, name: saved.name, size: up.size }])
+      if (!emit({ kind: 'done', up, path: saved.path, name: saved.name }) && up.key) saveAtts(up.key, [...loadAtts(up.key), { path: saved.path, name: saved.name, size: up.size, ...(voice ? { voice } : {}) }])
     })
     .catch((error) => {
       ups.delete(lid)

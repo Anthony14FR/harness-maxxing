@@ -1,4 +1,6 @@
-// Microphone recorder: MediaRecorder (opus/webm, mp4 on Safari) + live level meter + timer.
+// Microphone recorder: MediaRecorder (opus/webm, mp4 on Safari) + live level + timer. The level is NOT React state:
+// it is read each frame from `levelRef` (LiveSpectrum draws it without re-rendering), and kept every ~100 ms for the
+// waveform of the voice chip (`levels()`).
 import * as React from 'react'
 import { openMic } from './mic'
 
@@ -40,14 +42,16 @@ function pickMime(): string {
 }
 
 /**
- * useRecorder({maxSeconds}) → {state, elapsed, level, start, stop, cancel}.
+ * useRecorder({maxSeconds}) → {state, elapsed, levelRef, levels, start, stop, cancel}.
  * `stop()` resolves to the recorded Blob (null if nothing was captured); `cancel()` discards it.
  * Reaching `maxSeconds` calls `onLimit` (the caller usually stops and transcribes).
  */
 export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSeconds?: number; onLimit?: () => void; onUnmount?: (blob: Blob) => void } = {}) {
   const [state, setState] = React.useState<RecorderState>('idle')
   const [elapsed, setElapsed] = React.useState(0)
-  const [level, setLevel] = React.useState(0)
+  // the live level (0..1), written each frame while recording; `hist`: one value every LEVEL_STEP_MS (the loudest)
+  const levelRef = React.useRef(0)
+  const hist = React.useRef<number[]>([])
   const rec = React.useRef<MediaRecorder | null>(null)
   const stream = React.useRef<MediaStream | null>(null)
   const chunks = React.useRef<Blob[]>([])
@@ -72,7 +76,7 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
     ctx.current?.close().catch(() => {})
     ctx.current = null
     rec.current = null
-    setLevel(0)
+    levelRef.current = 0
     setElapsed(0)
     setState('idle')
   }, [])
@@ -138,6 +142,7 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
       throw new MicError('failed', (e as Error)?.message)
     }
     chunks.current = []
+    hist.current = []
     r.ondataavailable = (ev) => {
       if (ev.data && ev.data.size) chunks.current.push(ev.data)
     }
@@ -160,7 +165,7 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
       setElapsed(sec)
       if (sec >= maxSeconds) onLimitRef.current?.()
     }, 200)
-    // Level meter (RMS of the waveform), ~20 fps.
+    // Live level (RMS of the waveform), each frame, smoothed (fast rise, slow fall); the loudest of each step kept.
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       const ac = new AC()
@@ -169,18 +174,26 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
       an.fftSize = 512
       ac.createMediaStreamSource(s).connect(an)
       const buf = new Uint8Array(an.fftSize)
-      let last = 0
+      let last = performance.now()
+      let peak = 0
       const tick = (now: number) => {
         raf.current = requestAnimationFrame(tick)
-        if (now - last < 50) return
-        last = now
         an.getByteTimeDomainData(buf)
         let sum = 0
         for (let i = 0; i < buf.length; i++) {
           const v = (buf[i] - 128) / 128
           sum += v * v
         }
-        setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4))
+        const v = Math.min(1, Math.sqrt(sum / buf.length) * 4)
+        const level = Math.max(v, levelRef.current * 0.88)
+        levelRef.current = level
+        peak = Math.max(peak, v)
+        // a hidden tab gets no frames: the steps missed take the level of the next one
+        while (now - last >= LEVEL_STEP_MS) {
+          hist.current.push(Math.round(peak * 100) / 100)
+          last += LEVEL_STEP_MS
+          if (now - last < LEVEL_STEP_MS) peak = 0
+        }
       }
       raf.current = requestAnimationFrame(tick)
     } catch {
@@ -216,8 +229,13 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
     else cleanup()
   }, [cleanup])
 
-  return { state, elapsed, level, start, stop, cancel }
+  /** The levels kept so far (one every LEVEL_STEP_MS): read at stop, for the waveform of the voice chip. */
+  const levels = React.useCallback(() => hist.current.slice(), [])
+
+  return { state, elapsed, levelRef, levels, start, stop, cancel }
 }
+
+const LEVEL_STEP_MS = 100
 
 export function fmtClock(sec: number): string {
   const s = Math.floor(sec)

@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { arrange, type Slot } from './layouts'
 import type { SentMention } from '@/lib/types'
+import { readVoiceMeta, type VoiceMeta } from '@/features/voice/meta'
 
 /** What the sessions list is grouped by: `project` (projects > topics > sessions) or `session` (only the
  *  sessions, each labelled with its project › topic, most used first by default). */
@@ -502,7 +503,7 @@ export const useSessionsUI = create<State>()(
 /* ---------------------------------------------------------------- Local "pending" messages
  * Messages sent from this tab that are not in the log yet: shown as an optimistic bubble (sent while
  * idle) or in the queue stack (sent while running), removed when the matching `user` event arrives. */
-export type Pending = { lid: string; text: string; attachments: string[]; queued: boolean; at: number; /** Its outbox id, sent as `client_id`: found again in the event's `client_ids`. */ cid?: string; /** A voice message being sent. */ voice?: boolean; /** The @ it names (chips until the log has it). */ mentions?: SentMention[] }
+export type Pending = { lid: string; text: string; attachments: string[]; queued: boolean; at: number; /** Its outbox id, sent as `client_id`: found again in the event's `client_ids`. */ cid?: string; /** A voice message being sent (its recording, once uploaded). */ voice?: true | string[]; /** The @ it names (chips until the log has it). */ mentions?: SentMention[] }
 
 type PendingState = {
   bySession: Record<string, Pending[]>
@@ -666,7 +667,8 @@ export function saveQuotes(k: string, quotes: string[]) {
 }
 
 /** Uploaded files attached to a draft (files still uploading cannot be kept: the browser drops them on reload). */
-export type DraftAtt = { path: string; name: string; size: number }
+/** `voice`: the voice message of the draft (a chip, sent as `voice`). */
+export type DraftAtt = { path: string; name: string; size: number; voice?: VoiceMeta }
 export function loadAtts(k: string): DraftAtt[] {
   try {
     const v = JSON.parse(localStorage.getItem(`${draftKey(k)}:atts`) || '[]')
@@ -674,11 +676,17 @@ export function loadAtts(k: string): DraftAtt[] {
     return Array.isArray(v)
       ? v
           .filter((a) => a && typeof a.path === 'string' && a.path)
-          .map((a) => ({ path: a.path as string, name: typeof a.name === 'string' && a.name ? a.name : (a.path as string).split('/').pop()!, size: Number.isFinite(a.size) ? (a.size as number) : 0 }))
+          .map((a) => readDraftAtt(a)!)
       : []
   } catch {
     return []
   }
+}
+function readDraftAtt(v: unknown): DraftAtt | undefined {
+  const a = v as { path?: unknown; name?: unknown; size?: unknown; voice?: unknown } | null
+  if (!a || typeof a.path !== 'string' || !a.path) return undefined
+  const voice = readVoiceMeta(a.voice)
+  return { path: a.path, name: typeof a.name === 'string' && a.name ? a.name : a.path.split('/').pop()!, size: Number.isFinite(a.size) ? (a.size as number) : 0, ...(voice ? { voice } : {}) }
 }
 export function saveAtts(k: string, atts: DraftAtt[]) {
   try {
@@ -695,7 +703,7 @@ export function saveAtts(k: string, atts: DraftAtt[]) {
  * back into the composer. */
 /** `tagged`: its id was sent with it (`client_id`), the server keeps it; older entries are checked on their text. */
 /** `page`: the page load that sent it (an open tab's sends are not left over, see `leftOutbox`). */
-export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; tagged?: boolean; page?: string; /** refused, already back in the draft: not brought back again */ restored?: boolean }
+export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; /** its voice message (sent as `voice`) */ voice?: DraftAtt; tagged?: boolean; page?: string; /** refused, already back in the draft: not brought back again */ restored?: boolean }
 const outboxKey = (k: string) => `${draftKey(k)}:out`
 function readOutbox(k: string): OutboxEntry[] {
   try {
@@ -713,6 +721,7 @@ function readOutbox(k: string): OutboxEntry[] {
         quotes: strings(e.quotes),
         ...(e.notes && typeof e.notes === 'object' && !Array.isArray(e.notes) ? { notes: Object.fromEntries(Object.entries(e.notes).filter(([, n]) => typeof n === 'string')) as Record<string, string> } : {}),
         attachments: strings(e.attachments),
+        ...(readDraftAtt(e.voice)?.voice ? { voice: readDraftAtt(e.voice) } : {}),
         ...(e.tagged === true ? { tagged: true } : {}),
         ...(typeof e.page === 'string' ? { page: e.page } : {}),
         ...(e.restored === true ? { restored: true } : {}),
@@ -781,7 +790,7 @@ export async function leftOutbox(k: string): Promise<OutboxEntry[]> {
 
 /* ---------------------------------------------------------------- Seeds (a message brought back into a composer) */
 /** What a message puts back in a composer: Edit on a stopped message, "New session from this message". */
-export type Seed = { text: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; /** quotes added after the others, the last one shown unfolded (a passage quoted from a document) */ append?: boolean }
+export type Seed = { text: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; /** a voice message (back as a chip) */ voice?: DraftAtt; /** quotes added after the others, the last one shown unfolded (a passage quoted from a document) */ append?: boolean }
 const SEED_EVENT = 'mx-seed'
 const seeds = new Map<string, Seed>()
 /** Hands `seed` to the composer of draft `k`: applied at once if it is open, else when it mounts. */

@@ -11,7 +11,8 @@ import { toast } from '@/components/ui'
 import { api, errorMessage, isApiError } from '@/lib/api'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, onUploads, startUpload, uploadsOf } from '@/pages/sessions/uploads'
-import { fromDraftAtt, toDraftAtts, type Att } from '@/pages/sessions/Composer'
+import { fromDraftAtt, fromUpload, toDraftAtts, type Att } from '@/pages/sessions/Composer'
+import type { VoiceMeta } from '@/features/voice/meta'
 import { DRAFT_EVENT, loadAtts, loadDraft, saveAtts, saveDraft } from '@/pages/sessions/store'
 import { pastedFile, pastedName } from '@/pages/sessions/pasteAsFile'
 import { quotesMarkdown } from '@/pages/sessions/util'
@@ -138,7 +139,7 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
   const t = useT()
   const { draftKey } = opts
   // files still uploading from a previous visit come back with their progress (see pages/sessions/uploads.ts)
-  const [atts, setAtts] = React.useState<Att[]>(() => (draftKey ? [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: u.error ?? null, preview: null }))] : []))
+  const [atts, setAtts] = React.useState<Att[]>(() => (draftKey ? [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map(fromUpload)] : []))
   React.useEffect(() => {
     if (draftKey) saveAtts(draftKey, toDraftAtts(atts))
   }, [atts, draftKey])
@@ -168,28 +169,29 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
       for (const p of live) URL.revokeObjectURL(p)
     }
   }, [dismissNotices])
-  // the files that count (those in error are not sent)
+  // the files that count (those in error are not sent; the voice message goes apart)
   const count = React.useRef(0)
-  count.current = atts.filter((a) => !a.error).length
+  count.current = atts.filter((a) => !a.error && !a.voice).length
   // Uploaded by this box and in no send yet: removing one (its chip, "Paste as text") puts its file in the trash, so
   // that the agent (or the group's members) never reads a file the owner took back. Not the files of a stored draft
   // or of a failed send: those may already be in a message of the conversation.
   const fresh = React.useRef(new Set<string>())
-  /** Uploads `all` (up to MAX_FILES in the message): the local ids of those taken. */
+  /** Uploads `all` (up to MAX_FILES in the message): the local ids of those taken. `voice`: a voice message recorded
+   *  in the box (its chip, sent apart as `voice`). */
   const add = React.useCallback(
-    (all: File[]): string[] => {
-      const files = all.slice(0, Math.max(0, MAX_FILES - count.current))
+    (all: File[], voice?: VoiceMeta): string[] => {
+      const files = voice ? all.slice(0, 1) : all.slice(0, Math.max(0, MAX_FILES - count.current))
       if (files.length < all.length) toast.error(t('agents.attach.tooMany', { n: MAX_FILES }))
-      count.current += files.length
+      if (!voice) count.current += files.length
       const lids: string[] = []
       for (const f of files) {
         const lid = Math.random().toString(36).slice(2)
         lids.push(lid)
-        const preview = f.type.startsWith('image/') ? URL.createObjectURL(f) : null
+        const preview = f.type.startsWith('image/') || voice ? URL.createObjectURL(f) : null
         if (preview) previews.current.add(preview)
-        setAtts((a) => [...a, { lid, name: f.name || 'file', size: f.size, path: null, progress: 0, error: null, preview }])
+        setAtts((a) => [...a, { lid, name: f.name || 'file', size: f.size, path: null, progress: 0, error: null, preview, ...(voice ? { voice } : {}) }])
         mine.current.add(lid)
-        startUpload(keyRef.current ?? '', path, f, lid, url)
+        startUpload(keyRef.current ?? '', path, f, lid, url, voice)
       }
       return lids
     },
@@ -234,7 +236,10 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
     setAtts((a) => a.filter((x) => x.error))
   }
   const uploading = atts.some((a) => !a.path && !a.error)
-  const paths = atts.filter((a) => a.path && !a.error).map((a) => a.path!)
+  // the voice message of the box (one per message) goes as `voice`, not with the files
+  const voice = atts.find((a) => a.voice && a.path && !a.error)?.path
+  const paths = atts.filter((a) => a.path && !a.error && a.path !== voice).map((a) => a.path!)
+  const hasVoice = atts.some((a) => a.voice)
   // Ctrl+Shift+V / ⌘⇧V just before the paste: kept as text whatever it is.
   const plainPaste = React.useRef(0)
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -292,5 +297,5 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
       add(files)
     },
   }
-  return { atts, add, remove, clear, uploading, paths, onPaste, keyAction, dropProps, dismissNotices }
+  return { atts, add, remove, clear, uploading, paths, voice, hasVoice, onPaste, keyAction, dropProps, dismissNotices }
 }

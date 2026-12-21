@@ -117,7 +117,7 @@ export function MessageBox(p: MessageBoxProps) {
   // New files go at the end of the strip: keep them in view.
   const attBox = React.useRef<HTMLDivElement>(null)
   const n = p.atts?.length || 0
-  const donePaths = React.useMemo(() => (p.atts || []).flatMap((a) => (a.path && !a.error ? [a.path] : [])), [p.atts])
+  const donePaths = React.useMemo(() => (p.atts || []).flatMap((a) => (a.path && !a.error && !a.voice ? [a.path] : [])), [p.atts])
   const attCount = React.useRef(n)
   React.useEffect(() => {
     if (n > attCount.current) attBox.current?.scrollTo({ top: attBox.current.scrollHeight, behavior: 'smooth' })
@@ -175,7 +175,8 @@ export function MessageBox(p: MessageBoxProps) {
                 {...p.textarea}
                 className="relative border-0 bg-transparent px-3.5 pt-3 pb-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
               />
-              <div className="@container flex min-w-0 flex-wrap items-center gap-1 px-1.5 pb-1.5">
+              {/* relative: while recording, the recorder row of the microphone (VoiceButton) covers this bar only */}
+              <div className="@container relative flex min-w-0 flex-wrap items-center gap-1 rounded-b-[inherit] px-1.5 pb-1.5">
                 {p.onFiles && (
                   <>
                     <input

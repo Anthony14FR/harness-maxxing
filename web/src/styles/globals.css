@@ -490,6 +490,16 @@ html[data-material='glass'] :is(.mx-lg-btn, .mx-lg-pill):focus-visible {
 @keyframes mx-ping { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
 @keyframes mx-badge-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 45%, transparent); opacity: 1; } 50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--success) 0%, transparent); opacity: 0.8; } }
 .mx-badge-pulse { animation: mx-badge-pulse 1.6s ease-in-out infinite; }
+/* the recorder row of the message box (features/voice/VoiceButton.tsx): in and out over the bottom bar, its red dot;
+   the voice chip it leaves beside the attached files */
+@keyframes mx-rec-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes mx-rec-out { to { opacity: 0; transform: translateY(4px); } }
+@keyframes mx-rec-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); } }
+.mx-rec-in { animation: mx-rec-in 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+.mx-rec-out { animation: mx-rec-out 140ms ease-in forwards; }
+.mx-rec-dot { animation: mx-rec-dot 1.4s ease-in-out infinite; }
+.mx-chip-in { animation: mx-in 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .mx-rec-in, .mx-rec-out, .mx-rec-dot, .mx-chip-in { animation: none; } }
 @keyframes mx-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 @keyframes mx-rise { from { opacity: 0; transform: translateY(5px); } }
 @keyframes mx-fade { from { opacity: 0; } }

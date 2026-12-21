@@ -21,7 +21,8 @@ import {
 } from './api'
 import { micId, setMicId, useMics } from './mic'
 import { fmtClock, micUnavailable, toMicError, useRecorder } from './recorder'
-import { LevelMeter, micErrorText } from './VoiceButton'
+import { micErrorText } from './VoiceButton'
+import { LiveSpectrum } from './VoiceChip'
 
 export function EngineChoice({ status, compact }: { status: VoiceStatus; compact?: boolean }) {
   const t = useT()
@@ -312,7 +313,7 @@ export function RecordTest({ status }: { status: VoiceStatus }) {
               <X />
             </Button>
             <span className="text-sm font-medium tabular-nums">{fmtClock(rec.elapsed)}</span>
-            <LevelMeter level={rec.level} />
+            <LiveSpectrum level={rec.levelRef} className="w-24" />
           </>
         ) : (
           <Button onClick={() => void start()} disabled={!status.ready || busy} loading={busy}>

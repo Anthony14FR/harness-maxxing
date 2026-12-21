@@ -42,14 +42,18 @@ Language) if you always speak the same one, or for very short or noisy notes.
   **Buttons of the message box** hides the mic button and the voice mode button, from every message box on every
   device.
 - **Tap** to start, tap ✓ to stop; or **hold** to talk and release to stop (push-to-talk). Slide left
-  while holding, press **Esc** or ✕ to cancel.
-- **When you stop, the voice message is sent right away**, like on Telegram: it appears in the
-  conversation as one bubble: a round mic button (tap it to listen to the recording, again to pause)
-  and, next to it, the transcript once the server has made it; the transcript then goes to Claude. You can keep talking or typing meanwhile: the next messages wait their turn.
-  The recording is saved in the topic (`attachments/YYYY-MM/voice-….webm`).
-  What the box already holds goes with it in the same message: typed text, attached files (a picture, a PDF…), quotes and @ mentions. A file still uploading: the voice message waits for it.
-- Prefer to read the text before sending? Turn off **Settings -> Voice -> Send voice messages right
-  away**: the transcript is then inserted at the cursor so you can fix it, or sent as text with
+  while holding, press **Esc** or ✕ to cancel. While you record, only the bottom bar of the box becomes the
+  recorder (✕, timer, live level, ✓ where *Send* is): your text, pictures and quotes stay in view.
+- **When you stop, the voice message joins the box** as a chip beside the attached files: play it, see its
+  length, or remove it with ✕. It uploads at once (a failed upload blocks *Send*, like a file). Type more, add
+  pictures, then **Send** (or Enter) sends **one message**: your text, files, quotes, @ mentions and the voice.
+  A message can hold one voice message: send or remove it to record another. The chip is kept with the draft
+  (reload, another session) and comes back if the send is refused.
+- In the conversation the message reads as one: the pictures on top, then one bubble with your text and, under
+  it, the voice (a round button to listen) with its transcript once the server has made it. Claude gets your text,
+  then the transcript. The recording is saved in the topic (`attachments/YYYY-MM/voice-….webm`).
+- Prefer to read the text before sending? Turn off **Settings -> Voice -> Send recordings as voice
+  messages**: the transcript is then inserted at the cursor so you can fix it, or sent as text with
   **Send automatically**.
 - If the transcription fails (or nothing was heard), the recording stays in the conversation and
   nothing is sent to Claude; send it again or type your message.

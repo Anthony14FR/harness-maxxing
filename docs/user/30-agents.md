@@ -158,9 +158,9 @@ answers you, and the message of a run you reply to shows as a card on top of it.
   memory. A run of the agent (a schedule, a webhook) is one turn and is never summarized.
 - **The box works like a session's**: the model and the intelligence are picked under it (they change the next turns
   of the conversation, or start the next one with them), `/` opens the same menu (`/model`, `/effort`, `/new`,
-  `/compact` and the skills of its topic), and the microphone sends a **voice message** directly when **Send voice
-  messages right away** is on (Settings -> Voice, the default): the recording shows at once, its words appear under it
-  once transcribed. Off, the words are put in the box for you to check first.
+  `/compact` and the skills of its topic), and the microphone records a **voice message** when **Send recordings as
+  voice messages** is on (Settings -> Voice, the default): it waits in the box beside the files and goes with the
+  message; its words appear under it once transcribed. Off, the words are put in the box for you to check first.
 - **In the conversation, the agent manages itself** (see [Who changes an agent](#who-changes-an-agent)): ask it to
   remember something, rewrite its role, add a schedule or stop a webhook, and it does it; what it changed of itself
   shows in green (**Memory updated**, **Changed its role**). A change of its safety settings shows up as a card to

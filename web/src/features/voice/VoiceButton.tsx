@@ -1,8 +1,9 @@
-// Composer mic button. Tap = start, tap again = stop; long-press = push-to-talk (release to stop,
+// Composer mic button. Tap = start, tap again (or ✓) = stop; long-press = push-to-talk (release to stop,
 // slide left to cancel); Esc / ✕ cancels. With the "send right away" setting (default) the recording goes to
-// `onVoiceMessage` as it is (sent like a voice note, the server transcribes it); otherwise it is transcribed here
-// and the transcript is handed to `onTranscript` (inserted at the cursor for review, or sent with "send automatically").
-// While recording/transcribing, an overlay covers the composer card (the card must be `relative`).
+// `onVoiceMessage` as it is: a voice chip in the box, sent with the message (the server transcribes it); otherwise
+// it is transcribed here and the transcript is handed to `onTranscript` (inserted at the cursor for review, or sent
+// with "send automatically"). While recording/transcribing, the recorder row covers the bottom bar of the box only
+// (MessageBox: the bar is `relative`): the files, quotes and text stay in view.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { Check, Mic, X } from 'lucide-react'
@@ -13,6 +14,9 @@ import { appendDraft } from '@/lib/drafts'
 import { Button, Spinner, Tooltip, TooltipContent, TooltipRoot, TooltipTrigger, toast } from '@/components/ui'
 import { transcribe, useVoice } from './api'
 import { MicError, fmtClock, micUnavailable, useRecorder } from './recorder'
+import { LiveSpectrum } from './VoiceChip'
+import { waveOf, type VoiceMeta } from './meta'
+import { reducedMotion } from '@/lib/presence'
 import { currentZone } from '@/lib/useWorkspaceTime'
 import { fileStamp } from '@/lib/workspaceTime'
 
@@ -62,10 +66,17 @@ export function VoiceButton({
   onVoiceMessage,
   disabled,
   draftKey,
+  voiceTaken,
+  onActive,
 }: {
   onTranscript: (text: string, autoSend: boolean) => void
-  onVoiceMessage?: (file: File) => void
+  /** The recording as a voice message (a chip of the box, sent with the message). */
+  onVoiceMessage?: (file: File, meta: VoiceMeta) => void
   disabled?: boolean
+  /** The box already holds a voice message (one per message): a new recording would have nowhere to go, the mic waits. */
+  voiceTaken?: boolean
+  /** Recording or transcribing (the box does not send meanwhile). */
+  onActive?: (on: boolean) => void
   /** The draft of the box (`mx-draft:<key>`): a dictation that ends once the box is gone (another page) lands there. */
   draftKey?: string
 }) {
@@ -94,10 +105,30 @@ export function VoiceButton({
     onUnmount: draftKey ? (blob) => void toDraft(blob, keepKey.current!, t) : undefined,
   })
   const active = rec.state !== 'idle' || phase === 'transcribing'
+  const onActiveRef = React.useRef(onActive)
+  onActiveRef.current = onActive
+  React.useEffect(() => onActiveRef.current?.(active), [active])
+  // the row stays a moment after the end, fading out (no jump back to the bar)
+  const [leaving, setLeaving] = React.useState(false)
+  const was = React.useRef(active)
+  React.useEffect(() => {
+    if (was.current === active) return
+    was.current = active
+    if (active || reducedMotion()) return setLeaving(false)
+    setLeaving(true)
+    const id = setTimeout(() => setLeaving(false), 140)
+    return () => clearTimeout(id)
+  }, [active])
+  const asMessage = !!onVoiceMessage && voice?.settings.direct !== false
+  const taken = asMessage && !!voiceTaken && !active
+  // the time shown while the row fades out (the recorder is back at 0 by then)
+  const shownElapsed = React.useRef(0)
+  if (active) shownElapsed.current = rec.elapsed
 
   const finish = React.useCallback(async () => {
     setPtt(false)
     setSlide(0)
+    const levels = rec.levels()
     const blob = await rec.stop()
     if (!blob) return
     if (blob.size < 1200) {
@@ -105,7 +136,7 @@ export function VoiceButton({
       return
     }
     if (onVoiceMessage && voice?.settings.direct !== false) {
-      onVoiceMessage(voiceFile(blob))
+      onVoiceMessage(voiceFile(blob), { dur: Math.round(Math.max(shownElapsed.current, levels.length / 10) * 10) / 10, levels: waveOf(levels) })
       return
     }
     setPhase('transcribing')
@@ -172,6 +203,10 @@ export function VoiceButton({
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || disabled || phase === 'transcribing') return
+    if (taken) {
+      toast.info(t('vchip.oneVoice'))
+      return
+    }
     if (rec.state === 'recording') return // second tap → handled on pointerup
     const problem = micUnavailable()
     if (problem) {
@@ -213,11 +248,16 @@ export function VoiceButton({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={rec.state === 'recording' ? t('voice.stop') : t('voice.record')}
+            aria-label={rec.state === 'recording' ? t('voice.stop') : taken ? t('vchip.oneVoice') : t('voice.record')}
             aria-pressed={rec.state === 'recording'}
             disabled={disabled}
+            aria-disabled={taken || undefined}
             data-voice-button
-            className={cn('touch-none select-none [-webkit-touch-callout:none] max-md:size-11 max-md:rounded-full max-md:bg-accent max-md:[&_svg]:size-5 max-md:@max-md:size-10!', rec.state === 'recording' && 'text-destructive')}
+            className={cn(
+              'touch-none select-none [-webkit-touch-callout:none] max-md:size-11 max-md:rounded-full max-md:bg-accent max-md:[&_svg]:size-5 max-md:@max-md:size-10!',
+              rec.state === 'recording' && 'text-destructive',
+              taken && 'opacity-50',
+            )}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -227,21 +267,23 @@ export function VoiceButton({
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
                 if (rec.state === 'recording') void finish()
-                else if (rec.state === 'idle' && phase === 'idle') void begin()
+                else if (rec.state === 'idle' && phase === 'idle' && !taken) void begin()
               }
             }}
           >
             <Mic />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{t('voice.record')}</TooltipContent>
+        <TooltipContent>{taken ? t('vchip.oneVoice') : t('voice.record')}</TooltipContent>
       </TooltipRoot>
-      {active && (
+      {(active || leaving) && (
         <RecordingBar
           transcribing={phase === 'transcribing'}
           starting={rec.state === 'starting'}
-          elapsed={rec.elapsed}
-          level={rec.level}
+          leaving={!active}
+          asMessage={asMessage}
+          elapsed={active ? rec.elapsed : shownElapsed.current}
+          level={rec.levelRef}
           ptt={ptt}
           slide={slide}
           onCancel={cancel}
@@ -252,10 +294,13 @@ export function VoiceButton({
   )
 }
 
-/** Overlay shown over the composer card while recording / transcribing. */
+/** The recorder row: over the bottom bar of the box while recording / transcribing (same height, same padding: the
+ *  ✓ sits where Send is), the files, quotes and text above stay in view. */
 function RecordingBar({
   transcribing,
   starting,
+  leaving,
+  asMessage,
   elapsed,
   level,
   ptt,
@@ -265,24 +310,33 @@ function RecordingBar({
 }: {
   transcribing: boolean
   starting: boolean
+  leaving: boolean
+  asMessage: boolean
   elapsed: number
-  level: number
+  level: React.RefObject<number>
   ptt: boolean
   slide: number
   onCancel: () => void
   onStop: () => void
 }) {
   const t = useT()
+  const stopLabel = asMessage ? t('vchip.finish') : t('voice.stop')
   return (
     <div
       role="status"
       aria-live="polite"
       data-voice-overlay
-      className="absolute inset-0 z-10 flex items-center gap-2 rounded-[inherit] bg-card px-2"
+      className={cn('absolute inset-0 z-10 flex items-center gap-2 rounded-[inherit] bg-card px-1.5 pb-1.5', leaving ? 'mx-rec-out pointer-events-none' : 'mx-rec-in')}
       style={ptt && slide ? { transform: `translateX(${Math.max(slide, -60) / 3}px)` } : undefined}
     >
       <Tooltip content={t('voice.cancel')}>
-        <Button variant="ghost" size="icon-sm" aria-label={t('voice.cancel')} onClick={onCancel}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t('voice.cancel')}
+          onClick={onCancel}
+          className="shrink-0 max-md:size-11 max-md:rounded-full max-md:[&_svg]:size-5 max-md:@max-md:size-10!"
+        >
           <X />
         </Button>
       </Tooltip>
@@ -292,19 +346,27 @@ function RecordingBar({
         </span>
       ) : (
         <>
-          <span className={cn('size-2.5 shrink-0 rounded-full', starting ? 'bg-muted-foreground/40' : 'animate-pulse bg-destructive')} aria-hidden />
-          <span className="w-12 shrink-0 text-sm font-medium tabular-nums" data-voice-timer>
+          <span className={cn('size-2.5 shrink-0 rounded-full', starting ? 'bg-muted-foreground/40' : 'mx-rec-dot bg-destructive')} aria-hidden />
+          <span className="w-11 shrink-0 text-sm font-medium tabular-nums" data-voice-timer>
             {starting ? '…' : fmtClock(elapsed)}
           </span>
-          <LevelMeter level={level} />
-          <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground max-sm:hidden">
-            {starting ? t('voice.allowMic') : ptt ? t('voice.releaseHint') : t('voice.tapHint')}
+          {/* the spectrum takes the room left (the oldest bars are clipped on a phone), the hint only on a wide box */}
+          <LiveSpectrum level={level} className="max-w-52 flex-1" />
+          <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground @max-lg:hidden">
+            {starting ? t('voice.allowMic') : ptt ? (asMessage ? t('vchip.releaseHint') : t('voice.releaseHint')) : t('voice.tapHint')}
           </span>
         </>
       )}
       {!transcribing && (
-        <Tooltip content={t('voice.stop')}>
-          <Button size="icon-sm" className="ml-auto rounded-lg" aria-label={t('voice.stop')} onClick={onStop} disabled={starting}>
+        <Tooltip content={stopLabel}>
+          <Button
+            size="icon-sm"
+            className="ml-auto shrink-0 rounded-lg max-md:size-11 max-md:rounded-full max-md:[&_svg]:size-5 max-md:@max-md:size-10!"
+            aria-label={stopLabel}
+            onClick={onStop}
+            disabled={starting}
+            data-voice-finish
+          >
             <Check />
           </Button>
         </Tooltip>

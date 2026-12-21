@@ -349,8 +349,10 @@ export function UserMessage({
   return (
     <div className={cn('group/msg relative flex flex-col items-end gap-1.5 pl-8', pending && 'opacity-70')} onContextMenu={onContextMenu} {...touch}>
       {menu}
-      {voice && <VoiceNote paths={voice === true ? [] : voice} heard={heard} pending={pending} />}
+      {/* pictures and files on top; typed text and a voice message read as ONE bubble: the text, then the recording
+          and its transcript (the order Claude gets them in) */}
       {attachments.length > 0 && <AttachmentStrip paths={attachments} />}
+      {voice && !(text && !card) && <VoiceNote paths={voice === true ? [] : voice} heard={heard} pending={pending} />}
       {text && card && <MessageCard from={card} text={text} shown={shown} />}
       {text && !card && (
         <div className="relative max-w-full rounded-2xl rounded-br-md bg-secondary px-3.5 py-2 text-[14px] leading-relaxed whitespace-pre-wrap text-secondary-foreground [overflow-wrap:anywhere]">
@@ -374,6 +376,11 @@ export function UserMessage({
             )}
             <ChipText text={quotes.length ? rest : text} mentions={mentions} path={path} />
           </Sensitive>
+          {voice && (
+            <div className="-mr-1.5 -ml-1.5 mt-2 border-t border-foreground/10 pt-2 whitespace-normal">
+              <VoiceNote paths={voice === true ? [] : voice} heard={heard} pending={pending} bare />
+            </div>
+          )}
         </div>
       )}
       <div className="flex h-4 items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -424,7 +431,8 @@ export function UserMessage({
 }
 
 /** A voice message sent directly: the recording, then its transcript (what Claude got) - or "Transcribing…". */
-export function VoiceNote({ paths, heard, pending }: { paths: string[]; heard?: { text: string; error: string | null; stopped?: boolean }; pending?: boolean }) {
+/** `bare`: inside the bubble of the message's typed text (no bubble of its own). */
+export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; heard?: { text: string; error: string | null; stopped?: boolean }; pending?: boolean; bare?: boolean }) {
   // One bubble like a typed message: a mic button (tap = listen to the recording, again = pause) and the transcript.
   const t = useT()
   const audio = React.useRef<HTMLAudioElement>(null)
@@ -438,7 +446,7 @@ export function VoiceNote({ paths, heard, pending }: { paths: string[]; heard?: 
     else a.pause()
   }
   return (
-    <div className="flex max-w-full items-start gap-2.5 rounded-2xl rounded-br-md bg-secondary py-2 pr-3.5 pl-2 text-[14px] leading-relaxed text-secondary-foreground" data-testid="voice-note">
+    <div className={cn('flex max-w-full items-start gap-2.5 text-[14px] leading-relaxed text-secondary-foreground', !bare && 'rounded-2xl rounded-br-md bg-secondary py-2 pr-3.5 pl-2')} data-testid="voice-note">
       <button
         type="button"
         onClick={toggle}

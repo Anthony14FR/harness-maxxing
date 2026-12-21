@@ -92,6 +92,8 @@ export const GROUPS = {
   rmark: ['rmark'],
   // the quotes card above the message box (pages/sessions/Composer.tsx): on its first text asked
   qcard: ['qcard'],
+  // the voice message of the message box (its recorder row and its chip, features/voice): on its first text asked
+  vchip: ['vchip'],
   // Office documents and the page-by-page PDF reader (features/files/docs.tsx, pdfPages.tsx): on the first one opened
   docs: ['doc'],
   // the sentences of the status line (components/shell/mood.ts): fetched once the shell shows, not before it

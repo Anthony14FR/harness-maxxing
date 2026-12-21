@@ -23,13 +23,16 @@ import { wantSkills } from './slashCommands'
 import { mentionAt, mentionRows, targetChip, usedMentions } from './mentions'
 import { ChipBackdrop, findCommand, findNames } from '@/features/chips/Chip'
 import type { Att } from '@/features/composer/AttachmentChip'
+import type { VoiceMeta } from '@/features/voice/meta'
 import { CloseButton, MessageBox, StopButton, TuckedCard } from '@/features/composer/MessageBox'
 
 const NO_ITEMS: QueueItem[] = []
 
 export type { Att }
-export const fromDraftAtt = (a: DraftAtt): Att => ({ lid: Math.random().toString(36).slice(2), name: a.name, size: a.size, path: a.path, progress: 1, error: null, preview: isImage(a.path) ? thumbUrl(a.path, 160, 160) : null })
-export const toDraftAtts = (atts: Att[]): DraftAtt[] => atts.filter((a) => a.path && !a.error).map((a) => ({ path: a.path!, name: a.name, size: a.size }))
+export const fromDraftAtt = (a: DraftAtt): Att => ({ lid: Math.random().toString(36).slice(2), name: a.name, size: a.size, path: a.path, progress: 1, error: null, preview: isImage(a.path) ? thumbUrl(a.path, 160, 160) : null, ...(a.voice ? { voice: a.voice } : {}) })
+export const toDraftAtts = (atts: Att[]): DraftAtt[] => atts.filter((a) => a.path && !a.error).map((a) => ({ path: a.path!, name: a.name, size: a.size, ...(a.voice ? { voice: a.voice } : {}) }))
+/** An upload still going (uploads.ts) as a chip of the box. */
+export const fromUpload = (u: ReturnType<typeof uploadsOf>[number]): Att => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: u.error ?? null, preview: null, ...(u.voice ? { voice: u.voice } : {}) })
 
 export type ComposerHandle = { addFiles: (files: File[]) => void; focus: () => void; quote: (text: string) => void; bringBack: (s: Seed) => void }
 
@@ -63,13 +66,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
   askOff?: string
   asking?: boolean
   clearingQueue?: boolean
-  /** `clientId`: the outbox id, sent with the message so that a reload mid-send can tell whether it arrived. */
-  onSend: (text: string, attachments: string[], clientId?: string, mentions?: SentMention[]) => Promise<boolean>
+  /** `clientId`: the outbox id, sent with the message so that a reload mid-send can tell whether it arrived.
+   *  `voice`: the path of the voice message of the box (uploaded), sent as `voice` (the server transcribes it). */
+  onSend: (text: string, attachments: string[], clientId?: string, mentions?: SentMention[], voice?: string) => Promise<boolean>
   /** Messages a previous page load was sending when it went away: resolves to those the server never got. */
   checkSent?: (left: OutboxEntry[]) => Promise<OutboxEntry[] | null>
-  /** Voice message sent directly (setting on by default): the recording is sent as it is, the server transcribes it.
-   *  What the box holds (typed text, quotes, attached files, @) goes with it in the same message. */
-  onSendVoice?: (file: File, text: string, attachments: string[], clientId?: string, mentions?: SentMention[]) => Promise<boolean>
+  /** Voice messages sent directly (setting on by default): a recording becomes a chip of the box and goes with the
+   *  message (`voice` of onSend), the server transcribes it. Off: the mic only dictates into the text. */
+  voiceMessages?: boolean
   onStop?: () => void
   stopping?: boolean
   toolbar?: React.ReactNode
@@ -109,7 +113,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     setNotes((cur) => ({ ...cur, [q]: typeof v === 'function' ? v(noteOf(cur, q)) : v }))
   }, [])
   // files still uploading from a previous visit come back with their progress (see uploads.ts)
-  const [atts, setAtts] = React.useState<Att[]>(() => [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: u.error ?? null, preview: null }))])
+  const [atts, setAtts] = React.useState<Att[]>(() => [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map(fromUpload)])
   const [sending, setSending] = React.useState(false)
   const ta = React.useRef<HTMLTextAreaElement | null>(null)
   const previews = React.useRef(new Set<string>())
@@ -213,16 +217,17 @@ export const Composer = React.forwardRef<ComposerHandle, {
     }
   }, [])
 
+  // `voice`: the files are a voice message recorded in the box (a chip; its preview is the recording, played meanwhile)
   const addFiles = React.useCallback(
-    (files: File[]): string[] => {
+    (files: File[], voice?: VoiceMeta): string[] => {
       const lids: string[] = []
       for (const f of files) {
         const lid = Math.random().toString(36).slice(2)
         lids.push(lid)
-        const preview = f.type.startsWith('image/') ? URL.createObjectURL(f) : null
+        const preview = f.type.startsWith('image/') || voice ? URL.createObjectURL(f) : null
         if (preview) previews.current.add(preview)
-        setAtts((a) => [...a, { lid, name: f.name || 'file', size: f.size, path: null, progress: 0, error: null, preview }])
-        startUpload(live.current.draftKey, topicPath, f, lid)
+        setAtts((a) => [...a, { lid, name: f.name || 'file', size: f.size, path: null, progress: 0, error: null, preview, ...(voice ? { voice } : {}) }])
+        startUpload(live.current.draftKey, topicPath, f, lid, undefined, voice)
       }
       return lids
     },
@@ -272,10 +277,12 @@ export const Composer = React.forwardRef<ComposerHandle, {
     if (s.append) s.quotes.forEach(quote)
     else if (s.quotes.length) setQuotes((cur) => [...s.quotes.filter((q) => !cur.includes(q)), ...cur])
     if (s.notes && Object.keys(s.notes).length) setNotes((cur) => (s.append ? { ...cur, ...s.notes } : { ...s.notes, ...cur }))
-    if (s.attachments.length)
+    const voice = s.voice
+    if (s.attachments.length || voice)
       setAtts((a) => [
         ...a,
         ...s.attachments.filter((p) => !a.some((x) => x.path === p)).map((p) => fromDraftAtt({ path: p, name: p.split('/').pop() || p, size: 0 })),
+        ...(voice && !a.some((x) => x.path === voice.path) ? [fromDraftAtt(voice)] : []),
       ])
     if (s.append) return // the document it was quoted from stays in front
     requestAnimationFrame(() => {
@@ -321,7 +328,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         // already back in the draft (refused, then the page went away before its entry was removed)
         const back = lost.filter((e) => !e.restored)
         try {
-          for (const e of [...back].reverse()) bringBack({ text: e.body, quotes: e.quotes, notes: e.notes, attachments: e.attachments })
+          for (const e of [...back].reverse()) bringBack({ text: e.body, quotes: e.quotes, notes: e.notes, attachments: e.attachments, voice: e.voice })
         } finally {
           left.forEach((e) => outboxDone(draftKey, e.id)) // removed even if bringing one back failed: never again each load
         }
@@ -399,6 +406,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
   const uploading = atts.some((a) => !a.path && !a.error)
   const failedUpload = atts.find((a) => a.error)
   const ready = atts.filter((a) => a.path)
+  // Recording (or transcribing) in the box: nothing is sent meanwhile (the recording would be left behind).
+  const [recording, setRecording] = React.useState(false)
   const empty = !prompt.trim() && ready.length === 0 && quotes.length === 0
   const blocked = disabledReason || uploading || !!failedUpload
   // Send pressed while files are still uploading: the message leaves by itself once they are all up (kept while
@@ -415,8 +424,9 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // one is still in flight is fine.
   const chain = React.useRef<Promise<unknown>>(Promise.resolve())
   const inflight = React.useRef(0)
-  const send = (voiceText?: string, voiceFile?: File) => {
-    const act = !voiceText && !voiceFile && props.commands ? slashAction(text, props.commands) : null
+  const send = (voiceText?: string) => {
+    if (recording && !voiceText) return
+    const act = !voiceText && props.commands ? slashAction(text, props.commands) : null
     if (act && !(atts.length || quotes.length)) {
       if ((act.cmd.args?.length || act.cmd.freeArg) && !act.arg) setText(`/${act.cmd.name} `) // asks for its value
       else {
@@ -431,8 +441,11 @@ export const Composer = React.forwardRef<ComposerHandle, {
     }
     const typed = prompt.trim()
     const body = voiceText ? (typed ? `${typed}\n\n${voiceText}` : voiceText) : typed
-    if (blocked || (!voiceFile && !body && ready.length === 0 && quotes.length === 0)) return
-    const paths = ready.map((a) => a.path!) as string[]
+    if (blocked || (!body && ready.length === 0 && quotes.length === 0)) return
+    // the voice message of the box goes as `voice` (one per message: a second one, brought back with a message, as a file)
+    const voiceAtt = ready.find((a) => a.voice)
+    const voiceDraft = voiceAtt && toDraftAtts([voiceAtt])[0]
+    const paths = ready.filter((a) => a !== voiceAtt).map((a) => a.path!) as string[]
     const keptNotes = Object.fromEntries(quotes.filter((q) => noteOf(notes, q).trim()).map((q) => [q, noteOf(notes, q).trim()]))
     const sent = [quotesMarkdown(quotes, keptNotes), quotes.length ? ownText(body) : body].filter(Boolean).join('\n\n')
     const named = usedMentions(sent, picked) // a name written in a quote's note counts too
@@ -451,18 +464,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
     setSending(true)
     // Kept until the server answers: a reload in between brings it back (Composer mount, checkSent).
     const k0 = draftKey
-    // a voice message alone has nothing a reload could bring back (its recording is not kept in the page)
-    const outId = voiceFile && !sent && !paths.length ? '' : outboxAdd(k0, { text: sent, body, quotes: kept, notes: keptNotes, attachments: paths })
-    const sendVoice = props.onSendVoice
+    const outId = outboxAdd(k0, { text: sent, body, quotes: kept, notes: keptNotes, attachments: paths, ...(voiceDraft ? { voice: voiceDraft } : {}) })
     busyStart()
     chain.current = chain.current.then(async () => {
-      const mentioned = named.length ? named : undefined
-      const ok = await (voiceFile && sendVoice ? sendVoice(voiceFile, sent, paths, outId || undefined, mentioned) : onSend(sent, paths, outId, mentioned)).catch(() => false)
+      const ok = await onSend(sent, paths, outId, named.length ? named : undefined, voiceDraft?.path).catch(() => false)
       if (--inflight.current === 0 && mounted.current) setSending(false)
       // Refused: it comes back in the box below. A failure can also be the page going away (its request is cut):
       // the entry is removed only if the page is still here a moment later, else the next load brings it back.
       const done = () => {
-        if (!outId) return
         outboxDone(k0, outId)
         if (live.current.draftKey !== k0) outboxDone(live.current.draftKey, outId)
       }
@@ -474,7 +483,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         // If the column was closed meanwhile, keep the text in its persisted draft.
         const restore = (cur: string) => [body, cur].filter(Boolean).join('\n\n')
         const back = (cur: string[]) => [...kept, ...cur.filter((q) => !kept.includes(q))]
-        if (outId) for (const k of new Set([k0, live.current.draftKey])) outboxRestored(k, outId, !mounted.current)
+        for (const k of new Set([k0, live.current.draftKey])) outboxRestored(k, outId, !mounted.current)
         if (mounted.current) {
           setPrompt(restore)
           setPicked((cur) => [...keptPicked, ...cur])
@@ -488,11 +497,6 @@ export const Composer = React.forwardRef<ComposerHandle, {
           saveQuoteNotes(draftKey, { ...keptNotes, ...loadQuoteNotes(draftKey) })
           saveAtts(draftKey, [...files, ...loadAtts(draftKey).filter((a) => !files.some((f) => f.path === a.path))])
         }
-        // a refused voice message: its recording comes back attached too (in the draft when the box went away)
-        if (voiceFile) {
-          if (mounted.current) addFiles([voiceFile])
-          else startUpload(draftKey, topicPath, voiceFile, Math.random().toString(36).slice(2))
-        }
       } else keep.forEach((a) => releasePreview(a.preview))
     })
     ta.current?.focus({ preventScroll: true })
@@ -500,45 +504,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
 
   // The last file is up: the message pressed "send" earlier leaves now (not if a file failed: it says why).
   React.useEffect(() => {
-    if (!armed || uploading) return
+    if (!armed || uploading || recording) return
     setArmed(false)
     if (!failedUpload && !disabledReason) send()
-  }, [armed, uploading]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [armed, uploading, recording]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Voice message sent directly: it takes what the box holds (text, quotes, attached files) in the same message, queued
-  // like the other sends (order kept); refused = the recording comes back attached. Files still uploading: it
-  // waits for them (a file that fails: the recording is attached beside it, nothing is sent).
-  const waitingVoice = React.useRef<File[]>([])
-  const onVoiceMessage = (file: File) => {
-    if (!props.onSendVoice || disabledReason || failedUpload) {
-      addFiles([file])
-      return
-    }
-    if (uploading) {
-      waitingVoice.current.push(file)
-      return
-    }
-    send(undefined, file)
-  }
-  React.useEffect(() => {
-    if (uploading || !waitingVoice.current.length) return
-    const files = waitingVoice.current
-    waitingVoice.current = []
-    if (failedUpload || disabledReason || !props.onSendVoice) addFiles(files)
-    else files.forEach((f, i) => (i ? sendVoiceAlone(f) : send(undefined, f))) // the box goes with the first one only
-  }, [uploading]) // eslint-disable-line react-hooks/exhaustive-deps
-  const sendVoiceAlone = (file: File) => {
-    const sendVoice = props.onSendVoice!
-    inflight.current++
-    setSending(true)
-    chain.current = chain.current.then(async () => {
-      const ok = await sendVoice(file, '', []).catch(() => false)
-      if (--inflight.current === 0 && mounted.current) setSending(false)
-      if (ok) return
-      if (mounted.current) addFiles([file])
-      else startUpload(draftKey, topicPath, file, Math.random().toString(36).slice(2))
-    })
-  }
+  // Voice message sent directly: the recording becomes a chip of the box (uploaded now), sent with the message.
+  const onVoiceMessage = (file: File, meta: VoiceMeta) => void addFiles([file], meta)
+  const hasVoice = atts.some((a) => a.voice)
 
   // Voice transcript: inserted at the cursor for review, or sent right away (setting "send automatically").
   const onVoice = (heard: string, autoSend: boolean) => {
@@ -757,7 +730,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         // the server's own messages (summary before a compaction, handoff) are long internal prompts: their name only
         ...(q.source === 'system' && (q.kind === 'compact' || q.kind === 'handoff') ? { text: t(`sessions.queue.kind.${q.kind}`) } : {}),
       }))
-    : queued.slice(-stackCount).map((p) => ({ key: p.lid, text: p.voice ? `🎤 ${t('voice.message')}` : p.text, files: p.attachments }))
+    : queued.slice(-stackCount).map((p) => ({ key: p.lid, text: p.voice ? `🎤 ${[t('voice.message'), p.text].filter(Boolean).join(' · ')}` : p.text, files: p.attachments }))
   const extraQueued = Math.max(0, stackCount - queuedShown.length)
   // The notice (e.g. "plan ready") waits while the queue is shown; the quotes card sits right on top of the box.
   const hasNotice = !!notice && stackCount === 0
@@ -982,7 +955,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
       onFiles={addFiles}
       toolbar={toolbar}
       actions={running && onStop ? <StopButton onClick={onStop} busy={stopping} label={t('sessions.stop')} /> : null}
-      voice={<VoiceButton draftKey={draftKey} onTranscript={onVoice} onVoiceMessage={props.onSendVoice ? onVoiceMessage : undefined} />}
+      voice={<VoiceButton draftKey={draftKey} onTranscript={onVoice} onVoiceMessage={props.voiceMessages ? onVoiceMessage : undefined} voiceTaken={hasVoice} onActive={setRecording} />}
       send={{ onClick: () => send(), disabled: !!disabledReason || !!failedUpload || (empty && !uploading), busy: sending || armed, label: armed ? t('sessions.composer.cancelSendWhenUploaded') : running ? t('sessions.composer.queue') : t('sessions.composer.send') }}
       reason={reason}
       dimmed={!!disabledReason}

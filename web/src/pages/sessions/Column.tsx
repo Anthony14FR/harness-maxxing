@@ -47,7 +47,6 @@ import {
   useStopSession,
   useTelegram,
   useWorkspace,
-  uploadAttachment,
   sessionsQuery,
   useSessionEngine,
 } from '@/lib/queries'
@@ -591,16 +590,17 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     if (session) trimQueued(sid, session.queue)
   }, [session?.queue, sid, trimQueued]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onSend = async (text: string, attachments: string[], clientId?: string, named?: SentMention[], call?: string) => {
+  // `voice`: the voice message of the box (uploaded), sent with the message - the server transcribes it.
+  const onSend = async (text: string, attachments: string[], clientId?: string, named?: SentMention[], voice?: string, call?: string) => {
     if (!(await engineSettled(sid))) return false // the engine picked just before was refused: the message stays
     const add = usePending.getState().add
     const remove = usePending.getState().remove
     const mentions = named?.map((m) => ({ kind: m.kind, ref: m.ref }))
-    const lid = add(sid, { text, attachments, queued: running, mentions: named, cid: clientId })
+    const lid = add(sid, { text, attachments, queued: running, mentions: named, cid: clientId, ...(voice ? { voice: [voice] } : {}) })
     thread.current?.scrollToBottom()
     notifySent(sid)
     try {
-      const r = await send.mutateAsync({ id: sid, text, attachments, client_id: clientId, mentions, ...(call ? { call } : {}) })
+      const r = await send.mutateAsync({ id: sid, text, attachments, client_id: clientId, mentions, ...(voice ? { voice } : {}), ...(call ? { call } : {}) })
       // in place: the live stream may have settled it already, it must not come back
       if (r.queued !== running) usePending.getState().setQueued(sid, lid, r.queued)
       return true
@@ -639,27 +639,6 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     },
     [sid],
   )
-
-  // Voice message sent directly: an optimistic voice bubble while the recording uploads, then sent with `voice`
-  // (with what the box held: text, files, @).
-  const onSendVoice = async (file: File, text: string, attachments: string[], clientId?: string, named?: SentMention[]) => {
-    if (!(await engineSettled(sid))) return false
-    const { add, remove } = usePending.getState()
-    const mentions = named?.map((m) => ({ kind: m.kind, ref: m.ref }))
-    const lid = add(sid, { text, attachments, queued: running, voice: true, mentions: named, cid: clientId })
-    thread.current?.scrollToBottom()
-    try {
-      const up = await uploadAttachment(path, file)
-      const r = await send.mutateAsync({ id: sid, text, attachments, voice: up.path, client_id: clientId, mentions })
-      // in place: the live stream may have settled it already, it must not come back
-      if (r.queued !== running) usePending.getState().setQueued(sid, lid, r.queued)
-      return true
-    } catch (e) {
-      remove(sid, lid)
-      toast.error(errorMessage(e))
-      return false
-    }
-  }
 
   // mutateAsync: the follow-up runs even if the column is gone by then (another page)
   const onStop = () =>
@@ -1026,7 +1005,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             clearingQueue={clearQueue.isPending}
             onSend={onSend}
             checkSent={checkSent}
-            onSendVoice={onSendVoice}
+            voiceMessages
             onStop={onStop}
             stopping={stop.isPending}
             autoFocus={variant !== 'mobile' && !background}
@@ -1036,7 +1015,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
                   <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} engine={session.engine_choice || ''} onEngine={actions.engine} lastEngine={session.engine} />
                   <CompactGauge tokens={session.context_tokens} window={session.context_window} model={session.model} realModel={session.real_model} setting={session.compact_tokens} />
                   {session.plan_mode && <PlanChip session={session} />}
-                  <VoiceCall sid={sid} running={running} queueCount={session.queue || 0} onSend={(text, atts, call) => onSend(text, atts, undefined, undefined, call)} onStop={onStop} />
+                  <VoiceCall sid={sid} running={running} queueCount={session.queue || 0} onSend={(text, atts, call) => onSend(text, atts, undefined, undefined, undefined, call)} onStop={onStop} />
                 </>
               ) : (
                 <Skeleton className="h-6 w-24" />
@@ -1395,7 +1374,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const made = React.useRef<string | null>(null)
   const toMade = async (sid: string, text: string, attachments: string[], extra: { client_id?: string; voice?: string }) => {
     const { add, remove } = usePending.getState()
-    const voice = extra.voice ? { voice: true } : {}
+    const voice = extra.voice ? { voice: [extra.voice] } : {}
     const lid = add(sid, { text, attachments, queued: true, ...voice })
     try {
       const r = await send.mutateAsync({ id: sid, text, attachments, ...extra })
@@ -1434,20 +1413,11 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
       return false
     }
   }
-  const onSend = async (text: string, attachments: string[], clientId?: string) => {
-    if (made.current) return toMade(made.current, text, attachments, { client_id: clientId })
-    return start({ message: text, client_id: clientId, attachments }, { text, attachments, queued: false })
-  }
-  const onSendVoice = async (file: File, text: string, attachments: string[], clientId?: string) => {
-    let voice: string
-    try {
-      voice = (await uploadAttachment(col.path, file)).path
-    } catch (e) {
-      toast.error(errorMessage(e))
-      return false
-    }
-    if (made.current) return toMade(made.current, text, attachments, { voice, client_id: clientId })
-    return start({ voice, client_id: clientId, ...(text ? { message: text } : {}), attachments }, { text, attachments, queued: false, voice: true })
+  // `voice`: the voice message of the box (uploaded): the session starts with it (transcribed by the server)
+  const onSend = async (text: string, attachments: string[], clientId?: string, _named?: SentMention[], voice?: string) => {
+    const v = voice ? { voice } : {}
+    if (made.current) return toMade(made.current, text, attachments, { client_id: clientId, ...v })
+    return start({ ...(text || !voice ? { message: text } : {}), client_id: clientId, attachments, ...v }, { text, attachments, queued: false, ...(voice ? { voice: [voice] } : {}) })
   }
 
   // The first message was being sent when the page went away: if the server made the session (its first message,
@@ -1545,7 +1515,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           disabledReason={!valid ? t('sessions.new.pickTopic') : engineAuthReason(t, eng.caps, claude)}
           onSend={onSend}
           checkSent={checkSent}
-          onSendVoice={onSendVoice}
+          voiceMessages
           autoFocus={variant !== 'mobile'}
           placeholder={planMode ? t('plan.placeholder') : t('sessions.new.placeholder')}
           toolbar={

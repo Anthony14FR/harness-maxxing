@@ -7,13 +7,17 @@ import { Sensitive } from '@/components/ui'
 import { fmtBytes } from '@/lib/format'
 import { isImage } from '@/pages/sessions/util'
 import { openFileViewer } from '@/features/files/viewerStore'
+import { VoiceChip } from '@/features/voice/VoiceChip'
+import type { VoiceMeta } from '@/features/voice/meta'
 
-/** `progress`: 0..1 while uploading, below 0 when the upload gives no progress. */
-export type Att = { lid: string; name: string; size: number; path: string | null; progress: number; error: string | null; preview: string | null }
+/** `progress`: 0..1 while uploading, below 0 when the upload gives no progress. `voice`: the voice message recorded in
+ *  the box (sent as `voice`, not as a file; `preview` is then the recording, played while it uploads). */
+export type Att = { lid: string; name: string; size: number; path: string | null; progress: number; error: string | null; preview: string | null; voice?: VoiceMeta }
 
 export function AttachmentChip({ att, onRemove, list }: { att: Att; onRemove: () => void; list?: string[] }) {
   const t = useT()
   const done = !!att.path
+  if (att.voice) return <VoiceChip att={att} onRemove={onRemove} />
   return (
     <div className={cn('group relative flex h-12 max-w-52 items-center gap-2 overflow-hidden rounded-lg border bg-background pr-7 pl-1 pointer-coarse:pr-10', att.error && 'border-destructive/50', done && !att.error && 'hover:bg-fill-1')}>
       {done && !att.error && (

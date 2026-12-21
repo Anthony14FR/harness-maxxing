@@ -23,7 +23,7 @@ import { useLang, useT, type TFn } from '@/i18n'
 import { errorMessage } from '@/lib/api'
 import {
   agentRoute, useAgent, useAgentSandbox, useAgentSeen, useAgentTemplates, useAgentThread, fetchAgentThreadBefore, useCrons, useFileContent, useNewAgentChat, usePatchAgent, useAgentRoleHistory, useRestoreAgentRole, useRunAgent, useStopSession, useWorkspace, useWriteFile,
-  uploadAttachment, useCompactSession, usePatchSession, useSession,
+  useCompactSession, usePatchSession, useSession,
 } from '@/lib/queries'
 import type { AgentDetail, AgentMessage, Approval, Cron, Effort, ToolKind } from '@/lib/types'
 import { clip, fmtDuration, fmtRelative } from '@/lib/format'
@@ -60,7 +60,7 @@ import { AnswerContext, AnswerText, Markdown } from './answer'
 import { ReviewCard } from './review'
 import { FoldedAnswer, PageFallback, RunLink, SideSheet, When, useBack, useBoxInput, useFold, useLatest, useMarkSeen } from './chat'
 import { useSessionLog } from '@/pages/sessions/log'
-import { startUpload } from '@/pages/sessions/uploads'
+import type { VoiceMeta } from '@/features/voice/meta'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { dayLabel } from '@/lib/workspaceTime'
 
@@ -1024,21 +1024,25 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
       })
     },
   }))
-  const canSend = (!!text.trim() || files.paths.length > 0) && !files.uploading
+  const canSend = (!!text.trim() || files.paths.length > 0 || !!files.voice) && !files.uploading
   // the pick for a new conversation (an existing one has its own: changed through its session)
   const nextPick = () => (chat ? {} : { model: picked || undefined, effort: pickedEffort || undefined })
   // Nothing can be sent now (files uploading, a send in flight): a dictation then waits in the box.
-  const [voiceUp, setVoiceUp] = React.useState(false)
-  const busy = files.uploading || !a.enabled || run.isPending || voiceUp
+  const busy = files.uploading || !a.enabled || run.isPending
+  // recording in the box: the message waits for it (a dictation's own auto-send goes)
+  const [recording, setRecording] = React.useState(false)
   const alive = React.useRef(true)
   React.useEffect(() => {
     alive.current = true
     return () => void (alive.current = false)
   }, [])
   const submit = (heard?: string) => {
-    if (!heard && !files.paths.length && slash.runTyped()) return
+    if (recording && !heard) return
+    if (!heard && !files.paths.length && !files.voice && slash.runTyped()) return
     const v = [text.trim(), heard].filter(Boolean).join('\n\n')
-    if ((!v && !files.paths.length) || busy) return
+    // the voice message of the box goes with the text and files (its session transcribes it)
+    const voice = files.voice
+    if ((!v && !files.paths.length && !voice) || busy) return
     const kept = files.atts
     files.dismissNotices()
     setText('')
@@ -1046,7 +1050,7 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
     onSend?.()
     // mutateAsync: its answer arrives even once this box is gone (another agent opened): the message never stays
     // stored as a draft while it is sent, and comes back (to this box or to the stored draft) only if it failed.
-    run.mutateAsync({ path: a.path, text: v, reply_to: replyTo?.id, attachments: files.paths, ...nextPick() }).then(
+    run.mutateAsync({ path: a.path, text: v, reply_to: replyTo?.id, attachments: files.paths, ...(voice ? { voice } : {}), ...nextPick() }).then(
       (r) => {
         if (r.started) {
           if (alive.current) onCancelReply()
@@ -1066,42 +1070,9 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
     setText(next.text)
     caretTo(next.caret)
   })
-  // Voice message sent directly (voice setting on by default), as in a session: the recording goes at once with what
-  // the box holds (text, attached files), its session transcribes it and its words fill the message. Not sendable
-  // now, or refused: it comes back attached (and the text and files with it).
-  const onVoiceMessage = (file: File) => {
-    if (busy) return void files.add([file])
-    const reply = replyTo?.id
-    const v = text.trim()
-    const kept = files.atts
-    const paths = files.paths
-    // not sent: back attached, or in the draft when the page was left meanwhile (shown when it comes back)
-    const keepVoice = (e?: unknown) => {
-      if (v || kept.length) bringBackDraft(key, v, kept, t, e)
-      if (alive.current) files.add([file])
-      else startUpload(key, a.path, file, Math.random().toString(36).slice(2))
-    }
-    files.dismissNotices()
-    setText('')
-    files.clear()
-    onSend?.()
-    setVoiceUp(true)
-    uploadAttachment(a.path, file)
-      .then((up) => run.mutateAsync({ path: a.path, voice: up.path, text: v || undefined, attachments: paths, reply_to: reply, ...nextPick() }))
-      .then(
-        (r) => {
-          if (!r.started) {
-            keepVoice()
-            toast.error(t('agents.run.notStarted'), reasonText(t, r.reason))
-          } else if (alive.current && reply) onCancelReply()
-        },
-        (e) => {
-          keepVoice(e)
-          if (!v && !kept.length) toast.error(errorMessage(e))
-        },
-      )
-      .finally(() => alive.current && setVoiceUp(false))
-  }
+  // Voice message sent directly (voice setting on by default), as in a session: the recording becomes a chip of the
+  // box, sent with the message (text, files); its session transcribes it and its words fill the message.
+  const onVoiceMessage = (file: File, meta: VoiceMeta) => void files.add([file], meta)
   const stopChat = useStopSession()
   const showModel = a.enabled && !replyTo
   return (
@@ -1175,8 +1146,8 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
           {chat && chat.state === 'running' && <StopButton onClick={() => stopChat.mutate(chat.id)} busy={stopChat.isPending} label={t('sessions.stop')} />}
         </>
       }
-      voice={<VoiceButton draftKey={key} onTranscript={onTranscript} onVoiceMessage={onVoiceMessage} />}
-      send={{ onClick: () => submit(), disabled: !canSend, busy: run.isPending || voiceUp, label: t('agents.run.now'), testId: 'agent-run' }}
+      voice={<VoiceButton draftKey={key} onTranscript={onTranscript} onVoiceMessage={onVoiceMessage} voiceTaken={files.hasVoice} onActive={setRecording} />}
+      send={{ onClick: () => submit(), disabled: !canSend, busy: run.isPending, label: t('agents.run.now'), testId: 'agent-run' }}
       reason={files.uploading ? t('sessions.composer.uploading') : null}
       boxProps={{ ...(a.enabled ? files.dropProps : {}), 'data-testid': 'agent-box' }}
     />
