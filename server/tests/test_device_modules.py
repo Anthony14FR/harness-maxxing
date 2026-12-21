@@ -237,7 +237,7 @@ def _fake_http(monkeypatch, body: bytes = DATA, delay: float = 0.0, redirects: t
             return httpx.Response(302, headers={"Location": redirects[hop]})
         if delay:
             time.sleep(delay)
-        return httpx.Response(200, content=body)
+        return httpx.Response(200, content=iter([body]))     # streamed, as on the network
     monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
     return calls
 
@@ -476,3 +476,22 @@ def test_cached_file_changed_in_place_at_the_same_size_is_downloaded_again(mods,
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # coarse clocks: the write is seen anyway
     p2 = asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz"))
     assert p2.read_bytes() == DATA and calls == [URL, URL]
+
+
+def test_archive_served_with_content_encoding_gzip_is_kept_byte_for_byte(mods, monkeypatch):
+    """A .tar.gz a release host serves with `Content-Encoding: gzip`: the card's size and SHA-256 are those of the
+    raw bytes, so the download is neither decoded nor refused, and asks for no encoding."""
+    import gzip
+
+    import httpx
+    raw = gzip.compress(b"tar-content" * 100)
+    sent = []
+
+    def handler(request):
+        sent.append(request.headers.get("accept-encoding"))
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=iter([raw]))
+    _catalog(_url_card(files=[{"name": "pack.tar.gz", "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw),
+                               "url": URL}]))
+    monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(handler))
+    assert asyncio.run(modules.ensure_file("dl", "2.0", "pack.tar.gz")).read_bytes() == raw
+    assert sent == ["identity"]

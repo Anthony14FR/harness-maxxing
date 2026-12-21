@@ -375,12 +375,12 @@ def _download(url: str, dest: Path, size: int, sha: str) -> None:
             try:
                 with httpx.Client(transport=_TRANSPORT, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT,
                                   event_hooks={"request": [_https_only]}) as client, \
-                        client.stream("GET", url) as r:
+                        client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as r:
                     r.raise_for_status()
                     declared = r.headers.get("content-length")
                     if declared and declared.isdigit() and int(declared) > limit:
                         raise ModuleError(f"file {dest.name}: the download is larger than its size in the card", 502)
-                    for chunk in r.iter_bytes(1 << 20):
+                    for chunk in r.iter_raw(1 << 20):     # the bytes the card hashes, never decoded
                         if time.monotonic() > deadline:
                             raise ModuleError(f"file {dest.name}: the download took more than "
                                               f"{DOWNLOAD_MAX_SECONDS} s", 502)
