@@ -54,7 +54,12 @@ Language) if you always speak the same one, or for very short or noisy notes.
 - **Tap** to start, tap ✓ to stop; or **hold** to talk and release to stop (push-to-talk). Slide left
   while holding, press **Esc** or ✕ to cancel. While you record, only the bottom bar of the box becomes the
   recorder (✕, timer, live level, ✓ where *Send* is): your text, pictures and quotes stay in view.
-- **When you stop, the voice message joins the box** as a chip beside the attached files: play it, see its
+- In **Settings -> Voice -> After recording**, choose what happens when you finish a recording.
+  **Keep text in the box** inserts the transcript at the cursor and waits for you to send it.
+  **Send audio immediately** sends the entire draft, including text and attachments, as soon as the
+  recording uploads. Transcription starts in the conversation after sending. **Send transcribed text**
+  waits for transcription first and then sends the text. Agent groups only support text.
+- With **Attach audio to draft** (the default), **the voice message joins the box** as a chip beside the attached files: play it, see its
   length, or remove it with ✕. It uploads at once (a failed upload blocks *Send*, like a file). Type more, add
   pictures, then **Send** (or Enter) sends **one message**: your text, files, quotes, @ mentions and the voice.
   A message can hold one voice message: send or remove it to record another. The chip is kept with the draft
@@ -62,9 +67,6 @@ Language) if you always speak the same one, or for very short or noisy notes.
 - In the conversation the message reads as one: the pictures on top, then one bubble with your text and, under
   it, the voice (a round button to listen) with its transcript once the server has made it. Claude gets your text,
   then the transcript. The recording is saved in the topic (`attachments/YYYY-MM/voice-….webm`).
-- Prefer to read the text before sending? Turn off **Settings -> Voice -> Send recordings as voice
-  messages**: the transcript is then inserted at the cursor so you can fix it, or sent as text with
-  **Send automatically**.
 - If the transcription fails (or nothing was heard), the recording stays in the conversation and
   nothing is sent to Claude; send it again or type your message.
 - Browsers only give access to the microphone on **HTTPS** pages (or `localhost`). With a domain

@@ -40,6 +40,7 @@ class SettingsIn(BaseModel):
     language: Optional[str] = None
     auto_send: Optional[bool] = None
     direct: Optional[bool] = None
+    send_recording: Optional[bool] = None
     mic: Optional[bool] = None
     call: Optional[bool] = None
     listen: Optional[bool] = None

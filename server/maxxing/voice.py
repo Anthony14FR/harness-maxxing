@@ -51,7 +51,7 @@ ROUTER_MODEL = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]{1,128}")
 # direct: the web mic sends the recording at once and the server transcribes it afterwards (like a voice note);
 # off = transcribe first into the composer to review it (auto_send then sends the transcript without review).
 # mic / call: the mic button (dictation, voice messages) and the voice mode button of the message boxes.
-DEFAULTS = {"openrouter_model": API_MODELS["openrouter"], "engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True,
+DEFAULTS = {"openrouter_model": API_MODELS["openrouter"], "engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True, "send_recording": False,
             "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
 TELEGRAM_REPLIES = ("off", "voice", "all")   # the bot also sends its answer as a voice note: never / after a voice note / always
 # Language codes Whisper knows (faster_whisper/tokenizer.py _LANGUAGE_CODES, copied: faster_whisper is optional).
@@ -97,6 +97,7 @@ def settings() -> dict:
         out["language"] = "auto"
     out["auto_send"] = bool(out["auto_send"])
     out["direct"] = bool(out["direct"])
+    out["send_recording"] = out["send_recording"] is True
     out["mic"] = out["mic"] is not False
     out["call"] = out["call"] is not False
     out["listen"] = out["listen"] is not False
@@ -126,7 +127,7 @@ def update_settings(**kw: Any) -> dict:
         changes["language"] = normalise_language(changes["language"])
     if "telegram_reply" in changes and changes["telegram_reply"] not in TELEGRAM_REPLIES:
         raise VoiceError(400, "invalid_telegram_reply", f"telegram_reply must be one of {', '.join(TELEGRAM_REPLIES)}")
-    for k in ("auto_send", "direct", "mic", "call", "listen"):
+    for k in ("auto_send", "direct", "send_recording", "mic", "call", "listen"):
         if k in changes:
             changes[k] = bool(changes[k])
     if changes:

@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Voice delivery adds send_recording (off by default) for automatic submission after audio upload. The existing direct and auto_send settings retain their behavior.
 - Voice adds the openrouter engine and openrouter_model setting. The authenticated transcription-models route reads the public OpenRouter catalog without credentials. Local and direct API selections keep their own settings.
 - Runner: an attempt with exit 0, no `init` and no result (not stopped, not handed over) is a failure: rc 1 and the line "<Engine> ended before starting the turn (no answer, no error)." appended to its stderr (turn error, fallback chain, `mx_done` note), as ENGINES.md already required. Test: test_turn_silent_exit.py. `providerLogos.ts` moved to `web/src/engines/` (engine boundary).
 - Quota ring logos: `web/src/components/shell/providerLogos.ts` (SVG bodies of @lobehub/icons-static-svg 1.107.0, MIT, checked against the package: paths, gradients, masks, filters only; `logoOf(providerOrEngineId)`), loaded on demand (`useLogos` in UsageIndicator, own chunk, not in the first load). `ProviderMark` replaces `ClaudeMark` (the generic sparkle): `PlanRing` takes `mark {id, name}` instead of `showMark`; `usePlanUsage` returns `mark` (engine provider, else `claude`), `EngineQuota` draws it in the credits ring and in the empty ring; unknown id = initial of the provider's name.

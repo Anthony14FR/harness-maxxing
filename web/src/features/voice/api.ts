@@ -21,6 +21,7 @@ export type VoiceSettings = {
   auto_send: boolean
   /** The mic sends the recording at once; the server transcribes it afterwards (off: transcribe first, to review). */
   direct: boolean
+  send_recording?: boolean
 }
 export type VoiceInstall = {
   state: 'idle' | 'running' | 'done' | 'error'

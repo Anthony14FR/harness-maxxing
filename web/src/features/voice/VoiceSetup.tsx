@@ -3,7 +3,7 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import { Check, Cpu, Download, Mic, Square, Trash2, X } from 'lucide-react'
 import { useT } from '@/i18n'
-import { Badge, Button, ProgressBar, SecretInput, Select, Spinner, Switch, confirm, toast } from '@/components/ui'
+import { Badge, Button, ProgressBar, SecretInput, Select, Spinner, confirm, toast } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
 import {
   VOICE_LANGUAGES,
@@ -223,13 +223,23 @@ export function VoiceOptions({ status }: { status: VoiceStatus }) {
         />
       </SettingRow>
       <SettingRow label={t('voice.direct')} description={t('voice.directDesc')} htmlFor="voice-direct">
-        <Switch id="voice-direct" checked={s.direct !== false} onCheckedChange={(v) => save.mutate({ direct: v })} />
+        <Select
+          id="voice-direct"
+          className="w-full sm:w-64"
+          value={s.direct === false ? (s.auto_send ? 'text' : 'draft') : (s.send_recording ? 'send' : 'attach')}
+          onValueChange={(v) => save.mutate({
+            direct: v === 'send' || v === 'attach',
+            send_recording: v === 'send',
+            auto_send: v === 'text',
+          })}
+          options={[
+            { value: 'draft', label: t('voice.keepText') },
+            { value: 'send', label: t('voice.sendAudio') },
+            { value: 'attach', label: t('voice.attachAudio') },
+            { value: 'text', label: t('voice.sendText') },
+          ]}
+        />
       </SettingRow>
-      {s.direct === false && (
-        <SettingRow label={t('voice.autoSend')} description={t('voice.autoSendDesc')} htmlFor="voice-auto">
-          <Switch id="voice-auto" checked={s.auto_send} onCheckedChange={(v) => save.mutate({ auto_send: v })} />
-        </SettingRow>
-      )}
     </div>
   )
 }

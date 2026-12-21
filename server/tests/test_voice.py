@@ -108,7 +108,7 @@ def test_a_burst_of_voice_notes_runs_at_most_two_conversions_at_once(mx, tmp_pat
 def test_status_defaults_and_settings(client, monkeypatch):
     monkeypatch.setattr(voice, "ram_gb", lambda: 2.0)
     s = client.get("/api/voice").json()
-    assert s["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "off", "model": "base", "language": "auto", "auto_send": False, "direct": True,
+    assert s["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "off", "model": "base", "language": "auto", "auto_send": False, "direct": True, "send_recording": False,
                              "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert s["ready"] is False and s["reason"] == "off" and s["ffmpeg"] is True
     assert s["local"]["recommended"] == "base" and [m["id"] for m in s["local"]["models"]] == list(voice.MODELS)
@@ -118,7 +118,7 @@ def test_status_defaults_and_settings(client, monkeypatch):
 
     r = client.put("/api/voice/settings", json={"engine": "groq", "model": "tiny", "language": "FR", "auto_send": True})
     assert r.status_code == 200, r.text
-    assert r.json()["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "groq", "model": "tiny", "language": "fr", "auto_send": True, "direct": True,
+    assert r.json()["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "groq", "model": "tiny", "language": "fr", "auto_send": True, "direct": True, "send_recording": False,
                                      "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert config.load_config()["voice"]["engine"] == "groq"
     s = client.get("/api/voice").json()
@@ -677,3 +677,11 @@ def test_openrouter_picker(client, mx, monkeypatch, tmp_path):
     audio = make_audio(tmp_path / "v.ogg", 1.5, ["-c:a", "libopus"])
     assert voice.transcribe_file(audio)["text"] == "Bonjour"
     assert len(requests) == 2
+
+
+def test_recording_delivery_modes(client):
+    for direct, instant in [(True, True), (False, False), (True, False)]:
+        choice = {"direct": direct, "send_recording": instant, "auto_send": False}
+        assert client.put("/api/voice/settings", json=choice).is_success
+        saved = client.get("/api/voice").json()["settings"]
+        assert {k: saved[k] for k in choice} == choice
