@@ -3417,6 +3417,7 @@ export const es: Record<keyof typeof en, string> = {
   "vchip.finish": "Añadir al mensaje",
   "vchip.releaseHint": "Suelta para añadirlo al mensaje · desliza a la izquierda para cancelar",
   "vchip.oneVoice": "Un mensaje de voz por mensaje: envía o quita este para grabar otro",
+  "vchip.twoVoices": "Un mensaje de voz por mensaje: quita uno de ellos para enviar",
   "sessions.showUnread": "{count} terminadas - haz clic para verlas",
   "sessions.showUnread#one": "1 terminada - haz clic para verla",
   "sessions.showRunning": "{count} en curso - haz clic para verlas",

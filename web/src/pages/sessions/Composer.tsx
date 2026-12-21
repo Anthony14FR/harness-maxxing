@@ -251,6 +251,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
 
   const removeAtt = (lid: string) => {
     cancelUpload(lid)
+    // a Send waiting for the uploads was for the message as it was: changed, it waits for a new Send
+    if (armedDrafts.has(live.current.draftKey)) setArmed(false)
     const gone = live.current.atts.find((y) => y.lid === lid) // (a "Paste as text" toast calls this later: the live list)
     setAtts((a) => {
       const x = a.find((y) => y.lid === lid)
@@ -410,7 +412,9 @@ export const Composer = React.forwardRef<ComposerHandle, {
   // Recording (or transcribing) in the box: nothing is sent meanwhile (the recording would be left behind).
   const [recording, setRecording] = React.useState(false)
   const empty = !prompt.trim() && ready.length === 0 && quotes.length === 0
-  const blocked = disabledReason || uploading || !!failedUpload
+  // one voice message per message (a refused send can bring one back beside a new one): the user removes one
+  const twoVoices = atts.filter((a) => a.voice).length > 1
+  const blocked = disabledReason || uploading || !!failedUpload || twoVoices
   // Send pressed while files are still uploading: the message leaves by itself once they are all up (kept while
   // the composer is away, e.g. another session opened in between: see armedDrafts).
   const [armed, setArmedState] = React.useState(() => armedDrafts.has(draftKey))
@@ -419,7 +423,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     else armedDrafts.delete(draftKey)
     setArmedState(on)
   }
-  const reason = disabledReason || (uploading ? t(armed ? 'sessions.composer.sendWhenUploaded' : 'sessions.composer.uploading') : failedUpload ? t('sessions.uploadFailed', { name: failedUpload.name }) : null)
+  const reason = disabledReason || (twoVoices ? t('vchip.twoVoices') : null) || (uploading ? t(armed ? 'sessions.composer.sendWhenUploaded' : 'sessions.composer.uploading') : failedUpload ? t('sessions.uploadFailed', { name: failedUpload.name }) : null)
 
   // Sends are chained (never dropped, never reordered) — typing the next message while the previous
   // one is still in flight is fine.
@@ -436,7 +440,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
       }
       return
     }
-    if (uploading && !voiceText && !disabledReason && !failedUpload) {
+    if (uploading && !voiceText && !disabledReason && !failedUpload && !twoVoices) {
       setArmed(!armed) // pressed again: not sent automatically any more
       return
     }
@@ -517,6 +521,11 @@ export const Composer = React.forwardRef<ComposerHandle, {
 
   // Voice message sent directly: the recording becomes a chip of the box (uploaded now), sent with the message.
   const onVoiceMessage = (file: File, meta: VoiceMeta) => void addFiles([file], meta)
+  // a recording starts: a Send waiting for the uploads no longer goes by itself (the message is changing)
+  const onRecording = (on: boolean) => {
+    setRecording(on)
+    if (on && armedDrafts.has(live.current.draftKey)) setArmed(false)
+  }
   const hasVoice = atts.some((a) => a.voice)
 
   // Voice transcript: inserted at the cursor for review, or sent right away (setting "send automatically").
@@ -898,8 +907,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
       onFiles={addFiles}
       toolbar={toolbar}
       actions={running && onStop ? <StopButton onClick={onStop} busy={stopping} label={t('sessions.stop')} /> : null}
-      voice={<VoiceButton draftKey={draftKey} onTranscript={onVoice} onVoiceMessage={props.voiceMessages ? onVoiceMessage : undefined} voiceTaken={hasVoice} onActive={setRecording} />}
-      send={{ onClick: () => send(), disabled: !!disabledReason || !!failedUpload || (empty && !uploading), busy: sending || armed, label: armed ? t('sessions.composer.cancelSendWhenUploaded') : running ? t('sessions.composer.queue') : t('sessions.composer.send') }}
+      voice={<VoiceButton draftKey={draftKey} onTranscript={onVoice} onVoiceMessage={props.voiceMessages ? onVoiceMessage : undefined} voiceTaken={hasVoice} onActive={onRecording} disabled={!topicPath} />}
+      send={{ onClick: () => send(), disabled: !!disabledReason || !!failedUpload || twoVoices || (empty && !uploading), busy: sending || armed, label: armed ? t('sessions.composer.cancelSendWhenUploaded') : running ? t('sessions.composer.queue') : t('sessions.composer.send') }}
       reason={reason}
       dimmed={!!disabledReason}
       boxProps={{ 'data-tour': 'composer', 'data-kbd-box': '' }}

@@ -140,6 +140,8 @@ export function draftFiles(): string[] {
       if (!Array.isArray(v)) continue
       for (const e of v) {
         if (typeof e?.path === 'string') out.add(e.path)
+        // an outbox entry's voice message (OutboxEntry.voice): kept like its files
+        if (typeof e?.voice?.path === 'string') out.add(e.voice.path)
         if (Array.isArray(e?.attachments)) for (const p of e.attachments) if (typeof p === 'string') out.add(p)
       }
     }

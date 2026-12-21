@@ -1213,9 +1213,10 @@ class Runner:
         heard = "\n\n".join(texts)
         store.append_log(self.sid, {"type": "mx_voice", "text": heard, "error": "; ".join(errors)[:500] or None,
                                     "at": time.time()})
-        if not texts and not (item.get("text") or "").strip() and not item.get("attachments"):
+        if errors:     # a recording not heard: nothing goes, even with words or files (they may only make sense with it)
             err = f"Voice message not transcribed: {'; '.join(errors)}"[:300]
-            self.note(err + ". The recording is kept above (play it, or send it again).", "error")
+            self.note(err + ". Nothing was sent to Claude: the recording is kept above (play it, or send it again).",
+                      "error")
             return None, err
         paths = ", ".join(str(v["path"]) for v in voices)
         text = "\n\n".join(t for t in (item.get("text") or "", heard) if t.strip())

@@ -497,7 +497,7 @@ export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; he
           heard.stopped ? (
             <span className="text-muted-foreground">{t('voice.stoppedMsg')}</span>
           ) : (
-            <span className="text-destructive">{heard.error ? t('voice.notTranscribed', { error: heard.error }) : t('voice.noSpeech')}</span>
+            <span className="text-destructive [overflow-wrap:anywhere]">{heard.error ? t('voice.notTranscribed', { error: heard.error }) : t('voice.noSpeech')}</span>
           )
         ) : lost ? (
           // gone without a transcript (its turn never ended): nothing more will come

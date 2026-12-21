@@ -32,8 +32,10 @@ export function LiveSpectrum({ level, bars = 40, className }: { level: React.Ref
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick)
       peak = Math.max(peak, level.current ?? 0)
-      if (now - last >= STEP_MS) {
-        last = now - Math.min(STEP_MS, now - last - STEP_MS) // keeps the pace, never piles up after a pause
+      // reduced motion: no sliding, and the bars change only 4 times a second
+      const step = still ? 250 : STEP_MS
+      if (now - last >= step) {
+        last = now - Math.min(step, now - last - step) // keeps the pace, never piles up after a pause
         vals.shift()
         vals.push(peak)
         peak = 0
@@ -83,7 +85,8 @@ export function VoiceChip({ att, onRemove }: { att: Att; onRemove: () => void })
   const [playing, setPlaying] = React.useState(false)
   const [at, setAt] = React.useState(0)
   const meta = att.voice!
-  const src = att.preview || (att.path ? fileRawUrl(att.path) : undefined)
+  // the uploaded file first: the recording in the page (`preview`) may have been let go since (another page, a send)
+  const src = att.path ? fileRawUrl(att.path) : att.preview || undefined
   const done = !!att.path
   const toggle = () => {
     const a = audio.current
@@ -91,7 +94,8 @@ export function VoiceChip({ att, onRemove }: { att: Att; onRemove: () => void })
     if (a.paused) void a.play().catch(() => setPlaying(false))
     else a.pause()
   }
-  const dur = meta.dur || audio.current?.duration || 0
+  const known = audio.current?.duration
+  const dur = meta.dur || (known && Number.isFinite(known) ? known : 0) // a WebM being played may say Infinity
   return (
     <div
       className={cn(

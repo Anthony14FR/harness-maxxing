@@ -608,11 +608,25 @@ const firstLine = (s: string) => clip((s || '').replace(/^[#>*\s-]+/, '').split(
 /** What the owner wrote (the page, Telegram): on the right, as in a session. */
 function OwnerMessage({ m, agentPath, answers }: { m: AgentMessage; agentPath: string; answers?: AgentMessage }) {
   const t = useT()
-  const { onContextMenu, touch, menu } = useMessageMenu({ text: m.text, copy: true })
+  // a voice message with typed words: the words in `text`, its transcript apart in `heard` ('' until transcribed)
+  const typed = m.voice?.length && typeof m.heard === 'string'
+  const heard = typed ? m.heard : m.text
+  const { onContextMenu, touch, menu } = useMessageMenu({ text: [m.text, typed ? m.heard : ''].filter(Boolean).join('\n\n'), copy: true })
   return (
     <div className="group/msg relative flex flex-col items-end gap-1.5 pl-8" data-kind="run" data-owner>
       {!!m.attachments?.length && <AttachmentStrip paths={m.attachments} />}
-      {m.voice?.length ? (
+      {typed ? (
+        // typed words then the recording and its transcript, in one bubble (as in a session)
+        <div className="relative max-w-full rounded-2xl rounded-br-md bg-secondary px-3.5 py-2 text-[14px] leading-relaxed whitespace-pre-wrap text-secondary-foreground [overflow-wrap:anywhere]" onContextMenu={onContextMenu} {...touch} data-quote>
+          {menu}
+          <Sensitive block>
+            <ChipText text={m.text} path={agentPath} />
+          </Sensitive>
+          <div className="-mr-1.5 -ml-1.5 mt-2 border-t border-foreground/10 pt-2 whitespace-normal">
+            <VoiceNote paths={m.voice!} heard={heard ? { text: heard, error: null } : m.voice_error ? { text: '', error: m.voice_error } : undefined} bare />
+          </div>
+        </div>
+      ) : m.voice?.length ? (
         // a voice message sent directly: its recording, then its words once its session transcribed them
         <div className="relative max-w-full" onContextMenu={m.text ? onContextMenu : undefined} {...(m.text ? touch : {})} data-quote>
           {menu}
@@ -1024,11 +1038,11 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
       })
     },
   }))
-  const canSend = (!!text.trim() || files.paths.length > 0 || !!files.voice) && !files.uploading
+  const canSend = (!!text.trim() || files.paths.length > 0 || !!files.voice) && !files.uploading && !files.failed && !files.twoVoices
   // the pick for a new conversation (an existing one has its own: changed through its session)
   const nextPick = () => (chat ? {} : { model: picked || undefined, effort: pickedEffort || undefined })
   // Nothing can be sent now (files uploading, a send in flight): a dictation then waits in the box.
-  const busy = files.uploading || !a.enabled || run.isPending
+  const busy = files.uploading || !!files.failed || files.twoVoices || !a.enabled || run.isPending
   // recording in the box: the message waits for it (a dictation's own auto-send goes)
   const [recording, setRecording] = React.useState(false)
   const alive = React.useRef(true)
@@ -1147,8 +1161,8 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
         </>
       }
       voice={<VoiceButton draftKey={key} onTranscript={onTranscript} onVoiceMessage={onVoiceMessage} voiceTaken={files.hasVoice} onActive={setRecording} />}
-      send={{ onClick: () => submit(), disabled: !canSend, busy: run.isPending, label: t('agents.run.now'), testId: 'agent-run' }}
-      reason={files.uploading ? t('sessions.composer.uploading') : null}
+      send={{ onClick: () => submit(), disabled: !canSend || run.isPending || recording, busy: run.isPending, label: t('agents.run.now'), testId: 'agent-run' }}
+      reason={files.twoVoices ? t('vchip.twoVoices') : files.uploading ? t('sessions.composer.uploading') : files.failed ? t('sessions.uploadFailed', { name: files.failed.name }) : null}
       boxProps={{ ...(a.enabled ? files.dropProps : {}), 'data-testid': 'agent-box' }}
     />
   )

@@ -3417,6 +3417,7 @@ export const zh: Record<keyof typeof en, string> = {
   "vchip.finish": "添加到消息",
   "vchip.releaseHint": "松开即添加到消息 · 向左滑动取消",
   "vchip.oneVoice": "每条消息只能有一条语音：发送或移除这条后再录制",
+  "vchip.twoVoices": "每条消息只能有一条语音：请移除其中一条后再发送",
   "sessions.showUnread": "{count} 个已完成 - 点击查看",
   "sessions.showUnread#one": "1 个已完成 - 点击查看",
   "sessions.showRunning": "{count} 个运行中 - 点击查看",

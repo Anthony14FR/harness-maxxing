@@ -113,6 +113,10 @@ def test_voice_message_errors(client, topic, mx, tmp_path, engine):
     client.post(f"/api/sessions/{sid}/messages", json={"voice": audio})
     wait_idle(client, sid)
     assert not calls(mx)
+    # Typed words with it: they may only make sense with the recording, so nothing goes either.
+    client.post(f"/api/sessions/{sid}/messages", json={"text": "apply these rules", "voice": audio})
+    wait_idle(client, sid)
+    assert not calls(mx)
 
 
 def test_take_queue_and_stop(client, topic, mx, tmp_path, engine):

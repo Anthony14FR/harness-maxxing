@@ -29,8 +29,9 @@ const attsBack = new Map<string, (atts: Att[]) => void>()
 const joinBack = (back: string, cur: string) => [back, cur.trim()].filter(Boolean).join('\n\n')
 /** `back` after `cur` (the paths not there yet); past MAX_FILES files that can go, the rest stays shown, in error. */
 function mergeAtts(cur: Att[], back: Att[], tooMany: string): Att[] {
-  let room = MAX_FILES - cur.filter((c) => !c.error).length
-  const add = back.filter((b) => !b.path || !cur.some((c) => c.path === b.path)).map((b) => (b.error || room-- > 0 ? b : { ...b, error: tooMany }))
+  // the voice message goes apart (`voice`): never counted among the files
+  let room = MAX_FILES - cur.filter((c) => !c.error && !c.voice).length
+  const add = back.filter((b) => !b.path || !cur.some((c) => c.path === b.path)).map((b) => (b.error || b.voice || room-- > 0 ? b : { ...b, error: tooMany }))
   return [...cur, ...add]
 }
 /** The files the server refused (400 `bad_attachment` / `too_many_attachments`) marked in error, so that a send
@@ -233,7 +234,11 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
   /** The message is sent: its files leave the box (a failed send brings them back: `bringBackDraft`). Those that
    *  failed to upload were not sent: they stay, with their error, until removed. */
   const clear = () => {
-    for (const a of live.current) if (a.path) fresh.current.delete(a.path)
+    for (const a of live.current) {
+      if (a.path) fresh.current.delete(a.path)
+      // a sent recording plays from the server now (VoiceChip): its copy in the page is let go
+      if (a.voice && a.path && a.preview && previews.current.delete(a.preview)) URL.revokeObjectURL(a.preview)
+    }
     setAtts((a) => a.filter((x) => x.error))
   }
   const uploading = atts.some((a) => !a.path && !a.error)
@@ -241,6 +246,9 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
   const voice = atts.find((a) => a.voice && a.path && !a.error)?.path
   const paths = atts.filter((a) => a.path && !a.error && a.path !== voice).map((a) => a.path!)
   const hasVoice = atts.some((a) => a.voice)
+  // what keeps the message from going: a file that failed (the message would leave without it), two voice messages
+  const failed = atts.find((a) => a.error)
+  const twoVoices = atts.filter((a) => a.voice).length > 1
   // Ctrl+Shift+V / ⌘⇧V just before the paste: kept as text whatever it is.
   const plainPaste = React.useRef(0)
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -298,5 +306,5 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
       add(files)
     },
   }
-  return { atts, add, remove, clear, uploading, paths, voice, hasVoice, onPaste, keyAction, dropProps, dismissNotices }
+  return { atts, add, remove, clear, uploading, paths, voice, hasVoice, failed, twoVoices, onPaste, keyAction, dropProps, dismissNotices }
 }

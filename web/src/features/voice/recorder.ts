@@ -44,9 +44,15 @@ function pickMime(): string {
 /**
  * useRecorder({maxSeconds}) → {state, elapsed, levelRef, levels, start, stop, cancel}.
  * `stop()` resolves to the recorded Blob (null if nothing was captured); `cancel()` discards it.
- * Reaching `maxSeconds` calls `onLimit` (the caller usually stops and transcribes).
+ * Reaching `maxSeconds` (less a second of margin) calls `onLimit` once (the caller usually stops and transcribes).
+ * `onInterrupt`: the browser stopped the recording by itself (microphone unplugged...): what was recorded.
  */
-export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSeconds?: number; onLimit?: () => void; onUnmount?: (blob: Blob) => void } = {}) {
+export function useRecorder({
+  maxSeconds = 900,
+  onLimit,
+  onUnmount,
+  onInterrupt,
+}: { maxSeconds?: number; onLimit?: () => void; onUnmount?: (blob: Blob) => void; onInterrupt?: (blob: Blob) => void } = {}) {
   const [state, setState] = React.useState<RecorderState>('idle')
   const [elapsed, setElapsed] = React.useState(0)
   // the live level (0..1), written each frame while recording; `hist`: one value every LEVEL_STEP_MS (the loudest)
@@ -63,7 +69,11 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
   onLimitRef.current = onLimit
   const onUnmountRef = React.useRef(onUnmount)
   onUnmountRef.current = onUnmount
+  const onInterruptRef = React.useRef(onInterrupt)
+  onInterruptRef.current = onInterrupt
   const stopResolve = React.useRef<((b: Blob | null) => void) | null>(null)
+  // the stop under way: a second stop (✓ twice, ✓ then release, the limit) gets the same recording
+  const stopping = React.useRef<Promise<Blob | null> | null>(null)
   const cancelled = React.useRef(false)
   // each start() has a number: one still waiting for the permission when a newer one began gives its mic back
   const runs = React.useRef(0)
@@ -85,15 +95,21 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
   // thrown away), else it is dropped.
   React.useEffect(
     () => () => {
+      if (stopping.current) return // a stop under way finishes and hands its recording over (✓ then another page)
       const r = rec.current
       const keep = onUnmountRef.current
       if (keep && r && r.state !== 'inactive') {
         stopResolve.current = (b) => b && keep(b)
         try {
           r.requestData()
-          r.stop()
         } catch {
           /* ignore */
+        }
+        try {
+          r.stop()
+        } catch {
+          stopResolve.current = null
+          cleanup()
         }
         return
       }
@@ -152,18 +168,30 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
       chunks.current = []
       const res = stopResolve.current
       stopResolve.current = null
+      stopping.current = null
       cleanup()
-      res?.(cancelled.current ? null : blob)
+      if (res) res(cancelled.current ? null : blob)
+      else if (!cancelled.current && blob) onInterruptRef.current?.(blob) // stopped by the browser, not by us
     }
     rec.current = r
-    r.start(250)
+    try {
+      r.start(250)
+    } catch (e) {
+      cleanup()
+      throw new MicError('failed', (e as Error)?.message)
+    }
     started.current = performance.now()
     setElapsed(0)
     setState('recording')
+    let limited = false
     timer.current = window.setInterval(() => {
       const sec = (performance.now() - started.current) / 1000
       setElapsed(sec)
-      if (sec >= maxSeconds) onLimitRef.current?.()
+      // once, a second early: the encoded file stays under the server's limit
+      if (sec >= Math.max(1, maxSeconds - 1) && !limited) {
+        limited = true
+        onLimitRef.current?.()
+      }
     }, 200)
     // Live level (RMS of the waveform), each frame, smoothed (fast rise, slow fall); the loudest of each step kept.
     try {
@@ -201,26 +229,35 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
     }
   }, [cleanup, maxSeconds])
 
-  const stop = React.useCallback(
-    () =>
-      new Promise<Blob | null>((resolve) => {
-        const r = rec.current
-        if (!r || r.state === 'inactive') {
-          cancelled.current = true // a start() still waiting for permission is aborted
-          cleanup()
-          resolve(null)
-          return
-        }
-        stopResolve.current = resolve
-        try {
-          r.requestData()
-        } catch {
-          /* ignore */
-        }
+  const stop = React.useCallback((): Promise<Blob | null> => {
+    if (stopping.current) return stopping.current
+    const r = rec.current
+    if (!r || r.state === 'inactive') {
+      cancelled.current = true // a start() still waiting for permission is aborted
+      cleanup()
+      return Promise.resolve(null)
+    }
+    const p = new Promise<Blob | null>((resolve) => {
+      stopResolve.current = resolve
+      try {
+        r.requestData()
+      } catch {
+        /* ignore */
+      }
+      try {
         r.stop()
-      }),
-    [cleanup],
-  )
+      } catch {
+        stopResolve.current = null
+        stopping.current = null
+        cleanup()
+        resolve(null)
+      }
+    })
+    if (stopResolve.current) stopping.current = p
+    return p
+  }, [cleanup])
+  /** Seconds since the recording started, now (the shown `elapsed` lags up to 200 ms). */
+  const elapsedNow = React.useCallback(() => (rec.current ? (performance.now() - started.current) / 1000 : 0), [])
 
   const cancel = React.useCallback(() => {
     cancelled.current = true
@@ -232,7 +269,7 @@ export function useRecorder({ maxSeconds = 900, onLimit, onUnmount }: { maxSecon
   /** The levels kept so far (one every LEVEL_STEP_MS): read at stop, for the waveform of the voice chip. */
   const levels = React.useCallback(() => hist.current.slice(), [])
 
-  return { state, elapsed, levelRef, levels, start, stop, cancel }
+  return { state, elapsed, elapsedNow, levelRef, levels, start, stop, cancel }
 }
 
 const LEVEL_STEP_MS = 100

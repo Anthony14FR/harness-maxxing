@@ -1375,7 +1375,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const toMade = async (sid: string, text: string, attachments: string[], extra: { client_id?: string; voice?: string }) => {
     const { add, remove } = usePending.getState()
     const voice = extra.voice ? { voice: [extra.voice] } : {}
-    const lid = add(sid, { text, attachments, queued: true, ...voice })
+    const lid = add(sid, { text, attachments, queued: true, cid: extra.client_id, ...voice })
     try {
       const r = await send.mutateAsync({ id: sid, text, attachments, ...extra })
       if (!r.queued) usePending.getState().setQueued(sid, lid, false) // in place: it may be settled already
@@ -1417,7 +1417,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const onSend = async (text: string, attachments: string[], clientId?: string, _named?: SentMention[], voice?: string) => {
     const v = voice ? { voice } : {}
     if (made.current) return toMade(made.current, text, attachments, { client_id: clientId, ...v })
-    return start({ ...(text || !voice ? { message: text } : {}), client_id: clientId, attachments, ...v }, { text, attachments, queued: false, ...(voice ? { voice: [voice] } : {}) })
+    return start({ ...(text || !voice ? { message: text } : {}), client_id: clientId, attachments, ...v }, { text, attachments, queued: false, cid: clientId, ...(voice ? { voice: [voice] } : {}) })
   }
 
   // The first message was being sent when the page went away: if the server made the session (its first message,

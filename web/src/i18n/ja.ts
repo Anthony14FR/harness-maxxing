@@ -3417,6 +3417,7 @@ export const ja: Record<keyof typeof en, string> = {
   "vchip.finish": "メッセージに追加",
   "vchip.releaseHint": "離すとメッセージに追加 · 左にスライドでキャンセル",
   "vchip.oneVoice": "音声メッセージは1通につき1つです。録音し直すには、送信するか今のものを削除してください",
+  "vchip.twoVoices": "音声メッセージは1通につき1つです。送信するには1つを削除してください",
   "sessions.showUnread": "{count}件完了 - クリックして表示",
   "sessions.showUnread#one": "1件完了 - クリックして表示",
   "sessions.showRunning": "{count}件実行中 - クリックして表示",

@@ -3464,6 +3464,7 @@ export const en = {
   'vchip.finish': 'Add to the message',
   'vchip.releaseHint': 'Release to add it to the message · slide left to cancel',
   'vchip.oneVoice': 'One voice message per message: send or remove this one to record another',
+  'vchip.twoVoices': 'One voice message per message: remove one of them to send',
   'sessions.showUnread': '{count} finished - click to see them',
   'sessions.showUnread#one': '1 finished - click to see it',
   'sessions.showRunning': '{count} running - click to see them',

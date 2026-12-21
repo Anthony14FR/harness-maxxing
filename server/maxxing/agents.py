@@ -2859,9 +2859,10 @@ def _fire(path: str, *, trigger: str, text: str, prompt: str, source: str, attac
         if waited:
             _set_msg(path, waited, waiting=None, session=sid, **late)
         else:
-            post(path, "run", text or prompt or "", cap=CHAT_TEXT_MAX if owner else 600, id=mid, trigger=trigger,
+            said = text or prompt or ""
+            post(path, "run", said, cap=CHAT_TEXT_MAX if owner else 600, id=mid, trigger=trigger,
                  source=source, session=sid, **pre, **({"owner": True} if owner else {}),
-                 **({"voice": [voice]} if voice else {}), **late,
+                 **({"voice": [voice]} if voice else {}), **_heard_slot(voice, said), **late,
                  **({"attachments": list(attachments)} if attachments else {}))
 
     if sid:
@@ -2915,10 +2916,12 @@ def _owner_wait(path: str, *, trigger: str, prompt: str, source: str, attachment
     q = st.get("owner_wait") if isinstance(st.get("owner_wait"), list) else []
     if len(q) >= OWNER_WAIT_MAX - (0 if own else OWNER_WAIT_KEPT):
         return None
-    msg = post(path, "run", prompt if own else text or prompt, cap=CHAT_TEXT_MAX if own else 600, trigger=trigger,
+    said = prompt if own else text or prompt
+    msg = post(path, "run", said, cap=CHAT_TEXT_MAX if own else 600, trigger=trigger,
                source=source, waiting=True, **({"owner": True} if own else {}),
                **({"reply_to": reply_to} if reply_to else {}),
-               **({"attachments": list(attachments)} if attachments else {}), **({"voice": [voice]} if voice else {}))
+               **({"attachments": list(attachments)} if attachments else {}), **({"voice": [voice]} if voice else {}),
+               **_heard_slot(voice, said))
     q.append({"id": msg["id"], "trigger": trigger, "source": source, "prompt": prompt,
               "attachments": list(attachments or []), "reply_to": reply_to or "", "model": model or "",
               "effort": effort or "", "voice": voice or "", "at": msg["at"], **({"call": call} if call else {}),
@@ -3011,6 +3014,12 @@ def _set_msg(path: str, mid: str, **fields: Any) -> None:
     _invalidate_thread(path)
 
 
+def _heard_slot(voice: str | None, said: str) -> dict:
+    """A voice message with typed words: its transcript goes in `heard` (empty until transcribed), the typed text
+    stays in `text`. A voice message alone keeps its transcript in `text` (as before)."""
+    return {"heard": ""} if voice and (said or "").strip() else {}
+
+
 def voice_heard(path: str, audio: str, job: dict) -> None:
     """A voice message of the owner sent directly was transcribed by its session (sessions/voicejobs.py, in the
     server): its words fill its message of the thread (found by the recording's path, unique to each upload)."""
@@ -3022,7 +3031,9 @@ def voice_heard(path: str, audio: str, job: dict) -> None:
         for m in reversed(_thread_all(path)[-200:]):
             if m.get("kind") == "run" and any(os.path.realpath(v) == same for v in (m.get("voice") or [])):
                 heard = str(job.get("text") or "").strip()
-                if job.get("state") == "done" and heard:
+                if job.get("state") == "done" and heard and "heard" in m:     # typed words kept, transcript apart
+                    _set_msg(path, str(m.get("id") or ""), heard=heard[:CHAT_TEXT_MAX], voice_error=None)
+                elif job.get("state") == "done" and heard:
                     _set_msg(path, str(m.get("id") or ""), text=heard[:CHAT_TEXT_MAX], voice_error=None,
                              cut=len(heard) if len(heard) > CHAT_TEXT_MAX else None)
                 else:
