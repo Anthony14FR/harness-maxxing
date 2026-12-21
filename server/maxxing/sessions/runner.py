@@ -784,6 +784,10 @@ class Runner:
             self.questions = {"folder": str(approvals_dir()), "session": self.sid, "agent_path": "",
                               "timeout": _approval_timeout(cfg.get("approval_timeout_s"))}
         budget = agent.get("budget_usd")                # an agent's cap, or a scheduled job's budget per run
+        # Decide after fallback and model resolution. A plan sign-in can coexist with a metered provider.
+        if (agent.get("backstage_allowance") and providers.confirmed_plan(cfg, eng, model)
+                and not engines.driver(eng).can_price(model)):
+            budget = None
         if budget is None and not agent and meta.get("budget_usd"):
             budget = cron_cap(meta, self.sid)           # the thread's running total counts: the cap starts above it
         # the agent's own restrictions are told from Harness's global rules ("Protect the secrets", settings files):

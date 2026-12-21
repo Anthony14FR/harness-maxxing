@@ -870,6 +870,12 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
             step = max(0.5, a["limits"]["usd_per_day"] / 20)
             cap = math.floor(left / step + 1e-9) * step if left >= step else left
         tools["budget_usd"] = round(cap, 2)
+        # Only the built-in backstage allowance can adapt to a subscription. Keep custom caps strict.
+        from . import jarvis
+        if (path == jarvis.AGENT_PATH and not group and not outside and not manager
+                and a["limits"]["usd_per_day"] == jarvis.AGENT_USD_PER_DAY
+                and jarvis.is_jarvis_project(jarvis.PROJECT)):
+            tools["backstage_allowance"] = True
     from . import agent_guard
     tools["add_dirs"] = agent_guard.add_dirs(path, a)
     if manager and not outside and not group:

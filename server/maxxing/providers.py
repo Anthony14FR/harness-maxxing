@@ -210,6 +210,17 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
     return out
 
 
+def confirmed_plan(cfg: dict, engine: str, model: str) -> bool:
+    """Require positive evidence before relaxing a built-in allowance. Usage can infer a plan by
+    elimination, but a missing API key or an unknown price is never enough here."""
+    from maxxing import engines
+    via = engines.provider_of(model)
+    if via:
+        return bool((get(via) or {}).get("plan") and key_value(cfg, via))
+    signed = getattr(engines.module(engine), "subscription_signed_in", None)
+    return bool(callable(signed) and signed())
+
+
 def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str:
     return _payer(cfg, engine, model, agent)[0]
 

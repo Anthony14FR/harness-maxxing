@@ -1618,3 +1618,81 @@ def test_an_engines_folder_that_cannot_be_read_hides_no_shipped_engine(monkeypat
             assert engines.legacy() is not None
     finally:
         engines.reload()                                                       # the next test sees the real folder
+
+
+def test_jarvis_night_on_a_subscription_uses_the_engine_default(client, cx):
+    from maxxing import agents, jarvis
+    from maxxing.engines import codex
+
+    config.update_config(engine="codex", engines_feature=True, jarvis_feature=True,
+                         engines={"codex": {"model": "gpt-6-luna"}}, jarvis={"dream_model": "sonnet"})
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    (codex.codex_home() / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt"}))
+    jarvis.conversation()
+    sid = jarvis.dream(force=True)["id"]
+    assert wait_idle(client, sid)["state"] == "idle", _notes(client, sid)
+    assert "gpt-6-luna" in _calls(cx)[0]["argv"]
+    assert agents.load(jarvis.AGENT_PATH)["limits"]["usd_per_day"] == 3
+
+
+@pytest.mark.parametrize("engine", ["codex", "opencode"])
+def test_jarvis_delivers_a_brief_on_the_active_engine(client, cx, oc, engine):
+    from maxxing import jarvis
+    from maxxing.engines import codex
+
+    _key()
+    model = "gpt-6-luna" if engine == "codex" else "openrouter/openrouter/free"
+    config.update_config(engine=engine, engines_feature=True, jarvis_feature=True,
+                         engines={engine: {"model": model}})
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    (codex.codex_home() / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt"}))
+    sid = jarvis.brief()["id"]
+    wait_for(lambda: client.get(f"/api/sessions/{sid}").json()["turns"] >= 1, timeout=15)
+    assert wait_idle(client, sid)["state"] == "idle", _notes(client, sid)
+    assert any(e.get("from", {}).get("path") == jarvis.AGENT_PATH for e in all_events(client, sid))
+    assert len(_calls(cx if engine == "codex" else oc)) == 2
+
+
+def test_a_plan_must_be_confirmed_for_the_actual_route(cx, monkeypatch):
+    from maxxing import providers
+    from maxxing.engines import codex
+
+    monkeypatch.setattr(codex, "subscription_signed_in", lambda: False)
+    assert not providers.confirmed_plan({}, "codex", "gpt-9-unpriced")
+    monkeypatch.setattr(codex, "subscription_signed_in", lambda: True)
+    assert providers.confirmed_plan({}, "codex", "")
+    assert not providers.confirmed_plan({}, "codex", "openrouter/openai/gpt-9-unpriced")
+    assert not providers.confirmed_plan({}, "kimi", "moonshotai/kimi")
+    assert not providers.confirmed_plan({}, "kimi", "kimi-code-plan-global/kimi")
+    monkeypatch.setattr(providers, "key_value", lambda cfg, pid: True)
+    assert providers.confirmed_plan({}, "kimi", "kimi-code-plan-global/kimi")
+
+
+def test_jarvis_keeps_custom_limits_and_external_runs_strict(client):
+    from maxxing import agents, jarvis
+
+    config.update_config(jarvis_feature=True)
+    jarvis.ensure()
+    path = jarvis.AGENT_PATH
+    assert agents.run_settings(path)["backstage_allowance"]
+    assert not agents.run_settings(path, outside=True).get("backstage_allowance")
+    assert not agents.run_settings(path, manager=True).get("backstage_allowance")
+    agents.update(path, {"limits": {"usd_per_day": 1}})
+    jarvis.ensure()
+    run = agents.run_settings(path)
+    assert run["budget_usd"] == 1 and not run.get("backstage_allowance")
+
+
+def test_jarvis_backstage_follows_each_engine_default(client):
+    from maxxing import agents, jarvis
+
+    config.update_config(jarvis_feature=True)
+    jarvis.ensure()
+    ref = agents.load(jarvis.AGENT_PATH)["model"]
+    assert not ref
+    cfg = {"default_model": "opus", "engines": {"codex": {"model": "gpt-6-luna"}}}
+    for engine in engines.registry():
+        expected = engines.settings_of(cfg, engine)["model"]
+        assert engines.resolve_model(engine, ref, cfg) == expected, engine
+        if engine != engines.DEFAULT:
+            assert engines.resolve_model(engine, "sonnet", cfg) == expected, engine

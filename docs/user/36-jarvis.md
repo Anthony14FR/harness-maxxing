@@ -44,16 +44,25 @@ report_effort high`, or `""` for the same effort as your messages).
 A brief that fails (Claude signed out, a crash) is tried again every 15 minutes, three times; then a notification
 tells you there is no brief today. Switching Jarvis on starts neither the brief nor the night pass at once: the first
 ones come at their next time.
-Both are done by Jarvis's **backstage agent** (on Sonnet): it does the reading, and the brief it prepares comes into
+Both are done by Jarvis's **backstage agent**: it does the reading, and the brief it prepares comes into
 the conversation, where Jarvis gives it to you. It is hidden like the rest of Jarvis's internals: **Show internals**
 shows it on the Agents page with its runs and their cost. Both times are in Jarvis's settings (gear icon); **Brief
 now** and **Night pass now** run them at once.
 
 ## What it costs
-Jarvis uses your Claude plan like any session, a bit more: one turn per message you send, one per answer that comes
-back from a session it launched, the morning brief, and the night pass. The night pass runs on Sonnet and is skipped
+Jarvis uses the active engine like any session: one turn per message you send, one per answer that comes
+back from a session it launched, the morning brief, and the night pass. The night pass is skipped
 when nothing of yours changed since the last one (scheduled jobs and agents alone do not count); a new conversation each day keeps each turn small. To spend less, clear the
 brief or night pass time in its settings.
+
+The brief and night pass use the active engine's default model unless you have a compatible backstage
+model saved. For example, an existing Sonnet setting falls back to your Codex model when you switch to Codex.
+
+The backstage agent has a $3 daily allowance. On a confirmed subscription such as ChatGPT where the engine
+cannot price a turn, the default allowance does not block the run. Time and run limits still apply.
+A different dollar limit stays strict. If an API cannot report or estimate cost, choose a priced model
+or a supported plan. You can also enable **Show internals** and set the daily budget of **Jarvis backstage**
+to zero in **Agents**. This removes the dollar limit across engines, including after switching back to a paid API.
 
 ## Continued sessions, archived sessions
 - **New work on the same subject continues a session you already have.** Before starting a session, Jarvis looks at
