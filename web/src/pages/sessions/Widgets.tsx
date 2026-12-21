@@ -185,7 +185,7 @@ export function ModelPicker({
               compact && 'h-7 px-1.5',
             )}
           >
-            {eng.own ? <EngineLogo id={eng.id} label={caps?.label} className="size-3.5" /> : <Cpu className="size-3.5 shrink-0" />}
+            {eng.id ? <EngineLogo id={eng.id} label={caps?.label} mono className="size-3.5 text-foreground" /> : <Cpu className="size-3.5 shrink-0" />}
             {/* narrow composer (the gauge's ring look): the icon only, the tooltip and the menu name the model */}
             <span className="truncate @max-md:hidden">{label}</span>
             {canEffort && effort && caps?.effort.includes(effort) && <span className="shrink-0 text-[10px] text-muted-foreground/80 @max-md:hidden">· {t(`effort.${effort}`)}</span>}
@@ -210,7 +210,7 @@ export function ModelPicker({
               {engines.map((e) => (
                 <DropdownMenuItem key={e.id} onSelect={() => void pickEngine(e.id)} data-testid={`engine-${e.id}`}>
                   <span className="flex size-4 items-center justify-center">{e.id === eng.id && <Check className="!text-foreground" />}</span>
-                  <EngineLogo id={e.id} label={e.label} className="size-4" />
+                  <EngineLogo id={e.id} label={e.label} mono className="size-4 text-foreground" />
                   <span className="min-w-0 flex-1 truncate">{e.label}</span>
                   {e.id === eng.active && <span className="shrink-0 text-[10px] text-muted-foreground">{t('engpick.default')}</span>}
                 </DropdownMenuItem>
