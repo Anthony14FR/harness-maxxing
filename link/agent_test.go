@@ -671,7 +671,7 @@ func TestPairingList(t *testing.T) {
 func wantHelloCaps() string {
 	bg := ""
 	if privateSupported {
-		bg = " bgapp"
+		bg = " bgapp bgfront"
 	}
 	return "[screen input apps" + bg + " relay exec files pty compute bundles fm local update follow settle modules banner autoupdate]"
 }

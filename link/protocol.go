@@ -197,7 +197,11 @@ func (a *agent) serve(r request) map[string]any {
 				err = &opError{"not_found", r.App + " is not running"}
 				break
 			}
+			front := pid == frontAppPID() // named, but in front: the server shows the "driving" frame (checked before)
 			if err = postToApp(pid, func() error { return doInput(a.be, r) }); err == nil {
+				if front {
+					return ok("front", true)
+				}
 				return ok()
 			}
 			break
@@ -243,6 +247,10 @@ func (a *agent) serve(r request) map[string]any {
 			if err == nil {
 				app := r.App
 				a.treeApp.Store(&app)
+				if app != "" { // whether its elements are in front (the server's "driving" frame) or behind
+					pid := appPID(app)
+					return ok("nodes", nodes, "app", app, "front", pid != 0 && pid == frontAppPID())
+				}
 				return ok("nodes", nodes)
 			}
 		case "tap_node":

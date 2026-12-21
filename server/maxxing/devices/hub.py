@@ -630,6 +630,8 @@ class Hub:
             self.used_by[device_id] = {"session": session, "owner": owner, "at": now}
         if acting and pilot:                           # only an action starts the banner, a look does not
             self.pilot.setdefault(device_id, {}).setdefault(session, {"since": now})["last"] = now
+        elif pilot and session in self.pilot.get(device_id, {}):   # a look or work behind of a session driving it:
+            self.pilot[device_id][session]["last"] = now            # its banner stays until its turn ends
         c = self.conns.get(device_id)
         if c is not None:
             await self._state(c)

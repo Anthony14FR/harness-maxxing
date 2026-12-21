@@ -231,7 +231,9 @@ log** and **Quit**. It starts again when you log in. To update it, use **Update*
   of elements (see below).
 - **Claude is driving this Mac**: while Claude uses the Mac, a thin glowing frame in your accent colour surrounds each
   screen and a small label at the top says so. It turns green for a moment when Claude's turn ends and goes away when
-  you take over. It is never part of the pictures Claude sees, and clicks go through it.
+  you take over. It is never part of the pictures Claude sees, and clicks go through it. It only shows when Claude
+  takes the screen (clicks, keys in the app in front, opening an app): commands, files, modules and work in an app in
+  the background leave the computer to you, without the frame.
 - **A long job** (a render, a transcription, an install) animates the icon and keeps the Mac awake until it ends (the
   lid closed still sleeps).
 - **Private mode**: `harness-link private "Google Chrome"` limits what Claude sees and clicks to that one app: the

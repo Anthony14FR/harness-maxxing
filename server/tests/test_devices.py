@@ -105,6 +105,8 @@ class FakeDevice:
                     sw, sh = m["crop"]["w"] * 2, m["crop"]["h"] * 2
                 ws.send_json({"t": "ok", "id": rid, "jpeg": base64.b64encode(b"\xff\xd8JPEG" + bytes([len(self.got) % 250])).decode(),
                               "w": sw, "h": sh, "sw_screen": w, "sh_screen": h, "display": self.display})
+            elif m.get("app") and m.get("app") == getattr(self, "front_app", None) and t in ("tree", "input"):
+                ws.send_json({"t": "ok", "id": rid, "nodes": [], "app": m["app"], "front": True})   # named, in front
             elif t == "tree":
                 ws.send_json({"t": "ok", "id": rid, "sw": m.get("sw"), "sh": m.get("sh"), "nodes": [
                     {"id": "n1", "role": "button", "text": "Send", "desc": "", "b": [10, 20, 100, 40], "click": True},

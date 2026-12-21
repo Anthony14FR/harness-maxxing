@@ -69,6 +69,7 @@ _session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session",
 # Live mode (devices/live.py: the voice of a call, which sees the screen about once a second): an action answers in one
 # line, without its picture, and is never refused as blind (the next picture comes by itself).
 _live: contextvars.ContextVar[bool] = contextvars.ContextVar("device_live", default=False)
+_owner: contextvars.ContextVar[str] = contextvars.ContextVar("device_owner", default="")
 # `act`: several actions in one call, one picture (or element tree) at the end.
 # While its steps run, `_after` answers at once: no picture, no count of blind actions, a shorter settle.
 _in_batch: contextvars.ContextVar[bool] = contextvars.ContextVar("device_batch", default=False)
@@ -249,6 +250,31 @@ def _need_background(dev: dict, args: dict) -> None:
         raise _too_old(dev, "working in an app in the background (app)")
 
 
+def _in_background(did: str, dev: dict, name: str, args: dict) -> bool:
+    """An action that stays in an app NOT in front (key / type with `app`, tap_element / set_text on the elements of a
+    background app's tree, an `act` made only of those and waits): the person keeps their screen, mouse and keyboard,
+    so it never shows the "Harness is driving this PC" banner. Any step in front (a click, open_app...) does. A Link
+    that cannot say when the named app is in fact in front (no "bgfront"): the banner, as before."""
+    if link_lacks(dev, "bgfront"):
+        return False
+    if name in ("key", "type"):
+        return bool(str(args.get("app") or "").strip())
+    if name in ("tap_element", "set_text"):
+        return bool(_tree_app.get(_k(did))) and not _tree_front.get(_k(did))
+    if name == "act":
+        steps = args.get("steps")
+        if not isinstance(steps, list) or not steps:
+            return False
+        for st in steps:
+            tool = str(st.get("tool") or "") if isinstance(st, dict) else ""
+            if tool in ("wait", "wait_change"):        # a wait or a look: neither in front nor behind
+                continue
+            if not _in_background(did, dev, tool, st):
+                return False
+        return True                                    # only waits: nothing taken either
+    return False
+
+
 def _need_tree(did: str, dev: dict) -> None:
     """ui_tree, tap_element and set_text need the "tree" cap: Android announces it, a Mac only from Harness Link
     MIN_LINK on and with Accessibility on, Windows (UI Automation) and Linux X11 (AT-SPI) from the Link that announces it."""
@@ -390,6 +416,7 @@ def _follows(did: str) -> bool:
 _screen_of: dict[tuple[str, str], int] = {}
 # the app of the latest ui_tree of each device and session ("" = the app in front): `act` with then: tree reads it again
 _tree_app: dict[tuple[str, str], str] = {}
+_tree_front: dict[tuple[str, str], bool] = {}  # that app was in front when its tree was read (the Link said so)
 
 
 async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
@@ -616,7 +643,10 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
         if mine:                                     # counted by _after once done: until then, nothing else at a position
             _blind_going[_k(did)] = name in KEYBOARD
         try:
-            await hub().claude_acted(did, sid, owner, acting=acts, pilot=not _live.get())
+            # an action in the background is not a takeover: no banner, the device stays the person's
+            front = acts and not _in_background(did, dev, name, args)
+            await hub().claude_acted(did, sid, owner, acting=front, pilot=not _live.get())
+            _owner.set(owner)
             res = await _run(did, dev, name, args, alive)
         finally:
             if mine:
@@ -709,7 +739,10 @@ async def _run(did: str, dev: dict, name: str, args: dict, alive: Alive | None =
         r = await _req(did, tmsg)
         nodes = r.get("nodes") if isinstance(r.get("nodes"), list) else []
         _blind.pop(_k(did), None)                         # fresh element ids
-        _tree_app[_k(did)] = tmsg.get("app") or ""        # the app its element ids belong to (act, then: tree)
+        # the app its element ids belong to (act, then: tree), "" = the app in front. A Link that says so: an app named
+        # but in front is the front ("driving" frame), private mode's app read behind is a background one
+        _tree_app[_k(did)] = str(r.get("app") or tmsg.get("app") or "")[:120]
+        _tree_front[_k(did)] = r.get("front") is True
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
     if name == "apps":
@@ -793,7 +826,9 @@ async def _run(did: str, dev: dict, name: str, args: dict, alive: Alive | None =
         inp.update(a="key", keys=keys)
     if name in ("key", "type") and str(args.get("app") or "").strip():
         inp["app"] = str(args["app"]).strip()[:120]        # keys for an app in the background (computers)
-    await _req(did, inp)
+    r = await _req(did, inp)
+    if inp.get("app") and r.get("front") is True:          # that app was in front: the keys took the screen
+        await hub().claude_acted(did, _session.get(), _owner.get(), pilot=not _live.get())
     return await _after(did, dev, done, name, args)
 
 

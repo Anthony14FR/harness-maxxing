@@ -42,8 +42,13 @@ How to work:
 - **Fast path (Mac, Android)**: `ui_tree` to read the screen, then one `act` for the known steps (`tap_element` on
   its ids, `set_text`, `key enter`, `wait_change`) with `then: "tree"`; a `screenshot` only for what the tree does not
   show (images, a canvas, a layout to check). A whole search (type, enter, wait, read) is 2 or 3 calls.
-- **Background (Mac)**: `ui_tree`, `key`, `type`, `set_text` and `act` steps take `app` (its name, e.g. `TextEdit`):
-  work in an app that is not in front, without taking the person's pointer or keyboard.
+- **Background (computers)**: `ui_tree`, `key` and `type` take `app` (its name, e.g. `TextEdit`), and so do the `act`
+  steps `key`, `type` and `wait_change`: work in an app that is not in front, without taking the person's pointer or
+  keyboard; `tap_element` and `set_text` act on the app of the latest `ui_tree`.
+- **Background first**: a job that does not need the screen (a build, a render, a copy, a script) goes through `run`,
+  `send_file` / `get_file`, a module or an app in the background: the person keeps using the computer and sees no
+  "Harness is driving this PC" frame. Take the screen (click, keys in the app in front, `open_app`) only for what
+  needs it: the frame then tells the person not to touch, until the turn ends.
 - **Older Harness Link**: a computer running Harness Link before 0.4.0 refuses `act`, `module` and (Mac) the element
   tools with "update Harness Link" and the version needed: tell the person to press **Update** in Settings -> Devices
   (or run `harness-link update` on the Mac, then Restart from the menu bar icon), and use the other tools meanwhile.

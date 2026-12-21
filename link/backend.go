@@ -87,7 +87,7 @@ func (i backendInfo) capsList() []string {
 	// 0.4.0: the server refuses those tools on a Link that does not announce them (devices/tools.py); autoupdate: an
 	// update the owner asks for installs at once in Control mode with the Terminal on (tunnel.go autoUpdateOK)
 	if privateSupported && i.Screen != nil { // `app` (an app not in front) and private mode: Mac, Windows, Linux X11 (apptarget_*.go)
-		l = append(l, "bgapp")
+		l = append(l, "bgapp", "bgfront") // bgfront: says when a named app is in fact in front (protocol.go)
 	}
 	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "fm", "local", "update", "follow",
 		"settle", "modules", "banner", "autoupdate")

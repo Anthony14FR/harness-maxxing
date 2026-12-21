@@ -24,6 +24,7 @@ Changed:
 - **Dependencies updated** (minor and patch versions only): the web interface (Radix UI, TanStack Query, React Router, Vite, TypeScript 7.1, highlight.js, lucide-react, CodeMirror YAML) and the server (FastAPI, Starlette, Uvicorn, python-multipart, PyYAML, Hugging Face Hub, filelock, protobuf).
 
 Fixed:
+- **The "Harness is driving this PC" frame only shows when Harness takes the screen.** Keys, typing and elements of an app in the background no longer show it: like commands and files, they leave the computer to you. A click or keys in the app in front still do.
 - **Agents remember model choices for each engine.** Check compatibility before switching. Agents on confirmed subscriptions can run with a daily API budget even when the plan has no per-turn price.
 - **Jarvis can deliver morning briefs and run overnight on a ChatGPT subscription.** The default backstage allowance no longer blocks confirmed plans without a per-turn price. Paid API calls keep their budget checks.
 - **A turn whose engine quits before starting** (no answer, no error) now ends with an error saying so, instead of looking done.

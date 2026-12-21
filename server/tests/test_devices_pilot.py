@@ -10,7 +10,7 @@ from conftest import wait_for
 from maxxing.api import devices as devices_api
 from maxxing.devices import hub as hub_mod
 from maxxing.devices import asks, turns
-from test_devices import CAPS_PC, FakeDevice, _call, _online, _ws, dv  # noqa: F401 - dv: fixture
+from test_devices import CAPS_PC, FakeDevice, _call, _online, _text, _ws, dv  # noqa: F401 - dv: fixture
 from test_devices_reliability import _pc
 
 CLAUDE = {"t": "state", "busy": True, "by": "claude", "accent": "violet"}   # no look chosen: Harness violet
@@ -137,3 +137,107 @@ def test_live_mode_actions_keep_the_short_tail_and_start_no_pilot(dv):  # noqa: 
         hub_mod.hub().claude_at[did] -= hub_mod.CLAUDE_BUSY_S + 1
         _state_now(dv, did)
         wait_for(lambda: dev.of("state")[-1] == {"t": "state", "busy": False, "by": None}, 5)
+
+
+BG = CAPS_PC + ["banner", "bgapp", "bgfront", "tree", "settle"]
+
+
+@contextlib.contextmanager
+def _start_bg(dv, sid="sessbg"):  # noqa: F811
+    """A Windows PC whose Link works in apps in the background: (device, device id, turn token)."""
+    from test_devices import _pair
+    p = _pair(dv, "windows", "pc", BG)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        dev = FakeDevice(ws, "windows", BG, (2560, 1440)).start()
+        _online(dv, did)
+        yield dev, did, turns.write_turn(sid, "projects/acme/topics/blog")
+
+
+def _no_banner(dev, did):
+    assert did not in hub_mod.hub().pilot
+    assert CLAUDE not in dev.of("state")
+
+
+def test_work_in_a_background_app_shows_no_banner(dv):  # noqa: F811
+    """Keys, typing, elements of an app NOT in front, a batch of them: the person keeps the PC, no "driving" banner."""
+    with _start_bg(dv) as (dev, did, tok):
+        _call(dv, "sessbg", "screenshot", {"device": did}, tok)
+        r = _call(dv, "sessbg", "key", {"device": did, "keys": "ctrl+s", "app": "Notepad"}, tok)
+        assert not r.get("isError"), r
+        _call(dv, "sessbg", "type", {"device": did, "text": "hi", "app": "Notepad"}, tok)
+        _call(dv, "sessbg", "ui_tree", {"device": did, "app": "Notepad"}, tok)
+        _call(dv, "sessbg", "set_text", {"device": did, "element": "n1", "text": "x"}, tok)
+        _call(dv, "sessbg", "tap_element", {"device": did, "element": "n1"}, tok)
+        r = _call(dv, "sessbg", "act", {"device": did, "then": "none", "steps": [
+            {"tool": "key", "keys": "enter", "app": "Notepad"}, {"tool": "wait", "s": 0.1},
+            {"tool": "set_text", "element": "n1", "text": "y"}]}, tok)
+        assert "All 3 steps done" in _text(r), r
+        _state_now(dv, did)
+        _no_banner(dev, did)
+        dv.portal.call(devices_api._turn_end, {"id": "sessbg"}, None)
+        assert {"t": "state", "busy": False, "by": None, "done": True} not in dev.of("state")
+
+
+def test_a_step_in_front_takes_the_pc(dv):  # noqa: F811
+    """The same session then needs the screen (a click, keys to the app in front, elements of the front app): banner."""
+    with _start_bg(dv) as (dev, did, tok):
+        _call(dv, "sessbg", "screenshot", {"device": did}, tok)
+        _call(dv, "sessbg", "act", {"device": did, "then": "none", "steps": [
+            {"tool": "key", "keys": "enter", "app": "Notepad"}, {"tool": "click", "x": 5, "y": 5}]}, tok)
+        assert set(hub_mod.hub().pilot[did]) == {"sessbg"}
+        wait_for(lambda: dev.of("state") and dev.of("state")[-1] == CLAUDE, 5)
+    with _start_bg(dv, "sessfg") as (dev, did, tok):
+        _call(dv, "sessfg", "ui_tree", {"device": did}, tok)                   # the tree of the app in front
+        _call(dv, "sessfg", "tap_element", {"device": did, "element": "n1"}, tok)
+        assert set(hub_mod.hub().pilot[did]) == {"sessfg"}
+    with _start_bg(dv, "sesskey") as (dev, did, tok):
+        _call(dv, "sesskey", "screenshot", {"device": did}, tok)
+        _call(dv, "sesskey", "key", {"device": did, "keys": "enter"}, tok)    # no app: the app in front
+        assert set(hub_mod.hub().pilot[did]) == {"sesskey"}
+
+
+def test_an_app_named_but_in_front_takes_the_pc(dv):  # noqa: F811
+    """Keys or elements for an app the Link finds in front (it says `front`): the screen is taken, banner."""
+    with _start_bg(dv, "sessnf") as (dev, did, tok):
+        dev.front_app = "Notepad"
+        _call(dv, "sessnf", "screenshot", {"device": did}, tok)
+        _call(dv, "sessnf", "type", {"device": did, "text": "hi", "app": "Notepad"}, tok)
+        assert set(hub_mod.hub().pilot[did]) == {"sessnf"}
+    with _start_bg(dv, "sessnt") as (dev, did, tok):
+        dev.front_app = "Notepad"
+        _call(dv, "sessnt", "ui_tree", {"device": did, "app": "Notepad"}, tok)
+        assert did not in hub_mod.hub().pilot
+        _call(dv, "sessnt", "set_text", {"device": did, "element": "n1", "text": "x"}, tok)
+        assert set(hub_mod.hub().pilot[did]) == {"sessnt"}
+
+
+def test_waits_only_and_long_background_work_keep_the_right_banner(dv):  # noqa: F811
+    with _start_bg(dv, "sesswait") as (dev, did, tok):
+        _call(dv, "sesswait", "screenshot", {"device": did}, tok)
+        _call(dv, "sesswait", "act", {"device": did, "then": "none", "steps": [{"tool": "wait_change", "s": 0.5,
+                                                                               "app": "Notepad"}]}, tok)
+        _no_banner(dev, did)
+        _call(dv, "sesswait", "screenshot", {"device": did}, tok)
+        _call(dv, "sesswait", "click", {"device": did, "x": 5, "y": 5}, tok)
+        p = hub_mod.hub().pilot[did]["sesswait"]
+        p["last"] -= hub_mod.PILOT_IDLE_S - 5                         # almost forgotten...
+        _call(dv, "sesswait", "key", {"device": did, "keys": "a", "app": "Notepad"}, tok)
+        p["last"] -= 10                                               # ...work behind of the same turn kept it
+        _state_now(dv, did)
+        assert "sesswait" in hub_mod.hub().pilot.get(did, {})
+
+
+def test_a_link_that_cannot_say_front_keeps_the_banner(dv):  # noqa: F811
+    """bgapp without bgfront (a Link of before): keys for a named app may land in front, so the banner shows."""
+    from test_devices import _pair
+    caps = CAPS_PC + ["banner", "bgapp", "tree", "settle"]
+    p = _pair(dv, "windows", "pc", caps)
+    did = p["device_id"]
+    with _ws(dv, p["token"]) as ws:
+        FakeDevice(ws, "windows", caps, (2560, 1440)).start()
+        _online(dv, did)
+        tok = turns.write_turn("sessold", "projects/acme/topics/blog")
+        _call(dv, "sessold", "screenshot", {"device": did}, tok)
+        _call(dv, "sessold", "key", {"device": did, "keys": "a", "app": "Notepad"}, tok)
+        assert set(hub_mod.hub().pilot[did]) == {"sessold"}
