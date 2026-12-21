@@ -822,10 +822,11 @@ def _zip_directory(f, deadline: float):
 
 
 def _dos_ts(d: tuple) -> float | None:
-    """A zip entry's DOS date (no zone) read in the workspace zone; None when it is not a date (month 0...)."""
+    """A zip entry's DOS date (no zone) read in the workspace zone; None when it is not a date (month 0...). Seconds
+    go up to 62 (a 5-bit field counting by two): 60 and 62 roll over into the next minute."""
     from .. import workspace_time
     try:
-        return datetime.datetime(*d, tzinfo=workspace_time.zone()).timestamp()
+        return (datetime.datetime(*d[:5], tzinfo=workspace_time.zone()) + datetime.timedelta(seconds=d[5])).timestamp()
     except (ValueError, OverflowError):
         return None
 

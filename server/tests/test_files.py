@@ -359,6 +359,15 @@ def test_tar_listing_with_a_latin1_name(client, tree):
     assert [e["name"] for e in r.json()["entries"]] == ["caf�.txt"]
 
 
+def test_zip_entry_at_dos_second_60_keeps_its_date(client, tree):
+    import zipfile
+    p = tree / "s60.zip"
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("x.txt", (2024, 6, 1, 12, 0, 60)), "hi")    # 5-bit field counting by two: 60, 62
+        zf.writestr(zipfile.ZipInfo("y.txt", (2024, 6, 1, 12, 0, 58)), "hi")
+    e = {x["name"]: x["mtime"] for x in client.get("/api/files/archive", params={"path": str(p)}).json()["entries"]}
+    assert e["y.txt"] is not None and e["x.txt"] == e["y.txt"] + 2
+
 def test_write_with_a_lone_surrogate_is_a_400(client, tree):
     p = tree / "s.md"
     p.write_text("before")
