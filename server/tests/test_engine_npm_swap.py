@@ -80,6 +80,35 @@ def test_an_install_without_a_binary_keeps_the_working_one(tmp_path, monkeypatch
     assert sorted(p.name for p in home.iterdir()) == ["npm"]
 
 
+def test_an_npm_folder_that_is_a_link_still_installs(tmp_path, monkeypatch):
+    """<home>/npm moved to a bigger disk and linked back: the install goes into the folder the link points to."""
+    _fake_npm(tmp_path / "bin")
+    monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))
+    home = tmp_path / "home"
+    home.mkdir()
+    real = tmp_path / "disk" / "npm"
+    (real / "bin").mkdir(parents=True)
+    (real / "bin" / "tool").write_text("old")
+    (home / "npm").symlink_to(real)
+    ok, msg = helper.npm_install(_engine(home), "tool@1.0.0", "1.0.0")
+    assert ok, msg
+    assert (home / "npm").is_symlink() and (home / "npm" / "bin" / "tool").read_text() == "new"
+    assert sorted(p.name for p in real.parent.iterdir()) == ["npm"]
+
+
+def test_a_folder_that_cannot_be_swapped_in_is_reported(tmp_path, monkeypatch):
+    _fake_npm(tmp_path / "bin")
+    monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))
+
+    def refused(new, d):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(helper, "_swap_in", refused)
+    home = tmp_path / "home"
+    ok, msg = helper.npm_install(_engine(home), "tool@1.0.0", "1.0.0")
+    assert not ok and "Permission denied" in msg
+
+
 def test_a_first_install_creates_the_folder(tmp_path, monkeypatch):
     _fake_npm(tmp_path / "bin")
     monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))

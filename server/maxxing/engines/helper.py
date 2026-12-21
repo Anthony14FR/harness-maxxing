@@ -880,6 +880,8 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     if not npm:
         return False, f"npm not found (Node.js is needed to download {eng.LABEL})"
     d = eng.home() / "npm"
+    if d.is_symlink() and d.is_dir():       # moved to another disk and linked back: installed into the target
+        d = d.resolve()
     d.parent.mkdir(parents=True, exist_ok=True)
     tmp = d.with_name(f"{d.name}.new-{os.getpid()}")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -895,7 +897,10 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
             return False, f"npm install could not run: {e}"[:800]
         if p.returncode:
             return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
-        old = _swap_in(tmp, d)
+        try:
+            old = _swap_in(tmp, d)
+        except OSError as e:
+            return False, f"could not put the new {eng.LABEL} in place: {e}"[:800]
         if not eng.binary():                # npm exited 0 without the binary: the engine that worked stays
             if old:
                 _put_back(old, d)
