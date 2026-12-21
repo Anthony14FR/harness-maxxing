@@ -679,7 +679,8 @@ def usage(force: bool = False) -> dict:
 
 def engine_usage(engine: str = "", model: str = "") -> dict:
     """Resolve the focused session's provider, falling back to the configured engine and model.
-    ChatGPT reports plan windows, Claude uses the top-level plan and OpenRouter reports key credits."""
+    Claude uses the top-level plan, OpenRouter reports key credits, any other plan its windows (`plan_usage`) when its
+    engine reads them, with `plan_readable` False when nothing tells its usage."""
     from . import engines, providers
     cfg = config.load_config()
     eng = engine if engines.usable(engine) else engines.active(cfg)
@@ -696,8 +697,17 @@ def engine_usage(engine: str = "", model: str = "") -> dict:
     p = providers.get(pid) or {}
     out = {"id": eng, "label": engines.caps(eng)["label"], "model": model, "provider": pid,
            "provider_label": p.get("label") or pid, "quota": None}
-    if p.get("quota") == "chatgpt":
-        out["plan_usage"] = engines.module(eng).limits()
+    if p.get("kind") == "subscription" and pid != "claude" or p.get("plan"):
+        # A plan other than Claude's (top level): its windows when its engine reads them in its turns (`limits()`, a
+        # file: no network call), else `plan_readable` False and the sidebar says the plan does not tell its usage.
+        mod = engines.module(eng) if p.get("kind") == "subscription" else None
+        read = getattr(mod, "limits", None) if mod is not None else None
+        out["plan_readable"] = callable(read)
+        if callable(read):
+            try:
+                out["plan_usage"] = read()
+            except Exception:  # noqa: BLE001 - an unreadable reading: the plan without figures, never a broken /api/usage
+                out["plan_usage"] = None
     if p.get("quota") == "openrouter" and providers.connected(cfg, pid):
         out["quota"] = providers.openrouter_usage(providers.key_value(cfg, pid))
     return out

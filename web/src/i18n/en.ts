@@ -194,6 +194,7 @@ export const en = {
   'mood.night': "All good, the server keeps watch",
   'mood.steady': "All good for {days} days",
   'shell.claudeQuota': "Claude quota",
+  'shell.planQuota': "{name} quota",
   'sessions.filter.label': "Show",
   'sessions.tree.search': 'Find a session',
   'sessions.filter.all': "All",
@@ -640,9 +641,14 @@ export const en = {
   'usage.noFiveHour': 'No 5-hour limit on the Ultra plan',
   'usage.fiveHour': '5 h',
   'usage.week': 'Week',
+  'usage.window': "Window",
+  'usage.days': "{n} d",
+  'usage.hours': "{n} h",
   'usage.used': '{pct}% used',
   'usage.resets': 'Resets {at}',
   'usage.seen': 'Read in the last turn, {when}. Other uses of the same plan (claude.ai, another computer) show up at the next turn.',
+  'usage.planUnreadable': "This plan does not tell its usage",
+  'usage.seenPlan': "Read in the last turn, {when}. Other uses of the same plan show up at the next turn.",
 
   // palette & shortcuts
   'palette.actions': 'Actions',

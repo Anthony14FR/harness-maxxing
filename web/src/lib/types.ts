@@ -1336,7 +1336,7 @@ export type UsagePayload = {
   retry_at?: number
   /** The active engine and what pays its default model: provider "claude" = the plan above; "openrouter" = the credits
    *  of its key (`quota`, dollars). */
-  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; quota: { used: number; limit: number | null; remaining: number | null } | null }
+  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; /** false: a plan whose usage nothing tells (no reading, never "0 %") */ plan_readable?: boolean; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
 /** GET /api/stats/plans: the plan usage of another engine's subscription (ChatGPT for Codex), signed in to it only.

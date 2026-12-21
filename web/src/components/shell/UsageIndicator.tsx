@@ -18,29 +18,34 @@ function useFocusedUsage() {
   return useUsage(true, true, session?.engine_choice, session?.model)
 }
 
+type PlanRow = { key: string; label: string; m: number; w: { pct: number; resets_at: number | null } }
+
+/** Any plan's usage rows and details, the same for every subscription (Claude, Codex on ChatGPT...): its windows,
+ *  shortest first (5 h, week, any other length), each with its reset, and the age of the reading when it comes from a
+ *  turn; null without a percentage (no window shown as "0 % used"). */
 function usePlanUsage(payload?: UsagePayload) {
   const t = useT()
   const lang = useLang()
   const { timezone: tz } = useWorkspaceTime()
   const engine = payload?.engine
-  const codex = engine?.provider === 'chatgpt'
-  const plan = engine?.plan_usage
-  const u: UsagePayload | undefined = codex ? {
-    available: !!plan,
-    plan: plan?.plan,
-    five_hour: plan?.windows.find((w) => w.minutes === 300) ?? null,
-    seven_day: plan?.windows.find((w) => w.minutes === 10080) ?? null,
-  } : engine && engine.provider !== 'claude' ? undefined : payload
-  if (!u?.available) return null
-  const rows = [
-    { key: 'five', label: t('usage.fiveHour'), w: u.five_hour },
-    { key: 'week', label: t('usage.week'), w: u.seven_day },
-  ].filter((r): r is { key: string; label: string; w: UsageWindow & { pct: number } } => Number.isFinite(r.w?.pct)) // no percentage: no row (not "0 % used")
+  const other = !!engine && engine.provider !== 'claude' // another engine's plan, or a key (no plan rows)
+  const plan = other ? engine?.plan_usage : null
+  if (other ? !plan : !payload?.available) return null
+  const wins = plan ? plan.windows : [{ minutes: 300, ...(payload!.five_hour ?? { pct: null, resets_at: null }) }, { minutes: 10080, ...(payload!.seven_day ?? { pct: null, resets_at: null }) }]
+  const label = (m: number | null) =>
+    m === 300 ? t('usage.fiveHour') : m === 10080 ? t('usage.week') : m && m % 1440 === 0 ? t('usage.days', { n: m / 1440 }) : m ? t('usage.hours', { n: Math.round(m / 60) }) : t('usage.window')
+  const rows = wins
+    .flatMap((w, i): PlanRow[] =>
+      w.pct != null && Number.isFinite(w.pct) // no percentage: no row (not "0 % used")
+        ? [{ key: w.minutes === 300 ? 'five' : w.minutes === 10080 ? 'week' : `w${i}`, label: label(w.minutes), m: w.minutes ?? Infinity, w: { pct: w.pct, resets_at: w.resets_at } }]
+        : [])
+    .sort((x, y) => x.m - y.m)
   if (!rows.length) return null
   const reset = (w: UsageWindow) =>
     w.resets_at ? t('usage.resets', { at: fmtDate(w.resets_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : null
-  const noFive = !u.five_hour && u.plan === 'Ultra' // verified Ultra accounts have no 5-hour window
-  /** the details without their title (the sidebar's Claude entry puts its own "Claude quota" heading on top) */
+  const noFive = !plan && !payload!.five_hour && payload!.plan === 'Ultra' // verified Ultra accounts have no 5-hour window
+  const seenAt = plan ? plan.seen_at : payload!.source === 'turn' ? payload!.seen_at : null
+  /** the details without their title (the sidebar's entry puts its own heading on top) */
   const lines = (
     <>
       {noFive && <span>{t('usage.noFiveHour')}</span>}
@@ -50,24 +55,24 @@ function usePlanUsage(payload?: UsagePayload) {
           {reset(r.w) && <span className="opacity-70"> · {reset(r.w)}</span>}
         </span>
       ))}
-      {u.source === 'turn' && u.seen_at && <span className="max-w-60 opacity-70">{t('usage.seen', { when: fmtRelative(u.seen_at, lang) })}</span>}
+      {seenAt && <span className="max-w-60 opacity-70">{t(plan ? 'usage.seenPlan' : 'usage.seen', { when: fmtRelative(seenAt, lang) })}</span>}
     </>
   )
-  return { rows, lines, codex, plan: u.plan || null }
+  const name = plan ? (plan.plan ? plan.plan.charAt(0).toUpperCase() + plan.plan.slice(1) : null) : payload!.plan || null
+  return { rows, lines, other: other ? engine!.label : null, plan: name }
 }
 
 const used = (w: { pct: number }) => Math.min(100, Math.max(0, Math.round(w.pct)))
 const tone = (w: { pct: number }): MeterTone => (used(w) >= 90 ? 'error' : used(w) >= 70 ? 'warn' : undefined)
 
-/** The ring's figures: the 5-hour window as the main ring (the week when there is no 5-hour window), the week as a
- *  thin inner ring when both exist; null without plan usage. */
+/** The ring's figures: the shortest window as the main ring (5 h, else the week or the plan's only window), the week as
+ *  a thin inner ring when it is not the main one (else the next window); null without plan usage. */
 function usePlanRing(payload?: UsagePayload) {
   const p = usePlanUsage(payload)
   if (!p) return null
-  const five = p.rows.find((r) => r.key === 'five')
-  const week = p.rows.find((r) => r.key === 'week')
-  const main = five ?? week!
-  return { ...p, main: { label: main.label, pct: used(main.w), tone: tone(main.w) }, second: five && week ? { label: week.label, pct: used(week.w), tone: tone(week.w) } : null }
+  const main = p.rows[0] // the shortest window
+  const next = p.rows.find((r) => r.key === 'week' && r !== main) ?? p.rows[1]
+  return { ...p, main: { label: main.label, pct: used(main.w), tone: tone(main.w) }, second: next ? { label: next.label, pct: used(next.w), tone: tone(next.w) } : null }
 }
 
 export function useFocusedRing() {
@@ -161,7 +166,8 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   const q = e.quota
   const pct = creditPercent(q)
   const usd = (n: number) => '$' + n.toFixed(2)
-  const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
+  // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
+  const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
   const detail = pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   return (
@@ -193,7 +199,7 @@ function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlan
   const t = useT()
   const lang = useLang()
   const pctText = (n: number) => (lang === 'en' ? `${n}%` : `${n} %`)
-  const title = c.codex ? 'Codex' : t('shell.claudeQuota')
+  const title = c.other ? t('shell.planQuota', { name: c.other }) : t('shell.claudeQuota')
   const heading = c.plan ? `${title} · ${c.plan}` : title
   const summary = c.rows.map((r, i) => `${i ? r.label.toLowerCase() : r.label} ${pctText(used(r.w))}`).join(' · ')
   const label = lang === 'en' ? `${heading}: ${summary}` : `${heading} : ${summary}`
@@ -208,13 +214,13 @@ function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlan
       <Link
         to="/settings/usage"
         aria-label={label}
-        data-testid={c.codex ? 'status-codex' : 'status-claude'}
+        data-testid={c.other ? 'status-plan' : 'status-claude'}
         className={cn(
           'flex h-[50px] min-w-0 items-center gap-2.5 rounded-md px-0.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        <PlanRing showMark={!c.codex} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
+        <PlanRing showMark={!c.other} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>

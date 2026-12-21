@@ -245,6 +245,32 @@ def test_the_sidebar_names_what_pays_codex(mx):
     assert health.engine_usage()["provider"] == "chatgpt"    # nothing yet: the plan to sign in to
 
 
+def test_every_plan_says_whether_its_usage_is_readable(mx, monkeypatch):
+    """The sidebar shows any plan like the Claude one: an engine's subscription with its windows (read from its turns,
+    no network call), any window length, the age of the reading; a plan that tells nothing is said, never "0 %"."""
+    from maxxing.engines import codex
+    auth = codex.home() / "codex-home" / "auth.json"
+    auth.parent.mkdir(parents=True, exist_ok=True)
+    auth.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": {"access_token": "t"}}))
+    config.update_config(engine="codex")
+    row = health.engine_usage()
+    assert row["provider"] == "chatgpt" and row["plan_readable"] is True and row["plan_usage"] is None   # never read
+    codex.record_rate_limits({"primary": {"used_percent": 42, "window_minutes": 43200}})                 # a 30-day plan
+    pu = health.engine_usage()["plan_usage"]
+    assert [(w["minutes"], w["pct"]) for w in pu["windows"]] == [(43200, 42)] and pu["seen_at"]
+    monkeypatch.setattr(codex, "limits", lambda: 1 / 0)
+    row = health.engine_usage()
+    assert row["plan_readable"] is True and row["plan_usage"] is None                                    # never a 500
+    _keys(mx, **{"zai-coding-plan": ("MY_ZAI", "fixture")})
+    model = "zai-coding-plan/glm-sample"
+    eng = next(e for e in ("opencode", "maxxing-code", "codex") if engines.usable(e) and engines.model_fits(e, model))
+    row = health.engine_usage(eng, model)
+    assert row["provider"] == "zai-coding-plan" and row["plan_readable"] is False and "plan_usage" not in row
+    _keys(mx, openrouter=("MY_OR", "fixture"))
+    monkeypatch.setattr(providers, "openrouter_usage", lambda key: None)
+    assert "plan_readable" not in health.engine_usage(eng, "openrouter/vendor/sample")                  # a key, not a plan
+
+
 @pytest.fixture
 def claude_home(mx, monkeypatch):
     own = mx["tmp"] / "claude-home"                          # never the real Claude Code folder of this server

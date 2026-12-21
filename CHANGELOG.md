@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Sidebar: every plan's quota shown like Claude's.** Codex on a ChatGPT plan gets the same ring and entry ("Codex quota · Plus", any window length such as a 30-day plan, resets and the age of the reading); a plan that does not tell its usage (Kimi Code, Z.AI Coding Plan...) says so instead of showing nothing.
 - **Sessions: wider tabs.** Session tabs grow into the free width of the bar (up to 17rem) so more of each title shows.
 - **Sidebar: light icon animations** on hover and on the current page (off when your system asks for reduced motion).
 - **Agents: fold or unfold every project in one click.** The button next to the state chips folds every project of the list (only their names are left, with their unread count) or, once all are folded, unfolds them all, as in Sessions.
