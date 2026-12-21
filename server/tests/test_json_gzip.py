@@ -30,7 +30,7 @@ def test_same_body_without_gzip_and_behind_a_proxy(client, topic):
 
 
 def test_small_and_non_json_untouched(client):
-    r = client.get("/api/settings", headers={"Accept-Encoding": "gzip"})
-    assert r.status_code == 200 and "content-encoding" not in r.headers   # < 1 kB
+    r = client.get("/api/auth/state", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and len(r.content) < 1024 and "content-encoding" not in r.headers   # < 1 kB
     r = client.get("/api/sessions/nope/events", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 404

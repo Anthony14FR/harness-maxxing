@@ -10,14 +10,14 @@ export const ROUTE_GROUPS = {
   welcome: ['auth', 'snav', 'settings', 'engines', 'stg', 'smsg'],
   jarvis: ['jarvis', 'files'],
   // the files menu, downloads and comments of a session load `files` when used (and in the idle warm-up)
-  sessions: ['engoff'],
+  sessions: ['engoff', 'vchip'],
   // a folder: the viewers load their own (features/files/viewerLoad.ts)
   files: ['files'],
   tasks: ['tasks'],
   feed: ['team'],
   git: ['git'],
   // the list of agents + the selected agent / one of its runs (the session column needs the files texts)
-  agents: ['agents', 'tasks', 'files'],
+  agents: ['agents', 'tasks', 'files', 'vchip'],
   team: ['team'],
   infra: ['infra'],
   mail: ['mail'],
