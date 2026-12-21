@@ -640,14 +640,15 @@ the same refusals and the same Recent actions, answered in one line without a pi
 ## Voice (speech-to-text)
 Claude cannot listen: audio is transcribed on the server (web mic button + Telegram voice notes).
 ```
-VoiceStatus = {settings:{engine:"off"|"local"|"groq"|"openai", model:"tiny"|"base"|"small"|"medium", language:"auto"|"<iso>", auto_send:bool, direct:bool, mic:bool, call:bool, listen:bool, telegram_reply:"off"|"voice"|"all"},   // mic / call (default true): the mic button and the voice mode button of the message boxes; listen (default true): the Listen item of an answer's menu (POST /api/voice/speak; 403 listen_off when false); telegram_reply (default off): the bot also sends its answers as a voice note (never / after a voice note of yours / always);   // direct (default true): the web mic sends the recording at once
+VoiceStatus = {settings:{engine:"off"|"local"|"groq"|"openai"|"openrouter", openrouter_model:str, model:"tiny"|"base"|"small"|"medium", language:"auto"|"<iso>", auto_send:bool, direct:bool, mic:bool, call:bool, listen:bool, telegram_reply:"off"|"voice"|"all"},   // mic / call (default true): the mic button and the voice mode button of the message boxes; listen (default true): the Listen item of an answer's menu (POST /api/voice/speak; 403 listen_off when false); telegram_reply (default off): the bot also sends its answers as a voice note (never / after a voice note of yours / always);   // direct (default true): the web mic sends the recording at once
   ready:bool, reason:"off"|"no_ffmpeg"|"not_installed"|"no_key"|null, ffmpeg:bool,
   local:{installed, loaded:str|null, recommended, ram_gb, cpus, models:[{id, size_mb, present}]},
-  keys:{groq:bool, openai:bool}, key_names:{groq:"GROQ_API_KEY", openai:"OPENAI_API_KEY"},
+  keys:{groq:bool, openai:bool, openrouter:bool}, key_names:{openrouter:"OPENROUTER_API_KEY", groq:"GROQ_API_KEY", openai:"OPENAI_API_KEY"},
   install:{state:"idle"|"running"|"done"|"error", step:"deps"|"model"|null, progress:0..1|null, model, message, error, at},
   max_seconds:900}
 ```
 | GET | `/api/voice` | – | `VoiceStatus` (the UI polls it every second while `install.state = running`) |
+| GET | `/api/voice/transcription-models` | - | OpenRouter transcription models as an array of {id, name}. Empty without a key or when unavailable. |
 | PUT | `/api/voice/settings` | partial settings | `{ok, settings}` · `400 invalid_language` (`auto` or a code Whisper knows; a saved unknown code reads as `auto`) · `422` bad enum. Default model when never chosen: `small` (`base` with < 4 GB RAM) |
 | POST | `/api/voice/install` | `{model?}` | starts the background job: `uv sync --extra voice` when faster-whisper is missing, then the model download → `install` object · `409 busy` |
 | DELETE | `/api/voice/models/{model}` | – | `{ok}` (deletes a downloaded local model) · `409 busy` while that model is being installed |

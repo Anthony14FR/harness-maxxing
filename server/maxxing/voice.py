@@ -37,19 +37,21 @@ from . import config, pkg
 
 log = logging.getLogger("maxxing.voice")
 
-ENGINES = ("off", "local", "groq", "openai")
+ENGINES = ("off", "local", "groq", "openai", "openrouter")
 MODELS = ("tiny", "base", "small", "medium")
 # Approximate download size (MB) of the CTranslate2 int8/float16 checkpoints (Systran/faster-whisper-*).
 MODEL_SIZE_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1530}
 MAX_SECONDS = 15 * 60
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 IDLE_UNLOAD_S = 600
-KEY_NAMES = {"groq": "GROQ_API_KEY", "openai": "OPENAI_API_KEY"}
-API_MODELS = {"groq": "whisper-large-v3-turbo", "openai": "gpt-4o-mini-transcribe"}
+KEY_NAMES = {"groq": "GROQ_API_KEY", "openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+API_MODELS = {"groq": "whisper-large-v3-turbo", "openai": "gpt-4o-mini-transcribe",
+              "openrouter": "openai/gpt-4o-mini-transcribe"}
+ROUTER_MODEL = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]{1,128}")
 # direct: the web mic sends the recording at once and the server transcribes it afterwards (like a voice note);
 # off = transcribe first into the composer to review it (auto_send then sends the transcript without review).
 # mic / call: the mic button (dictation, voice messages) and the voice mode button of the message boxes.
-DEFAULTS = {"engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True,
+DEFAULTS = {"openrouter_model": API_MODELS["openrouter"], "engine": "off", "model": "small", "language": "auto", "auto_send": False, "direct": True,
             "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
 TELEGRAM_REPLIES = ("off", "voice", "all")   # the bot also sends its answer as a voice note: never / after a voice note / always
 # Language codes Whisper knows (faster_whisper/tokenizer.py _LANGUAGE_CODES, copied: faster_whisper is optional).
@@ -80,6 +82,8 @@ def settings() -> dict:
     v = config.load_config().get("voice")
     v = v if isinstance(v, dict) else {}            # a hand-edited "voice": true is no setting at all
     out = {**DEFAULTS, **{k: v[k] for k in DEFAULTS if k in v}}
+    if not isinstance(out["openrouter_model"], str) or not ROUTER_MODEL.fullmatch(out["openrouter_model"]):
+        out["openrouter_model"] = API_MODELS["openrouter"]
     if out["engine"] not in ENGINES:
         out["engine"] = "off"
     raw = config.read_json(config.config_path(), {})
@@ -112,6 +116,8 @@ def normalise_language(lang: Any) -> str:
 
 def update_settings(**kw: Any) -> dict:
     changes = {k: v for k, v in kw.items() if k in DEFAULTS and v is not None}
+    if "openrouter_model" in changes and not ROUTER_MODEL.fullmatch(changes["openrouter_model"]):
+        raise VoiceError(400, "invalid_model", "expected provider/model")
     if "engine" in changes and changes["engine"] not in ENGINES:
         raise VoiceError(400, "invalid_engine", f"engine must be one of {', '.join(ENGINES)}")
     if "model" in changes and changes["model"] not in MODELS:
@@ -421,10 +427,44 @@ def _engine_local(wav: Path, language: str, s: dict) -> dict:
 
 
 # ---- API engines ----------------------------------------------------------------------------
+def transcription_models() -> list[dict]:
+    """Public catalog, loaded only when opening the picker. Never send vault credentials."""
+    import httpx
+
+    if not api_key("openrouter"):
+        return []
+    try:
+        with httpx.Client(transport=http_transport, timeout=5) as client:
+            response = client.get(f"{api_base('openrouter')}/audio/transcriptions/models")
+            response.raise_for_status()
+            body = response.json()
+    except (httpx.HTTPError, ValueError):
+        return []
+    rows = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [{"id": row["id"], "name": row["name"][:100]} for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str) and ROUTER_MODEL.fullmatch(row["id"])
+            and isinstance(row.get("name"), str) and row["name"]]
+
+
 def api_base(engine: str) -> str:
+    if engine == "openrouter":
+        return "https://openrouter.ai/api/v1"
     if engine == "groq":
         return (os.environ.get("MAXXING_GROQ_API") or "https://api.groq.com/openai/v1").rstrip("/")
     return (os.environ.get("MAXXING_OPENAI_API") or "https://api.openai.com/v1").rstrip("/")
+
+
+def active_model(s: dict) -> str:
+    engine = s["engine"]
+    if engine in ("local", "off"):
+        return s["model"]
+    if engine == "openrouter":
+        return s["openrouter_model"]
+    v = config.load_config().get("voice")
+    m = v.get(f"{engine}_model") if isinstance(v, dict) else None
+    return m if isinstance(m, str) and m else API_MODELS[engine]
 
 
 def _engine_api(engine: str, wav: Path, language: str, s: dict) -> dict:
@@ -435,9 +475,7 @@ def _engine_api(engine: str, wav: Path, language: str, s: dict) -> dict:
         raise VoiceError(503, "no_key", f"add {KEY_NAMES[engine]} in Settings → Keys")
     if not (key.isascii() and key.isprintable()):     # httpx cannot put it in a header (UnicodeEncodeError)
         raise VoiceError(503, "no_key", f"{KEY_NAMES[engine]} contains invalid characters, paste it again in Settings → Keys")
-    v = config.load_config().get("voice")
-    m = v.get(f"{engine}_model") if isinstance(v, dict) else None
-    model = m if isinstance(m, str) and m else API_MODELS[engine]   # a hand-edited 5: the default model
+    model = active_model({**s, "engine": engine})
     audio = _to_ogg(wav, wav.with_suffix(".ogg"))
     verbose = model.startswith("whisper")
     data = {"model": model, "response_format": "verbose_json" if verbose else "json"}
@@ -484,6 +522,7 @@ _LANG_NAMES = {"english": "en", "french": "fr", "spanish": "es", "german": "de",
 
 _ENGINES: dict[str, Callable[[Path, str, dict], dict]] = {
     "local": _engine_local,
+    "openrouter": lambda wav, lang, s: _engine_api("openrouter", wav, lang, s),
     "groq": lambda wav, lang, s: _engine_api("groq", wav, lang, s),
     "openai": lambda wav, lang, s: _engine_api("openai", wav, lang, s),
 }
@@ -676,5 +715,5 @@ def doctor() -> tuple[str, str, str, str]:
     if s["engine"] == "local" and not model_present(s["model"]):
         return "warn", f"voice (local): model {s['model']} not downloaded yet", "downloaded on first use", \
             "Settings → Voice → Download"
-    detail = f"model {s['model']}" if s["engine"] == "local" else API_MODELS.get(s["engine"], "")
+    detail = active_model(s)
     return "ok", f"voice messages ({s['engine']})", detail, ""

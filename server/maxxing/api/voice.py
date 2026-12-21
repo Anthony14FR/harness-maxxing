@@ -34,7 +34,8 @@ def _http(e: VoiceError) -> HTTPException:
 
 
 class SettingsIn(BaseModel):
-    engine: Optional[Literal["off", "local", "groq", "openai"]] = None
+    engine: Optional[Literal["off", "local", "groq", "openai", "openrouter"]] = None
+    openrouter_model: Optional[str] = None
     model: Optional[Literal["tiny", "base", "small", "medium"]] = None
     language: Optional[str] = None
     auto_send: Optional[bool] = None
@@ -63,6 +64,11 @@ async def startup() -> None:
 @router.get("")
 async def get_voice():
     return await asyncio.to_thread(voice.status)
+
+
+@router.get("/transcription-models")
+async def transcription_models():
+    return await asyncio.to_thread(voice.transcription_models)
 
 
 @router.put("/settings")

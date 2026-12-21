@@ -2,7 +2,7 @@ import { useT } from '@/i18n'
 import { Skeleton, Select, Switch } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
 import { useVoice, useVoiceSettings } from '@/features/voice/api'
-import { ApiEngine, EngineChoice, LocalEngine, RecordTest, VoiceOptions } from '@/features/voice/VoiceSetup'
+import { EngineChoice, LocalEngine, RecordTest, VoiceOptions } from '@/features/voice/VoiceSetup'
 import { VoiceCallSettings } from '@/features/voice/VoiceCallSettings'
 import { SettingsCard, SectionStack } from './ui'
 
@@ -44,7 +44,7 @@ export function VoiceSection() {
           </SettingRow>
         </div>
       </SettingsCard>
-      <SettingsCard title={t('voice.engine')} description={t('voice.engineDesc')}>
+      <SettingsCard title={t('voice.engine')} description={engine === 'local' || engine === 'off' ? undefined : t('voice.apiDesc')}>
         <EngineChoice status={s} />
         {!s.ffmpeg && engine !== 'off' && (
           <Callout tone="error" className="mt-4" title={t('voice.noFfmpeg')}>
@@ -55,11 +55,6 @@ export function VoiceSection() {
       {engine === 'local' && (
         <SettingsCard title={t('voice.engine.local')} description={t('voice.localDesc')}>
           <LocalEngine status={s} />
-        </SettingsCard>
-      )}
-      {(engine === 'groq' || engine === 'openai') && (
-        <SettingsCard title={t(`voice.engine.${engine}`)} description={t('voice.apiDesc')}>
-          <ApiEngine key={engine} status={s} engine={engine} />
         </SettingsCard>
       )}
       <SettingsCard title={t('vmode.card')} description={t('vmode.cardDesc')}>

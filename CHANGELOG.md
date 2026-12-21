@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+- Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.
+
 New:
 - **Sidebar: each provider's logo in its quota ring** (Claude, OpenAI for Codex, Grok, Gemini, Antigravity, Kimi, Qwen, Alibaba, Z.AI, MiniMax, GitHub Copilot, OpenCode, Mistral, DeepSeek, OpenRouter; the initial of its name for another one). It follows the engine and the plan of the session.
 - **Sidebar: every plan's quota shown like Claude's.** Codex on a ChatGPT plan gets the same ring and entry ("Codex quota · Plus", any window length such as a 30-day plan, resets and the age of the reading); a plan that does not tell its usage (Kimi Code, Z.AI Coding Plan...) says so instead of showing nothing.

@@ -156,7 +156,7 @@ function CloudSettings({ st }: { st: CallStatus }) {
           />
         ))}
       </div>
-      {shown && (chosen || !both) && <ProviderSettings st={st} p={shown} />}
+      {shown && (chosen || !both) && <ProviderSettings key={shown} st={st} p={shown} />}
     </div>
   )
 }
@@ -173,7 +173,7 @@ function ProviderSettings({ st, p }: { st: CallStatus; p: CallProvider }) {
   React.useEffect(() => setM(model), [model])
   return (
     <div className="divide-y">
-      <SettingRow label={t('vmode.set.key')} description={k.found.length > 1 ? t('vmode.set.keyChoose') : t('vmode.set.keyDesc')} htmlFor="vmode-key">
+      {k.found.length === 1 && k.using ? null : <SettingRow label={t('vmode.set.key')} description={k.found.length > 1 ? t('vmode.set.keyChoose') : t('vmode.set.keyDesc')} htmlFor="vmode-key">
         {k.found.length > 0 ? (
           <>
             <Select
@@ -204,7 +204,7 @@ function ProviderSettings({ st, p }: { st: CallStatus; p: CallProvider }) {
             </Button>
           </form>
         )}
-      </SettingRow>
+      </SettingRow>}
       <SettingRow label={t('vmode.set.voice')} htmlFor="vmode-cvoice">
         <Select
           id="vmode-cvoice"

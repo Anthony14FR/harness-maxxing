@@ -133,7 +133,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
 - **Telegram** - built-in gateway: one thread per open session, the same sessions as the web UI, photos
   and files, voice notes, sign-in alerts.
 - **Voice messages** - mic button in every session and Telegram voice notes, transcribed on your
-  server (Whisper, private and free) or by Groq / OpenAI; a voice mode with a wake word of your choice.
+  server (Whisper, private and free) or through OpenRouter, Groq or OpenAI; a voice mode with a wake word of your choice.
 - **Memory backup** - daily push to a private GitHub repository, whitelist, secret scanner,
   one-click restore, used by the installer to move to a new server.
 - **Dashboard & extensions** - built-in widgets arranged on the grid itself, your own widgets as JSON cards and

@@ -4,14 +4,24 @@ section: Connectivity
 # Voice messages
 
 Talk instead of typing - in the browser with the mic button, and from your phone with Telegram voice
-notes. Claude cannot listen to audio, so your recording is first turned into text **on your server**;
-the transcript is what Claude reads.
+notes. Harness reads the transcript.
 
-## Choose an engine (Settings -> Voice)
+## Choose a model (Settings -> Voice)
+
+Choose a model and connection together. A check mark marks downloaded Whisper models.
+Selecting another local model starts a download. Cloud models send your audio to the selected
+service and may incur charges. Use **Add a connection** for a missing API key.
+
+If the Keys vault already contains `OPENROUTER_API_KEY`, select a model labeled **OpenRouter**.
+Even an OpenAI model on this route uses your OpenRouter account. The list comes from the
+public transcription catalog. Key detection does not check credit or model access.
+If the catalog is unavailable, the saved model and two common choices remain available.
+Changing connections always takes a selection. Real-time calls have separate settings below.
 
 | Engine | Pros | Cons |
 |---|---|---|
 | **On this server** (Whisper, `faster-whisper`) | private (audio never leaves the server), free, no key | slower on small servers, ~0.5-1 GB RAM while in use, ~150-500 MB download |
+| **OpenRouter** | multiple transcription models with one key | audio sent through OpenRouter, pricing varies by model |
 | **Groq** (`whisper-large-v3-turbo`) | fastest and most accurate, about $0.04 per hour of audio | needs a `GROQ_API_KEY`, audio sent to Groq |
 | **OpenAI** (`gpt-4o-mini-transcribe`) | accurate, about $0.18 per hour of audio | needs an `OPENAI_API_KEY`, audio sent to OpenAI |
 | **Off** | - | no mic button; Telegram voice notes get a short hint |

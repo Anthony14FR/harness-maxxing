@@ -108,17 +108,17 @@ def test_a_burst_of_voice_notes_runs_at_most_two_conversions_at_once(mx, tmp_pat
 def test_status_defaults_and_settings(client, monkeypatch):
     monkeypatch.setattr(voice, "ram_gb", lambda: 2.0)
     s = client.get("/api/voice").json()
-    assert s["settings"] == {"engine": "off", "model": "base", "language": "auto", "auto_send": False, "direct": True,
+    assert s["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "off", "model": "base", "language": "auto", "auto_send": False, "direct": True,
                              "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert s["ready"] is False and s["reason"] == "off" and s["ffmpeg"] is True
     assert s["local"]["recommended"] == "base" and [m["id"] for m in s["local"]["models"]] == list(voice.MODELS)
-    assert s["keys"] == {"groq": False, "openai": False} and s["install"]["state"] == "idle"
+    assert s["keys"] == {"groq": False, "openai": False, "openrouter": False} and s["install"]["state"] == "idle"
     monkeypatch.setattr(voice, "ram_gb", lambda: 8.0)
     assert client.get("/api/voice").json()["settings"]["model"] == "small"
 
     r = client.put("/api/voice/settings", json={"engine": "groq", "model": "tiny", "language": "FR", "auto_send": True})
     assert r.status_code == 200, r.text
-    assert r.json()["settings"] == {"engine": "groq", "model": "tiny", "language": "fr", "auto_send": True, "direct": True,
+    assert r.json()["settings"] == {"openrouter_model": "openai/gpt-4o-mini-transcribe", "engine": "groq", "model": "tiny", "language": "fr", "auto_send": True, "direct": True,
                                      "mic": True, "call": True, "listen": True, "telegram_reply": "off"}
     assert config.load_config()["voice"]["engine"] == "groq"
     s = client.get("/api/voice").json()
@@ -648,3 +648,32 @@ def test_a_dot_or_blank_path_never_keeps_the_audio_at_the_workspace_root(client,
     assert r.status_code == 400 and r.json()["error"] == "bad_path"
     from maxxing import workspace
     assert not (workspace.root() / "attachments").exists() and not fake_engine     # refused before transcribing
+
+
+def test_openrouter_picker(client, mx, monkeypatch, tmp_path):
+    model = "openai/whisper-large-v3"
+    catalog = [{"id": model, "name": "Whisper Large V3"}]
+    requests = []
+
+    def handler(req):
+        requests.append(req)
+        assert req.url.host == "openrouter.ai"
+        if req.method == "GET":
+            assert "authorization" not in req.headers
+            return httpx.Response(200, json={"data": catalog + [None, {"id": "invalid"}]})
+        assert req.url.path == "/api/v1/audio/transcriptions"
+        assert model.encode() in req.content and b"OggS" in req.content
+        assert b"verbose_json" not in req.content
+        return httpx.Response(200, json={"text": "Bonjour"})
+
+    monkeypatch.setattr(voice, "http_transport", httpx.MockTransport(handler))
+    url = "/api/voice/transcription-models"
+    assert client.get(url).json() == [] and not requests
+    vault.put("OPENROUTER_API_KEY", "fake-test-value")
+    assert client.get(url).json() == catalog
+    assert client.put("/api/voice/settings", json={"openrouter_model": "invalid"}).status_code == 400
+    assert client.put("/api/voice/settings", json={"engine": "openrouter", "openrouter_model": model}).is_success
+    assert client.get("/api/voice").json()["ready"]
+    audio = make_audio(tmp_path / "v.ogg", 1.5, ["-c:a", "libopus"])
+    assert voice.transcribe_file(audio)["text"] == "Bonjour"
+    assert len(requests) == 2

@@ -15,7 +15,8 @@ def _configure(p) -> None:
     s = sub.add_parser("status", help="engine, model and readiness")
     s.add_argument("--json", action="store_true", help="machine-readable output")
     s = sub.add_parser("set", help="change the settings")
-    s.add_argument("--engine", choices=["off", "local", "groq", "openai"])
+    s.add_argument("--engine", choices=["off", "local", "groq", "openai", "openrouter"])
+    s.add_argument("--openrouter-model")
     s.add_argument("--model", choices=["tiny", "base", "small", "medium"])
     s.add_argument("--language", help="auto or an ISO code (en, fr…)")
     s = sub.add_parser("download", help="download a local model (default: the configured one)")
@@ -40,13 +41,13 @@ def _handler(a) -> int:
                 return 0
             s = st["settings"]
             print(f"engine   : {s['engine']}   ready: {'yes' if st['ready'] else 'no (' + str(st['reason']) + ')'}")
-            print(f"model    : {s['model']} (recommended {st['local']['recommended']})   language: {s['language']}")
+            print(f"model    : {voice.active_model(s)}   language: {s['language']}")
             print(f"local    : faster-whisper {'installed' if st['local']['installed'] else 'not installed'}; models "
                   + (", ".join(m["id"] for m in st["local"]["models"] if m["present"]) or "none"))
             print("keys     : " + ", ".join(f"{voice.KEY_NAMES[k]}={'set' if v else 'missing'}" for k, v in st["keys"].items()))
             return 0
         if a.v_cmd == "set":
-            s = voice.update_settings(engine=a.engine, model=a.model, language=a.language)
+            s = voice.update_settings(engine=a.engine, openrouter_model=a.openrouter_model, model=a.model, language=a.language)
             print(json.dumps(s))
             return 0
         if a.v_cmd == "download":
