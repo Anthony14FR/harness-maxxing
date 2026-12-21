@@ -6,6 +6,7 @@ import { fmtDate, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import type { UsagePayload, UsageWindow } from '@/lib/types'
+import { usePresentation } from '@/components/ui/sensitive'
 import { Sensitive, Tooltip } from '@/components/ui'
 import { usePulseOnChange, useTween } from '@/lib/useTween'
 import { MeterValue, RingArc, toneText, type MeterTone } from './Meter'
@@ -81,6 +82,8 @@ export function useFocusedRing() {
   const { data } = useFocusedUsage()
   const plan = usePlanRing(data)
   const pct = creditPercent(data?.engine?.quota)
+  const balance = data?.engine?.balances?.find((b) => !b.stale)
+  if (balance) return { amount: balance.amount.toFixed(2) + ' ' + balance.currency, level: balance.level, pct }
   return pct == null ? plan : { main: { label: data?.engine?.provider_label, pct, tone: tone({ pct }) }, second: null }
 }
 
@@ -190,18 +193,21 @@ export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
  *  of the key's credits (a ring when the key has a limit). Nothing to read (another provider): the engine's name only. */
 function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
   const t = useT()
+  const masked = usePresentation()
+  const balances = e.balances?.filter((b) => !b.stale) || []
+  const level = Math.max(0, ...balances.map((b) => b.level))
   const q = e.quota
   const pct = creditPercent(q)
   const usd = (n: number) => '$' + n.toFixed(2)
   // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
   const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
-  const detail = pct == null ? credit : `${pct}% · ${credit}`
+  const detail = masked ? '' : balances.length ? balances.map((b) => b.amount.toFixed(2) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   const mark = { id: e.provider || e.id, name: e.provider_label || e.label } // OpenRouter's logo in its credits ring...
   return (
     <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
       <Link
-        to="/settings/usage"
+        to={balances.length ? `/settings/usage#credits-${e.provider}` : "/settings/usage"}
         aria-label={`${heading}: ${detail}`}
         data-testid="status-engine"
         className={cn(
@@ -209,10 +215,10 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        {pct != null ? <PlanRing mark={mark} pct={pct} tone={tone({ pct })} /> : (
+        {pct != null ? <PlanRing mark={mark} pct={pct} tone={balances.length ? (level === 2 ? 'error' : level === 1 ? 'warn' : undefined) : tone({ pct })} /> : (
           <span className="relative inline-flex size-10 shrink-0 items-center justify-center">
             <svg viewBox="0 0 40 40" className="absolute inset-0 size-10 -rotate-90" aria-hidden>
-              <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className="stroke-muted" />
+              <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className={level === 2 ? 'stroke-destructive' : level === 1 ? 'stroke-warning' : 'stroke-muted'} />
             </svg>
             <ProviderMark {...mark} className="mx-claude-mark absolute" style={{ width: 21, height: 21 }} />
           </span>
@@ -220,7 +226,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
-            <span className="truncate font-mono text-[11.5px] whitespace-nowrap text-muted-foreground"><Sensitive length={8}>{detail}</Sensitive></span>
+            <span className={cn('truncate font-mono text-[11.5px] whitespace-nowrap', toneText(level === 2 ? 'error' : level === 1 ? 'warn' : undefined))}><Sensitive length={8}>{detail}</Sensitive></span>
           </span>
         )}
       </Link>

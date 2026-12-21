@@ -12,8 +12,7 @@ At the level of Claude Code in Harness (CAPS), through ACP:
   - Harness's modes are its own (default, accept-edits, plan, bypass; bypass inside Harness's walls); what it asks
     before a tool goes to Harness's approvals (mode Ask, an agent's approvals: acp.Turn._ask), and is refused when
     nobody can answer;
-  - its question to the user (options `answer-<n>`) is asked the same way: the user names the answer in the reason
-    of a Deny; without approvals it decides by itself;
+  - its interactive questions map the selected index back to the original answer option ID;
   - in plan mode its "Ready to code?" (kind switch_mode) ends the turn with the plan as the answer: the user
     validates it in Harness, the next message runs in the session's mode;
   - the topic's agents (TurnSpec.subagents) are its sub-agent types (<home>/agents/<name>.md, `agent_files`);

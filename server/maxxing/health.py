@@ -710,6 +710,9 @@ def engine_usage(engine: str = "", model: str = "") -> dict:
                 out["plan_usage"] = None
     if p.get("quota") == "openrouter" and providers.connected(cfg, pid):
         out["quota"] = providers.openrouter_usage(providers.key_value(cfg, pid))
+    from . import balances
+    if pid in balances.SOURCES and providers.connected(cfg, pid):
+        out["balances"] = balances.readings(cfg, pid)
     return out
 
 

@@ -8,7 +8,7 @@ import { ExternalLink } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useEngines, useProviders, usePutSecret, useSaveProvider } from '@/lib/queries'
 import type { Engine, Provider } from '@/lib/types'
-import { Badge, Button, Input, Select, Skeleton } from '@/components/ui'
+import { Badge, Button, Input, Select, Sensitive, Skeleton } from '@/components/ui'
 import { SettingRow } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { AccountsBlock, AutoSwitch, SignInPanel, canSignInHere } from './AccountsBlock'
@@ -121,12 +121,13 @@ function KeyRow({ p, names, engines }: { p: Provider; names: string[]; engines: 
         <span className="grid gap-0.5">
           <span>{t('providers.usedBy', { engines })}</span>
           {lost && <span className="text-destructive">{t('providers.lost', { name: p.key! })}</span>}
-          {p.usage && (
-            <span>
+          {p.balances?.length ? <Sensitive>{p.balances.filter((b) => !b.stale).map((b) =>
+            <span key={b.currency}>{t('providers.left', { left: b.amount.toFixed(2) + ' ' + b.currency })}</span>)}</Sensitive> : p.usage && (
+            <Sensitive>
               {p.usage.remaining != null
                 ? t('providers.credits', { left: usd(p.usage.remaining), limit: usd(p.usage.limit ?? 0) })
                 : t('providers.used', { used: usd(p.usage.used) })}
-            </span>
+            </Sensitive>
           )}
         </span>
       }

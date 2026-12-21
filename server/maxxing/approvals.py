@@ -27,7 +27,7 @@ from .engines.contract import TOOL_KINDS
 log = logging.getLogger("maxxing.approvals")
 
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
-DECISIONS = ("allow", "deny")
+DECISIONS = ("allow", "deny", "answer")
 MESSAGE_MAX = 1000
 KEEP_S = 86400.0                  # decided requests stay this long
 ORPHAN_GRACE_S = 15.0             # a pending request of a session that is not running is expired after this
@@ -186,8 +186,10 @@ def sandboxed_topic(sid: str) -> str:
 
 
 def public(d: dict) -> dict:
-    return {"id": d.get("id"), "session": d.get("session") or "", "agent_path": d.get("agent_path") or "",
-            "always_rule": always_rule(d), "full_access": bool(sandboxed_topic(str(d.get("session") or ""))),
+    question = d.get("kind") == "question"
+    return {**({"questions": _redact(d.get("questions") or [])} if question else {}),
+            "id": d.get("id"), "session": d.get("session") or "", "agent_path": d.get("agent_path") or "",
+            "always_rule": "" if question else always_rule(d), "full_access": not question and bool(sandboxed_topic(str(d.get("session") or ""))),
             "tool": d.get("tool") or "", "input": _redact(d.get("input") if isinstance(d.get("input"), dict) else {}),
             "summary": short(str(d.get("tool") or ""), d.get("input"), tool_kind(d)), "at": d.get("at"),
             "tool_kind": tool_kind(d), "expires": d.get("expires"), "status": d.get("status"), "message": d.get("message") or "",
@@ -287,12 +289,12 @@ _lock = config.ProcessLock("approvals")     # read-check-write of a request (dec
 
 
 def decide(rid: str, decision: str, message: str = "", by: str = "web", always: bool = False,
-           full: bool = False) -> dict:
+           full: bool = False, answers: list | None = None) -> dict:
     """The user's answer. 409 when the request is no longer waiting (answered, timed out, session stopped).
     `always` (with allow): the request's rule (always_rule) is added to its topic once the request is known to wait, so the next turns of the
     topic's sessions run it without asking (the running turn still asks for other calls of it)."""
     if decision not in DECISIONS:
-        raise ApprovalError(400, "bad_decision", "decision: allow or deny")
+        raise ApprovalError(400, "bad_decision", "decision: allow, deny or answer")
     if (always or full) and decision != "allow":
         raise ApprovalError(400, "bad_decision", "always, full: only with allow")
     box = ""                                    # `full` (with allow): the topic of a sandboxed session leaves its
@@ -319,6 +321,15 @@ def decide(rid: str, decision: str, message: str = "", by: str = "web", always: 
         d = get(rid)
         if d.get("status") != "pending":
             raise ApprovalError(409, "not_pending", f"This request is already {d.get('status')}")
+        question = d.get("kind") == "question"
+        if question and (d.get("expires") or 0) <= time.time():
+            raise ApprovalError(409, "expired", "This question has expired")
+        if (question and decision == "allow") or (decision == "answer" and not question):
+            raise ApprovalError(400, "bad_decision", "Questions and permissions have different answers")
+        if decision == "answer":
+            if d.get("clipped") or not approval_mcp.valid_answers(d.get("questions") or [], answers):
+                raise ApprovalError(400, "bad_answer", "Check the selected options and answers")
+            d["answers"] = answers
         if decision == "allow" and d.get("clipped"):
             raise ApprovalError(409, "clipped", CLIPPED_NOTE)
         if problem:
@@ -448,6 +459,17 @@ def _feed_new(d: dict) -> bool | None:
                 [{"id": "open", "label": "Open", "style": "link"}])
         note = CLIPPED_NOTE if d.get("clipped") else CUT_NOTE
         name, url = requester(d)
+        if d.get("kind") == "question":
+            form = _redact(d["questions"])
+            q = form[0]
+            options = q["options"]
+            actions = [{"id": "open", "label": "Open", "style": "link"}]
+            if (len(form) == 1 and not q["multi"] and len(options) <= 3 and len(q["prompt"]) <= 300
+                    and all(not o["description"] and len(o["label"]) <= 32 for o in options)):
+                actions = [{"id": f"pick{i}", "label": f"{i+1}. {o['label']}"} for i, o in enumerate(options)] + actions
+            return feed.post(f"{name} has a question", q["prompt"][:500], "warning",
+                             "agents" if path else "sessions", url, dedupe=f"approval:{d['id']}",
+                             ref=f"approval:{d['id']}", agent=path or None, actions=actions) is not None
         return feed.post(f"{name} is waiting for your OK", text if whole else f"{text}\n{note}",
                   "warning", "agents" if path else "sessions", url, dedupe=f"approval:{d['id']}", ref=f"approval:{d['id']}",
                   agent=path or None, actions=acts + [{"id": "deny", "label": no, "style": "danger"}]) is not None
@@ -456,7 +478,7 @@ def _feed_new(d: dict) -> bool | None:
         return None
 
 
-FEED_DONE = {"allow": "Allowed", "deny": "Denied", "timeout": "No answer in time, denied",
+FEED_DONE = {"answer": "Answered", "allow": "Allowed", "deny": "Denied", "timeout": "No answer in time, denied",
              "expired": "Expired (the run stopped)"}
 
 
@@ -469,7 +491,7 @@ def _feed_done(d: dict) -> None:
             how += " on Telegram"
         # answered = handled (read); no answer in time stays unread: the user may want to know what was missed
         feed.resolve(f"approval:{d.get('id')}", how, read=True if st in DECISIONS else None,
-                     level="info" if st == "allow" else "warning")
+                     level="info" if st in ("answer", "allow") else "warning")
     except Exception:  # noqa: BLE001
         log.exception("feed event update for an approval failed")
 
@@ -477,10 +499,14 @@ def _feed_done(d: dict) -> None:
 def feed_action(rid: str, action: str, by: str, ev: dict) -> None:
     """A button of the request's feed event (web or Telegram). Already answered: nothing to do, the event says how.
     Gone (cleaned up, deleted by hand): the event ends instead of keeping its buttons forever."""
-    if action not in DECISIONS:
+    pick = re.fullmatch(r"pick([0-2])", action)
+    if not pick and action not in ("allow", "deny"):
         return
     try:
-        decide(rid, action, by=by)
+        if pick:
+            decide(rid, "answer", by=by, answers=[{"choices": [int(pick[1])]}])
+        else:
+            decide(rid, action, by=by)
     except ApprovalError as e:
         if e.status not in (404, 409):
             raise

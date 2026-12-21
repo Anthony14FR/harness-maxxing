@@ -190,6 +190,7 @@ def main(fl: dict) -> int:
             if "ASK" in prompt and fl.get("ask"):
                 send(id=0, method="session/request_permission", params={"sessionId": sid, **fl["ask"]})
                 ans = read(30) or {}
+                call["answers"] = (ans.get("result") or {}).get("answers")
                 call["question"] = (ans.get("result") or {}).get("outcome")
             if "PLAN" in prompt and fl.get("plan"):
                 up("tool_call", toolCallId="plan-call", title="exit_plan", kind="switch_mode", status="in_progress",

@@ -162,6 +162,56 @@ def _timeout() -> float:
         return DEFAULT_TIMEOUT_S
 
 
+def question_form(args: dict, inp: dict) -> list[dict]:
+    """Only native questions can be answered. Option indices refer to this immutable request."""
+    if args.get("tool_name") == "ask_user" and args.get("tool_kind") == "ask_user":
+        raw = [inp]
+        native = False
+    elif args.get("tool_kind") == "ask_user":
+        raw = inp.get("questions")
+        native = True
+    else:
+        return []
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 16:
+        return []
+    form = []
+    for q in raw:
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not q["question"].strip():
+            return []
+        options = q.get("options", [])
+        if not isinstance(options, list) or len(options) > 100 or not (options or native):
+            return []
+        labels = []
+        for o in options:
+            label = o.get("label") if isinstance(o, dict) else o
+            if not isinstance(label, str) or not label.strip():
+                return []
+            labels.append({"label": label, "description": str(o.get("description") or "") if isinstance(o, dict) else ""})
+        form.append({"prompt": q["question"], "options": labels, "multi": native and q.get("multiSelect") is True,
+                     "text": native})
+    if native and len({q["prompt"] for q in form}) != len(form):
+        return []
+    return form
+
+
+def valid_answers(form: list, answers: Any) -> bool:
+    if not form or not isinstance(answers, list) or len(answers) != len(form):
+        return False
+    for q, a in zip(form, answers):
+        if not isinstance(a, dict) or set(a) - {"text", "choices"}:
+            return False
+        ids, text = a.get("choices", []), a.get("text", "")
+        if not isinstance(ids, list) or not isinstance(text, str) or len(text) > 2000:
+            return False
+        if not all(type(i) is int and 0 <= i < len(q["options"]) for i in ids) or len(set(ids)) != len(ids):
+            return False
+        if text and (not text.strip() or not q["text"]):
+            return False
+        if not (ids or text) or (not q["multi"] and len(ids) + bool(text) > 1):
+            return False
+    return True
+
+
 def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
     """One permission prompt: write the request, wait for the answer, return Claude Code's expected object.
     ctx: {folder, session, agent_path, timeout} when the caller is not this MCP server (the runner answering Claude
@@ -181,11 +231,19 @@ def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
            "tool": tool, "input": clip(tool_input),
            "tool_use_id": _shown(str(args.get("tool_use_id") or "")[:200]), "at": now, "expires": now + timeout,
            "status": "pending"}
+    # The standalone MCP process receives the trusted native tool name from the gateway.
+    if ctx is None:
+        args = {**args, "tool_kind": "ask_user" if raw_tool == os.getenv("MAXXING_QUESTION_TOOL") else None}
     kind = args.get("tool_kind")                          # the kind of the tool (engines/contract.py), when the engine says it
     if isinstance(kind, str) and kind in TOOL_KINDS:
         req["tool_kind"] = kind
     if req["input"] != tool_input or tool != raw_tool:   # what Allow would run is not all shown: it can only be denied
         req["clipped"] = True
+    form = question_form(args, tool_input)
+    if args.get("tool_kind") == "ask_user" and (req.get("clipped") or not form):
+        return dict(NO_ANSWER)
+    if form:
+        req.update(kind="question", questions=form)
     f = folder / f"{rid}.json"
     with _mine_lock:
         _mine.add(rid)
@@ -195,7 +253,20 @@ def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
             time.sleep(poll_s)
             d = read(f) or {}
             st = d.get("status")
-            if st == "allow":
+            if form and st == "answer":
+                answers = d.get("answers")
+                if not valid_answers(form, answers):
+                    return dict(NO_ANSWER)
+                if raw_tool == "ask_user":
+                    return {"behavior": "answer", "choice": answers[0]["choices"][0]}
+                values = {}
+                for q, a in zip(form, answers):
+                    selected = [q["options"][i]["label"] for i in a.get("choices", [])]
+                    if a.get("text"):
+                        selected.append(a["text"].strip())
+                    values[q["prompt"]] = ", ".join(selected)
+                return {"behavior": "allow", "updatedInput": {**tool_input, "answers": values}}
+            if st == "allow" and not form:
                 return {"behavior": "allow", "updatedInput": tool_input}
             if st == "deny":
                 msg = str(d.get("message") or "").strip()
