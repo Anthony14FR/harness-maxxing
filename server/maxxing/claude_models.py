@@ -1,6 +1,6 @@
 """The newest Claude models, read from Anthropic. See docs/dev/INTERNALS.md#maxxingclaude_models.
 
-Once a day (and at the first start) GET https://api.anthropic.com/v1/models is read with the Claude credentials of
+Every hour (and at the first start) GET https://api.anthropic.com/v1/models is read with the Claude credentials of
 the server (the setup-token or API key of secrets.json, else the `claude login` access token while it is valid) and
 the newest model of each family (opus, sonnet, haiku, fable) is kept. Model pickers, Telegram and the Claude
 settings list these (service.models()). When a family gets a newer model and the default model (config
@@ -26,12 +26,12 @@ from . import config
 log = logging.getLogger("maxxing.claude_models")
 
 URL = "https://api.anthropic.com/v1/models?limit=1000"
-CHECK_EVERY_S = 24 * 3600
+CHECK_EVERY_S = 3600               # a model out today is offered today
 RETRY_S = 3600                     # after a failed read
 FIRST_DELAY_S = 60
 TIMEOUT_S = 15
 FAMILIES = ("opus", "sonnet", "haiku", "fable")
-FALLBACK = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
+FALLBACK = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"]
 _ID = re.compile(r"claude-(opus|sonnet|haiku|fable)-\d{1,3}(?:-\d{1,3}){0,2}(?:-\d{8})?")   # no -preview, -fast…
 _lock = threading.Lock()
 _task: asyncio.Task | None = None
@@ -182,6 +182,11 @@ async def _loop() -> None:
             await asyncio.to_thread(refresh)
         except Exception:
             log.exception("Claude models check failed")
+        try:
+            from .engines import pricelist
+            await asyncio.to_thread(pricelist.table)      # at most one read a day: the price of a model just out
+        except Exception:
+            log.exception("model prices check failed")
         await asyncio.sleep(RETRY_S)
 
 

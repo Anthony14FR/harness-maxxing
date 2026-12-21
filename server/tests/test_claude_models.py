@@ -18,7 +18,7 @@ def test_newest_per_family():
 
 def test_refresh_lists_and_moves_the_default(mx, monkeypatch):
     assert claude_models.latest() == claude_models.FALLBACK
-    config.update_config(default_model="claude-sonnet-5-5")
+    config.update_config(default_model=claude_models.FALLBACK[1])
     monkeypatch.setattr(claude_models, "fetch_ids", lambda: IDS)
     d = claude_models.refresh(now=T)
     assert d["latest"] == ["claude-opus-5-5", "claude-sonnet-6", "claude-haiku-5-5", "claude-fable-5-2"]

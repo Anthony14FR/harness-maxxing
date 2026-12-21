@@ -13,8 +13,8 @@ def test_status_with_fake_claude(client, mx, monkeypatch, tmp_path):
                          "error": None, "ends_at": None}
     assert r["permission_mode"] == "bypass" and r["default_model"] == ""
     ids = [m["id"] for m in r["models"]]
-    assert "claude-opus-5-5" in ids and "claude-haiku-5-5" in ids
-    assert {"id": "claude-opus-5-5", "label": "Opus 5.5"}.items() <= next(m for m in r["models"] if m["id"] == "claude-opus-5-5").items()
+    assert "claude-opus-5-6" in ids and "claude-haiku-5-5" in ids
+    assert {"id": "claude-opus-5-6", "label": "Opus 5.6"}.items() <= next(m for m in r["models"] if m["id"] == "claude-opus-5-6").items()
 
 
 def test_credentials_file_detected(client, monkeypatch, tmp_path):

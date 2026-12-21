@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Changed:
+- **New Claude models show up within the hour.** Harness now asks Anthropic for its list of models every hour instead of once a day (Opus 5.6 and Sonnet 5.6 are there), and takes the price of a model it does not know yet from the public price list, so an agent's budget stays right without waiting for an update.
 - **Dependencies updated** (minor and patch versions only): the web interface (Radix UI, TanStack Query, React Router, Vite, TypeScript 7.1, highlight.js, lucide-react, CodeMirror YAML) and the server (FastAPI, Starlette, Uvicorn, python-multipart, PyYAML, Hugging Face Hub, filelock, protobuf).
 
 Fixed:

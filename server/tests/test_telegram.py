@@ -696,15 +696,15 @@ async def test_commands(api, tg, svc):
     listing = next(p for p in tg.sent() if "Open sessions" in p["text"])["text"]
     assert "acme/blog · Main" in listing and "acme/blog · Research" in listing
     # /model with argument and via keyboard: the thread's session
-    tg.message("/model claude-sonnet-5-5", thread=thread)
-    await wait_for(lambda: svc.sessions[first]["model"] == "claude-sonnet-5-5", what="/model arg")
+    tg.message("/model claude-sonnet-5-6", thread=thread)
+    await wait_for(lambda: svc.sessions[first]["model"] == "claude-sonnet-5-6", what="/model arg")
     tg.message("/model@maxxing_test_bot", thread=thread)
     await wait_for(lambda: any("Model of this session" in p["text"] for p in tg.sent()), what="/model kb")
-    tg.callback("m:claude-opus-5-5", thread=thread)
-    await wait_for(lambda: svc.sessions[first]["model"] == "claude-opus-5-5", what="model callback")
+    tg.callback("m:claude-opus-5-6", thread=thread)
+    await wait_for(lambda: svc.sessions[first]["model"] == "claude-opus-5-6", what="model callback")
     # /status
     tg.message("/status", thread=thread)
-    await wait_for(lambda: any("Model: claude-opus-5-5" in p["text"] for p in tg.sent()), what="/status")
+    await wait_for(lambda: any("Model: claude-opus-5-6" in p["text"] for p in tg.sent()), what="/status")
     # /stop
     svc.sessions[first]["state"] = "running"
     tg.message("/stop", thread=thread)
