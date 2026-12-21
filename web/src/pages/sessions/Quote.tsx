@@ -8,6 +8,7 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { MessageSquarePlus, MessagesSquare, Quote } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { EASE_OUT, reducedMotion } from '@/lib/presence'
 import { useT } from '@/i18n'
 
 type Pill = { x: number; y: number; below: boolean; text: string; from: Element; frame?: HTMLIFrameElement }
@@ -129,29 +130,60 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
   }, [scope, selector])
 
   // The pill (three rows with Send / New) must stay whole on screen: measured once drawn, then moved back inside.
+  // A pill already shown glides to its new place (the selection grew: touch handles, Shift+arrows), 160 ms; one that
+  // goes fades out where it stood (`leaving`, 120 ms). Nothing under prefers-reduced-motion.
   const box = React.useRef<HTMLDivElement>(null)
+  const wrap = React.useRef<HTMLDivElement>(null)
+  const placed = React.useRef<{ pill: Pill; x: number; y: number; shift: { x: number; y: number } } | null>(null)
+  const [leaving, setLeaving] = React.useState<{ pill: Pill; shift: { x: number; y: number } } | null>(null)
   const [shift, setShift] = React.useState({ x: 0, y: 0 })
   React.useLayoutEffect(() => {
     const el = box.current
-    if (!pill || !el) return setShift({ x: 0, y: 0 })
+    const was = placed.current
+    if (!pill || !el) {
+      placed.current = null
+      setShift({ x: 0, y: 0 })
+      if (!pill && was && !reducedMotion()) {
+        setLeaving({ pill: was.pill, shift: was.shift })
+        const id = window.setTimeout(() => setLeaving(null), 130)
+        return () => window.clearTimeout(id)
+      }
+      return
+    }
+    setLeaving(null)
+    wrap.current?.getAnimations().forEach((a) => a.cancel()) // measured where it really is
     const b = el.getBoundingClientRect()
     const r = { left: b.left - shown.current.x, right: b.right - shown.current.x, top: b.top - shown.current.y, bottom: b.bottom - shown.current.y } // where it sits unmoved
     const m = 8
     const x = r.left < m ? m - r.left : r.right > window.innerWidth - m ? window.innerWidth - m - r.right : 0
     const y = r.top < m ? m - r.top : r.bottom > window.innerHeight - m ? window.innerHeight - m - r.bottom : 0
     setShift({ x, y })
+    const at = { x: pill.x + x, y: pill.y + y }
+    placed.current = { pill, ...at, shift: { x, y } }
+    if (was && wrap.current?.animate && !reducedMotion() && (was.x !== at.x || was.y !== at.y))
+      wrap.current.animate([{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: 'none' }], { duration: 160, easing: EASE_OUT })
   }, [pill])
   const shown = React.useRef(shift)
   shown.current = shift
 
-  if (!pill) return null
+  if (!pill) {
+    if (!leaving) return null
+    const { pill: p, shift: sh } = leaving
+    const none = () => {}
+    return createPortal(
+      <div key="out" inert className="pointer-events-none fixed z-50" style={{ left: p.x + sh.x, top: p.y + sh.y }}>
+        <QuoteActions className={cn('mx-pill-out -translate-x-1/2', !p.below && '-translate-y-full')} onQuote={none} onSend={onSend && none} onNew={onNew && none} />
+      </div>,
+      document.body,
+    )
+  }
   const done = (run: (text: string, from: Element) => void) => () => {
     run(pill.text, pill.from)
     pill.frame?.contentWindow?.postMessage({ mx: 'quote-clear' }, '*') // the selection inside the page goes too
     setPill(null)
   }
   return createPortal(
-    <div className="pointer-events-none fixed z-50" style={{ left: pill.x + shift.x, top: pill.y + shift.y }}>
+    <div key="in" ref={wrap} className="pointer-events-none fixed z-50" style={{ left: pill.x + shift.x, top: pill.y + shift.y }}>
       <QuoteActions
         ref={box}
         className={cn('-translate-x-1/2', !pill.below && '-translate-y-full')}
