@@ -1,13 +1,13 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "url": "https://github.com/makushingu/harness-maxxing/releases/download/link-v{version}/{name}",
   "files": {
-    "harness-link-darwin-amd64": "2169c95d9b47bb62729aa59dcb7ef173bee9cf8ccd0cb76f486357f8889bd30d",
-    "harness-link-darwin-arm64": "3444c183fd267afbf7a9d0352a266e0335ed8de267675899d2220c79c84f89d0",
-    "harness-link-linux-amd64": "7e6bb9e7295b4620efb06cf8720c56e5996fb2b6dcae9eb3fc81dd2715b26d58",
-    "harness-link-linux-arm64": "b87fe5984c4de454d124e40349d90c97189cb37575b380b54edf0234efd88629",
-    "harness-link-windows-amd64.exe": "21e654fec5df75334b839876ccad9866b177370c09fa182dfa76f7136674b4b6",
-    "harness-link-windows-arm64.exe": "6487455dc579a23bccb9eb8867211273f7bc9968e10e4c9798c5d19b03bf25fb",
+    "harness-link-darwin-amd64": "f0de9ce816d29f2b9d8ebe81a4a1154eb40a934b431ed400d0100973e2c96771",
+    "harness-link-darwin-arm64": "07f188e8e9c0c172f76a27c7f81a3f190a402acff3296a7c804150a45e374e23",
+    "harness-link-linux-amd64": "fd38dc11643f98ab81ea10fb47b098db5b6fcf5498d352eb64d3194f7d171b0e",
+    "harness-link-linux-arm64": "3502f3df61832fcb9d13add5e575e2716f8ba75c98da6a3409873f6b10eb5549",
+    "harness-link-windows-amd64.exe": "395e436561f2533886ad40d98b6af2c608e4111db581f9af06fe58388f97995d",
+    "harness-link-windows-arm64.exe": "44f0006511bfa9ecb957c21a4f1d080fa7e067fdf0254412f6b86a5dd8bfcde3",
     "harness-link.apk": "0f89180cf03e60a694a5db9bb2b98f6e016312d17e114bb021eea9796a865855"
   }
 }

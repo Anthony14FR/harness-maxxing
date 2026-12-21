@@ -222,6 +222,8 @@ def test_plist_of_a_real_build_is_the_one_it_prints(tmp_path):
 # ---- the Mac app is only offered once a Harness Link that builds it is published ---------------------------------------
 def test_status_offers_the_mac_app_only_from_a_published_link_that_builds_it(dv, monkeypatch):
     bins = os.environ["MAXXING_LINK_BIN_DIR"]
+    real = dist.manifest()
+    monkeypatch.setattr(dist, "manifest", lambda: {**real, "version": "0.3.0"})   # a release before the Mac app
     assert dv.get("/api/devices").json()["mac_app"] is False        # no VERSION: the manifest's release (0.3.0)
     (dist.Path(bins) / "VERSION").write_text("0.3.9\n")
     assert dv.get("/api/devices").json()["mac_app"] is False
