@@ -68,6 +68,7 @@ export const qk = {
     changelog: ['system', 'changelog'] as const,
     preflight: ['system', 'preflight'] as const,
     cleanup: ['system', 'cleanup'] as const,
+    attachments: ['system', 'attachments'] as const,
   },
   memory: ['memory'] as const,
   memoryReview: ['memory', 'review'] as const,

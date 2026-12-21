@@ -25,6 +25,7 @@ os.environ["MAXXING_CLAUDE_UPDATE"] = "0"          # no background `claude updat
 os.environ["MAXXING_LICENSE_PING"] = "0"           # no call to the cloud (registration heartbeat) from the test servers
 os.environ["MAXXING_CRON_TICK"] = "0"             # no catch-up / retry loop in the test servers (tests call tick())
 os.environ["MAXXING_SESSION_MAINTENANCE"] = "0"   # no nightly session files upkeep thread (tests call run())
+os.environ["MAXXING_ATTACHMENTS_LOOP"] = "0"       # no attachments pass in the background (tests call run_pass())
 os.environ["MAXXING_SHORT_TITLES"] = "0"           # no background title call (tests/test_titles.py opts in)
 os.environ["MAXXING_SEARCH_LOOP"] = "0"            # no background index refresh racing the tests (a query refreshes)
 os.environ["MAXXING_PRWATCH_LOOP"] = "0"           # no pull request watch in the background (tests call prwatch.scan)

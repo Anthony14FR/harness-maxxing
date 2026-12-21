@@ -1,7 +1,7 @@
 // Settings sub-navigation (route /settings/:section). Lightweight on purpose: also used by the palette.
 // Sections are grouped under headings in the left column (and in the phone tabs, in the same order).
 // Old ids keep working: SECTION_MOVED sends them to the section that took their content.
-import { UserRound, MessageCircle, BarChart3, Cpu, Wallet, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Users, Webhook, Zap, type LucideIcon } from 'lucide-react'
+import { UserRound, MessageCircle, BarChart3, Cpu, Wallet, Globe, Bell, FileInput, History, Info, LayoutGrid, LayoutTemplate, ToggleRight, Brain, Clock, DatabaseBackup, KeyRound, Mic, MonitorSmartphone, Paintbrush, Palette, PanelsTopLeft, Paperclip, Radar, Plug, Rss, Send, Server, Shield, SlidersHorizontal, Sparkles, Trash2, Users, Webhook, Zap, type LucideIcon } from 'lucide-react'
 import type { TKey } from '@/i18n'
 
 export type SettingsSectionId =
@@ -9,7 +9,7 @@ export type SettingsSectionId =
   | 'engine' | 'providers' | 'memory' | 'skills' | 'mcp' | 'keys' | 'browser' | 'devices' | 'usage'
   | 'crons' | 'webhooks' | 'events' | 'alerts' | 'feed' | 'telegram' | 'messaging' | 'voice'
   | 'widgets' | 'pages' | 'views' | 'themes' | 'community'
-  | 'templates' | 'import' | 'backup' | 'trash'
+  | 'templates' | 'import' | 'backup' | 'attachments' | 'trash'
   | 'system' | 'updates' | 'about'
 
 type SettingsGroupId = 'general' | 'ai' | 'automate' | 'notify' | 'extensions' | 'workspace' | 'server'
@@ -55,6 +55,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSectionId; group: SettingsGroupId;
   { id: 'templates', group: 'workspace', label: 'settings.templates', description: 'settings.templates.desc', icon: LayoutTemplate, keywords: 'templates starter packs projects topics ecommerce affiliate creator apps second brain freelance new project' },
   { id: 'import', group: 'workspace', label: 'settings.import', description: 'settings.import.desc', icon: FileInput, keywords: 'import migrate hermes openclaw claude code zip memory data restore agent' },
   { id: 'backup', group: 'workspace', label: 'settings.backup', description: 'settings.backup.desc', icon: DatabaseBackup, keywords: 'github memory restore' },
+  { id: 'attachments', group: 'workspace', label: 'settings.attachments', description: 'settings.attachments.desc', icon: Paperclip, keywords: 'attachments files pictures photos images voice recordings videos archives disk space clean up expired duplicates pièces jointes' },
   { id: 'trash', group: 'workspace', label: 'settings.trash', description: 'settings.trash.desc', icon: Trash2, keywords: 'deleted restore recycle bin undo corbeille' },
   { id: 'system', group: 'server', label: 'settings.system', description: 'settings.system.desc', icon: Server, keywords: 'health services logs cpu ram disk public address url files root' },
   { id: 'updates', group: 'server', label: 'settings.updates', description: 'settings.updates.desc', icon: History, keywords: 'update upgrade version check automatic changelog what is new release notes history' },

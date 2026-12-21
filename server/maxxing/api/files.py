@@ -1086,6 +1086,7 @@ class StatIn(BaseModel):
 
 def _stat(paths: list[str], within: list[str] | None = None) -> dict:
     out: dict[str, float | None] = {}
+    gone: list[str] = []
     conf = _Confine(within or [])                   # the root and the allowed folders resolved once per request
     for raw in paths:
         try:
@@ -1096,7 +1097,11 @@ def _stat(paths: list[str], within: list[str] | None = None) -> dict:
             out[raw] = conf.check(raw).stat().st_mtime
         except (HTTPException, OSError, ValueError, RuntimeError):     # RuntimeError: a symlink loop (< 3.13)
             out[raw] = None
-    return {"mtimes": out}
+            # an attachment of a conversation that is no longer there (Settings -> Attachments, deleted, moved):
+            # the UI shows "File expired" instead of a broken thumbnail
+            if "/attachments/" in raw and raw.startswith("/") and "\0" not in raw and not os.path.lexists(raw):
+                gone.append(raw)
+    return {"mtimes": out, "gone": gone}
 
 
 @router.post("/stat")

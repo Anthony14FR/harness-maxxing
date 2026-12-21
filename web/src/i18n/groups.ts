@@ -10,7 +10,7 @@ export const GROUPS = {
   settings: [
     'keys', 'memory', 'trash', 'features', 'security', 'profile', 'fonts', 'accent',
     'density', 'tint', 'backup', 'import', 'packs', 'license', 'register', 'cdef',
-    'keyfiles', 'about', 'appearance', 'layout', 'skills', 'emoji', 'push', 'pkg',
+    'keyfiles', 'about', 'appearance', 'layout', 'skills', 'emoji', 'push', 'pkg', 'attach',
   ],
   ssys: ['system'],
   stg: ['telegram'],

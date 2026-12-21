@@ -131,7 +131,9 @@ async def group_uploads(project: str, name: str, file: list[UploadFile] = File(.
         folder = await asyncio.to_thread(agent_rooms.attachments_dir, path)
     except SessionError as e:
         raise HTTPException(e.status, detail={"error": e.code, "message": str(e)}) from None
-    return {"files": await asyncio.to_thread(save_uploads, file, folder)}
+    from .. import attachments
+    saved = await asyncio.to_thread(save_uploads, file, folder)
+    return {"files": await asyncio.to_thread(attachments.after_upload, saved)}
 
 
 @router.post("/{project}/{name}/stop")

@@ -2,6 +2,8 @@
  *  attachments, sends in flight, quote notes and folded quotes under `mx-draft:<key>:quotes|:atts|:out|:qnotes|:qfold`,
  *  the last prefill under `mx-prefilled:<key>`.
  *  Kept here, out of the sessions page, so signing out can clear it without loading that page. */
+import { api } from './api'
+
 const PREFIXES = ['mx-draft:', 'mx-prefilled:', 'mx-mail-']
 const PARTS = ['', ':quotes', ':atts', ':out', ':qnotes', ':qfold']
 
@@ -42,8 +44,14 @@ function forgetAside(sid?: string) {
   window.dispatchEvent(new CustomEvent(ASIDE_FORGET_EVENT, { detail: sid }))
 }
 
-/** A deleted session: its draft keys go with it. */
+/** A deleted session (agent, group): its draft keys go with it, and the files its box held, never sent. */
 export function forgetDraft(key: string) {
+  try {
+    const held = JSON.parse(localStorage.getItem(`mx-draft:${key}:atts`) || '[]')
+    if (Array.isArray(held)) discardFiles(held.map((a) => a?.path).filter((p): p is string => typeof p === 'string'))
+  } catch {
+    /* private mode, or not JSON */
+  }
   try {
     for (const part of PARTS) localStorage.removeItem(`mx-draft:${key}${part}`)
     localStorage.removeItem(`mx-prefilled:${key}`)
@@ -113,4 +121,48 @@ export function appendDraft(key: string, text: string): boolean {
   }
   window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: key }))
   return true
+}
+
+/** The uploaded files the drafts of this browser hold (`mx-draft:<key>:atts`, and sends in flight `:out`): the
+ *  server never sweeps them as "never sent" (server/maxxing/attachments.py) while a browser names them. */
+export function draftFiles(): string[] {
+  const out = new Set<string>()
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (!k?.startsWith('mx-draft:') || !(k.endsWith(':atts') || k.endsWith(':out'))) continue
+      const v = JSON.parse(localStorage.getItem(k) || '[]')
+      if (!Array.isArray(v)) continue
+      for (const e of v) {
+        if (typeof e?.path === 'string') out.add(e.path)
+        if (Array.isArray(e?.attachments)) for (const p of e.attachments) if (typeof p === 'string') out.add(p)
+      }
+    }
+  } catch {
+    /* private mode, or not JSON */
+  }
+  return [...out].filter((p) => p.includes('/attachments/'))
+}
+
+let heldTimer = 0
+let heldSent = ''
+/** Tell the server which files the drafts hold (a few seconds after the drafts changed, and when the app opens). */
+export function reportDraftFiles(delay = 5000) {
+  window.clearTimeout(heldTimer)
+  heldTimer = window.setTimeout(() => {
+    const paths = draftFiles().slice(0, 2000)
+    const sig = paths.join('\n')
+    if (sig === heldSent || (!paths.length && !heldSent)) return
+    void api.post('/api/attachments/held', { paths }).then(
+      () => (heldSent = sig),
+      () => {},
+    )
+  }, delay)
+}
+
+/** Files removed from a message box before they were sent (a chip removed, the draft of a deleted session): the
+ *  server deletes those that are uploads no message names (never a file of the workspace attached from elsewhere). */
+export function discardFiles(paths: string[]) {
+  const mine = paths.filter((p) => p.includes('/attachments/'))
+  if (mine.length) void api.post('/api/attachments/discard', { paths: mine }).catch(() => {})
 }

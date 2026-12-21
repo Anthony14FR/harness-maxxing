@@ -28,6 +28,7 @@ ROUTERS = [
     "engines",
     "providers",
     "trash",
+    "attachments",
     "importer",
     "files",
     "code",

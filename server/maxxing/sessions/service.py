@@ -1072,6 +1072,15 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
     if renamed and cur.get("worktree"):
         from .. import worktrees
         worktrees.rename_for_title(sid, title.strip()[:120])
+    if archived is not None and bool(archived) != bool(cur.get("archived")):
+        from .. import attachments                   # Settings -> Attachments: an archived session's files to the trash
+        try:
+            if archived:
+                attachments.kick()
+            else:
+                attachments.restore_for(sid)         # ... and back with it
+        except Exception:                            # noqa: BLE001 - never worth a failed (un)archive
+            log.exception("attachments of %s", sid)
     bus.invalidate("sessions", "workspace")
     return get_session(sid) or {}
 
@@ -1098,8 +1107,12 @@ def delete_session(sid: str, only_if=None) -> None:
     if m.get("worktree"):
         from .. import worktrees
         worktrees.on_delete(m)
-    from .. import trash
-    trash.trash_session(sid, only_if)
+    from .. import attachments, trash
+    item = trash.trash_session(sid, only_if)
+    try:                                             # Settings -> Attachments: its files go to the trash with it
+        attachments.session_trashed(sid, item, m)
+    except Exception:                                # noqa: BLE001 - the session is in the trash whatever happens here
+        log.exception("attachments of %s", sid)
     _models_seen.pop(sid, None)
     opened.forget(sid)
     bus.invalidate("sessions", "workspace")

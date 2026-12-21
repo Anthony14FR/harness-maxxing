@@ -24,6 +24,7 @@ import { ThemesSection } from './sections/Themes'
 import { CommunitySection } from './sections/Community'
 import { SystemSection } from './sections/System'
 import { TrashSection } from './sections/Trash'
+import { AttachmentsSection } from './sections/Attachments'
 import { TemplatesSection } from './sections/Templates'
 import { ImportSection } from './sections/Import'
 import { AppearanceSection } from './sections/Appearance'
@@ -84,6 +85,7 @@ const COMPONENTS: Record<SettingsSectionId, React.ComponentType> = {
   templates: TemplatesSection,
   import: ImportSection,
   trash: TrashSection,
+  attachments: AttachmentsSection,
   system: SystemSection,
   updates: UpdatesSection,
   crons: CronsSection,

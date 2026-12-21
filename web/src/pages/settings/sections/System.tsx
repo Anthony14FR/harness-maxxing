@@ -1,7 +1,7 @@
 import * as React from 'react'
-import { Brush, HardDrive, Play, RefreshCw, RotateCw, Sparkles, Square } from 'lucide-react'
-import { useNavigate } from 'react-router'
-import { useCleanup, useCleanupScan, useHealth, useLogs, useMetrics, useNewMetricsToken, useServiceAction, useServices, useSetMetrics, useSettings, useSaveSettings } from '@/lib/queries'
+import { Brush, ChevronRight, HardDrive, Paperclip, Play, RefreshCw, RotateCw, Sparkles, Square } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
+import { useAttachmentsInfo, useCleanup, useCleanupScan, useHealth, useLogs, useMetrics, useNewMetricsToken, useServiceAction, useServices, useSetMetrics, useSettings, useSaveSettings } from '@/lib/queries'
 import { fmtBytes, fmtRelative } from '@/lib/format'
 import type { CleanupPartId, MetricsStatus, ServiceAction } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,7 @@ import { SettingRow } from '@/features/common'
 import { HealthSummary } from '@/components/shell/HealthIndicator'
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import { SettingsCard, SectionStack } from './ui'
+import { AttachmentsUsage } from './Attachments'
 import { useHarnessTopic } from './harnessTopic'
 
 function HealthCard() {
@@ -330,8 +331,37 @@ function DiskCard() {
           <ProgressBar value={d.pct} tone={d.pct >= 90 ? 'error' : d.pct >= 80 ? 'warn' : undefined} label={t('system.disk')} />
         </div>
       )}
+      <AttachmentsLine />
       <CleanupDialog open={open} onOpenChange={setOpen} />
     </SettingsCard>
+  )
+}
+
+/** The Disk space card's "Attachments" line: their size, and folder by folder once opened (Settings -> Attachments). */
+function AttachmentsLine() {
+  const t = useT()
+  const [open, setOpen] = React.useState(false)
+  const { data } = useAttachmentsInfo()
+  if (!data) return null
+  return (
+    <div className="mt-4 border-t pt-3" data-testid="disk-attachments">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 text-left text-sm hover:text-foreground" aria-expanded={open}>
+        <Paperclip className="size-4 text-muted-foreground" />
+        <span className="font-medium">{t('attach.title')}</span>
+        <span className="text-muted-foreground">
+          <Sensitive length={8}>{t('attach.total', { size: fmtBytes(data.usage.total), count: data.usage.files })}</Sensitive>
+        </span>
+        <ChevronRight className={cn('ml-auto size-4 text-muted-foreground transition-transform', open && 'rotate-90')} />
+      </button>
+      {open && (
+        <div className="mt-3 grid gap-3">
+          <AttachmentsUsage limit={8} total={false} />
+          <Link to="/settings/attachments" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            {t('attach.settingsLink')}
+          </Link>
+        </div>
+      )}
+    </div>
   )
 }
 

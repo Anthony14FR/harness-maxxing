@@ -138,7 +138,7 @@ function buildState(scenario) {
     loginFails: [], // timestamps
     lockUntil: 0,
     onboarding_completed: ready,
-    settings: { devices_feature: ready, timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
+    settings: { devices_feature: ready, timezone: 'Europe/Paris', language: 'en', public_url: 'https://ui.example.com', files_root: ROOT, presentation_default: false, attachments_cleanup: true, attachments_voice_hours: 0, attachments_image_hours: 24, attachments_big_days: 7, attachments_big_mb: 20, daily_budget_usd: 0, usage_widget: false, maxxing_mode: false, memory_max_lines: 200, archive_keep_days: 90, donation_hidden: false, screenshot_button: false,
       ...Object.fromEntries(PAGE_FLAGS.map((k) => [k, MOCK_ALL])), sidebar_order: [], nav_badges_hidden: [] },
     claude: {
       installed: true, version: '2.4.1',
@@ -323,6 +323,12 @@ function conversation(s, d) {
   const isOps = s.path.startsWith('projects/ops')
   const isSite = s.path.includes('/website')
 
+  if (isSite) {
+    // an older exchange whose files the attachment rules already removed (Settings -> Attachments)
+    ev.push({ type: 'user', text: 'Photos from the shoot, and the raw files', attachments: [`${cwd}/attachments/2026-10/shoot-01.jpg`, `${cwd}/attachments/2026-10/shoot-raw.zip`], voice: [`${cwd}/attachments/2026-10/voice/rec-0912.webm`], at: at(), source: 'web' })
+    ev.push({ type: 'voice_text', text: 'Use the best photo of the shoot for the hero of the home page, and keep the raw files for later.', error: null, at: at() })
+    ev.push({ type: 'assistant', text: 'Noted: the second photo works best for the hero. I keep the raw files where they are.', at: at() })
+  }
   // turn 1
   ev.push({ type: 'user', text: firstPrompt(s), attachments: s.path.endsWith('/website') ? [`${cwd}/attachments/2026-10/hero-mobile.png`] : [], at: at(), source: s.source })
   ev.push({ type: 'init', model, cwd, at: at() })
@@ -1657,6 +1663,37 @@ R('POST', '/api/uploads', ({ q, req, rawBody }) => {
     return { path: p, name: path.basename(p), size: f.data.length, mime: f.mime }
   })
   return { files: out }
+})
+
+/* ---- attachments (Settings -> Attachments, the Disk space card) */
+R('GET', '/api/attachments', () => {
+  const owners = [
+    { path: 'projects/acme/topics/website', bytes: 412_000_000, files: 184 },
+    { path: 'projects/general/topics/inbox', bytes: 96_500_000, files: 61 },
+    { path: 'projects/acme', bytes: 41_200_000, files: 12 },
+    { path: 'agents/support', bytes: 8_400_000, files: 23 },
+    { path: '', bytes: 2_100_000, files: 4 },
+  ]
+  const st = S.settings
+  return {
+    attachments_cleanup: st.attachments_cleanup, attachments_voice_hours: st.attachments_voice_hours, attachments_image_hours: st.attachments_image_hours,
+    attachments_big_days: st.attachments_big_days, attachments_big_mb: st.attachments_big_mb,
+    usage: { total: owners.reduce((a, o) => a + o.bytes, 0), files: owners.reduce((a, o) => a + o.files, 0), owners },
+    last: { at: Math.floor(now()) - 7 * 60, unsent: 2, voice: 14, pictures: 37, big: 5, archived: 0, freed: 318_000_000 },
+    first_done: true,
+  }
+})
+R('POST', '/api/attachments/held', () => ({ ok: true }))
+R('POST', '/api/attachments/discard', () => ({ ok: true, removed: [] }))
+R('POST', '/api/files/stat', ({ body }) => {
+  const mtimes = {}
+  const gone = []
+  for (const p of body?.paths || []) {
+    const n = S.fs.get(p)
+    mtimes[p] = n ? n.mtime || now() : null
+    if (!n && p.includes('/attachments/')) gone.push(p)
+  }
+  return { mtimes, gone }
 })
 
 /* ---- global bus */
