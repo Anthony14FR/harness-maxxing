@@ -37,9 +37,8 @@ of a topic, sandboxed agents, the small calls.
 
 ## Limits
 
-- **No cost**: Kimi Code does not say what a turn cost nor the tokens of each call. The cost shows as unknown, a
-  budget (an agent's daily limit, a job's budget) is refused with the reason, and the usage shown is the size of the
-  conversation.
+- **No cost**: Kimi Code does not say what a turn cost nor the tokens of each call. The cost shows as unknown, and usage shows
+  conversation size. A budget blocks the run unless the agent uses a confirmed plan such as Kimi Code plan.
 - Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to
   task, side questions, an agent's own rules. Pictures attached to a message are given as file paths. It cannot ask
   you questions in the middle of a turn.

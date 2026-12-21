@@ -1674,13 +1674,13 @@ def test_jarvis_keeps_custom_limits_and_external_runs_strict(client):
     config.update_config(jarvis_feature=True)
     jarvis.ensure()
     path = jarvis.AGENT_PATH
-    assert agents.run_settings(path)["backstage_allowance"]
-    assert not agents.run_settings(path, outside=True).get("backstage_allowance")
-    assert not agents.run_settings(path, manager=True).get("backstage_allowance")
+    assert agents.run_settings(path)["plan_allowance"]
+    assert not agents.run_settings(path, outside=True).get("plan_allowance")
+    assert not agents.run_settings(path, manager=True).get("plan_allowance")
     agents.update(path, {"limits": {"usd_per_day": 1}})
     jarvis.ensure()
     run = agents.run_settings(path)
-    assert run["budget_usd"] == 1 and not run.get("backstage_allowance")
+    assert run["budget_usd"] == 1 and not run.get("plan_allowance")
 
 
 def test_jarvis_backstage_follows_each_engine_default(client):
@@ -1696,3 +1696,81 @@ def test_jarvis_backstage_follows_each_engine_default(client):
         assert engines.resolve_model(engine, ref, cfg) == expected, engine
         if engine != engines.DEFAULT:
             assert engines.resolve_model(engine, "sonnet", cfg) == expected, engine
+
+
+def test_agent_models_follow_the_engine_and_reject_stale_forms(client, topic):
+    from maxxing import agents
+
+    a = agents.create(topic, "writer", {"model": "sonnet", "chat_model": "opus"})
+    path = a["path"]
+    config.update_config(engine="codex", agents_page=True)
+    assert agents.public(path)["model"] == ""
+    url = "/api/agents/acme/blog/writer"
+    saved = client.patch(url, json={"model_engine": "codex", "model": "gpt-6-luna", "chat_model": "gpt-6.2-sol"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["model"] == "gpt-6-luna"
+    config.update_config(engine="opencode")
+    agents.update(path, {"model": "openrouter/openrouter/free"})
+    assert client.patch(url, json={"model_engine": "codex", "model": ""}).status_code == 409
+    config.update_config(engine="claude-code")
+    assert agents.public(path)["model"] == "sonnet"
+    assert agents.public(path)["chat_model"] == "opus"
+    config.update_config(engine="codex")
+    assert agents.public(path)["chat_model"] == "gpt-6.2-sol"
+    agents.update(path, {"model": "", "chat_model": ""})
+    assert not agents.public(path)["model"]
+    config.update_config(engine="opencode")
+    assert agents.public(path)["model"] == "openrouter/openrouter/free"
+
+
+@pytest.mark.parametrize("legacy", ["", pytest.param("sonnet", marks=needs_bwrap)])
+def test_metered_agent_switches_to_a_plan_then_back_to_an_unknown_price(client, topic, cx, legacy):
+    from maxxing import agents
+    from maxxing.engines import codex
+
+    path = agents.create(topic, "writer", {"model": legacy, "sandbox": bool(legacy), "limits": {"usd_per_day": 5}})["path"]
+    config.update_config(engine="codex", engines_feature=True, engines={"codex": {"model": "gpt-6-luna"}})
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    auth = codex.codex_home() / "auth.json"
+    auth.write_text(json.dumps({"auth_mode": "chatgpt"}))
+    sid = agents.fire(path, trigger="cron:scheduled", source="schedule", prompt="hello")["session"]["id"]
+    assert wait_idle(client, sid)["state"] == "idle", _notes(client, sid)
+    assert "gpt-6-luna" in _calls(cx)[0]["argv"]
+    assert agents.load(path)["limits"]["usd_per_day"] == 5
+    auth.unlink()
+    _openai()
+    agents.update(path, {"model": "gpt-9-unpriced"})
+    sid = agents.fire(path, trigger="cron:scheduled", source="schedule", prompt="hello")["session"]["id"]
+    assert wait_idle(client, sid)["state"] == "error"
+    assert "cannot put a price" in str(_notes(client, sid))
+    assert len(_calls(cx)) == 1
+
+
+def test_agent_readiness_and_switch_preview_use_target_provider(client, topic):
+    from maxxing import agent_check, agents
+    from maxxing.api import engines as api
+
+    config.update_config(agents_page=True, engine="opencode")
+    path = agents.create(topic, "writer", {"model": "openrouter/openrouter/free"})["path"]
+    assert "engine" in {x["code"] for x in agent_check.check(path)["items"]}
+    config.update_config(engine=engines.DEFAULT)
+    assert not agents.public(path)["model"]
+    assert api.impact("opencode")["agents_boxed"] == 1
+    _key()
+    assert api.impact("opencode")["agents_boxed"] == 0
+    agents.update(path, {"model": "openrouter/vendor/another"})
+    config.update_config(engine="opencode")
+    assert agents.public(path)["model"] == "openrouter/openrouter/free"
+    agents.update(path, {"model": ""})
+    assert not agents.public(path)["model"]
+
+
+def test_a_plan_estimate_stays_in_usage_but_does_not_spend_the_agent_api_budget(mx):
+    from maxxing import agents
+    from maxxing.sessions import store
+
+    meta, now = {}, time.time()
+    store.add_usage(meta, {}, 2.5, now, plan_allowance=True)
+    store.add_usage(meta, {}, 0.75, now)
+    assert meta["days"][store.day_of(now)]["cost"] == 3.25
+    assert agents.day_cost("unused", now, metas=[meta]) == 0.75

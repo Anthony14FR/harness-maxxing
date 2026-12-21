@@ -139,6 +139,7 @@ def test_impact_says_what_the_turns_refuse(client, topic, mx):
         assert bool(api._agent_refused("codex", a, cfg)) == (a["name"] in ("web", "edits")), a["name"]
     imp = api.impact("codex")
     assert imp["agents_boxed"] == 2 and imp["agents"] == 0
+    assert imp["agent_issues"] == {"rules": 1, "permissions": 1}
     for m, refused in (("bypass", False), ("sandbox", False), ("acceptEdits", True), ("ask", True), ("plan", True)):
         assert bool(api._mode_refused("codex", m)) == refused, m
 

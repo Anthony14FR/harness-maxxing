@@ -289,7 +289,7 @@ def day_of(when: float) -> str:
 
 
 def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "",
-              dimensions: dict | None = None, count_turn: bool = True) -> None:
+              dimensions: dict | None = None, count_turn: bool = True, *, plan_allowance: bool = False) -> None:
     """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
     once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
     {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine). `billing`
@@ -317,6 +317,10 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
     day = day_of(when)
     d = days.get(day) if isinstance(days.get(day), dict) else {"tokens": 0, "cost": 0.0}
     days[day] = {"tokens": int(d.get("tokens") or 0) + total, "cost": round(float(d.get("cost") or 0) + float(cost or 0), 6)}
+    # Usage shows the list-price estimate even on a plan. Do not spend the agent's API budget twice.
+    plan_cost = float(d.get("plan_cost") or 0) + (float(cost or 0) if plan_allowance else 0)
+    if plan_cost:
+        days[day]["plan_cost"] = round(plan_cost, 6)
     m["days"] = {k: days[k] for k in sorted(days)[-DAYS_KEPT:]}
     if dimensions is not None:
         # Keep joint counters, not a row per message. Fold expired dates into the lifetime total.

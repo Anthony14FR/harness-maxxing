@@ -641,6 +641,7 @@ def clean(data: Any, strict: bool = False, own: str = "") -> dict:
             "subagent": bool(d.get("subagent")), "mail": _clean_mail(d.get("mail"), strict),
             # chat_model: the model of the owner's conversation ("" = `model`)
             "chat_model": chat_model,
+            "engine_models": _engine_models(d.get("engine_models"), strict),
             # subagent_model: the model of the sub-agents its turns start (Task tool, .claude/agents/*.md without a
             # `model:` line); "" = the server's setting (runner.subagent_model). A cheaper one cuts most of the cost of
             # agents that delegate their searches.
@@ -665,6 +666,100 @@ def _clean_fallback(v: Any, strict: bool) -> list[str]:
         return out
     except fallback.FallbackError as e:
         raise AgentError(400, "bad_fallback", str(e)) from None
+
+
+MODEL_FIELDS = ("model", "chat_model")
+
+
+def _engine_models(raw: Any, strict: bool) -> dict:
+    """Sparse overrides. Keep entries for engines that are temporarily unavailable."""
+    if not isinstance(raw, dict):
+        return {}
+    return {eid: {k: _model(row[k], strict) for k in MODEL_FIELDS if k in row}
+            for eid, row in raw.items() if isinstance(eid, str) and SLUG_RE.fullmatch(eid) and isinstance(row, dict)}
+
+
+def model_choices(a: dict, engine: str) -> dict:
+    """An explicit empty choice overrides a compatible legacy model. Never rewrite a file on a switch."""
+    from . import engines
+    row = a.get("engine_models", {}).get(engine, {})
+    out = {}
+    for key in MODEL_FIELDS:
+        ref = row.get(key, a.get(key, ""))
+        out[key] = ref if engines.model_fits(engine, ref) else ""
+    return out
+
+
+def engine_check(eid: str, a: dict, cfg: dict) -> tuple[str, str]:
+    """Local checks shared by the switch preview and agent readiness."""
+    from . import agent_guard, engines, providers
+    mode = str(a.get("permission_mode") or cfg.get("permission_mode") or "bypass")
+    mode = "acceptEdits" if mode == "sandbox" else mode
+    if a.get("approvals"):
+        mode = "default"
+    if a.get("sandbox"):
+        mode = agent_guard.mode(mode)
+    model = engines.resolve_model(eid, model_choices(a, eid)["model"], cfg)
+    missing = providers.missing_for(cfg, eid, model)
+    if missing:
+        return "provider", missing
+    # Readiness is local: no price catalogue fetch. The runner checks estimated prices on the actual turn.
+    budget = bool((a.get("limits") or {}).get("usd_per_day"))
+    if budget and engines.caps(eid)["cost"] == "none" and not providers.confirmed_plan(cfg, eid, model):
+        return "budget", "this engine cannot enforce the daily budget on this provider"
+    reason = engines.unsupported(eid, mode=mode, agent=True, approvals=bool(a.get("approvals")),
+                               sandbox=bool(a.get("sandbox")), tools=(list(a.get("disallowed_tools") or []), []),
+                               guard=bool(a.get("rules")))
+    if not reason:
+        return "", ""
+    if a.get("approvals") and not engines.caps(eid)["approvals"]:
+        return "approvals", reason
+    if a.get("rules") or a.get("disallowed_tools"):
+        return "rules", reason
+    return "permissions", reason
+
+
+def _scope_models(fields: dict, cur: dict) -> None:
+    """An edit affects only the selected engine. Older files use the original fields as a fallback."""
+    from . import engines
+    expected = fields.pop("model_engine", None)
+    if not any(k in fields for k in MODEL_FIELDS):
+        return
+    engine = engines.active(config.load_config())
+    if expected and expected != engine:
+        raise AgentError(409, "engine_changed", "The active engine changed. Reload the agent before saving its models.")
+    rows = dict(cur.get("engine_models", {}))
+    if engine == engines.DEFAULT:
+        # Keep the original fields for exports and older clients. Freeze any shared provider choice
+        # on the other engines before editing it here, including an explicit return to default.
+        for key in MODEL_FIELDS:
+            if key not in fields:
+                continue
+            before, after = cur.get(key, ""), _model(fields[key], True)
+            if before == after or not (engines.provider_of(before) or engines.provider_of(after)):
+                continue
+            for other in engines.registry():
+                if other == engine or key in rows.get(other, {}):
+                    continue
+                old = before if before and engines.model_fits(other, before) else ""
+                new = after if after and engines.model_fits(other, after) else ""
+                if old != new:
+                    rows[other] = {**rows.get(other, {}), key: old}
+        if rows:
+            fields["engine_models"] = rows
+        return
+    row = dict(rows.get(engine, {}))
+    for k in MODEL_FIELDS:
+        if k not in fields:
+            continue
+        ref = _model(fields[k], True)
+        if ref and not engines.model_fits(engine, ref):
+            if expected:
+                raise AgentError(400, "bad_model", "This model does not belong to the selected engine.")
+            continue  # older templates and CLI calls can still supply a legacy model
+        row[k] = fields.pop(k)
+    if row:
+        fields["engine_models"] = {**rows, engine: row}
 
 
 def _model(v: Any, strict: bool) -> str:
@@ -870,13 +965,17 @@ def run_settings(path: str, outside: bool = False, session: str | None = None, g
             step = max(0.5, a["limits"]["usd_per_day"] / 20)
             cap = math.floor(left / step + 1e-9) * step if left >= step else left
         tools["budget_usd"] = round(cap, 2)
-        # Only the built-in backstage allowance can adapt to a subscription. Keep custom caps strict.
+        # A confirmed subscription without per-turn pricing consumes no metered allowance.
+        # Preserve the stricter scope of custom backstage limits.
         from . import jarvis
-        if (path == jarvis.AGENT_PATH and not group and not outside and not manager
+        if path != jarvis.AGENT_PATH:
+            tools["plan_allowance"] = True
+        elif (not group and not outside and not manager
                 and a["limits"]["usd_per_day"] == jarvis.AGENT_USD_PER_DAY
                 and jarvis.is_jarvis_project(jarvis.PROJECT)):
-            tools["backstage_allowance"] = True
+            tools["plan_allowance"] = True
     from . import agent_guard
+    tools["model_settings"] = {k: a[k] for k in (*MODEL_FIELDS, "engine_models")}
     tools["add_dirs"] = agent_guard.add_dirs(path, a)
     if manager and not outside and not group:
         # the manager: the owner asked for it, so no sandbox and no approvals (its runs keep both); a safety change
@@ -1499,8 +1598,11 @@ def public(path: str, stats: dict | None = None) -> dict:
     if not p:
         raise AgentError(400, "bad_path", f"Not an agent path: {path!r}")
     a = load(path)
+    from . import engines
+    engine = engines.active(config.load_config())
+    a.update(model_choices(a, engine))
     st = (stats or {}).get(path, {})
-    return {"path": path, "project": p[0], "topic": p[1], "name": p[2], "display_name": a["name"] or p[2],
+    return {"path": path, "model_engine": engine, "project": p[0], "topic": p[1], "name": p[2], "display_name": a["name"] or p[2],
             "description": workspace.read_description(folder(path)), **{k: a[k] for k in (
                 "avatar", "enabled", "model", "permission_mode", "allowed_tools", "disallowed_tools", "telegram",
                 "silent", "approvals", "trust_outside", "keys", "sandbox", "domains", "writable", "rules", "subagent",
@@ -1590,6 +1692,9 @@ def create(topic_path: str, name: str, fields: dict | None = None) -> dict:
     if folder(path).exists():
         raise AgentError(409, "exists", f"Agent {name!r} already exists in {project}/{topic}")
     f = dict(fields or {})
+    from . import jarvis
+    if path != jarvis.AGENT_PATH:
+        _scope_models(f, {})
     description = _utf8(str(f.pop("description", "") or ""))
     # a new agent is free like a session (Libre); one that reads outside text from the start (a mailbox, the
     # feed) is protected (its sandbox): what it reads may carry orders. The owner's conversation can change it.
@@ -1692,6 +1797,9 @@ def update(path: str, fields: dict) -> dict:
     with _lock:                                         # two PUT at once: both changes are kept
         cur = load(path)
         _not_broken(path, cur)
+        from . import jarvis
+        if path != jarvis.AGENT_PATH:
+            _scope_models(f, cur)
         for k in ("limits", "avatar", "browser"):       # what is given of these is changed, the rest kept
             if isinstance(f.get(k), dict):
                 f[k] = {**cur[k], **f[k]}
@@ -2314,7 +2422,8 @@ def day_cost(path: str, when: float | None = None, metas: list[dict] | None = No
     if metas is None:
         metas = _agent_metas(since=time.time() - 86400 - 3600 if cold and not when else None).get(path, [])
     days = [m["days"].get(day) for m in metas if isinstance(m.get("days"), dict)]
-    return round(sum(float(d.get("cost") or 0) for d in days if isinstance(d, dict)), 4)
+    return round(sum(max(0.0, float(d.get("cost") or 0) - float(d.get("plan_cost") or 0))
+                     for d in days if isinstance(d, dict)), 4)
 
 
 def _runs_last_hour(path: str, msgs: list[dict] | None = None) -> int:
@@ -2889,9 +2998,14 @@ def _fire(path: str, *, trigger: str, text: str, prompt: str, source: str, attac
            **({"MAXXING_AGENT_OUTSIDE_FROM": "context"} if inherited else {}),
            **({"MAXXING_AGENT_CHAT": "1"} if chat else {}),      # its manager (run_settings, agent_guard)
            **(cron_env or {})}
-    # the conversation: the model the owner picked, then changed in its box like any session's
+    from . import engines
+    engine = engines.active(config.load_config())
+    choices = model_choices(a, engine)
+    # A session pick wins. Inherited choices must be resolved again after an engine switch.
+    if not (chat and model):
+        env["MAXXING_AGENT_MODEL_ENGINE"] = engine
     s = service.create_session(path, message=message, title=title,
-                               model=((model or a["chat_model"]) if chat else None) or a["model"] or None,
+                               model=((model or choices["chat_model"]) if chat else None) or choices["model"] or None,
                                attachments=attachments, source="agent", notify=False, cron=True, env=env,
                                timeout_s=run_timeout(a, timeout_s),
                                permission_mode=a["permission_mode"], ref=ref, voice_path=voice,

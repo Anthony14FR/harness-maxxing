@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router'
 import { AlertTriangle, ChevronRight, Download, Lock, Mail, Pencil, Plus, Trash2, Unlock, X } from 'lucide-react'
 import { useT } from '@/i18n'
 import { errorMessage, isApiError } from '@/lib/api'
-import { agentExportUrl, usePatchAgent, useSettings } from '@/lib/queries'
+import { agentExportUrl, useAgentCheck, useSessionEngine, usePatchAgent, useSettings } from '@/lib/queries'
 import type { AgentDetail, AgentLimits, AgentRule, AgentRuleTool, PermissionMode } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button, FormField, Input, Select, Sensitive, Switch, Textarea, toast } from '@/components/ui'
@@ -27,9 +27,10 @@ import { KeyChecks, LimitsFields, ModelSelect, PermissionSelect, useDeleteAgentA
 const toolsText = (l: string[]) => l.join('\n')
 const toolsList = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)
 
-type Draft = { model: string; chatModel: string; subModel: string; permission: '' | PermissionMode; allowed: string; disallowed: string; limits: AgentLimits; rules: AgentRule[] }
+type Draft = { engine?: string; model: string; chatModel: string; subModel: string; permission: '' | PermissionMode; allowed: string; disallowed: string; limits: AgentLimits; rules: AgentRule[] }
 const draftOf = (a: AgentDetail): Draft => ({
   rules: (a.rules || []).map((r) => ({ ...r, reason: r.reason || '' })),
+  engine: a.model_engine,
   model: a.model,
   chatModel: a.chat_model || '',
   subModel: a.subagent_model || '',
@@ -135,6 +136,9 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
   const saver = usePatchAgent({ errorToast: false })
   const del = useDeleteAgentAsk()
   const [d, setD] = React.useState<Draft>(() => draftOf(a))
+  const engine = useSessionEngine(d.engine)
+  const { data: readiness } = useAgentCheck(a.path)
+  const engineProblem = readiness?.items.find((x) => x.code === 'engine' && x.level === 'error')
   const [dirty, setDirty] = React.useState(false)
   const [look, setLook] = React.useState(false)
   // E-mail: only once it has a mailbox, or once asked for one (or opened on it)
@@ -166,6 +170,7 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
     saver.mutate(
       {
         path: a.path,
+        model_engine: d.engine,
         model: d.model,
         chat_model: d.chatModel,
         subagent_model: d.subModel,
@@ -216,17 +221,18 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             </SettingRow>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label={t('agents.field.model')} hint={t('agents.settings.sec.modelDesc')}>
-              <ModelSelect id="ag-model" value={d.model} onChange={(v) => set('model', v)} />
+            {engineProblem && <p role="alert" className="text-sm text-warning sm:col-span-2 [overflow-wrap:anywhere]">{engineProblem.text}</p>}
+            <FormField label={[t('agents.field.model'), engine.caps?.label].filter(Boolean).join(' · ')} hint={t('agents.settings.sec.modelDesc')}>
+              <ModelSelect engine={d.engine} id="ag-model" value={d.model} onChange={(v) => set('model', v)} />
             </FormField>
             {/* the model of our conversation, when the agent (or the owner) set one apart: empty = the one above */}
             <FormField label={t('agents.field.chatModel')} hint={t('agents.settings.sec.chatModelDesc')}>
-              <ModelSelect id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
+              <ModelSelect engine={d.engine} id="ag-chat-model" value={d.chatModel} onChange={(v) => set('chatModel', v)} defaultLabel={t('agents.field.chatModelSame')} />
             </FormField>
             {/* the model of the sub-agents its turns start (searches it delegates): empty = the server's subagent_model */}
-            <FormField label={t('agents.field.subModel')} hint={t('agents.settings.sec.subModelDesc')}>
-              <ModelSelect id="ag-sub-model" value={d.subModel} onChange={(v) => set('subModel', v)} defaultLabel={t('agents.field.subModelServer')} />
-            </FormField>
+            {engine.caps?.subagents && <FormField label={t('agents.field.subModel')} hint={t('agents.settings.sec.subModelDesc')}>
+              <ModelSelect engine={d.engine} id="ag-sub-model" value={d.subModel} onChange={(v) => set('subModel', v)} defaultLabel={t('agents.field.subModelServer')} />
+            </FormField>}
             <LimitsFields value={d.limits} onChange={(l) => set('limits', l)} part="budget" />
           </div>
         </Section>

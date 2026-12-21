@@ -3,7 +3,7 @@ import * as React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Bot, MessagesSquare, Settings2 } from 'lucide-react'
 import { useT, type TFn, type TKey } from '@/i18n'
-import { agentRoute, useClaudeStatus, useContinueRun, useDeleteAgent, useFeedSettings, usePatchHook, useRunAgent, useSecrets, useSettings } from '@/lib/queries'
+import { agentRoute, useChatModels, useContinueRun, useDeleteAgent, useFeedSettings, usePatchHook, useRunAgent, useSecrets, useSettings } from '@/lib/queries'
 import type { Agent, AgentLimits, AgentWebhookResult, AgentTrigger, AgentTriggerInput, AgentWebhookKind, FeedLevel, PermissionMode } from '@/lib/types'
 import { Button, Checkbox, confirm, CopyButton, toast, EmptyState, FormField, Input, Select, Sensitive, Textarea, Tooltip, useMask, type DotTone } from '@/components/ui'
 import { Callout } from '@/features/common'
@@ -64,13 +64,13 @@ export function AgentsOff() {
 }
 
 /** defaultLabel: what the empty value means when it is not the default model (the conversation: "Same as the runs"). */
-export function ModelSelect({ value, onChange, id, defaultLabel }: { value: string; onChange: (v: string) => void; id?: string; defaultLabel?: string }) {
+export function ModelSelect({ value, onChange, id, defaultLabel, engine }: { engine?: string; value: string; onChange: (v: string) => void; id?: string; defaultLabel?: string }) {
   const t = useT()
-  const { data: claude } = useClaudeStatus()
-  const models = claude?.models || []
+  const { data: catalog } = useChatModels(engine)
+  const models = catalog?.models || []
   const options = [
-    { value: '__default', label: defaultLabel ? defaultLabel : claude?.default_model ? t('crons.modelDefaultNamed', { model: models.find((m) => m.id === claude.default_model)?.label || claude.default_model }) : t('crons.modelDefault') },
-    ...models.map((m) => ({ value: m.id, label: m.label })),
+    { value: '__default', label: defaultLabel ? defaultLabel : catalog?.default ? t('crons.modelDefaultNamed', { model: models.find((m) => m.id === catalog.default)?.label || catalog.default }) : t('crons.modelDefault') },
+    ...models.map((m) => ({ value: m.id, label: m.missing ? `${m.label || m.id} · ${m.missing}` : m.label || m.id, disabled: !!m.missing })),
     ...(value && !models.some((m) => m.id === value) ? [{ value, label: value }] : []),
   ]
   return <Select id={id} value={value || '__default'} onValueChange={(v) => onChange(v === '__default' ? '' : v)} options={options} />

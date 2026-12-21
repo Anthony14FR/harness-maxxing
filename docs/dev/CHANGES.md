@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agents resolve legacy model fields and sparse `engine_models` overrides at turn time. A stale `model_engine` on a model edit returns 409. Readiness and switch previews share capability checks. Daily counters retain `plan_cost` for unpriced subscription turns so usage estimates leave the metered allowance available.
+
 - Standard calls resolve the session engine and model at connection time. Legacy sonnet/haiku preferences map to auto/fast. Model pins are engine-specific. The Claude Code conversation driver now applies the selected provider environment and CLI model. Added a fixed Piper sample endpoint independent of the Listen menu.
 - Voice delivery adds send_recording (off by default) for automatic submission after audio upload. The existing direct and auto_send settings retain their behavior.
 - Voice adds the openrouter engine and openrouter_model setting. The authenticated transcription-models route reads the public OpenRouter catalog without credentials. Local and direct API selections keep their own settings.

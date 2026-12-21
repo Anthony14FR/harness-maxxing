@@ -326,6 +326,20 @@ The server runs it once a day (30 s at most, exit code 0 = it works); a failure 
 agents that use the key, and the next success ends it. `maxxing keys check [NAME]` runs them now. Only you set a
 check: an agent's turn cannot.
 
+## Switching engines
+
+In the agent's settings, **Default** follows the active engine. Choose a model for runs and, optionally,
+a different one for your conversation. Harness remembers these choices for each engine. For example, an
+existing Sonnet agent uses the Codex default until you choose a Codex model. Switching back restores Sonnet.
+
+Before switching, check the affected agents in Settings -> Engine. Open an agent's profile to see why it
+cannot run. A missing provider key, unsupported approvals or tool restrictions can block it. For unattended
+runs, you can explicitly configure a compatible fallback engine. Each attempt checks the agent's protections.
+
+Agents can run on a confirmed subscription with no per-turn price. Usage may still show an estimate.
+The daily dollar limit applies again on metered routes. A budget blocks an API call whose price is unknown.
+Run frequency, timeouts and safety rules still apply.
+
 ## When an agent needs you
 
 What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Telegram by the rules of the source

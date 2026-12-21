@@ -732,10 +732,21 @@ class Runner:
         # the session's, else the agent's choice when it is one of this engine's models, else the engine's default
         # (a session chosen on another engine keeps its choice for when it comes back to that engine)
         own = (meta.get("model") or "").strip()
-        model = own if own and engines.model_fits(eng, own) else \
-            engines.resolve_model(eng, (agent.get("model") or "").strip(), cfg)
+        inherited = env.get("MAXXING_AGENT_MODEL_ENGINE")
+        if agent and inherited and inherited != eng:
+            own = ""
+        agent_model = (agent.get("model") or "").strip()
+        if agent.get("model_settings"):
+            picks = agents.model_choices(agent["model_settings"], eng)
+            agent_model = (picks["chat_model"] if agent.get("manager") else "") or picks["model"]
+        model = own if own and engines.model_fits(eng, own) else engines.resolve_model(eng, agent_model, cfg)
         # an unattended turn that took over from an engine that stopped (fallback.py): the engine of its chain
-        eng, model = fallback.pick(item, eng, model, own, (agent.get("model") or "").strip(), cfg)
+        target = item["fallback"].get("engine") if isinstance(item.get("fallback"), dict) else None
+        if target and agent.get("model_settings") and engines.usable(target):
+            agent_model = agents.model_choices(agent["model_settings"], target)["model"]
+            if inherited:
+                own = ""
+        eng, model = fallback.pick(item, eng, model, own, agent_model, cfg)
         if agent.get("manager") and not hold:           # the owner's conversation with an agent: like a session of
             # its topic, not the mode of its runs (the agent folder's path would give the agent's own mode back)
             mode = effective_mode({**meta, "permission_mode": "", "path": agents.topic_of(meta.get("path") or "")}, cfg)
@@ -785,8 +796,9 @@ class Runner:
                               "timeout": _approval_timeout(cfg.get("approval_timeout_s"))}
         budget = agent.get("budget_usd")                # an agent's cap, or a scheduled job's budget per run
         # Decide after fallback and model resolution. A plan sign-in can coexist with a metered provider.
-        if (agent.get("backstage_allowance") and providers.confirmed_plan(cfg, eng, model)
-                and not engines.driver(eng).can_price(model)):
+        self._plan_allowance = bool(agent.get("plan_allowance") and providers.confirmed_plan(cfg, eng, model)
+                                    and not engines.driver(eng).can_price(model))
+        if self._plan_allowance:
             budget = None
         if budget is None and not agent and meta.get("budget_usd"):
             budget = cron_cap(meta, self.sid)           # the thread's running total counts: the cap starts above it
@@ -1838,7 +1850,8 @@ class Runner:
             m["cost_usd"] = round(_num(m.get("cost_usd")) + float(cost or 0), 6)
             if a.result is not None:
                 store.add_usage(m, a.usage or res.get("usage"), float(cost or 0), time.time(), self.engine,
-                                getattr(self, "_via", "") or store.UNKNOWN_PAYER, self._dimensions(a))
+                                getattr(self, "_via", "") or store.UNKNOWN_PAYER, self._dimensions(a),
+                                plan_allowance=getattr(self, "_plan_allowance", False))
             if a.real_model:
                 m["real_model"] = a.real_model
             if a.start_s is not None:                  # Stats: how fast turns start (last LATENCY_KEPT turns)

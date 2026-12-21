@@ -150,8 +150,8 @@ Shared by every engine:
   expired when another engine needs it, the server is skipped, the session is told, and Settings -> MCP shows **To
   reconnect for ...**: **Connect** signs in again, and every engine uses the new sign-in.
 - **Cost**: in dollars as the provider reports it; for Codex, estimated from its tokens at the public list prices.
-  An agent's daily budget needs a cost it can know: on a ChatGPT subscription (paid by the month) or with a model
-  that has no list price, a budget is refused with the reason.
+  Agents can use confirmed subscriptions without a per-turn price. A daily budget blocks unpriced API calls.
+  See [Switching engines](30-agents.md#switching-engines) for model choices and protections.
 - The **voice mode** (Settings -> Voice) talks through the active engine when you use a local voice.
 - Each provider has its own terms, prices and limits; free models are slower and less reliable. A model that is not
   good at using tools makes a poor coding agent: prefer the models made for agents.

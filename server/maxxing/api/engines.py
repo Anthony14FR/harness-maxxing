@@ -112,7 +112,7 @@ def switch(eid: str, force: bool = False) -> dict:
     `force` (the installer, before the sign-in: an unready engine's turns are refused with what is missing)."""
     check_switch(eid, force)
     config.update_config(engine=eid)
-    bus.invalidate("engines")
+    bus.invalidate("engines", "agents")
     return _state()
 
 
@@ -159,23 +159,15 @@ async def put_engines(body: EnginesIn):
                     from None
         if changes or to is not None:
             config.update_config(**changes, **({"engine": to} if to is not None else {}))
-            bus.invalidate("engines")
+            bus.invalidate("engines", "agents")
         return _state()
     return await asyncio.to_thread(run)
 
 
 def _agent_refused(eid: str, a: dict, cfg: dict) -> str:
     """Why an agent's runs would be refused on `eid` (engines.unsupported, as the runner asks it)."""
-    from .. import agent_guard
-    mode = str(a.get("permission_mode") or cfg.get("permission_mode") or "bypass")
-    mode = "acceptEdits" if mode == "sandbox" else mode
-    if a.get("approvals"):
-        mode = "default"
-    if a.get("sandbox"):
-        mode = agent_guard.mode(mode)
-    return engines.unsupported(eid, mode=mode, agent=True, approvals=bool(a.get("approvals")),
-                               sandbox=bool(a.get("sandbox")), tools=(list(a.get("disallowed_tools") or []), []),
-                               guard=bool(a.get("rules")))
+    from .. import agents
+    return agents.engine_check(eid, a, cfg)[1]
 
 
 def _mode_refused(eid: str, m: str) -> str:
@@ -204,8 +196,12 @@ def impact(eid: str) -> dict:
     for a in listed:
         if engines.unsupported(eid, agent=True):
             out["agents"] += 1
-        elif _agent_refused(eid, a, cfg):
-            out["agents_boxed"] += 1
+        else:
+            issue, _ = agents.engine_check(eid, agents.load(a["path"]), cfg)
+            if issue:
+                out["agents_boxed"] += 1
+                counts = out.setdefault("agent_issues", {})
+                counts[issue] = counts.get(issue, 0) + 1
     modes = {str(cfg.get("permission_mode") or "bypass")}
     root = config.workspace()
     for d in sorted(root.glob("projects/*/topics/*")):

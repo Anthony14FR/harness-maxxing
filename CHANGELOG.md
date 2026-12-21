@@ -24,6 +24,7 @@ Changed:
 - **Dependencies updated** (minor and patch versions only): the web interface (Radix UI, TanStack Query, React Router, Vite, TypeScript 7.1, highlight.js, lucide-react, CodeMirror YAML) and the server (FastAPI, Starlette, Uvicorn, python-multipart, PyYAML, Hugging Face Hub, filelock, protobuf).
 
 Fixed:
+- **Agents remember model choices for each engine.** Check compatibility before switching. Agents on confirmed subscriptions can run with a daily API budget even when the plan has no per-turn price.
 - **Jarvis can deliver morning briefs and run overnight on a ChatGPT subscription.** The default backstage allowance no longer blocks confirmed plans without a per-turn price. Paid API calls keep their budget checks.
 - **A turn whose engine quits before starting** (no answer, no error) now ends with an error saying so, instead of looking done.
 - **Settings -> Devices: a new pairing code after ten devices added in a row.** Each code already used still counted for 15 minutes, so after ten devices paired within that time Harness refused a new code ("Too many codes waiting") although none was waiting. Only the codes not used yet count now.

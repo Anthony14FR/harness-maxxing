@@ -108,6 +108,8 @@ commands above. A lasting rule of the owner for its role: `maxxing agents teach 
  "triggers": [{"id": "t_1a2b3c", "kind": "feed", "enabled": true, "source": "shop",
                "levels": ["warning"], "match": "refund", "prompt": "Answer the customer."}]}
 ```
+- Model and chat model choices follow the active engine. Use `maxxing agents check` after switching.
+  Keep protections enabled. A confirmed subscription without per-turn pricing can run with a daily API limit.
 - `model` `""` = default; `permission_mode` `""` = the topic's mode, else `bypass`, `acceptEdits`, `default`.
   A run started by outside text (webhook, feed event, another agent, `run --data`) always asks before risky
   actions (Allow / Deny in the UI and on Telegram) unless `trust_outside: true`; `approvals: true` makes every
