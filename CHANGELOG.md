@@ -3,7 +3,7 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.4.0 - 2026-12-21
 
 New:
 - **Harness Link 0.4.0 is out.** Settings -> Devices now hands out Harness Link 0.4.0 (release `link-v0.4.0`, its checksums signed): the Mac menu bar app, faster work in apps on Mac, Windows and Linux, apps in the background, private mode, modules and update in one click. A computer on an older Harness Link updates from Settings -> Devices.
@@ -59,8 +59,6 @@ Fixed:
 - **Frame Maxxing films on your computer.** `maxxing video render DIR --device NAME` renders a Frame Maxxing film on one of your computers: the server makes the soundtrack, the computer takes the pictures in its Chrome or Edge and encodes them with its ffmpeg, and the video comes back to `out/` and the feed. It needs Node.js 22, ffmpeg and the Compute and Terminal functions there; without `--device`, films still render on the server.
 - **Modules for Harness Link.** A module is a pack of tools a Mac installs once (for example a video renderer), from the Modules menu of the menu bar app or by asking Claude. Files are downloaded by your server, checked against their SHA-256 before anything runs, and only a closed set of install steps is allowed. Offer your own with `maxxing devices modules add`.
 - **Talk to your computer or phone.** In a voice mode call, the new screen button lets the voice see one of your devices and use it while you talk: with a cloud voice, ask "click Send", "scroll down" or "open Notes" and it does it itself, and hands anything longer to the session as before; with the local voice, short phrases ("scroll down", "a bit more", "next tab", "go back", "type see you tomorrow", in English or French) are done at once, without a round trip to the session. Same checks as Claude's own actions (Control mode, paused, in your hands), listed in Recent actions.
-
-Fixed:
 - **Memory:** a line written by the memory review ends with the date of your workspace's day (Settings -> General) instead of the server's: a line written just after midnight in Paris on a server in UTC no longer carries the day before.
 - **Usage:** The sidebar and Windows layout follow the focused session's engine and model. ChatGPT subscriptions show Codex usage over five hours and a week, with reset times on hover. OpenRouter keys with a spending limit show the percentage used.
 - **Engine accounts:** `maxxing engines accounts` now tells when a usage limit ends ("limit reached, back at 14:05") in the time zone of your workspace (Settings -> General), the hour the conversation gives, instead of the server's clock.
