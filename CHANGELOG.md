@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+Changed:
+- **Dependencies updated** (minor and patch versions only): the web interface (Radix UI, TanStack Query, React Router, Vite, TypeScript 7.1, highlight.js, lucide-react, CodeMirror YAML) and the server (FastAPI, Starlette, Uvicorn, python-multipart, PyYAML, Hugging Face Hub, filelock, protobuf).
+
 Fixed:
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
