@@ -228,6 +228,39 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
   return out
 }
 
+/** A local Markdown destination is a URL, unlike a bare path. Decode it once and check the same
+ * roots before giving either the viewer or the thumbnail the path. Never guess a file by its name. */
+function localDestination(target: string, root: PathRoots): string | null {
+  if (!root) return null
+  const raw = target.startsWith('/api/files/raw?')
+  const sandbox = target.startsWith('sandbox:')
+  if (!raw && !sandbox && (target.includes('?') || target.includes('#') || root === '/')) return null
+  let path: string
+  try {
+    path = raw ? new URLSearchParams(target.slice(target.indexOf('?') + 1)).get('path') || '' : decodeURIComponent(target.replace(/^sandbox:/, ''))
+  } catch {
+    return null
+  }
+  if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path) || path.slice(1).split('/').some((x) => !x || x === '.' || x === '..')) return null
+  if (typeof root !== 'string') return scopeOf(path, root) ? path : null
+  const r = root.replace(/\/+$/, '')
+  return (r ? path.startsWith(r + '/') : path.split('/').length >= 3) ? path : null
+}
+
+// Keep the caption, including formatting. Leave web URLs, app routes and code examples alone.
+const LOCAL_TARGET = /\]\(((?:sandbox:)?\/(?!\/)[^\s()`]+)\)/g
+function mapFileLinks(text: string, root: PathRoots, bare: (part: string) => string, link: (path: string) => string): string {
+  let out = ''
+  let start = 0
+  for (const match of text.matchAll(LOCAL_TARGET)) {
+    out += bare(text.slice(start, match.index))
+    const path = localDestination(match[1], root)
+    out += path ? link(path) : match[0]
+    start = match.index + match[0].length
+  }
+  return out + bare(text.slice(start))
+}
+
 /** Markdown with absolute file paths turned into preview links (`#mx-file=…`), code blocks untouched. */
 export function linkifyMarkdown(md: string, root: PathRoots): string {
   if (!root || !md.includes('/')) return md
@@ -241,19 +274,22 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
         if (hits.length === 1 && hits[0][0] === 0 && hits[0][1] === inner.length) return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
         return part
       }
-      const hits = findPaths(part, root)
-      if (!hits.length) return part
-      let out = ''
-      let last = 0
-      for (const [s, e, p] of hits) {
-        // Skip paths that are already a markdown link target or text.
-        if (part[s - 1] === '(' && part[s - 2] === ']') continue
-        out += part.slice(last, s) + `[\`${p}\`](${FILE_HREF}${encodeURIComponent(p)})`
-        last = e
-      }
-      return out + part.slice(last)
+      return mapFileLinks(part, root, (plain) => linkBarePaths(plain, root), (path) => `](${FILE_HREF}${encodeURIComponent(path)})`)
     })
     .join('')
+}
+
+function linkBarePaths(part: string, root: PathRoots): string {
+  const hits = findPaths(part, root)
+  if (!hits.length) return part
+  let out = ''
+  let last = 0
+  for (const [s, e, p] of hits) {
+    if (part[s - 1] === '(' && part[s - 2] === ']') continue
+    out += part.slice(last, s) + `[\`${p}\`](${FILE_HREF}${encodeURIComponent(p)})`
+    last = e
+  }
+  return out + part.slice(last)
 }
 
 /** Media paths mentioned in a text: images and videos (inline thumbnails), audio (inline players). */
@@ -295,7 +331,18 @@ export function claudeArtifactLink(text: string | undefined | null): string | nu
 }
 function pathsOf(text: string, root: PathRoots, keep: (p: string) => boolean, max: number): string[] {
   const seen = new Set<string>()
-  for (const [, , p] of findPaths(text, root)) if (keep(p)) seen.add(p)
+  mapFileLinks(
+    text,
+    root,
+    (part) => {
+      for (const [, , p] of findPaths(part, root)) if (keep(p)) seen.add(p)
+      return ''
+    },
+    (path) => {
+      if (keep(path)) seen.add(path)
+      return ''
+    },
+  )
   return [...seen].slice(0, max)
 }
 

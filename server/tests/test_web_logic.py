@@ -2612,3 +2612,30 @@ await new Promise((r) => setTimeout(r, 1100))
 const out = [m.resumePos('v|', 100), JSON.parse(ls.get('mx-media-pos'))['v|'].t]
 """)
     assert out == [80, 80]
+
+
+def test_local_answer_links_open_the_viewer_and_preview_only_allowed_files(tmp_path):
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")
+    mod = tmp_path / "links.ts"
+    kinds = util[util.index("const IMG = "):util.index("export const baseName")]
+    links = util[util.index("const PATH_CHARS"):util.index("/* ---------------------------------------------------------------- Quotes")]
+    mod.write_text("const FILE_HREF = '#mx-file='\n" + kinds + links, encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """
+      const p = '/work/topic/my film.mp4', enc = encodeURIComponent(p)
+      const link = '[Video](sandbox:/work/topic/my%20film.mp4)'
+      const raw = '[Save](/api/files/raw?path=' + enc + '&download=1)'
+      const other = ['[Site](https://example.org/a)', '[Page](/sessions/123)', '[Bad](sandbox:/work/%ZZ.mp4)',
+        '[Outside](sandbox:/mnt/data/movie.mp4)', '[Wrong](sandbox:/work/topic/%2e%2e/movie.mp4)']
+      const md = s => m.linkifyMarkdown(s, '/work')
+      const media = (s, root) => m.mediaPaths(s, root)
+      return [md(link), md(raw), md('[Video](/work/topic/film.mp4)'), other.every(s => md(s) === s),
+        md('```' + link + '```') === '```' + link + '```',
+        media('/work/one.mp4 ' + link + ' ' + raw + ' /work/two.png', '/work'),
+        media(link, ['/work/other']), media(link, ['/work/topic']), media(other.join(' '), '/work'),
+        m.linkifyMarkdown(link, ['/work/other']) === link, media(link, null)]
+    """)
+    assert out == ["[Video](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)", "[Save](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)",
+                   "[Video](#mx-file=%2Fwork%2Ftopic%2Ffilm.mp4)", True, True,
+                   ["/work/one.mp4", "/work/topic/my film.mp4", "/work/two.png"], [], ["/work/topic/my film.mp4"], [], True, []]

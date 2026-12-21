@@ -216,7 +216,10 @@ RECALL = ('When you need a fact that is not in your context (a past decision, a 
 LANGUAGE = ("Write every text the user sees in the language of their latest message, including the short notes "
             "between two tool calls. Never write the value of a secret (a password, a token, a cookie) into a "
             "command, a file or a message: it goes to the Keys vault without passing through you (ask_human with "
-            "`key` on a device; otherwise ask the user to add it in Settings -> Keys).")
+            "`key` on a device; otherwise ask the user to add it in Settings -> Keys).\n\n"
+            "When delivering a local file in Harness, save it in the current topic or workspace and verify it exists. "
+            "Give its absolute path on its own line so the conversation opens it and previews media. "
+            "Do not use sandbox: links or /mnt/data for delivery.")
 
 
 # ---- runner start --------------------------------------------------------------------------

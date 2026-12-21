@@ -5,6 +5,10 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- Sessions: resolve local Markdown destinations (including sandbox: paths and raw file URLs) inside the configured files root or agent scope. Ask engines to return verified workspace paths.
+
 ## 2.4.0 - 2026-12-21
 
 - `claude_models.CHECK_EVERY_S` 24 h -> 1 h; its loop also keeps `<state>/engines/prices.json` fresh (`pricelist.table`,
