@@ -155,21 +155,6 @@ class Attempt:
     touched: set[str] = field(default_factory=set)     # files written by Edit / Write / NotebookEdit (Changes view)
 
 
-def _price_unpriced(a: Attempt) -> None:
-    """A turn its engine could not price (cost_kind "none": Codex offline, or a GPT model its price catalogue does not
-    list yet) gets the built-in list price of its model (model_prices.py), so the Usage page, the budgets and the
-    alerts do not count its tokens at $0. Nothing for a model without a built-in price."""
-    res = a.result
-    if a.turn_cost is not None or not isinstance(res, dict) or res.get("cost_kind") != "none":
-        return
-    try:
-        from maxxing import model_prices
-        usd = model_prices.estimate(a.real_model or str(res.get("model") or ""), a.usage or res.get("usage"))
-    except Exception:  # noqa: BLE001 - a price is never worth a failed turn record
-        return
-    if usd > 0:
-        a.turn_cost = usd
-
 class _Stdin:
     """Claude's stdin, written by one thread in order (a big message never blocks the runner). A write error
     (Claude gone) closes it; `on_fail` of what was not written (that one and those after it) is then called, from
@@ -531,7 +516,6 @@ class Runner:
         watched or drained): its cost and tokens counted in the session, never a turn of its own."""
         if a.turn_cost is None and a.result is None:
             return
-        _price_unpriced(a)
         try:
             with store.edit(self.sid) as m:
                 if a.thread_total is not None and a.csid:
@@ -540,7 +524,7 @@ class Runner:
                 m["cost_usd"] = round(float(m.get("cost_usd") or 0) + cost, 6)
                 if a.result is not None:
                     store.add_usage(m, a.usage or (a.result or {}).get("usage"), cost, time.time(), self.engine,
-                                    getattr(self, "_via", ""))
+                                    getattr(self, "_via", "") or store.UNKNOWN_PAYER)
         except (KeyError, TypeError, ValueError):
             pass
 
@@ -1763,10 +1747,27 @@ class Runner:
                 a.turn_cost = store.turn_cost(a.thread_total, a.prev_total, a.prev_est)
             elif ev.get("cost_usd") is not None:
                 a.turn_cost = float(ev["cost_usd"] or 0)
+            elif ev.get("cost_kind") == "none":        # its engine could not price it (Codex offline, a GPT model
+                usd = self._list_price(ev, a)          # its catalogue lacks): OpenAI's list price, in the journal too
+                if usd > 0:
+                    ev["cost_usd"], ev["cost_kind"] = usd, "estimated"
+                    a.turn_cost = usd
             if str(ev.get("final_text") or "").strip():
                 a.final_text = ev["final_text"]
             if ev.get("model") and not a.real_model:
                 a.real_model = ev["model"]
+
+    def _list_price(self, ev: dict, a: Attempt) -> float:
+        """The built-in list price (model_prices.py) of the tokens of ONE result an engine could not price: only for
+        the engines whose results carry that turn's own tokens (model_prices.ENGINES: Codex), never one that reports
+        its context size as usage (Kimi and the other ACP engines) or a local model; 0.0 when there is no price."""
+        try:
+            from maxxing import model_prices
+            if self.engine not in model_prices.ENGINES:
+                return 0.0
+            return model_prices.estimate(a.real_model or str(ev.get("model") or ""), ev.get("usage"))
+        except Exception:  # noqa: BLE001 - a price is never worth a failed turn record
+            return 0.0
 
     def _auth_error(self, a: Attempt, ok: bool) -> str | None:
         """Sign-in failure seen in this turn ("OAuth session expired…", "Invalid API key…"), else None.
@@ -1803,7 +1804,6 @@ class Runner:
                 self.driver.record_auth(False, auth_err)
             elif ok and a.result is not None:
                 self.driver.record_auth(True, None, res.get("expires_at"))
-        _price_unpriced(a)
         cost = a.turn_cost
         from maxxing.sessions.service import _num               # lazy: service imports this module
         with store.edit(self.sid) as m:
@@ -1813,7 +1813,7 @@ class Runner:
             m["cost_usd"] = round(_num(m.get("cost_usd")) + float(cost or 0), 6)
             if a.result is not None:
                 store.add_usage(m, a.usage or res.get("usage"), float(cost or 0), time.time(), self.engine,
-                                getattr(self, "_via", ""))
+                                getattr(self, "_via", "") or store.UNKNOWN_PAYER)
             if a.real_model:
                 m["real_model"] = a.real_model
             if a.start_s is not None:                  # Stats: how fast turns start (last LATENCY_KEPT turns)

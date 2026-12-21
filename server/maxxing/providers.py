@@ -234,6 +234,19 @@ def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str
         if s.get("anthropic_api_key") and not s.get("claude_oauth_token"):
             return "anthropic"
         return sub_id
+    # an engine whose credential says its mode (Codex: auth.json): decided by that mode, never by a login check that
+    # may time out - its plan's sign-in is used over any key (the vault key reaches it only without an auth.json)
+    plan = getattr(mod, "subscription_signed_in", None)
+    if callable(plan):
+        try:
+            if plan():
+                return sub_id
+            own = own_key(engine)
+            if own:                      # signed in with an API key of its own (`codex login --with-api-key`)
+                return own
+        except Exception:  # noqa: BLE001 - its credential unreadable: the key it got, else its plan
+            pass
+        return used[0] if used else sub_id
     signed = getattr(mod, "signed_in", None)
     if used and callable(signed):
         try:
@@ -241,18 +254,26 @@ def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str
                 return used[0]
         except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
             pass
-    # signed in with an API key of its own (Codex: `codex login --with-api-key`, auth.json without ChatGPT tokens),
-    # no vault key: the vendor's API pays, never the plan (Settings -> Usage, "API cost")
-    plan = getattr(mod, "subscription_signed_in", None)
-    if callable(plan) and callable(signed):
-        try:
-            if not plan() and signed():
-                own = [p["id"] for p in for_engine(engine) if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai"))]
-                if own:
-                    return own[0]
-        except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
-            pass
     return sub_id
+
+
+def own_key(engine: str) -> str:
+    """The vendor key provider an engine pays when it is signed in by itself with an API key (Codex: an auth.json
+    holding OPENAI_API_KEY and no ChatGPT tokens) -> "openai"; "" otherwise. Read from the credential's mode (whether
+    a key is there, never its value), not from a login check."""
+    from maxxing import engines
+    mod = engines.module(engine)
+    plan, auth = getattr(mod, "subscription_signed_in", None), getattr(mod, "_auth_file", None)
+    if not (callable(plan) and callable(auth)) or plan():
+        return ""
+    try:
+        d = json.loads(auth().read_text())
+    except (OSError, ValueError, RecursionError):
+        return ""
+    if not (isinstance(d, dict) and d.get("OPENAI_API_KEY")):
+        return ""
+    own = [p["id"] for p in for_engine(engine) if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai"))]
+    return own[0] if own else ""
 
 
 def cli_model(engine: str, model: str) -> str:

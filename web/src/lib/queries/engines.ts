@@ -97,7 +97,7 @@ export function useEngineAccounts(id: string, enabled = true) {
 }
 
 export function useAccountAction(id: string) {
-  const opts = { invalidate: [engineKeys.all] }
+  const opts = { invalidate: [engineKeys.all, ['stats', 'plans']] }   // the plan card shows the active account's
   return {
     begin: useMut((label: string) => api.post<EngineAccounts>(`/api/engines/${id}/accounts`, { label }), opts),
     use: useMut((aid: string) => api.post<EngineAccounts>(`/api/engines/${id}/accounts/${aid}/use`, {}), opts),

@@ -717,7 +717,8 @@ def _own_provider(cfg: dict, eng: str) -> str:
     signed = getattr(mod, "subscription_signed_in", None) if mod is not None else None
     if subs and (signed() if callable(signed) else not keys):
         return subs[0]
-    return keys[0] if keys else (subs[0] if subs else "")
+    own = providers.own_key(eng)                        # signed in with its own API key: that key, never the plan
+    return keys[0] if keys else own or (subs[0] if subs else "")
 
 
 def _usage_any(force: bool) -> dict:

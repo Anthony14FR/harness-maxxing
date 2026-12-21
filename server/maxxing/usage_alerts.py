@@ -243,6 +243,20 @@ def _plan_said(key: str) -> bool:
 PLAN_KEPT = 20
 
 
+def _plan_forget(key: str) -> None:
+    """A key of _plan_said whose notification could not be written: said again next time."""
+    p = config.state_dir() / "plan_alerts.json"
+    with _said_lock:
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(d, list) and key in d:
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps([x for x in d if x != key]))
+            tmp.replace(p)
+
+
 def plan_check(windows: dict, now: float | None = None) -> None:
     """`windows` = {five_hour|seven_day: {utilization 0..1, resets_at}} as claude_auth.record_limits keeps them: one
     event in the feed the first time a window reaches `plan_alert_pct` (once per window and reset time)."""
@@ -276,7 +290,8 @@ def _resets(reset: float | None) -> str:
         from datetime import datetime
         from zoneinfo import ZoneInfo
         z = ZoneInfo(config.load_config().get("timezone") or "UTC")
-        return f" It resets at {datetime.fromtimestamp(reset, z):%a %H:%M}."
+        fmt = "%a %d %b %H:%M" if reset - time.time() > 6 * 86400 else "%a %H:%M"    # a month window: its date
+        return f" It resets at {datetime.fromtimestamp(reset, z):{fmt}}."
     except Exception:  # noqa: BLE001
         return ""
 
@@ -291,46 +306,50 @@ def _window_name(minutes: int | None) -> str:
     return f"{round(minutes / 60)}-hour" if minutes else "usage"
 
 
-def subscription_plan_check(engine: str, now: float | None = None) -> None:
+def subscription_plan_check(engine: str, now: float | None = None, since: float | None = None) -> None:
     """The same alert as plan_check for the plan of another engine's subscription (Codex on a ChatGPT plan: the
-    windows its turns printed, engines/codex.py `limits`), looked at when one of its turns ends: one event the first
-    time a window reaches `plan_alert_pct`, once per window and reset time. Nothing when the engine is not signed in
-    to its plan (an API key pays: no plan to fill)."""
+    windows its turns printed, engines/codex.py `limits`), looked at when a turn ends: one event the first time a
+    window reaches `plan_alert_pct`, once per account, window and reset time. Nothing when the engine is not signed
+    in to its plan or its sign-in was refused (stats.subscription_reading), nor, with `since` (when the ended turn's
+    message was sent), for a reading older than that turn: a turn paid by a key, or one that failed, says nothing."""
     pct_at = settings()["plan_pct"]
     if not pct_at:
         return
-    from . import engines, feed
-    if not engines.usable(engine):
-        return
-    mod = engines.module(engine)
-    sub = getattr(mod, "SUBSCRIPTION", None)
-    signed, read = getattr(mod, "subscription_signed_in", None), getattr(mod, "limits", None)
-    if not (isinstance(sub, dict) and sub.get("id") and callable(signed) and callable(read)) or not signed():
-        return
+    from . import feed, stats
+    from .engines import accounts
     now = time.time() if now is None else now
-    lim = read(now) or {}
+    got = stats.subscription_reading(engine, now)
+    if not got:
+        return
+    sub, lim = got
+    if since is not None and (lim["seen_at"] is None or lim["seen_at"] < since - 1):
+        return
+    try:
+        acct = accounts.active_id(engine) or "-"
+    except Exception:  # noqa: BLE001 - accounts unreadable: one account
+        acct = "-"
     name = str(sub.get("label") or sub["id"]).removesuffix(" subscription")
-    for w in lim.get("windows") or []:
-        if not isinstance(w, dict) or not isinstance(w.get("pct"), (int, float)) or isinstance(w.get("pct"), bool):
+    for w in lim["windows"]:
+        pct, reset, mins = w["pct"], w["resets_at"], w["minutes"]
+        if pct < pct_at or (reset is not None and reset <= now):
             continue
-        pct = float(w["pct"])
-        reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) and not isinstance(w.get("resets_at"), bool) else None
-        if not math.isfinite(pct) or pct < pct_at or (reset is not None and reset <= now):
-            continue
-        mins = w.get("minutes") if isinstance(w.get("minutes"), int) and not isinstance(w.get("minutes"), bool) else None
-        key = f"{sub['id']}:{mins or 0}:{round(reset / 3600) if reset else store.day_of(now)}"
+        key = f"{sub['id']}:{acct}:{mins or 0}:{round(reset / 3600) if reset else store.day_of(now)}"
         if not _plan_said(key):
             continue
-        label = _window_name(mins)
-        feed.post(f"{name} plan: the {label} window is at {pct:.0f} %",
-                  f"The {label} limit of your {name} plan is {pct:.0f} % used (alert from {pct_at:.0f} %, Settings -> "
-                  f"Usage).{_resets(reset)} Its turns stop when it is full.", "warning", "system", URL,
-                  dedupe=f"usage:plan:{key}", actions=OPEN)
+        label, shown = _window_name(mins), math.floor(pct + 0.5)      # rounded as the Usage page rounds it
+        try:
+            feed.post(f"{name} plan: the {label} window is at {shown} %",
+                      f"The {label} limit of your {name} plan is {shown} % used (alert from {pct_at:.0f} %, Settings -> "
+                      f"Usage).{_resets(reset)} Its turns stop when it is full.", "warning", "system", URL,
+                      dedupe=f"usage:plan:{key}", actions=OPEN)
+        except Exception:  # noqa: BLE001 - not said: said at the next turn, and the other windows still are
+            _plan_forget(key)
+            log.exception("usage alerts: plan of %s, window %s", engine, mins)
 
 
-def subscription_plan_check_quietly(engine: str) -> None:
+def subscription_plan_check_quietly(engine: str, since: float | None = None) -> None:
     try:
-        subscription_plan_check(engine)
+        subscription_plan_check(engine, since=since)
     except Exception:  # noqa: BLE001 - an alert never breaks a turn end
         log.exception("usage alerts: plan of %s failed", engine)
 

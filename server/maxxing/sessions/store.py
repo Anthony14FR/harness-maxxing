@@ -245,6 +245,7 @@ def create(meta: dict) -> dict:
 TOKEN_KEYS = (("input", "input_tokens"), ("output", "output_tokens"),
               ("cache_read", "cache_read_input_tokens"), ("cache_write", "cache_creation_input_tokens"))
 DAYS_KEPT = 90
+UNKNOWN_PAYER = "unknown"     # `billing` key of a turn whose payer was not known (a local model, a remote run)
 # 2: every result of a turn counted (a turn steered by a new message has several; before, only its last one):
 # the counters of an older session are taken again from its log once (stats._tokens)
 TOKENS_V = 2

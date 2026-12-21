@@ -35,8 +35,11 @@ USAGE_KEYS = ("input", "output", "cache_read", "cache_write")      # the contrac
 def cost_of(usage: dict, model: str, engine: str = "") -> float:
     """The price of one call's tokens that its engine never reported, by that engine's driver (its own price list:
     `Engine.estimate_cost`; 0 when it has none). `engine` "" = the default engine (a journal from before engines)."""
-    from . import engines
-    return float(engines.driver(engine or engines.DEFAULT).estimate_cost(model, usage) or 0.0)
+    from . import engines, model_prices
+    usd = float(engines.driver(engine or engines.DEFAULT).estimate_cost(model, usage) or 0.0)
+    if not usd and engine in model_prices.ENGINES:     # its price list out of reach or without the model: OpenAI's
+        usd = model_prices.estimate(model, usage)       # list price, as for a turn that ended (runner._list_price)
+    return usd
 
 
 def _written(ev: dict) -> int:

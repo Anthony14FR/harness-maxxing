@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
 import type { SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtDate, fmtNumber, fmtRelative } from '@/lib/format'
+import { fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -32,7 +32,21 @@ function QuotaRow({ label, w }: { label: string; w: UsageWindow | null }) {
         <span className="font-medium">{label}</span>
         <span className="tabular-nums">
           {Math.round(pct)} %
-          {w.resets_at && <span className="ml-2 text-xs text-muted-foreground">{t('stats.resets', { at: fmtDate(w.resets_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}</span>}
+          {w.resets_at && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {/* a reset more than 6 days away (a 30-day window): its date too, not only a weekday */}
+              {t('stats.resets', {
+                at: fmtDate(w.resets_at, lang, tz, {
+                  dateStyle: undefined,
+                  timeStyle: undefined,
+                  weekday: 'short',
+                  ...(w.resets_at - Date.now() / 1000 > 6 * 86400 ? { day: 'numeric', month: 'short' } : {}),
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+              })}
+            </span>
+          )}
         </span>
       </div>
       <ProgressBar value={pct} tone={pct >= 90 ? 'error' : pct >= 70 ? 'warn' : undefined} label={label} />
@@ -96,40 +110,41 @@ function QuotaCard() {
 function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
   const t = useT()
   const lang = useLang()
+  const { timezone: tz } = useWorkspaceTime()
   const name = p.label.replace(/ subscription$/i, '')
+  const now = Date.now() / 1000
   const windowLabel = (m: number | null) => {
     if (m === 300) return t('stats.fiveHour')
     if (m === 10080) return t('stats.sevenDay')
     if (m && m % 1440 === 0) return t('stats.windowDays', { count: m / 1440 })
-    return m ? t('stats.windowHours', { count: Math.round(m / 60) }) : t('stats.windowOther')
+    return m ? t('stats.windowHours', { count: Math.round(m / 6) / 10 }) : t('stats.windowOther')
   }
   return (
     <SettingsCard title={t('stats.subPlan', { name })} description={t('stats.subPlanDesc', { name, engine: p.engine_label })}>
-      <div className="grid gap-4" data-testid={`plan-${p.id}`}>
-        {p.plan && <p className="text-sm text-muted-foreground">{t('stats.subPlanName', { name, plan: p.plan.charAt(0).toUpperCase() + p.plan.slice(1) })}</p>}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" data-testid={`plan-${p.id}`}>
+        {p.plan && (
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('stats.subPlanName', { name, plan: p.plan.charAt(0).toUpperCase() + p.plan.slice(1) })}</p>
+        )}
         {p.windows.length ? (
           <>
-            {p.windows.map((w) => (
-              <QuotaRow key={w.minutes ?? 0} label={windowLabel(w.minutes)} w={w} />
+            {p.windows.map((w, i) => (
+              // a window past its reset is back to 0 % (the reading is older than the reset)
+              <QuotaRow key={`${w.minutes ?? 0}-${i}`} label={windowLabel(w.minutes)} w={w.resets_at && w.resets_at <= now ? { pct: 0, resets_at: null } : w} />
             ))}
-            {p.seen_at && <p className="text-xs text-muted-foreground">{t('stats.subSeen', { engine: p.engine_label, when: fmtRelative(p.seen_at, lang) })}</p>}
+            {p.seen_at && (
+              <p className="text-xs text-muted-foreground">
+                {t('stats.subSeen', {
+                  engine: p.engine_label,
+                  when: fmtDate(p.seen_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+                })}
+              </p>
+            )}
           </>
         ) : (
           <Callout tone="info">{t('stats.subPlanEmpty', { engine: p.engine_label })}</Callout>
         )}
       </div>
     </SettingsCard>
-  )
-}
-
-function SubscriptionPlans() {
-  const { data } = useSubscriptionPlans()
-  return (
-    <>
-      {(data?.plans || []).map((p) => (
-        <SubscriptionPlanCard key={p.id} plan={p} />
-      ))}
-    </>
   )
 }
 
@@ -594,13 +609,15 @@ function TokensCard() {
 }
 
 export function UsageSection() {
+  const plans = useSubscriptionPlans()
   return (
     <SectionStack>
       <BudgetCard />
       <AlertsCard />
       <LimitRetryCard />
       <QuotaCard />
-      <SubscriptionPlans />
+      {/* the other plans (ChatGPT): one card each, as children of the stack; none on a failed reading (never an old one) */}
+      {plans.isError ? [] : (plans.data?.plans || []).map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
       <TokensCard />
     </SectionStack>
   )

@@ -55,13 +55,25 @@ async def daily_budget():
     return await asyncio.to_thread(budget.status)
 
 
+def _plans_check(session: dict) -> None:
+    """The other plans' alert (ChatGPT): for a reading written during the turn that ended (`since` its message), so a
+    turn paid by a key or one that failed never says one, whichever engine the session is on now."""
+    if not usage_alerts.settings()["plan_pct"]:
+        return
+    at = (session.get("last_turn") or {}).get("at") if isinstance(session.get("last_turn"), dict) else None
+    since = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+    for eid in engines.registry():
+        if eid != engines.DEFAULT:
+            usage_alerts.subscription_plan_check_quietly(eid, since)
+
+
 async def _turn_end(session: dict, result: dict | None) -> None:
+    stats.invalidate()                     # its usage is in the metas now: never the payload from before it
     if budget.limit() or budget._open is not False:
         await asyncio.to_thread(budget.check_quietly)
     if usage_alerts.enabled():
         await asyncio.to_thread(usage_alerts.check_quietly, session, result)
-    if session.get("engine") and session.get("engine") != engines.DEFAULT:
-        await asyncio.to_thread(usage_alerts.subscription_plan_check_quietly, str(session["engine"]))
+    await asyncio.to_thread(_plans_check, session)
 
 
 async def startup() -> None:

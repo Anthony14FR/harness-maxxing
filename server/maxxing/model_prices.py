@@ -7,25 +7,38 @@ the value of the tokens at the API price (the "Subscription cost" block, like Cl
 key it is the estimated real cost.
 
 Source: OpenAI's API list prices as published in OpenRouter's catalogue (https://openrouter.ai/api/v1/models,
-`openai/<model>`: prompt, completion, input_cache_read), read on 2026-12-21. Dollars per MILLION tokens:
+`openai/<model>`: prompt, completion, input_cache_read), read on 2026-12-21; the cached-input prices of gpt-5-mini,
+gpt-5-nano, gpt-5.1-codex and gpt-5.1-codex-mini and the gpt-4.1 family from OpenAI's own model pages
+(https://developers.openai.com/api/docs/models/<model>), which keep the exact rate OpenRouter rounds up. A dated
+snapshot (`gpt-5.4-2026-03-05`) takes the price of its model. Long-context tiers are not applied: one result sums
+several model calls, it never tells whether a call went past the tier's threshold (an estimate, maybe low). Dollars per MILLION tokens:
 (input, output, cached input). Models with no published price (gpt-6.3-sol, gpt-6.3 on 2026-12-21) are left out:
 no price is better than a guessed one.
 """
 from __future__ import annotations
 
 import math
+import re
+
+_DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 SOURCE_DATE = "2026-12-21"
+
+# the engines whose results carry the tokens of that turn only (not a context size): the only ones priced here
+ENGINES = ("codex",)
 
 # model id (as Codex names it) -> (input, output, cached input) in $ per million tokens
 OPENAI: dict[str, tuple[float, float, float]] = {
     "gpt-5": (1.25, 10, 0.125),
-    "gpt-5-mini": (0.25, 2, 0.03),
-    "gpt-5-nano": (0.05, 0.4, 0.01),
+    "gpt-4.1": (2, 8, 0.5),
+    "gpt-4.1-mini": (0.4, 1.6, 0.1),
+    "gpt-4.1-nano": (0.1, 0.4, 0.025),
+    "gpt-5-mini": (0.25, 2, 0.025),
+    "gpt-5-nano": (0.05, 0.4, 0.005),
     "gpt-5.1": (1.25, 10, 0.125),
-    "gpt-5.1-codex": (1.25, 10, 0.13),
+    "gpt-5.1-codex": (1.25, 10, 0.125),
     "gpt-5.1-codex-max": (1.25, 10, 0.125),
-    "gpt-5.1-codex-mini": (0.25, 2, 0.03),
+    "gpt-5.1-codex-mini": (0.25, 2, 0.025),
     "gpt-5.2": (1.75, 14, 0.175),
     "gpt-5.2-codex": (1.75, 14, 0.175),
     "gpt-5.3-codex": (1.75, 14, 0.175),
@@ -53,7 +66,7 @@ def price(model: str) -> tuple[float, float, float] | None:
     name = str(model or "").strip().lower()
     for prefix in ("openrouter/", "openai/"):
         name = name.removeprefix(prefix)
-    return OPENAI.get(name)
+    return OPENAI.get(name) or OPENAI.get(_DATED.sub("", name))
 
 
 def estimate(model: str, usage: dict | None) -> float:
@@ -69,5 +82,8 @@ def estimate(model: str, usage: dict | None) -> float:
         except (TypeError, ValueError, OverflowError):
             return 0
         return max(v, 0)
-    usd = ((n("input") + n("cache_write")) * p[0] + n("output") * p[1] + n("cache_read") * p[2]) / 1e6
+    try:
+        usd = ((n("input") + n("cache_write")) * p[0] + n("output") * p[1] + n("cache_read") * p[2]) / 1e6
+    except OverflowError:                       # a count past the float range (a damaged report): no price
+        return 0.0
     return round(usd, 6) if math.isfinite(usd) else 0.0

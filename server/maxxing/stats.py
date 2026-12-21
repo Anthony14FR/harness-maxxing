@@ -359,8 +359,12 @@ def period(since: str | None, until: str | None) -> tuple[str | None, str | None
     return a.isoformat(), b.isoformat()
 
 
+_gen = [0]                                  # bumped by invalidate: a computation started before it is not kept
+
+
 def invalidate() -> None:
     with _lock:
+        _gen[0] += 1
         for c in (_cache, _cache_full, *_cache_periods.values()):
             c["at"], c["data"] = 0.0, None
 
@@ -390,10 +394,13 @@ def tokens(force: bool = False, full: bool = False, since: str | None = None, un
             if cache["data"] is not None:
                 return cache["data"]
     try:
+        with _lock:
+            gen = _gen[0]
         data = (compute(full=full, since=since, until=until) if since and until
                 else compute(full=True) if full else compute())
         with _lock:
-            cache["data"], cache["at"] = data, time.time()
+            if gen == _gen[0]:                         # (else a turn ended meanwhile: computed again next time)
+                cache["data"], cache["at"] = data, time.time()
     finally:
         if mine:
             with _lock:
@@ -403,32 +410,54 @@ def tokens(force: bool = False, full: bool = False, since: str | None = None, un
 
 
 # ---------------------------------------------------------------- other subscriptions' plan usage (Settings -> Usage)
+def _window(w) -> dict | None:
+    """One window of a reading, checked: {minutes int > 0 | None, pct 0-100, resets_at Unix seconds | None}."""
+    if not isinstance(w, dict) or not _finite(w.get("pct")):
+        return None
+    m, r = w.get("minutes"), w.get("resets_at")
+    return {"minutes": m if isinstance(m, int) and not isinstance(m, bool) and 0 < m < 10**7 else None,
+            "pct": min(max(float(w["pct"]), 0.0), 100.0), "resets_at": float(r) if _finite(r) and 0 < r < 1e11 else None}
+
+
+def subscription_reading(eid: str, now: float | None = None) -> tuple[dict, dict] | None:
+    """(its SUBSCRIPTION, its last reading {plan, windows, seen_at} checked) of an engine with a plan other than
+    Claude's that is usable, signed in to that plan (its credential's mode) AND accepted (`signed_in`: not refused
+    since); None otherwise. Never raises."""
+    from . import engines
+    try:
+        if eid == engines.DEFAULT or not engines.usable(eid):
+            return None
+        mod = engines.module(eid)
+        sub = getattr(mod, "SUBSCRIPTION", None)
+        plan, ok, read = (getattr(mod, k, None) for k in ("subscription_signed_in", "signed_in", "limits"))
+        if not (isinstance(sub, dict) and sub.get("id") and sub.get("quota") and callable(plan) and callable(ok)
+                and callable(read)) or not plan() or not ok():
+            return None
+        lim = read(now) if now is not None else read()
+        lim = lim if isinstance(lim, dict) else {}
+        wins = [x for x in (_window(w) for w in (lim.get("windows") if isinstance(lim.get("windows"), list) else []))
+                if x]
+        return sub, {"plan": _text(lim.get("plan"))[:40], "windows": sorted(wins, key=lambda w: w["minutes"] or 0),
+                     "seen_at": lim.get("seen_at") if _finite(lim.get("seen_at")) else None}
+    except Exception:  # noqa: BLE001 - an engine's files unreadable: no row, never a broken page or alert
+        return None
+
+
 def subscription_plans() -> list[dict]:
     """The plan usage of every engine signed in to a subscription other than Claude's (Claude has its own card): the
     windows its turns printed last (Codex on a ChatGPT plan: `rate_limits` of its `token_count` records, kept by the
     engine in limits.json), each {minutes, pct 0-100, resets_at}. An engine that is not usable, or is not signed in
-    to its plan (an API key, no sign-in), has no row; a row without a reading yet has `windows: []`."""
+    to its plan (an API key, no sign-in, a refused sign-in), has no row; a row without a reading yet has `windows: []`."""
     from . import engines
     out = []
     for eid in engines.registry():
-        if eid == engines.DEFAULT or not engines.usable(eid):
-            continue
-        mod = engines.module(eid)
-        sub = getattr(mod, "SUBSCRIPTION", None)
-        signed, read = getattr(mod, "subscription_signed_in", None), getattr(mod, "limits", None)
-        if not (isinstance(sub, dict) and sub.get("id") and sub.get("quota") and callable(signed) and callable(read)):
-            continue
-        try:
-            if not signed():
-                continue
-            lim = read() or {}
-        except Exception:  # noqa: BLE001 - an engine's files unreadable: no row, never a broken page
-            continue
-        wins = [w for w in (lim.get("windows") or []) if isinstance(w, dict)]
-        out.append({"id": str(sub["id"]), "label": str(sub.get("label") or sub["id"]), "engine": eid,
-                    "engine_label": engines.caps(eid)["label"], "plan": str(lim.get("plan") or ""),
-                    "windows": sorted(wins, key=lambda w: w.get("minutes") or 0), "seen_at": lim.get("seen_at")})
+        got = subscription_reading(eid)
+        if got:
+            sub, lim = got
+            out.append({"id": str(sub["id"]), "label": str(sub.get("label") or sub["id"]), "engine": eid,
+                        "engine_label": engines.caps(eid)["label"], **lim})
     return out
+
 
 # ---------------------------------------------------------------- export (Settings -> Usage, `maxxing usage export`)
 EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions", "engines", "payers")

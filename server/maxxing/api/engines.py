@@ -345,6 +345,12 @@ def _watch_login(eid: str, mod, proc) -> None:
     if st["proc"] is proc:                              # not a cancelled attempt replaced by a new one
         st.update(state="failed" if error else "done", proc=None, error=error)
         if not error:
+            lf = getattr(mod, "limits_file", None)      # the plan's last reading may be another account's: the next
+            try:                                        # turn of this one writes its own (Settings -> Usage)
+                if callable(lf):
+                    lf().unlink(missing_ok=True)
+            except OSError:
+                pass
             try:
                 accounts.signed_in(eid)                 # a new account after "Add an account", else the same one
             except Exception:  # noqa: BLE001 - the sign-in itself worked
