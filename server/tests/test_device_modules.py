@@ -418,3 +418,42 @@ def test_cli_modules_add_copies_card_and_file(mods, tmp_path, capsys):
     assert cli.main(["devices", "modules", "list"]) == 0
     out = capsys.readouterr().out
     assert "pub 3.0" in out and "demo 1.0" in out, out
+
+
+def test_installs_waiting_for_a_slow_download_leave_the_shared_threads_free(mods, monkeypatch):
+    """Eight installs of one file during a slow download: they wait in the module pool, never in the default
+    executor every asyncio.to_thread of the server shares; a download is also capped in total duration."""
+    from concurrent.futures import ThreadPoolExecutor
+    _catalog(_url_card())
+    _fake_http(monkeypatch, delay=3)
+
+    async def main():
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=8))
+        dl = [asyncio.create_task(modules.ensure_file("dl", "2.0", "pack.tar.gz")) for _ in range(8)]
+        await asyncio.sleep(0.3)
+        t0 = time.monotonic()
+        await asyncio.to_thread(lambda: None)                           # any other to_thread of the server
+        waited = time.monotonic() - t0
+        return waited, await asyncio.gather(*dl)
+    waited, paths = asyncio.run(main())
+    assert waited < 0.5, f"an unrelated to_thread call waited {waited:.1f}s behind one download"
+    assert all(p.read_bytes() == DATA for p in paths)
+
+    import httpx
+    def trickle(request):                                               # a byte every 0.2 s, never silent 60 s
+        def gen():
+            for b in DATA:
+                time.sleep(0.2)
+                yield bytes([b])
+        return httpx.Response(200, content=gen())
+    _catalog(_url_card(id="slow"))
+    monkeypatch.setattr(modules, "_TRANSPORT", httpx.MockTransport(trickle))
+    monkeypatch.setattr(modules, "DOWNLOAD_MAX_SECONDS", 0.5)
+    with pytest.raises(modules.ModuleError, match="took more than") as e:
+        asyncio.run(modules.ensure_file("slow", "2.0", "pack.tar.gz"))
+    assert e.value.status == 502 and _cache_files("slow") == []
+    monkeypatch.setattr(modules, "LOCK_WAIT", 0.1)                     # a waiter gives up with a 503, not a hang
+    lock = modules._lock_for(modules.cache_path("slow", "2.0", "pack.tar.gz"))
+    with lock, pytest.raises(modules.ModuleError, match="retry") as e:
+        asyncio.run(modules.ensure_file("slow", "2.0", "pack.tar.gz"))
+    assert e.value.status == 503
