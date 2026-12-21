@@ -997,6 +997,12 @@ class Runner:
             who = acct + "\0" + self.thread           # what the process now running was started with
             self.proc_launch = same(spec) + who + json.dumps(self.remote, sort_keys=True, default=str)
             self.proc_core = (same(spec_of(mcp_auto.NO_PLAN)) + who, bool(cfg.get("mcp_auto")))
+        if a.rc == 0 and a.result is None and not a.saw_init and not a.stopped and not a.handover:
+            # exit 0 without ever starting the turn (no init, no result: a helper that read nothing, a CLI that quit):
+            # a failure the user sees, never a silent turn that looks done (ENGINES.md: exit 0 without an end of turn)
+            a.rc = 1
+            a.stderr = (a.stderr.rstrip() + "\n" if a.stderr.strip() else "") + \
+                f"{engines.caps(eng)['label']} ended before starting the turn (no answer, no error)."
         # kept for the next item from the attempt that really ran last (a resume, a new thread, another account), B2.8
         self.keep_proc, self.warm_proc = bool(a.handover), bool(a.warm)
         if not a.stopped and not a.handover and not (a.rc == 0 and (a.result or {}).get("ok", True)):

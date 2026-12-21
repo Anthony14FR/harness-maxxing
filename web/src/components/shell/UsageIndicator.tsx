@@ -60,7 +60,7 @@ function usePlanUsage(payload?: UsagePayload) {
   )
   const name = plan ? (plan.plan ? plan.plan.charAt(0).toUpperCase() + plan.plan.slice(1) : null) : payload!.plan || null
   // the logo in the ring: the engine's plan (ChatGPT for Codex...), else the Claude plan
-  const mark = other ? { id: engine!.provider || engine!.id, name: engine!.provider_label || engine!.label } : { id: 'claude', name: 'Claude' }
+  const mark = other ? { id: engine!.provider || engine!.id, name: engine!.provider_label || engine!.label } : { name: 'Claude', id: 'claude' }
   return { rows, lines, other: other ? engine!.label : null, plan: name, mark }
 }
 
@@ -139,8 +139,8 @@ function PlanRing({
   )
 }
 
-let logos: typeof import('./providerLogos') | null = null
-let loading: Promise<typeof import('./providerLogos')> | null = null
+let logos: typeof import('@/engines/providerLogos') | null = null
+let loading: Promise<typeof import('@/engines/providerLogos')> | null = null
 
 /** The providers' logos, loaded once on demand (their own chunk, not the first load); null until then. */
 function useLogos() {
@@ -148,7 +148,7 @@ function useLogos() {
   useEffect(() => {
     if (m) return
     let live = true
-    ;(loading ??= import('./providerLogos').then((x) => (logos = x))).then((x) => live && setM(x), () => {})
+    ;(loading ??= import('@/engines/providerLogos').then((x) => (logos = x))).then((x) => live && setM(x), () => {})
     return () => {
       live = false
     }
@@ -156,7 +156,7 @@ function useLogos() {
   return m
 }
 
-/** A provider's logo faint inside its quota ring (Claude, ChatGPT, Grok, Gemini, Kimi...: providerLogos.ts); an
+/** A provider's logo faint inside its quota ring (Claude, ChatGPT, Grok, Gemini, Kimi...: engines/providerLogos.ts); an
  *  unknown provider gets the first letter of its name; its opacity is `.mx-claude-mark` (globals.css). */
 function ProviderMark({ id, name, className, style }: { id: string; name: string; className?: string; style?: CSSProperties }) {
   const m = useLogos()
