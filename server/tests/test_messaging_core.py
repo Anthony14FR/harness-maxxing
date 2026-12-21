@@ -335,6 +335,20 @@ def test_two_attachments_of_the_same_name_at_once_get_two_names(tmp_path):
     assert a != b and a.exists() and b.name == "report-2.pdf"
 
 
+@pytest.mark.parametrize("raw", ["a" * 200 + ".pdf", "\u6587" * 150 + ".pdf", "\u6587" * 90 + ".pdf"])
+def test_a_long_attachment_name_keeps_its_extension_and_fits_a_file_name(raw, tmp_path):
+    """The name was cut to 120 characters: the extension was lost, and 85 CJK characters or more (3 bytes each)
+    went past the 255 bytes Linux allows, so the file could not be created."""
+    name = mcore._safe_name(raw, "file")
+    assert name.endswith(".pdf") and len(name) <= 120 and len(name.encode()) <= 200
+    assert mcore._unique(tmp_path / name).exists()
+
+
+def test_a_short_attachment_name_is_kept_as_it_is():
+    assert mcore._safe_name("_report 2026.pdf_", "file") == "report 2026.pdf"
+    assert mcore._safe_name("", "file") == "file"
+
+
 def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
     """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
     came out as text and an orphan fence was left open."""
