@@ -142,8 +142,8 @@ async function flushStamps() {
         // unversioned URLs (revalidated by the browser) until the next refresh
       }
       for (const [p, fns] of part) {
-        if (lost.includes(p)) gone.add(p)
-        else if (mtimes[p] != null) gone.delete(p)
+        if (lost.includes(p)) setGone(p, true)
+        else if (mtimes[p] != null) setGone(p, false)
         const k = knownKey(p, within)
         if (mtimes[p] == null) {
           if (!missingSince.has(k)) missingSince.set(k, Date.now())
@@ -160,6 +160,18 @@ const seededAt = new Lru<string, number>(5000)
 /** Attachments of a conversation that are no longer there (Settings -> Attachments, deleted, moved): the server's
  *  `gone` of /api/files/stat. */
 const gone = new Set<string>()
+const goneSubs = new Set<() => void>()
+/** `gone` changed: the conversations showing that file draw it again (a stamp null before and after says nothing). */
+function setGone(path: string, v: boolean) {
+  if (gone.has(path) === v) return
+  if (v) gone.add(path)
+  else gone.delete(path)
+  for (const f of goneSubs) f()
+}
+const subscribeGone = (f: () => void) => {
+  goneSubs.add(f)
+  return () => void goneSubs.delete(f)
+}
 /** A file named in a message before it exists (a render still running, a job that writes it after the turn): its
  *  stamp is asked again, often at first then less, for 15 minutes - no event tells the page when it lands. */
 const missingSince = new Map<string, number>()
@@ -189,7 +201,8 @@ export function useFileStamp(path: string | null | undefined, within?: string | 
     // a stamp already known (a listing, a thumbnail shown before): used at once, re-asked once it is stale
     initialData: known.has(k) ? () => known.get(k) ?? null : undefined,
     initialDataUpdatedAt: () => seededAt.get(k) ?? 0,
-    refetchInterval: (query) => (query.state.data === null ? missingPoll(k) : false),
+    // a file confirmed gone is not asked again and again (only on a refresh: restored from the trash...)
+    refetchInterval: (query) => (query.state.data === null && !gone.has(p) ? missingPoll(k) : false),
   })
   const { refetch } = q
   const recheck = React.useCallback(() => refetch(), [refetch])
@@ -198,7 +211,8 @@ export function useFileStamp(path: string | null | undefined, within?: string | 
 /** An attachment shown in a conversation whose file is gone ("File expired" instead of a broken preview). */
 export function useAttachmentGone(path: string, active = true): boolean {
   const { known, version } = useFileStamp(path, undefined, active)
-  return known && version === null && gone.has(path)
+  const isGone = React.useSyncExternalStore(subscribeGone, () => gone.has(path))
+  return known && version === null && isGone
 }
 /** The stamp already known for a path (no request), for prefetching. */
 export const knownFileStamp = (path: string) => known.get(path) ?? null

@@ -31,7 +31,7 @@ function RulesCard() {
       options={withValue(list, value).map((n) => ({ value: String(n), label: label(n) }))}
       aria-label={t(`attach.${id}` as 'attach.voice')}
       className="w-48 max-sm:w-full"
-      disabled={!s || !on}
+      disabled={!s}
       data-testid={`attach-${id}`}
     />
   )

@@ -8,8 +8,8 @@
 import * as React from 'react'
 import { loadGroups, useT, type TFn } from '@/i18n'
 import { toast } from '@/components/ui'
-import { api, errorMessage, isApiError } from '@/lib/api'
-import { joinDraft, onAppendDraft } from '@/lib/drafts'
+import { errorMessage, isApiError } from '@/lib/api'
+import { discardFiles, joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, onUploads, startUpload, uploadsOf } from '@/pages/sessions/uploads'
 import { fromDraftAtt, fromUpload, toDraftAtts, type Att } from '@/pages/sessions/Composer'
 import type { VoiceMeta } from '@/features/voice/meta'
@@ -226,7 +226,8 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
       URL.revokeObjectURL(x.preview)
       previews.current.delete(x.preview)
     }
-    if (x?.path && fresh.current.delete(x.path)) void api.post('/api/files/delete', { path: x.path }).catch(() => {})
+    // through the attachments route: never a file another message or upload uses (the same file sent twice is kept once)
+    if (x?.path && fresh.current.delete(x.path)) discardFiles([x.path])
     setAtts((a) => a.filter((y) => y.lid !== lid))
   }
   /** The message is sent: its files leave the box (a failed send brings them back: `bringBackDraft`). Those that

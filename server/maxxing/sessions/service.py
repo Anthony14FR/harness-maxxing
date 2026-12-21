@@ -461,6 +461,12 @@ def _enqueue(sid: str, item: dict, *, reset_cron: bool = False, owner: bool = Fa
         voicejobs.submit(sid, job["id"], str(audio))
     if dropped:
         return True
+    if reset_cron:                            # an archived session written to again: its attachments back first
+        from .. import attachments
+        try:
+            attachments.back_if_archived(sid)
+        except Exception:                     # noqa: BLE001 - never worth a lost message
+            log.exception("attachments of %s", sid)
     if not busy and not warm:
         _spawn(sid)
     if publish:

@@ -423,7 +423,11 @@ def restore(item_id: str) -> dict[str, Any]:
         with _restore_lock:
             if not p.exists():
                 raise TrashError(404, "not_found", "This item is no longer in the trash")
-            return attachments.restore_item(p, side)
+            r = attachments.restore_item(p, side)
+        if not r.get("ok"):                                 # nothing put back: said, not shown as restored
+            raise TrashError(409, str(r.get("error") or "not_restored"),
+                             "No file could be put back (its place is taken, its folder is gone or the workspace moved)")
+        return r
     if kind == "session":
         try:
             path = workspace.normalize_path(side.get("path"))
@@ -573,13 +577,28 @@ def empty() -> int:
     return len(items)
 
 
+def _archived_owner(side: dict | None) -> bool:
+    """An attachments item (maxxing/attachments.py) of a session that is still archived (it can come back)."""
+    if not isinstance(side, dict) or side.get("kind") != "attachments" or not isinstance(side.get("sid"), str):
+        return False
+    from .sessions import store
+    try:
+        m = store.read_cached(side["sid"])
+    except Exception:                                   # noqa: BLE001 - a bad id: purged as any item
+        return False
+    return isinstance(m, dict) and bool(m.get("archived"))
+
+
 def purge_old(days: int = KEEP_DAYS) -> int:
     cutoff = time.time() - days * 86400
     n = 0
     for p in _entries():
         try:
-            at = _deleted_at(p, _side(p))
+            side = _side(p)
+            at = _deleted_at(p, side)
         except OSError:                                 # a broken link or an item removed meanwhile
+            continue
+        if at < cutoff and _archived_owner(side):       # the attachments of a session still archived: kept with it
             continue
         if at < cutoff:
             _remove(p)

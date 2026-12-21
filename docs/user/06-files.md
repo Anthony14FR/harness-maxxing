@@ -208,7 +208,8 @@ look inside `attachments` folders and never follow links.
 
 **The first clean-up after you switch it on moves everything it removes to the Harness trash** (items
 "Old attachments" and "Original pictures"), so nothing is lost: **Settings -> Trash**, then **Restore** on the item,
-puts every file back where it was (a slimmed picture gets its original back). Later passes delete directly. The
+puts every file back where it was (a slimmed picture gets its original back); a file put back this way is never
+taken again by these rules. Later passes delete directly. The
 same happens with **Settings -> System -> Disk space -> Free up space -> Old attachments**, which runs the rules once
 and keeps what it removes in the trash. Files left by closed pages and the attachments of archived sessions always
 go to the trash, which keeps them 30 days.

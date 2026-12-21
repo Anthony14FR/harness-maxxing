@@ -309,3 +309,93 @@ def test_usage_and_free_up_space_part(client, topic, mx):
     r = client.post("/api/system/cleanup", json={"parts": ["attachments"]}).json()
     assert not Path(p).exists() and len(_items(client)) == 1     # the setting is off: once, into the trash
     assert config.load_config().get("attachments_cleanup") is False
+
+
+# ---- review fixes ------------------------------------------------------------------------------------
+def test_same_file_three_times_in_one_upload_returns_a_file_that_exists(client, topic, mx):
+    files = [("file", (f"{n}.bin", b"triple", "application/octet-stream")) for n in "abc"]
+    r = client.post("/api/uploads", params={"path": topic}, files=files)
+    paths = [f["path"] for f in r.json()["files"]]
+    assert len(set(paths)) == 1 and Path(paths[0]).read_bytes() == b"triple"
+    assert attachments._state()["uploads"][paths[0]][1] == 3
+    # another extension is another file, even with the same bytes
+    other = _up(client, topic, "a.txt", b"triple")
+    assert other != paths[0] and Path(other).exists()
+
+
+def test_owner_called_attachments(client, mx):
+    topic = "projects/attachments/topics/t"
+    (mx["ws"] / topic).mkdir(parents=True)
+    p = _up(client, topic, "f.bin", b"in a project called attachments")
+    assert attachments.owner_of(p) == topic
+
+
+def test_cleanup_off_unless_a_real_true(mx):
+    config.update_config(attachments_cleanup="false", attachments_big_days=True)
+    s = attachments.settings()
+    assert s["attachments_cleanup"] is False and s["attachments_big_days"] == 7
+
+
+def test_failed_telegram_voice_note_is_kept(client, topic, mx):
+    _on()
+    d = mx["ws"] / topic / "attachments" / "voice" / "2026-12"
+    d.mkdir(parents=True)
+    failed = d / "voice-4242.ogg"                     # saved, transcription failed: in no message
+    failed.write_bytes(b"x")
+    _age(failed, 2)
+    attachments.run_pass()
+    assert failed.exists()
+
+
+def test_a_file_quoted_in_a_message_keeps_it_for_that_session(client, topic, mx):
+    _on()
+    f = _up(client, topic, "quoted.txt", b"quoted")
+    a = client.post("/api/sessions", json={"path": topic, "message": "a NOTOOL", "attachments": [f]}).json()
+    b = client.post("/api/sessions", json={"path": topic, "message": f"look 📎 {f} NOTOOL"}).json()
+    wait_idle(client, a["id"])
+    wait_idle(client, b["id"])
+    client.patch(f"/api/sessions/{a['id']}", json={"archived": True})
+    attachments.run_pass()
+    assert Path(f).exists()                            # b names it in its text
+
+
+def test_a_queued_file_stays_an_upload(client, topic, mx):
+    f = _up(client, topic, "queued.txt", b"queued")
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    store.update(s["id"], queue=[{"text": "later", "attachments": [f]}])
+    attachments.run_pass()
+    assert f in attachments._state()["uploads"]        # still discardable once taken back from the queue
+    store.update(s["id"], queue=[])
+    assert attachments.discard([f]) == [f]
+
+
+def test_restored_files_are_not_taken_again(client, topic, mx):
+    video = _up(client, topic, "clip.mp4", b"v" * 1000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [video]}).json()
+    wait_idle(client, s["id"])
+    _age(video, 8)
+    config.update_config(attachments_cleanup=True)
+    attachments.run_pass()
+    assert not Path(video).exists()
+    item = _items(client)[0]
+    assert client.post(f"/api/trash/{item['id']}/restore").status_code == 200
+    assert Path(video).exists()
+    attachments.run_pass()
+    assert Path(video).exists()
+
+
+def test_switching_on_again_goes_to_the_trash_first(client, topic, mx):
+    _on()
+    client.put("/api/settings", json={"attachments_cleanup": False})
+    client.put("/api/settings", json={"attachments_cleanup": True})
+    assert not attachments._state().get("first_done")
+
+
+def test_free_up_space_never_empties_the_copies_it_just_kept(client, topic, mx):
+    video = _up(client, topic, "clip.mp4", b"v" * 1000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [video]}).json()
+    wait_idle(client, s["id"])
+    _age(video, 8)
+    cleanup.run(["attachments", "trash"])
+    assert len(_items(client)) == 1

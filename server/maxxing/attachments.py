@@ -56,6 +56,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -73,7 +74,7 @@ UNSENT_H = 24                    # an upload no message names after this long go
 HELD_DAYS = 30                   # a file a browser's draft named in the last 30 days is never swept
 RACY_S = 3600                    # a folder changed in the last hour is listed again at each pass
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
-VIDEO_EXT = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".3gp"}
+VIDEO_EXT = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".3gp", ".ogv", ".ts", ".m2ts"}
 ARCHIVE_EXT = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".7z", ".rar", ".zst", ".iso", ".dmg"}
 IMAGE_PX = 1600                  # longest side of a re-encoded picture
 SLIM_MIN = 0.25                  # kept only when at least 25 % lighter
@@ -87,7 +88,7 @@ LIMITS = {"attachments_voice_hours": (0, 24 * 365), "attachments_image_hours": (
 
 _pass_lock = threading.Lock()     # one pass at a time
 _refs_lock = threading.Lock()     # refs.json brought up to date (a pass, a discard, a session to the trash)
-_state_lock = threading.Lock()    # state.json read-modify-write (uploads, drafts, passes)
+_state_lock = threading.RLock()   # state.json read-modify-write (uploads, drafts, passes); restore_for -> restore_item
 _hashes: dict[tuple[str, int, int], str] = {}
 _kick = threading.Event()
 _started = False
@@ -96,11 +97,10 @@ _started = False
 # ---- settings ----------------------------------------------------------------------------------
 def settings(cfg: dict | None = None) -> dict:
     cfg = cfg if cfg is not None else config.load_config()
-    out: dict[str, Any] = {"attachments_cleanup": bool(cfg.get("attachments_cleanup"))}
+    out: dict[str, Any] = {"attachments_cleanup": cfg.get("attachments_cleanup") is True}   # "false" by hand: off
     for k, (lo, hi) in LIMITS.items():
-        try:
-            v = int(cfg.get(k, DEFAULTS[k]))
-        except (TypeError, ValueError, OverflowError):
+        v = cfg.get(k, DEFAULTS[k])
+        if not isinstance(v, int) or isinstance(v, bool):
             v = DEFAULTS[k]
         out[k] = v if lo <= v <= hi else DEFAULTS[k]
     return out
@@ -140,6 +140,12 @@ def roots() -> list[tuple[str, Path]]:
 _OWNER_RE = re.compile(r"^(?:projects/[^/]+(?:/topics/[^/]+(?:/agents/[^/]+)?|/groups/[^/]+)?)?$")
 
 
+def _att_index(parts: list[str] | tuple[str, ...]) -> int:
+    """Index of the attachments/ folder of an owner in a workspace-relative path, -1 if none (a project or topic may
+    itself be called "attachments")."""
+    return next((j for j, x in enumerate(parts[:-1]) if x == "attachments" and _OWNER_RE.match("/".join(parts[:j]))), -1)
+
+
 def owner_of(path: str | Path) -> str | None:
     """The owner path ("" = the workspace root) of a file under an attachments/ folder of the workspace, else None:
     a path elsewhere, with a symbolic link anywhere below the workspace, or that is not a regular file."""
@@ -149,11 +155,11 @@ def owner_of(path: str | Path) -> str | None:
         return None
     rel = s[len(ws) + 1:]
     parts = rel.split("/")
-    if any(x in ("", ".", "..") for x in parts) or "attachments" not in parts[:-1]:
+    if any(x in ("", ".", "..") for x in parts):
         return None
-    i = parts.index("attachments")
+    i = _att_index(parts)
     owner = "/".join(parts[:i])
-    if not _OWNER_RE.match(owner) or len(parts) - i - 1 > DEPTH + 1:
+    if i < 0 or len(parts) - i - 1 > DEPTH + 1:
         return None
     cur = Path(ws)
     for x in parts:
@@ -186,7 +192,7 @@ def _write(name: str, data: dict) -> None:
 
 def _state() -> dict:
     st = _read("state.json")
-    for k in ("uploads", "held", "archived"):
+    for k in ("uploads", "held", "archived", "kept"):
         if not isinstance(st.get(k), dict):
             st[k] = {}
     return st
@@ -262,6 +268,9 @@ def _walk(v: Any, a: set, voice: set, depth: int = 0) -> None:
                 _walk(x, a, voice, depth + 1)
 
 
+_TEXT_PATH = re.compile(r"(/[^\s`'\"<>()\[\]]+/attachments/[^\s`'\"<>()\[\]]+)")
+
+
 def _new_entry(ino: int) -> dict:
     return {"ino": ino, "off": 0, "a": [], "v": [], "ok": {}, "pend": []}
 
@@ -314,6 +323,8 @@ def _scan_source(refs: dict, key: str, path: Path) -> None:
                     va: set = set()
                     _walk(ev, a, va)
                     voice |= va
+                    if ev.get("type") == "mx_user" and isinstance(ev.get("text"), str):
+                        a |= {m.rstrip(".,;:!?") for m in _TEXT_PATH.findall(ev["text"][:200_000])}   # a quoted file
                     if ev.get("type") == "mx_user":
                         pend = sorted(va)
                 off += end + 1
@@ -398,6 +409,7 @@ class _Ctx:
     def __init__(self, refs: dict, metas: dict[str, dict], st: dict) -> None:
         self.refs, self.metas = refs, metas
         self.named: set[str] = set()              # named by anything (sessions, trash, agents, queues)
+        self.sent: set[str] = set()               # named by a written message (logs, trash, agents): not a queue
         self.live: dict[str, set[str]] = {}       # session -> what it names (log + queue)
         self.voice: set[str] = set()              # every voice recording of a voice message
         self.voice_ok: dict[str, float] = {}      # transcribed -> when
@@ -408,6 +420,7 @@ class _Ctx:
                 continue
             n = _named(e)
             self.named |= n
+            self.sent |= n
             self.voice |= set(e.get("v") or [])
             for p, at in (e.get("ok") or {}).items():
                 with contextlib.suppress(TypeError, ValueError):
@@ -433,8 +446,10 @@ class _Ctx:
 
 
 # ---- the Harness trash -------------------------------------------------------------------------
-def _to_trash(paths: Iterable[str], title: str, sid: str | None = None, where: str = "") -> tuple[str | None, set[str]]:
-    """Move these files into one trash item (their tree under the workspace kept) -> (item id, paths moved)."""
+def _to_trash(paths: Iterable[str], title: str, sid: str | None = None, where: str = "",
+              copy: bool = False) -> tuple[str | None, set[str]]:
+    """Move (`copy`: copy) these files into one trash item (their tree under the workspace kept) -> (item id, paths
+    moved)."""
     from . import trash, workspace_time
     paths = [p for p in dict.fromkeys(paths) if owner_of(p) is not None]
     if not paths:
@@ -466,7 +481,7 @@ def _to_trash(paths: Iterable[str], title: str, sid: str | None = None, where: s
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if owner_of(p) is None:            # changed since (a link put there): left alone
                     continue
-                shutil.move(p, target)
+                shutil.copy2(p, target, follow_symlinks=False) if copy else shutil.move(p, target)
             except OSError:
                 log.warning("cannot move %s to the trash", p, exc_info=True)
                 continue
@@ -496,10 +511,15 @@ def _trash_changed() -> None:
 def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
     """Put the files of an attachments item of the trash back where they were (trash.restore). A place taken since
     keeps its file, unless it is the lighter copy this module made of that picture. `only`: these paths only."""
-    ws = Path(side.get("original") or config.workspace())
+    ws = config.workspace()
+    if side.get("original") and Path(side["original"]) != ws:     # the workspace moved since: left in the trash
+        return {"ok": False, "kind": "attachments", "restored_to": side.get("path") or "", "sessions": 0, "files": 0,
+                "left": len(side.get("files") or []), "error": "workspace_changed"}
     slim = _read("files.json").get("slim") or {}
     done = left = 0
-    for cur, _dirs, names in os.walk(item):
+    back: list[str] = []
+    errors: list[OSError] = []
+    for cur, _dirs, names in os.walk(item, onerror=errors.append):
         for name in names:
             src = Path(cur) / name
             rel = os.path.relpath(src, item)
@@ -508,10 +528,11 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                 left += 1
                 continue
             parts = Path(rel).parts
-            if ".." in parts or "attachments" not in parts[:-1]:
+            i = _att_index(parts)
+            if ".." in parts or i < 0:
                 left += 1
                 continue
-            owner_dir = ws.joinpath(*parts[:parts.index("attachments")])
+            owner_dir = ws.joinpath(*parts[:i])
             if not owner_dir.is_dir() or _link_below(ws, dest.parent):   # its topic is gone: stays in the trash
                 left += 1
                 continue
@@ -526,8 +547,16 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(src, dest) if _same_fs(src, dest.parent) else shutil.move(str(src), str(dest))
                 done += 1
+                back.append(str(dest))
             except OSError:
                 left += 1
+    left += len(errors)                            # a folder that could not be read: the item stays
+    if back:                                       # put back by hand: never taken again by the age rules
+        with _state_lock:
+            st = _state()
+            st["kept"].update({p: time.time() for p in back})
+            _write("state.json", st)
+        _usage["at"] = 0.0
     if not left:
         shutil.rmtree(item, ignore_errors=True)
         item.with_name(item.name + ".json").unlink(missing_ok=True)
@@ -537,8 +566,8 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
             config.write_json(item.with_name(item.name + ".json"), {**side, "files": remaining})
     _trash_changed()
     bus.invalidate("files")
-    return {"ok": True, "kind": "attachments", "restored_to": side.get("path") or "", "sessions": 0, "files": done,
-            "left": left}
+    return {"ok": bool(done) or not left, "kind": "attachments", "restored_to": side.get("path") or "", "sessions": 0,
+            "files": done, "left": left}
 
 
 def _same_fs(a: Path, b: Path) -> bool:
@@ -585,7 +614,8 @@ def restore_for(sid: str, still_archived_at: float | None = None) -> int:
         for item, side in _items():
             if side.get("sid") == sid:
                 n += int(restore_item(item, side).get("files") or 0)
-            elif mine and any(str(ws / r) in mine for r in side.get("files") or []):
+            elif mine and side.get("sid") and any(str(ws / r) in mine for r in side.get("files") or []):
+                # a file it shares, taken with another archived or deleted session (never an age rule's item)
                 n += int(restore_item(item, side, only=mine).get("files") or 0)
         st = _state()
         if still_archived_at is None:
@@ -594,6 +624,14 @@ def restore_for(sid: str, still_archived_at: float | None = None) -> int:
             st["archived"][sid] = still_archived_at
         _write("state.json", st)
     return n
+
+
+def back_if_archived(sid: str) -> int:
+    """A session unarchived by a message: its attachments back when a pass had moved them."""
+    with _state_lock:
+        if sid not in _state()["archived"]:
+            return 0
+        return restore_for(sid)
 
 
 # ---- uploads -------------------------------------------------------------------------------------
@@ -614,16 +652,18 @@ def _sha(path: str, size: int, mt: int) -> str | None:
     return _hashes[key]
 
 
-def _same_in(root: Path, new: Path, size: int) -> str | None:
-    """A file of `root` (attachments folder) with the same bytes as `new`, else None."""
+def _same_in(root: Path, new: Path, size: int, skip: set[str] = frozenset()) -> str | None:  # type: ignore[assignment]
+    """A file of `root` (attachments folder) with the same bytes and extension as `new`, else None. `skip`: files
+    not to match (the other files of the same upload, not checked yet)."""
     if size == 0:
         return None
+    ext = os.path.splitext(str(new))[1].lower()
     cands = []
     for cur, dirs, names in os.walk(root):          # os.walk never follows links to folders
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for n in names:
             p = os.path.join(cur, n)
-            if n.startswith(".") or p == str(new):
+            if n.startswith(".") or p == str(new) or p in skip or os.path.splitext(n)[1].lower() != ext:
                 continue
             try:
                 st = os.lstat(p)
@@ -650,29 +690,34 @@ def after_upload(saved: list[dict]) -> list[dict]:
     (the sweep and `discard` act only on those)."""
     now = time.time()
     out = []
+    waiting = {str(d.get("path") or "") for d in saved}       # files of this upload not checked yet
     with _state_lock:
         st = _state()
         for d in saved:
             p = str(d.get("path") or "")
+            waiting.discard(p)
             owner = owner_of(p)
             if owner is None:
                 out.append(d)
                 continue
             root = config.workspace() / owner / "attachments" if owner else config.workspace() / "attachments"
             try:
-                same = _same_in(root, Path(p), int(d.get("size") or os.lstat(p).st_size))
+                same = _same_in(root, Path(p), int(d.get("size") or os.lstat(p).st_size), waiting)
             except OSError:
                 same = None
             if same and owner_of(same) is not None:
-                with contextlib.suppress(OSError):
+                try:
+                    os.utime(same, None, follow_symlinks=False)   # renewed first: on failure the new file stays
                     os.unlink(p)
-                    os.utime(same, None, follow_symlinks=False)
-                    d = {**d, "path": same, "name": os.path.basename(same)}
-                    rec = st["uploads"].get(same)
-                    if isinstance(rec, list) and len(rec) == 2:
-                        rec[1] = int(rec[1]) + 1
-                    out.append(d)
-                    continue
+                except OSError:
+                    same = None
+            if same:
+                d = {**d, "path": same, "name": os.path.basename(same)}
+                rec = st["uploads"].get(same)
+                if isinstance(rec, list) and len(rec) == 2:
+                    rec[0], rec[1] = now, int(rec[1]) + 1         # sent again now: its 24 hours start again
+                out.append(d)
+                continue
             st["uploads"][p] = [now, 1]
             out.append(d)
         _write("state.json", st)
@@ -704,7 +749,7 @@ def discard(paths: list[str]) -> list[str]:
         out = []
         for p in paths[:100]:
             rec = st["uploads"].get(p)
-            if not isinstance(rec, list) or len(rec) != 2 or int(rec[1]) > 1 or p in ctx.named:
+            if not isinstance(rec, list) or len(rec) != 2 or int(rec[1]) > 1 or p in ctx.named or p in ctx.busy_paths:
                 continue
             if owner_of(p) is None:
                 continue
@@ -716,6 +761,7 @@ def discard(paths: list[str]) -> list[str]:
         if out:
             _write("state.json", st)
     if out:
+        _usage["at"] = 0.0
         bus.invalidate("files")
     return out
 
@@ -801,41 +847,74 @@ def _ffmpeg_turns_jpegs(ff: str) -> bool:
     return ok
 
 
+def _animated(path: str, ext: str) -> bool:
+    """An animated PNG (acTL chunk) or WebP (ANIM chunk): re-encoding one frame would lose the others."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(256 * 1024)
+    except OSError:
+        return True
+    if ext == ".png":
+        i = head.find(b"IDAT")
+        return b"acTL" in (head if i < 0 else head[:i])
+    return ext == ".webp" and head[:4] == b"RIFF" and b"ANIM" in head[12:4096]
+
+
+class _Later(Exception):
+    """The picture could not be looked at now (no ffmpeg, too slow, disk full...): tried again at a later pass."""
+
+
 def _slim(path: str) -> str | None:
     """A lighter copy of a picture, same format, written next to it (hidden name) -> its path, or None when it is
-    not worth it or cannot be made (the caller marks the picture as looked at)."""
+    not worth it (the caller marks the picture as looked at). _Later: cannot be made now."""
     ff = shutil.which("ffmpeg")
     if not ff:
-        return None
+        raise _Later("no ffmpeg")
     ext = os.path.splitext(path)[1].lower()
     if ext in (".jpg", ".jpeg") and _jpeg_orientation(path) not in (0, 1) and not _ffmpeg_turns_jpegs(ff):
+        return None
+    if _animated(path, ext):
         return None
     codec = {".jpg": ["-q:v", "4", "-f", "mjpeg"], ".jpeg": ["-q:v", "4", "-f", "mjpeg"],
              ".png": ["-c:v", "png", "-compression_level", "9", "-f", "image2"],
              ".webp": ["-c:v", "libwebp", "-quality", "80", "-f", "webp"]}[ext]
     fmt = ",format=rgba|rgb24" if ext == ".png" else ""
     d, name = os.path.split(path)
-    tmp = os.path.join(d, f".{name}.slim{ext}")
+    try:                                           # a new file of our own (never one already there, nor a link)
+        fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=f".slim{ext}", dir=d)
+        os.close(fd)
+    except OSError as e:
+        raise _Later(str(e)) from None
     from .api.files import _capped, _nice
-    cmd = [*_nice(), *_capped(), ff, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-threads", "1",
-           "-i", path, "-frames:v", "1", "-map_metadata", "-1",
+    cmd = [*_nice(), *_capped(), ff, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-filter_threads", "1",
+           "-threads", "1", "-i", path, "-frames:v", "1", "-map_metadata", "-1",
            "-vf", f"scale='min({IMAGE_PX},iw)':'min({IMAGE_PX},ih)':force_original_aspect_ratio=decrease{fmt}",
-           *codec, tmp]
+           "-threads", "1", *codec, tmp]
+    later = None
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=120)
-        size, new = os.path.getsize(path), os.path.getsize(tmp) if os.path.exists(tmp) else 0
+        size, new = os.path.getsize(path), os.path.getsize(tmp)
         if r.returncode == 0 and 0 < new <= size * (1 - SLIM_MIN):
             return tmp
-    except (OSError, subprocess.SubprocessError):
-        pass
+        if r.returncode != 0 and b"No space left" in (r.stderr or b""):
+            later = "disk full"
+    except (OSError, subprocess.SubprocessError) as e:
+        later = str(e)
     with contextlib.suppress(OSError):
         os.unlink(tmp)
+    if later:
+        raise _Later(later)
     return None
 
 
 # ---- the pass ----------------------------------------------------------------------------------
+_DICTATION = re.compile(r"/attachments/voice/[^/]+/voice-\d{8}-\d{6}(?:-\d+)?\.\w+$")
+
+
 def _kind(path: str, size: int, ctx: _Ctx, big: int) -> str:
-    if path in ctx.voice or "/attachments/voice/" in path:
+    # a voice message, a dictation (api/voice keeps the audio only once transcribed) or a Telegram / messaging voice
+    # note sent in a message (one whose transcription failed is never sent: kept like any file)
+    if path in ctx.voice or _DICTATION.search(path) or ("/attachments/voice/" in path and path in ctx.sent):
         return "voice"
     ext = os.path.splitext(path)[1].lower()
     if ext in VIDEO_EXT or ext in ARCHIVE_EXT or size > big:
@@ -863,6 +942,15 @@ def run_pass(manual: bool = False) -> dict:
         return _run(manual)
 
 
+def _same_file(p: str, size: int, mt: int) -> bool:
+    """Still the file the listing saw (not sent again, rewritten or replaced since)."""
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size == size and st.st_mtime_ns == mt
+
+
 def _run(manual: bool) -> dict:
     t0 = time.time()
     cfg = config.load_config()
@@ -876,17 +964,27 @@ def _run(manual: bool) -> dict:
     ctx = _Ctx(refs, metas, st)
     out: dict[str, Any] = {"at": t0, "unsent": 0, "voice": 0, "pictures": 0, "big": 0, "archived": 0, "freed": 0}
     to_trash = manual or not st.get("first_done")
+    kept = {p for p in st["kept"] if p in files}   # put back from the trash by hand: never aged again
+
+    # sessions unarchived another way (a message sent to an archived session, an agent going on): files back
+    for sid in [k for k in st["archived"] if k in metas and not metas[k].get("archived")]:
+        restore_for(sid)
 
     # files never sent (always)
     sweep, drop = [], []
     for p, rec in list(st["uploads"].items()):
-        if not isinstance(rec, list) or len(rec) != 2 or p not in files:
+        if not isinstance(rec, list) or len(rec) != 2:
             drop.append(p)
             continue
-        if p in ctx.named:
+        if p not in files:
+            if not os.path.lexists(p):              # (one saved while the folders were listed: seen next pass)
+                drop.append(p)
+            continue
+        if p in ctx.sent:
             drop.append(p)                          # sent: an attachment like the others from now on
-        elif t0 - float(rec[0]) >= UNSENT_H * 3600 and p not in ctx.held and not ctx.busy(p, files[p][2]):
-            sweep.append(p)
+        elif p not in ctx.named and t0 - float(rec[0]) >= UNSENT_H * 3600 and p not in ctx.held and \
+                not ctx.busy(p, files[p][2]) and _same_file(p, *files[p][:2]):
+            sweep.append(p)                         # (named by a queue only: waits, still an upload)
     swept = set(sweep)
     if sweep:
         _item, moved = _to_trash(sweep, "Attachments never sent")
@@ -897,68 +995,11 @@ def _run(manual: bool) -> dict:
     slim = idx.get("slim") if isinstance(idx.get("slim"), dict) else {}
     slim = {p: v for p, v in slim.items() if p in files}
     archived_done: dict[str, float] = {}
+    first_left = False
     if on:
-        big = s["attachments_big_mb"] * MB
-        voice_s, image_s, big_s = s["attachments_voice_hours"] * 3600, s["attachments_image_hours"] * 3600, \
-            s["attachments_big_days"] * 86400
-        gone, pictures = [], []
-        for p, (size, mt, owner) in files.items():
-            if ctx.busy(p, owner) or p in ctx.held or p in swept:
-                continue
-            kind = _kind(p, size, ctx, big)
-            age = t0 - mt / 1e9
-            if kind == "voice":
-                at = ctx.voice_ok.get(p) if p in ctx.voice else mt / 1e9
-                if at is not None and t0 - at >= voice_s:
-                    gone.append((p, "voice"))
-            elif kind == "big" and age >= big_s:
-                gone.append((p, "big"))
-            elif kind == "picture" and age >= image_s and size >= SLIM_MIN_BYTES:
-                mark = slim.get(p)
-                if not (isinstance(mark, list) and mark[:2] == [size, mt]):
-                    pictures.append(p)
-        if gone:
-            paths = [p for p, _k in gone]
-            if to_trash:
-                _item, done = _to_trash(paths, "Old attachments")
-            else:
-                done = _unlink(paths)
-            for p, k in gone:
-                if p in done:
-                    out[k] += 1
-                    out["freed"] += files[p][0]
-        # pictures: a lighter copy at the same path (the first pass keeps the originals in the trash)
-        made: list[tuple[str, str]] = []
-        for p in sorted(pictures, key=lambda x: files[x][1]):
-            if time.time() - t0 > (SLIM_BUDGET_S // 3 if manual else SLIM_BUDGET_S):   # Free up space waits for it
-                break
-            size, mt, _o = files[p]
-            tmp = _slim(p)
-            if tmp is None:
-                slim[p] = [size, mt, "k"]           # looked at: not worth it (or cannot be read)
-                continue
-            made.append((p, tmp))
-        if made:
-            originals = {p: files[p] for p, _t in made}
-            if to_trash:
-                _item, moved = _to_trash([p for p, _t in made], "Original pictures")
-            else:
-                moved = {p for p, _t in made}
-            for p, tmp in made:
-                size, mt, _o = originals[p]
-                try:
-                    if p not in moved or (not to_trash and owner_of(p) is None):
-                        raise OSError("original not kept in the trash, or changed meanwhile")
-                    os.replace(tmp, p)              # never through a link standing at p: rename replaces the name
-                    os.utime(p, ns=(mt, mt), follow_symlinks=False)
-                    nst = os.lstat(p)
-                    slim[p] = [nst.st_size, nst.st_mtime_ns, "s"]
-                    out["pictures"] += 1
-                    out["freed"] += size - nst.st_size
-                except OSError:
-                    with contextlib.suppress(OSError):
-                        os.unlink(tmp)
-        # archived sessions: their attachments to the trash
+        held = ctx.held - ctx.sent                  # a draft holding a file already sent: not a reason to keep it
+        # archived sessions first: their attachments to the trash (restorable), before any age rule takes one
+        taken: set[str] = set()
         for sid, m in metas.items():
             if not m.get("archived") or _busy(m):
                 continue
@@ -966,8 +1007,9 @@ def _run(manual: bool) -> dict:
             if st["archived"].get(sid) == at:
                 continue
             mine = {p for p in ctx.live.get(sid, set()) if p in files}
+            later = False
             if mine:
-                others = set(ctx.held)
+                others = set(held)
                 for k, e in refs.items():
                     if k == "s:" + sid:
                         continue
@@ -981,13 +1023,86 @@ def _run(manual: bool) -> dict:
                 for osid, om in metas.items():
                     if osid != sid and not om.get("archived"):
                         others |= _queue_refs(om)
-                go = [p for p in mine if p not in others and not ctx.busy(p, files[p][2])]
+                free = [p for p in mine if p not in others]
+                go = [p for p in free if not ctx.busy(p, files[p][2])]
+                later = len(go) < len(free)         # a turn of the topic runs: the rest at a later pass
                 if go:
                     title = str(m.get("title") or "session")[:60]
                     _item, moved = _to_trash(go, f"Attachments - {title}", sid=sid, where=str(m.get("path") or ""))
+                    taken |= moved
                     out["archived"] += len(moved)
                     out["freed"] += sum(files[p][0] for p in moved)
-            archived_done[sid] = at
+                    later = later or len(moved) < len(go)
+            if not later:
+                archived_done[sid] = at
+
+        big = s["attachments_big_mb"] * MB
+        voice_s, image_s, big_s = s["attachments_voice_hours"] * 3600, s["attachments_image_hours"] * 3600, \
+            s["attachments_big_days"] * 86400
+        gone, pictures = [], []
+        for p, (size, mt, owner) in files.items():
+            if p in taken or p in swept or p in kept or p in held or ctx.busy(p, owner):
+                continue
+            kind = _kind(p, size, ctx, big)
+            age = t0 - mt / 1e9
+            if kind == "voice":
+                at = ctx.voice_ok.get(p) if p in ctx.voice else mt / 1e9
+                if at is not None and t0 - at >= voice_s:
+                    gone.append((p, "voice"))
+            elif kind == "big" and age >= big_s:
+                gone.append((p, "big"))
+            elif kind == "picture" and age >= image_s and size >= SLIM_MIN_BYTES:
+                mark = slim.get(p)
+                if not (isinstance(mark, list) and mark[:2] == [size, mt]):
+                    pictures.append(p)
+        gone = [(p, k) for p, k in gone if _same_file(p, *files[p][:2])]
+        if gone:
+            paths = [p for p, _k in gone]
+            if to_trash:
+                _item, done = _to_trash(paths, "Old attachments")
+            else:
+                done = _unlink(paths)
+            for p, k in gone:
+                if p in done:
+                    out[k] += 1
+                    out["freed"] += files[p][0]
+        # pictures (the longest part, last): a lighter copy at the same path; the first pass keeps a copy of the
+        # originals in the trash, the picture never missing meanwhile
+        made: list[tuple[str, str]] = []
+        for p in sorted(pictures, key=lambda x: files[x][1]):
+            if time.time() - t0 > (SLIM_BUDGET_S // 3 if manual else SLIM_BUDGET_S):   # Free up space waits for it
+                first_left = True
+                break
+            size, mt, _o = files[p]
+            try:
+                tmp = _slim(p)
+            except _Later as e:
+                log.info("attachments: %s left for later (%s)", p, e)
+                first_left = True
+                continue
+            if tmp is None:
+                slim[p] = [size, mt, "k"]           # looked at: not worth it (or cannot be read)
+                continue
+            made.append((p, tmp))
+        if made:
+            if to_trash:
+                _item, saved = _to_trash([p for p, _t in made], "Original pictures", copy=True)
+            else:
+                saved = {p for p, _t in made}
+            for p, tmp in made:
+                size, mt, _o = files[p]
+                try:
+                    if p not in saved or not _same_file(p, size, mt) or owner_of(p) is None:
+                        raise OSError("original not kept in the trash, or changed meanwhile")
+                    os.replace(tmp, p)              # never through a link standing at p: rename replaces the name
+                    os.utime(p, ns=(mt, mt), follow_symlinks=False)
+                    nst = os.lstat(p)
+                    slim[p] = [nst.st_size, nst.st_mtime_ns, "s"]
+                    out["pictures"] += 1
+                    out["freed"] += size - nst.st_size
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.unlink(tmp)
     idx["slim"] = slim
     _write("files.json", idx)
     with _state_lock:
@@ -996,16 +1111,28 @@ def _run(manual: bool) -> dict:
             st["uploads"].pop(p, None)
         cut = time.time() - HELD_DAYS * 86400
         st["held"] = {p: at for p, at in st["held"].items() if isinstance(at, (int, float)) and at >= cut}
-        st["archived"] = {k: v for k, v in {**st["archived"], **archived_done}.items() if k in metas}
-        if s["attachments_cleanup"]:
-            st["first_done"] = True
+        st["archived"] = {k: v for k, v in {**st["archived"], **archived_done}.items()
+                          if k in metas and metas[k].get("archived")}
+        st["kept"] = {p: at for p, at in st["kept"].items() if p in files or os.path.lexists(p)}
+        if s["attachments_cleanup"] and not first_left:
+            st["first_done"] = True                 # (pictures left by the time budget: still to the trash next time)
         out["s"] = round(time.time() - t0, 2)
         st["last"] = out
         _write("state.json", st)
     if any(out[k] for k in ("unsent", "voice", "pictures", "big", "archived")):
         log.info("attachments: %s", out)
+        _usage["at"] = 0.0
         bus.invalidate("files")
     return out
+
+
+def switched_on() -> None:
+    """Settings -> Attachments switched on: the first pass after it keeps what it removes in the trash again."""
+    with _state_lock:
+        st = _state()
+        st.pop("first_done", None)
+        _write("state.json", st)
+    kick()
 
 
 # ---- sessions going away ---------------------------------------------------------------------------

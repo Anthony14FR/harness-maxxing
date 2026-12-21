@@ -200,7 +200,9 @@ def run(parts: list[str]) -> dict:
     with _lock:
         # the page's scan (under a minute old) already measured each part: one walk of a big cache, not two
         fresh = time.time() - _last["at"] < SCAN_TTL and {r["id"]: r["bytes"] for r in _last["parts"] or []} or {}
-        for p in dict.fromkeys(parts):
+        # the trash emptied before old attachments go to it: never the copies just kept there, whatever the order
+        order = sorted(dict.fromkeys(parts), key=lambda x: x == "attachments")
+        for p in order:
             before = fresh[p] if p in fresh else _measure(p)[0]
             row: dict[str, Any] = {"id": p}
             try:

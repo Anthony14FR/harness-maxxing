@@ -131,7 +131,12 @@ export function draftFiles(): string[] {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
       if (!k?.startsWith('mx-draft:') || !(k.endsWith(':atts') || k.endsWith(':out'))) continue
-      const v = JSON.parse(localStorage.getItem(k) || '[]')
+      let v: unknown
+      try {
+        v = JSON.parse(localStorage.getItem(k) || '[]')
+      } catch {
+        continue // one damaged draft: the others still count
+      }
       if (!Array.isArray(v)) continue
       for (const e of v) {
         if (typeof e?.path === 'string') out.add(e.path)
@@ -164,5 +169,5 @@ export function reportDraftFiles(delay = 5000) {
  *  server deletes those that are uploads no message names (never a file of the workspace attached from elsewhere). */
 export function discardFiles(paths: string[]) {
   const mine = paths.filter((p) => p.includes('/attachments/'))
-  if (mine.length) void api.post('/api/attachments/discard', { paths: mine }).catch(() => {})
+  for (let i = 0; i < mine.length; i += 100) void api.post('/api/attachments/discard', { paths: mine.slice(i, i + 100) }).catch(() => {})
 }

@@ -499,6 +499,9 @@ export function VoiceNote({ paths, heard, pending, bare }: { paths: string[]; he
           ) : (
             <span className="text-destructive">{heard.error ? t('voice.notTranscribed', { error: heard.error }) : t('voice.noSpeech')}</span>
           )
+        ) : lost ? (
+          // gone without a transcript (its turn never ended): nothing more will come
+          <span className="text-muted-foreground">{t('sessions.fileExpired')}</span>
         ) : (
           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
             <Spinner className="size-3" /> {t('voice.transcribingMsg')}
@@ -523,8 +526,9 @@ export function AttachmentStrip({ paths, className }: { paths: string[]; classNa
   const masked = usePresentation()
   return (
     <div className={cn('flex max-w-full flex-wrap justify-end gap-1.5', className)}>
-      {paths.map((p) => (
-        <StripItem key={p} p={p} open={open} masked={masked} />
+      {/* the same file twice in a message (kept once by the server): one key each */}
+      {paths.map((p, i) => (
+        <StripItem key={`${i}:${p}`} p={p} open={open} masked={masked} />
       ))}
     </div>
   )
@@ -537,7 +541,6 @@ function StripItem({ p, open, masked }: { p: string; open: (p: string) => void; 
   if (useAttachmentGone(p))
     return media ? (
       <div
-        data-mx-file={p}
         data-testid="attachment-expired"
         title={masked ? undefined : baseName(p)}
         className="flex size-20 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-muted px-1 text-center text-[10px] leading-tight text-muted-foreground"
@@ -546,7 +549,7 @@ function StripItem({ p, open, masked }: { p: string; open: (p: string) => void; 
         {t('sessions.fileExpired')}
       </div>
     ) : (
-      <span data-mx-file={p} data-testid="attachment-expired" className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-lg border border-dashed px-2 text-xs text-muted-foreground">
+      <span data-testid="attachment-expired" className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-lg border border-dashed px-2 text-xs text-muted-foreground">
         <FileX2 className="size-3.5 shrink-0" />
         <span className="truncate">
           <Sensitive length={8}>{baseName(p)}</Sensitive>

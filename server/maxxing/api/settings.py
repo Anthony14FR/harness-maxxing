@@ -515,8 +515,8 @@ def put_settings(body: SettingsIn):
             topics.append("extensions")
         if "daily_budget_usd" in changes or "daily_budget_hard" in changes:     # its alert opens or closes now, not at the next turn end
             budget.check_quietly()
-        if changes.get("attachments_cleanup"):       # switched on: its first pass soon (into the trash)
-            attachments.kick()
+        if changes.get("attachments_cleanup"):       # switched on: its first pass soon, into the trash again
+            attachments.switched_on()
         if "cpu_priorities" in changes:               # the slices' weights now (the server runs as root)
             from .. import cmd_core
             cmd_core.ensure_cpu_slices()
