@@ -1,0 +1,1 @@
+var e={"vchip.finish":`Aggiungi al messaggio`,"vchip.releaseHint":`Rilascia per aggiungerlo al messaggio · scorri a sinistra per annullare`,"vchip.oneVoice":`Un messaggio vocale per messaggio: invia o rimuovi questo per registrarne un altro`,"vchip.twoVoices":`Un messaggio vocale per messaggio: rimuovine uno per inviare`};export{e as default};

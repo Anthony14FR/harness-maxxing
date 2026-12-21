@@ -1,0 +1,1 @@
+var e={"vchip.finish":`メッセージに追加`,"vchip.releaseHint":`離すとメッセージに追加 · 左にスライドでキャンセル`,"vchip.oneVoice":`音声メッセージは1通につき1つです。録音し直すには、送信するか今のものを削除してください`,"vchip.twoVoices":`音声メッセージは1通につき1つです。送信するには1つを削除してください`};export{e as default};
