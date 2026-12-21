@@ -37,6 +37,16 @@ class FakeSMTP:
                         self.wfile.write(b"250-fake\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n")
                     elif cmd == "AUTH":
                         parts = arg.split()
+                        if parts[0].upper() == "XOAUTH2":       # the token is checked against the password
+                            kv = dict(x.split("=", 1) for x in base64.b64decode(parts[1]).decode().split("\x01") if "=" in x)
+                            if kv.get("user") == outer.user and kv.get("auth") == "Bearer " + outer.password:
+                                authed = True
+                                self.send("235 ok")
+                            else:
+                                self.send("334 " + base64.b64encode(b'{"status":"401"}').decode())
+                                self.rfile.readline()
+                                self.send("535 bad token")
+                            continue
                         if parts[0].upper() == "PLAIN":
                             tok = parts[1] if len(parts) > 1 else None
                             if tok is None:

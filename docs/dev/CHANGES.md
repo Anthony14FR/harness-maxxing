@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Mail: Microsoft sign-in (OAuth2 device code, `mail/oauth_ms.py`) and XOAUTH2 over IMAP and SMTP. Client ID in Keys `MAIL_MICROSOFT_CLIENT_ID`, optional `MAIL_MICROSOFT_TENANT` (default `consumers` for outlook/hotmail/live/msn, else `organizations`); the refresh token lives in Keys `MAIL_<ID>_MICROSOFT` and access tokens are cached and refreshed in memory. New routes `POST /api/mail/microsoft/start|poll`, CLI `mail add --microsoft` and `mail login ID`. Accounts with a password are unchanged. The fake IMAP/SMTP test servers accept XOAUTH2.
+
 - Names of vault keys in answers: `features/keys/KeyName.tsx` (`KEY_PARTS`, a Markdown `code` override used by session answers, side questions and `AnswerText` of agents). Inline code shaped like an upper-case name reads `GET /api/secrets` (names, no values) and, when the vault has it, opens `KeyCard` (lazy), which calls `/api/secrets/{name}/reveal` on the click only and keeps the value out of the query cache. `useHideSecret` (30 s, tab left) is shared with Settings -> Keys. No server change.
 - `telegram/format.py::_FENCE` accepts any info string after the fence (no backtick after ```` ``` ````, as CommonMark). The language is the first word when it looks like one (`_FENCE_LANG`, 30 characters at most); the rest is not shown. The HTML flavour of `messaging/format.py` follows.
 - `prwatch.events()` stores `updated` only once comments, reviews and line comments are all read: a `GitError` in between left the new `updated_at` in `prwatch.json`, so they were not read again until the pull request moved.

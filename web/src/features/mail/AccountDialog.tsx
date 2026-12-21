@@ -9,13 +9,14 @@ import {
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import { errorMessage } from '@/lib/api'
-import type { MailAccount, MailDetect, MailPollMin, MailSenderCheck, MailTls } from '@/lib/types'
+import type { MailAccount, MailDetect, MailPollMin, MailSenderCheck, MailTest, MailTls } from '@/lib/types'
 import { AGENT_PATH_RE, useMailAddAccount, useMailDeleteAccount, useMailDetect, useMailUpdateAccount } from '@/lib/queries'
 import { AgentAvatarIcon } from '@/features/agents/Avatar'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { rightsText } from './agents'
 import { portNumber, portTls, type KeptTls } from './portTls'
+import { MicrosoftSignIn } from './MicrosoftSignIn'
 
 type Form = {
   address: string
@@ -156,6 +157,14 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
   // the server settings are still being looked up: nothing to sign in to yet
   const busy = saving || detect.isPending
 
+  const microsoft = editing ? account?.auth === 'microsoft' : note === 'microsoft'
+  const signedInWithMicrosoft = (a: MailAccount, test: MailTest) => {
+    if (test.smtp === 'error') toast.error(t('mail.acc.smtpFailed', { error: test.smtp_error || '' }))
+    else toast.success(editing ? t('mail.ms.done') : t('mail.acc.added', { address: a.address }))
+    onSaved?.(a)
+    onOpenChange(false)
+  }
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (busy) return
@@ -225,9 +234,11 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
               required
             />
           </FormField>
-          <FormField label={t('mail.acc.password')} hint={editing ? t('mail.acc.passwordKeep') : t('mail.acc.passwordHint')}>
-            <SecretInput value={f.password} onChange={(e) => set('password', e.target.value)} onFocus={runDetect} required={!editing} />
-          </FormField>
+          {!(editing && microsoft) && (
+            <FormField label={t('mail.acc.password')} hint={editing ? t('mail.acc.passwordKeep') : t('mail.acc.passwordHint')}>
+              <SecretInput value={f.password} onChange={(e) => set('password', e.target.value)} onFocus={runDetect} required={!editing && !microsoft} />
+            </FormField>
+          )}
           {note && (
             <p key={note} className="mx-unfold rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
               {t(`mail.acc.note.${note}`)}
@@ -235,6 +246,9 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
                 <> <a className="text-primary underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">myaccount.google.com/apppasswords</a></>
               )}
             </p>
+          )}
+          {microsoft && (
+            <MicrosoftSignIn address={f.address} accountId={editing ? account?.id : undefined} label={f.label.trim()} onDone={signedInWithMicrosoft} />
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label={t('mail.acc.name')} hint={t('mail.acc.nameHint')}>

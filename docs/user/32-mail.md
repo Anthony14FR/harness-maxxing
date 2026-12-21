@@ -17,8 +17,12 @@ settings** when it only guessed. It signs in to check them before saving.
 
 - **Gmail, iCloud, Yahoo**: use an **app password** (Google account -> Security -> App passwords), not your
   usual password.
-- **Outlook.com / Microsoft 365**: Microsoft now often refuses a password over IMAP; if sign-in fails, the mailbox
-  needs a sign-in with Microsoft, which comes later.
+- **Outlook.com / Hotmail / Microsoft 365**: Microsoft refuses a password over IMAP; use **Sign in with Microsoft**
+  (shown once the address is typed): a code to type at microsoft.com/devicelogin, then the usual Microsoft sign-in.
+  No password is kept, only Microsoft's sign-in (`MAIL_<ID>_MICROSOFT` in Keys), renewed by itself while the mailbox
+  is checked. It needs, once, an app registered in Microsoft Entra (see below). From the terminal:
+  `maxxing mail add you@outlook.com --microsoft`; an expired or revoked sign-in: **Sign in again with Microsoft** in
+  the mailbox settings, or `maxxing mail login ID`.
 - Many server hosts block ports 25 and 465 going out: when 465 does not answer, Harness uses 587 by itself.
 
 The password is kept in **Settings -> Keys** (`MAIL_<ID>_PASSWORD`), never given to sessions. Add as many mailboxes
@@ -30,6 +34,19 @@ picking a folder closes it). **Mailbox settings** (the
 changes the name shown to the people you write to, the signature and the servers; **Remove** only removes it from
 Harness, the mailbox and its messages stay at your provider. The agents lose their rights on it: added again, it
 starts with none.
+
+### The Microsoft app (once per server)
+
+Microsoft only lets a registered app sign in to a mailbox. At entra.microsoft.com (with any Microsoft account; a
+free Entra directory may be asked for first) -> **App registrations -> New registration**:
+1. Name: anything (`Harness mail`); **Supported account types**: personal Microsoft accounts (Outlook.com,
+   Hotmail), or "any organizational directory and personal accounts" for Microsoft 365 mailboxes too. No redirect URI.
+2. **Authentication -> Allow public client flows**: Yes.
+3. **API permissions -> Add -> APIs my organization uses -> Office 365 Exchange Online** (or Microsoft Graph ->
+   Delegated): `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`.
+4. Copy the **Application (client) ID** into **Settings -> Keys** as `MAIL_MICROSOFT_CLIENT_ID` (not a secret: no
+   client secret is used). Optional `MAIL_MICROSOFT_TENANT` (`consumers`, `organizations`, `common` or a tenant
+   id); by default Outlook.com / Hotmail / Live addresses use `consumers`, others `organizations`.
 
 ## Reading and sorting
 

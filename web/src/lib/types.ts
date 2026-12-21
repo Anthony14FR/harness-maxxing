@@ -1658,6 +1658,8 @@ export type MailAccount = {
   waiting?: number
   /** servers whose Authentication-Results are trusted (empty = automatic) */
   auth_servers?: string[]
+  /** how it signs in: its password, or sign-in with Microsoft (OAuth2) */
+  auth?: 'basic' | 'microsoft'
   /** who checks the senders: the owner's servers, a known provider, one found but not confirmed, nobody */
   sender_check?: MailSenderCheck
 }

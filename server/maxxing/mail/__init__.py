@@ -82,6 +82,7 @@ def public(acc: dict) -> dict:
     from .. import vault
     from . import poll, store
     out = {k: acc.get(k) for k in ("id", *FIELDS, "password_key", "created", "smtp_checked")}
+    out["auth"] = acc.get("auth") or "basic"
     out["has_password"] = bool(vault.get(acc.get("password_key") or ""))
     out["poll_min"] = poll.interval_min(acc)
     out["auth_servers"] = acc.get("auth_servers") or []
@@ -272,7 +273,16 @@ def open_smtp(host: str, port: int, tls: str, username: str, password: str) -> s
     except (OSError, smtplib.SMTPException) as e:
         raise MailError("unreachable", f"{host}:{port}: {e}") from None
     try:
-        if password.isascii() and username.isascii():
+        if isinstance(password, imap.Bearer):
+            import base64
+            s.ehlo_or_helo_if_needed()
+            tok = base64.b64encode(imap.xoauth2(username, password).encode()).decode()
+            code, resp = s.docmd("AUTH", "XOAUTH2 " + tok)
+            if code == 334:                            # the error details: an empty line ends the exchange
+                code, resp = s.docmd("")
+            if code != 235:
+                raise smtplib.SMTPAuthenticationError(code, resp)
+        elif password.isascii() and username.isascii():
             s.login(username, password)
         else:                                          # smtplib only sends ASCII: AUTH PLAIN in UTF-8 by hand
             import base64
@@ -355,6 +365,9 @@ def update_account(acc_id: str, data: dict, password: str | None = None) -> tupl
     # the stored password only goes back to the servers it was given for, the way it was given: a new server, port,
     # security or user name needs it again (else a stolen session would point the mailbox at its own server, or turn
     # the encryption off, and receive the password at the test)
+    if cur.get("auth") == "microsoft" and (password or server_change):
+        raise MailError("invalid", "this mailbox signs in with Microsoft: no password, and its servers are Microsoft's "
+                                   "(sign in again with Microsoft instead)")
     if not password and server_change:
         raise MailError("invalid", "type the password again to change the server, the port, the security or the user name")
     if password or server_change:
@@ -386,6 +399,9 @@ def delete_account(acc_id: str) -> None:
     if cur.get("password_key"):
         vault.delete(cur["password_key"])
     imap.forget(acc_id)
+    if cur.get("auth") == "microsoft":
+        from . import oauth_ms
+        oauth_ms.forget(acc_id)
     with contextlib.suppress(Exception):
         from .. import agents
         agents.drop_mail(acc_id)            # the same address added again gets the same id: never its old rights
@@ -395,3 +411,73 @@ def delete_account(acc_id: str) -> None:
     with contextlib.suppress(Exception):
         from . import store
         store.forget_account(acc_id)
+
+
+# ---------------------------------------------------------------- sign-in with Microsoft (oauth_ms.py)
+
+def credentials(acc: dict) -> str:
+    """What signs in to the account's servers: its password, or a Microsoft access token (imap.Bearer)."""
+    from .. import vault
+    if acc.get("auth") == "microsoft":
+        return imap._password(acc)
+    return vault.get(acc.get("password_key") or "") or ""
+
+
+def add_microsoft_account(address: str, rec: dict, label: str = "", name: str = "") -> tuple[dict, dict]:
+    """A mailbox signed in with Microsoft (rec: oauth_ms.poll()). The servers are Microsoft's; the sign-in is tested."""
+    from .. import vault
+    from . import oauth_ms
+    data = {"address": address, "label": label, "name": name, "username": address,
+            "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
+            "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
+    acc = _clean(data)
+    if any(a.get("address") == acc["address"] for a in _load()):
+        raise MailError("exists", f"{acc['address']} is already there")
+    result = test(acc, imap.Bearer(rec["access_token"]))
+    if result.get("smtp") == "ok":
+        acc["smtp_port"], acc["smtp_tls"] = result["smtp_port"], result["smtp_tls"]
+        acc["smtp_checked"] = time.time()
+    with _lock:
+        rows = _load()
+        if any(a.get("address") == acc["address"] for a in rows):
+            raise MailError("exists", f"{acc['address']} is already there")
+        acc["id"] = _slug(acc["address"], {a["id"] for a in rows})
+        acc["auth"] = "microsoft"
+        acc["password_key"] = oauth_ms.secret_key(acc["id"])
+        acc["created"] = time.time()
+        vault.put(acc["password_key"], oauth_ms.record(rec),
+                  note=f"E-mail page: sign-in with Microsoft of {acc['address']}", expose=False)
+        rows.append(acc)
+        _save(rows)
+    oauth_ms.remember(acc["id"], rec)
+    return acc, result
+
+
+def relogin_microsoft(acc_id: str, rec: dict) -> tuple[dict, dict]:
+    """Sign an existing mailbox in again with Microsoft (expired or revoked sign-in, or a password mailbox moved
+    to the Microsoft sign-in)."""
+    from .. import vault
+    from . import oauth_ms
+    cur = get_account(acc_id)
+    new = {**cur, "auth": "microsoft", "username": cur["address"],
+           "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
+           "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
+    result = test(new, imap.Bearer(rec["access_token"]))
+    if result.get("smtp") == "ok":
+        new.update(smtp_port=result["smtp_port"], smtp_tls=result["smtp_tls"], smtp_checked=time.time())
+    old_key = cur.get("password_key")
+    with _lock:
+        rows = _load()
+        if not any(a["id"] == cur["id"] for a in rows):
+            raise MailError("no_account", f"no mailbox {acc_id}")
+        new["password_key"] = oauth_ms.secret_key(cur["id"])
+        vault.put(new["password_key"], oauth_ms.record(rec),
+                  note=f"E-mail page: sign-in with Microsoft of {new['address']}", expose=False)
+        _save([new if a["id"] == cur["id"] else a for a in rows])
+    if old_key and old_key != new["password_key"]:
+        with contextlib.suppress(Exception):
+            vault.delete(old_key)                   # the old password is no longer used
+    imap.forget(cur["id"])
+    oauth_ms.forget(cur["id"])
+    oauth_ms.remember(cur["id"], rec)
+    return new, result
