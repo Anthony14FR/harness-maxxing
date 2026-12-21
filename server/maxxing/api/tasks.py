@@ -64,11 +64,14 @@ def tasks_path() -> Path:
     return config.workspace() / "tasks.json"
 
 
+def _sig_of(st: os.stat_result) -> tuple:
+    # the zone too: a date written without an offset is read in it (_num), a new zone reads it again
+    return (st.st_mtime_ns, st.st_size, workspace_time.zone().key)
+
+
 def _sig(p: Path) -> tuple | None:
     try:
-        st = os.stat(p)
-        # the zone too: a date written without an offset is read in it (_num), a new zone reads it again
-        return (st.st_mtime_ns, st.st_size, workspace_time.zone().key)
+        return _sig_of(os.stat(p))
     except OSError:
         return None
 
@@ -302,7 +305,7 @@ def save(data: dict) -> None:
         st = config.write_json(tasks_path(), out, before_replace=unchanged)
         # the signature of the bytes written (not a stat after the rename: an outside edit landing then would pass
         # for ours, and be overwritten by the next save)
-        _cache["sig"], _cache["data"] = (st.st_mtime_ns, st.st_size) if st else None, _clone(data)
+        _cache["sig"], _cache["data"] = _sig_of(st) if st else None, _clone(data)
         _cache["raw"] = {t["id"]: t for t in _clone(out["tasks"])}
         _own["sig"] = _cache["sig"]
     bus.invalidate("tasks")

@@ -362,3 +362,35 @@ def test_the_watcher_announces_an_external_edit_even_after_a_read_saw_it(client,
         t.cancel()
     asyncio.run(go())
     assert ("tasks",) in seen
+
+
+def test_our_own_save_keeps_the_cache_signature_of_the_file(client, org, monkeypatch):
+    from pathlib import Path
+    from maxxing.api import tasks
+    client.post("/api/tasks", json={"title": "mine"})
+    assert tasks._cache["sig"] == tasks._sig(tasks.tasks_path())
+    assert tasks._own["sig"] == tasks._cache["sig"]
+    reads: list[str] = []
+    orig = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (reads.append(self.name), orig(self, *a, **k))[1])
+    tasks.load()                                                         # served from the cache, not re-read
+    assert "tasks.json" not in reads
+
+
+def test_the_watcher_does_not_announce_our_own_save_again(client, org, monkeypatch):
+    import asyncio
+    from maxxing import bus
+    from maxxing.api import tasks
+    client.get("/api/tasks")
+    seen: list[tuple] = []
+
+    async def go():
+        t = asyncio.create_task(tasks._watch(0.05))
+        await asyncio.sleep(0.01)                                        # the watcher took its first signature
+        monkeypatch.setattr(bus, "invalidate", lambda *a, **k: None)     # save() announces its own write
+        tasks.save(tasks.load())
+        monkeypatch.setattr(bus, "invalidate", lambda *a, **k: seen.append(a))
+        await asyncio.sleep(0.3)
+        t.cancel()
+    asyncio.run(go())
+    assert ("tasks",) not in seen
