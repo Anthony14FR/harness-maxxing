@@ -1,6 +1,6 @@
 """`maxxing usage`, `maxxing logs`, `maxxing metrics`: what the server spends and says, from a terminal.
 
-  maxxing usage export [--group days|projects|topics|agents|sessions] [--format csv|json] [-o FILE]
+  maxxing usage export [--group days|projects|topics|agents|sessions|engines|payers] [--format csv|json] [-o FILE]
                                 the tokens and cost of Settings -> Usage as a file (every session), stdout by default
   maxxing logs [--since 15m|1h|6h|24h|7d|30d] [--level info|warning|error] [--grep TEXT]
                [--unit NAME | --session ID-OR-TITLE] [-n LINES] [--json]
@@ -21,7 +21,7 @@ from . import cli
 def _usage_configure(p) -> None:
     sub = p.add_subparsers(dest="usage_cmd", required=True)
     e = sub.add_parser("export", help="tokens and cost as CSV or JSON (every session)")
-    e.add_argument("--group", default="days", choices=["days", "projects", "topics", "agents", "sessions"])
+    e.add_argument("--group", default="days", choices=["days", "projects", "topics", "agents", "sessions", "engines", "payers"])
     e.add_argument("--format", default="csv", choices=["csv", "json"])
     e.add_argument("-o", "--output", help="write to this file instead of the terminal")
 

@@ -241,6 +241,17 @@ def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str
                 return used[0]
         except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
             pass
+    # signed in with an API key of its own (Codex: `codex login --with-api-key`, auth.json without ChatGPT tokens),
+    # no vault key: the vendor's API pays, never the plan (Settings -> Usage, "API cost")
+    plan = getattr(mod, "subscription_signed_in", None)
+    if callable(plan) and callable(signed):
+        try:
+            if not plan() and signed():
+                own = [p["id"] for p in for_engine(engine) if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai"))]
+                if own:
+                    return own[0]
+        except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
+            pass
     return sub_id
 
 

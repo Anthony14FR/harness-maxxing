@@ -1339,6 +1339,18 @@ export type UsagePayload = {
   engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
+/** GET /api/stats/plans: the plan usage of another engine's subscription (ChatGPT for Codex), signed in to it only.
+ *  `windows`: what its last turn printed (minutes 300 = 5 h, 10080 = week, 43200 = 30 days); [] before the first turn. */
+export type SubscriptionPlan = {
+  id: string
+  label: string
+  engine: string
+  engine_label: string
+  plan: string
+  windows: (UsageWindow & { minutes: number | null })[]
+  seen_at: number | null
+}
+
 /* ---------------------------------------------------------------- Docs */
 export type DocMeta = { slug: string; title: string; section: string; order: number }
 export type DocPage = { slug: string; title: string; markdown: string }

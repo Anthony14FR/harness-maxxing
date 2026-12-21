@@ -402,8 +402,37 @@ def tokens(force: bool = False, full: bool = False, since: str | None = None, un
     return data
 
 
+# ---------------------------------------------------------------- other subscriptions' plan usage (Settings -> Usage)
+def subscription_plans() -> list[dict]:
+    """The plan usage of every engine signed in to a subscription other than Claude's (Claude has its own card): the
+    windows its turns printed last (Codex on a ChatGPT plan: `rate_limits` of its `token_count` records, kept by the
+    engine in limits.json), each {minutes, pct 0-100, resets_at}. An engine that is not usable, or is not signed in
+    to its plan (an API key, no sign-in), has no row; a row without a reading yet has `windows: []`."""
+    from . import engines
+    out = []
+    for eid in engines.registry():
+        if eid == engines.DEFAULT or not engines.usable(eid):
+            continue
+        mod = engines.module(eid)
+        sub = getattr(mod, "SUBSCRIPTION", None)
+        signed, read = getattr(mod, "subscription_signed_in", None), getattr(mod, "limits", None)
+        if not (isinstance(sub, dict) and sub.get("id") and sub.get("quota") and callable(signed) and callable(read)):
+            continue
+        try:
+            if not signed():
+                continue
+            lim = read() or {}
+        except Exception:  # noqa: BLE001 - an engine's files unreadable: no row, never a broken page
+            continue
+        wins = [w for w in (lim.get("windows") or []) if isinstance(w, dict)]
+        out.append({"id": str(sub["id"]), "label": str(sub.get("label") or sub["id"]), "engine": eid,
+                    "engine_label": engines.caps(eid)["label"], "plan": str(lim.get("plan") or ""),
+                    "windows": sorted(wins, key=lambda w: w.get("minutes") or 0), "seen_at": lim.get("seen_at")})
+    return out
+
 # ---------------------------------------------------------------- export (Settings -> Usage, `maxxing usage export`)
-EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions")
+EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions", "engines", "payers")
+_DATA_KEY = {"payers": "billing"}          # the export group -> its list in the payload
 _COUNTS = ("total", "input", "output", "cache_read", "cache_write", "cost_usd", "turns")
 _COLUMNS = {
     "days": ("date", "tokens", "cost_usd"),
@@ -411,6 +440,9 @@ _COLUMNS = {
     "topics": ("path", "label", "agent", *_COUNTS, "sessions"),
     "agents": ("path", "agent", "label", *_COUNTS, "sessions"),
     "sessions": ("id", "title", "path", "archived", "updated", *_COUNTS),
+    "engines": ("engine", "label", "total", "cost_usd", "sessions"),
+    # who paid: kind subscription (value at the API price, paid by the plan) or key (the real cost of the key)
+    "payers": ("id", "label", "kind", "plan", "total", "cost_usd", "sessions"),
 }
 
 
@@ -422,10 +454,11 @@ def export_rows(group: str, since: str | None = None, until: str | None = None) 
     data = tokens(full=True, since=since, until=until)        # concurrent exports share one computation, cached CACHE_S seconds
     cols = _COLUMNS[group]
     rows = []
-    for r in data[group]:
+    for r in data.get(_DATA_KEY.get(group, group)) or []:
         if group == "days" and since and until and not (since <= r["date"] <= until):
             continue
-        r = {**r, "project": r.get("name") or "", "agent": r.get("agent") or r.get("name") or ""} if group != "sessions" else r
+        r = {**r, "project": r.get("name") or "", "agent": r.get("agent") or r.get("name") or ""} \
+            if group not in ("sessions", "engines", "payers") else r
         rows.append({c: r.get(c, "") if r.get(c) is not None else "" for c in cols})
     return cols, rows
 
