@@ -10,7 +10,9 @@ Looked at when a turn ends (api/stats._turn_end), three causes, each with its ow
   failed, and at least half of them - Claude kept trying something that does not work.
 - **the Claude plan's window** (`plan_alert_pct`, 80 by default, 0 = off): the 5-hour or the 7-day window of a
   subscription is used at least that much. Read from the `rate_limit_event` Claude Code already prints in the stream
-  (claude_auth.record_limits -> `plan_check`: no extra call); once per window and reset time, not per day.
+  (claude_auth.record_limits -> `plan_check`: no extra call); once per window and reset time, not per day. The same
+  setting for another engine's plan (Codex on a ChatGPT plan: `subscription_plan_check`, when one of its turns ends,
+  from the windows its turns printed).
 One event per cause and per day (per session and turn for the last two): never a second one for the same thing.
 Nothing is stopped: that is the budgets' job (budget.py, agents.py). Costs are the ones of the Usage page (the price
 Claude Code reports: real money with an API key, the price of the same tokens on a subscription).
@@ -259,19 +261,78 @@ def plan_check(windows: dict, now: float | None = None) -> None:
             continue
         if not _plan_said(f"{key}:{round(reset / 3600) if reset else store.day_of(now)}"):
             continue
-        from datetime import datetime
-        when = ""
-        if reset:
-            try:
-                from zoneinfo import ZoneInfo
-                z = ZoneInfo(config.load_config().get("timezone") or "UTC")
-                when = f" It resets at {datetime.fromtimestamp(reset, z):%a %H:%M}."
-            except Exception:  # noqa: BLE001
-                when = ""
+        when = _resets(reset)
         feed.post(f"Claude plan: the {label} window is at {pct:.0f} %",
                   f"The {label} limit of your Claude plan is {pct:.0f} % used (alert from {pct_at:.0f} %, Settings -> "
                   f"Usage).{when} Scheduled jobs and agents stop when it is full.", "warning", "system", URL,
                   dedupe=f"usage:plan:{key}:{round(reset / 3600) if reset else store.day_of(now)}", actions=OPEN)
+
+
+def _resets(reset: float | None) -> str:
+    """" It resets at Mon 14:00." in the Harness time zone; "" without a reset time."""
+    if not reset:
+        return ""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        z = ZoneInfo(config.load_config().get("timezone") or "UTC")
+        return f" It resets at {datetime.fromtimestamp(reset, z):%a %H:%M}."
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _window_name(minutes: int | None) -> str:
+    if minutes == 300:
+        return "5-hour"
+    if minutes == 10080:
+        return "7-day"
+    if minutes and minutes % 1440 == 0:
+        return f"{minutes // 1440}-day"
+    return f"{round(minutes / 60)}-hour" if minutes else "usage"
+
+
+def subscription_plan_check(engine: str, now: float | None = None) -> None:
+    """The same alert as plan_check for the plan of another engine's subscription (Codex on a ChatGPT plan: the
+    windows its turns printed, engines/codex.py `limits`), looked at when one of its turns ends: one event the first
+    time a window reaches `plan_alert_pct`, once per window and reset time. Nothing when the engine is not signed in
+    to its plan (an API key pays: no plan to fill)."""
+    pct_at = settings()["plan_pct"]
+    if not pct_at:
+        return
+    from . import engines, feed
+    if not engines.usable(engine):
+        return
+    mod = engines.module(engine)
+    sub = getattr(mod, "SUBSCRIPTION", None)
+    signed, read = getattr(mod, "subscription_signed_in", None), getattr(mod, "limits", None)
+    if not (isinstance(sub, dict) and sub.get("id") and callable(signed) and callable(read)) or not signed():
+        return
+    now = time.time() if now is None else now
+    lim = read(now) or {}
+    name = str(sub.get("label") or sub["id"]).removesuffix(" subscription")
+    for w in lim.get("windows") or []:
+        if not isinstance(w, dict) or not isinstance(w.get("pct"), (int, float)) or isinstance(w.get("pct"), bool):
+            continue
+        pct = float(w["pct"])
+        reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) and not isinstance(w.get("resets_at"), bool) else None
+        if not math.isfinite(pct) or pct < pct_at or (reset is not None and reset <= now):
+            continue
+        mins = w.get("minutes") if isinstance(w.get("minutes"), int) and not isinstance(w.get("minutes"), bool) else None
+        key = f"{sub['id']}:{mins or 0}:{round(reset / 3600) if reset else store.day_of(now)}"
+        if not _plan_said(key):
+            continue
+        label = _window_name(mins)
+        feed.post(f"{name} plan: the {label} window is at {pct:.0f} %",
+                  f"The {label} limit of your {name} plan is {pct:.0f} % used (alert from {pct_at:.0f} %, Settings -> "
+                  f"Usage).{_resets(reset)} Its turns stop when it is full.", "warning", "system", URL,
+                  dedupe=f"usage:plan:{key}", actions=OPEN)
+
+
+def subscription_plan_check_quietly(engine: str) -> None:
+    try:
+        subscription_plan_check(engine)
+    except Exception:  # noqa: BLE001 - an alert never breaks a turn end
+        log.exception("usage alerts: plan of %s failed", engine)
 
 
 def enabled() -> bool:

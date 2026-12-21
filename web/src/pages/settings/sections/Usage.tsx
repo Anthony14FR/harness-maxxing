@@ -3,9 +3,9 @@ import { Link } from 'react-router'
 import { BarChart3, Download, RotateCw } from 'lucide-react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useUsage } from '@/lib/queries'
-import type { TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtDate, fmtNumber } from '@/lib/format'
+import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
+import type { SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
+import { fmtDate, fmtNumber, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -87,6 +87,49 @@ function QuotaCard() {
       )}
       <OtherEnginesQuota />
     </SettingsCard>
+  )
+}
+
+/** The plan usage of another engine's subscription (Codex on a ChatGPT plan: GET /api/stats/plans), beside Claude's: the
+ *  windows its last turn printed, with their reset times. Only while that engine is signed in to its plan (not an API
+ *  key); a sentence until its first turn printed them. */
+function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
+  const t = useT()
+  const lang = useLang()
+  const name = p.label.replace(/ subscription$/i, '')
+  const windowLabel = (m: number | null) => {
+    if (m === 300) return t('stats.fiveHour')
+    if (m === 10080) return t('stats.sevenDay')
+    if (m && m % 1440 === 0) return t('stats.windowDays', { count: m / 1440 })
+    return m ? t('stats.windowHours', { count: Math.round(m / 60) }) : t('stats.windowOther')
+  }
+  return (
+    <SettingsCard title={t('stats.subPlan', { name })} description={t('stats.subPlanDesc', { name, engine: p.engine_label })}>
+      <div className="grid gap-4" data-testid={`plan-${p.id}`}>
+        {p.plan && <p className="text-sm text-muted-foreground">{t('stats.subPlanName', { name, plan: p.plan.charAt(0).toUpperCase() + p.plan.slice(1) })}</p>}
+        {p.windows.length ? (
+          <>
+            {p.windows.map((w) => (
+              <QuotaRow key={w.minutes ?? 0} label={windowLabel(w.minutes)} w={w} />
+            ))}
+            {p.seen_at && <p className="text-xs text-muted-foreground">{t('stats.subSeen', { engine: p.engine_label, when: fmtRelative(p.seen_at, lang) })}</p>}
+          </>
+        ) : (
+          <Callout tone="info">{t('stats.subPlanEmpty', { engine: p.engine_label })}</Callout>
+        )}
+      </div>
+    </SettingsCard>
+  )
+}
+
+function SubscriptionPlans() {
+  const { data } = useSubscriptionPlans()
+  return (
+    <>
+      {(data?.plans || []).map((p) => (
+        <SubscriptionPlanCard key={p.id} plan={p} />
+      ))}
+    </>
   )
 }
 
@@ -532,6 +575,16 @@ function TokensCard() {
                   <Download /> {t('stats.exportDays')}
                 </a>
               </Button>
+              <Button asChild variant="ghost" size="sm">
+                <a href={`/api/stats/export?group=payers&format=csv${exportQs}`} download="harness-usage-payers.csv" data-testid="usage-export-payers">
+                  <Download /> {t('stats.exportPayers')}
+                </a>
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <a href={`/api/stats/export?group=engines&format=csv${exportQs}`} download="harness-usage-engines.csv">
+                  <Download /> {t('stats.exportEngines')}
+                </a>
+              </Button>
             </div>
           </div>
         </div>
@@ -547,6 +600,7 @@ export function UsageSection() {
       <AlertsCard />
       <LimitRetryCard />
       <QuotaCard />
+      <SubscriptionPlans />
       <TokensCard />
     </SectionStack>
   )

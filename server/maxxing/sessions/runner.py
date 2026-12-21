@@ -155,6 +155,21 @@ class Attempt:
     touched: set[str] = field(default_factory=set)     # files written by Edit / Write / NotebookEdit (Changes view)
 
 
+def _price_unpriced(a: Attempt) -> None:
+    """A turn its engine could not price (cost_kind "none": Codex offline, or a GPT model its price catalogue does not
+    list yet) gets the built-in list price of its model (model_prices.py), so the Usage page, the budgets and the
+    alerts do not count its tokens at $0. Nothing for a model without a built-in price."""
+    res = a.result
+    if a.turn_cost is not None or not isinstance(res, dict) or res.get("cost_kind") != "none":
+        return
+    try:
+        from maxxing import model_prices
+        usd = model_prices.estimate(a.real_model or str(res.get("model") or ""), a.usage or res.get("usage"))
+    except Exception:  # noqa: BLE001 - a price is never worth a failed turn record
+        return
+    if usd > 0:
+        a.turn_cost = usd
+
 class _Stdin:
     """Claude's stdin, written by one thread in order (a big message never blocks the runner). A write error
     (Claude gone) closes it; `on_fail` of what was not written (that one and those after it) is then called, from
@@ -516,6 +531,7 @@ class Runner:
         watched or drained): its cost and tokens counted in the session, never a turn of its own."""
         if a.turn_cost is None and a.result is None:
             return
+        _price_unpriced(a)
         try:
             with store.edit(self.sid) as m:
                 if a.thread_total is not None and a.csid:
@@ -1787,6 +1803,7 @@ class Runner:
                 self.driver.record_auth(False, auth_err)
             elif ok and a.result is not None:
                 self.driver.record_auth(True, None, res.get("expires_at"))
+        _price_unpriced(a)
         cost = a.turn_cost
         from maxxing.sessions.service import _num               # lazy: service imports this module
         with store.edit(self.sid) as m:

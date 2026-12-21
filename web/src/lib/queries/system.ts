@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, seg } from '../api'
-import type { Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
+import type { Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, SubscriptionPlan, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -86,6 +86,10 @@ export function useTokenStats(enabled = true) {
 /** The server's daily budget and what today cost so far (Settings -> Usage). */
 export function useBudget() {
   return useQuery({ queryKey: qk.stats.budget, queryFn: () => api.get<{ usd_per_day: number; spent_today: number; reached: boolean }>('/api/stats/budget'), staleTime: 30_000 })
+}
+/** The other engines' subscription plans (ChatGPT for Codex), Settings -> Usage. */
+export function useSubscriptionPlans() {
+  return useQuery({ queryKey: qk.stats.plans, queryFn: () => api.get<{ plans: SubscriptionPlan[] }>('/api/stats/plans'), staleTime: 30_000, refetchInterval: 60_000 })
 }
 export function useMemory(enabled = true) {
   return useQuery({ queryKey: qk.memory, queryFn: () => api.get<MemoryInfo>('/api/memory'), enabled })

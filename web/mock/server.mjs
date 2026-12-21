@@ -2377,10 +2377,22 @@ function mockTokenStats() {
     billing: [
       { id: 'claude', label: 'Claude subscription', kind: 'subscription', key: '', total: 10_200_000, cost_usd: 182.4, sessions: 41 },
       { id: 'chatgpt', label: 'ChatGPT subscription', kind: 'subscription', key: '', total: 1_100_000, cost_usd: 9.75, sessions: 4 },
+      { id: 'openai', label: 'OpenAI API', kind: 'key', key: 'OPENAI_TEAM', total: 1_250_000, cost_usd: 7.48, sessions: 3 },
       { id: 'openrouter', label: 'OpenRouter', kind: 'key', key: 'OPENROUTER_MAIN', total: 900_000, cost_usd: 6.31, sessions: 3 },
       { id: 'anthropic', label: 'Anthropic API', kind: 'key', key: 'ANTHROPIC_WORK', total: 300_000, cost_usd: 4.02, sessions: 2 }],
+    // GPT (Codex) beside Claude: on the ChatGPT plan and on an OpenAI key
+    engines: [{ engine: 'claude-code', label: 'Claude Code', total: 10_500_000, cost_usd: 186.42, sessions: 43 },
+      { engine: 'codex', label: 'Codex', total: 2_350_000, cost_usd: 17.23, sessions: 7 }],
     days, at: now() }
 }
+// Codex signed in to a ChatGPT Pro plan: the windows its last turn printed (MOCK_CHATGPT=none: no reading yet, off: no block)
+R('GET', '/api/stats/plans', () => {
+  const m = process.env.MOCK_CHATGPT || 'pro'
+  if (m === 'off') return { plans: [] }
+  const t = now()
+  const windows = m === 'none' ? [] : [{ minutes: 300, pct: 36, resets_at: t + 2 * 3600 + 840 }, { minutes: 10080, pct: 64, resets_at: t + 3 * 86400 + 5 * 3600 }]
+  return { plans: [{ id: 'chatgpt', label: 'ChatGPT subscription', engine: 'codex', engine_label: 'Codex', plan: m === 'none' ? '' : 'pro', windows, seen_at: m === 'none' ? null : t - 420 }] }
+})
 // a period (from / to): every count scaled to the share of the days in it, as the server does per session
 R('GET', '/api/stats/tokens', ({ q }) => {
   const st = mockTokenStats(), from = q.get('from'), to = q.get('to')
@@ -2398,14 +2410,15 @@ R('GET', '/api/stats/tokens', ({ q }) => {
 const EXPORT_COUNTS = ['total', 'input', 'output', 'cache_read', 'cache_write', 'cost_usd', 'turns']
 const EXPORT_COLUMNS = { days: ['date', 'tokens', 'cost_usd'], projects: ['project', ...EXPORT_COUNTS, 'sessions'],
   topics: ['path', 'label', 'agent', ...EXPORT_COUNTS, 'sessions'], agents: ['path', 'agent', 'label', ...EXPORT_COUNTS, 'sessions'],
-  sessions: ['id', 'title', 'path', 'archived', 'updated', ...EXPORT_COUNTS] }
+  sessions: ['id', 'title', 'path', 'archived', 'updated', ...EXPORT_COUNTS],
+  engines: ['engine', 'label', 'total', 'cost_usd', 'sessions'], payers: ['id', 'label', 'kind', 'plan', 'total', 'cost_usd', 'sessions'] }
 R('GET', '/api/stats/export', ({ q, res }) => {
   const group = q.get('group') || 'days', format = q.get('format') || 'csv'
   if (!EXPORT_COLUMNS[group]) fail(400, 'bad_group', 'group is one of ' + Object.keys(EXPORT_COLUMNS).join(', '))
   if (!['csv', 'json'].includes(format)) fail(400, 'bad_format', 'format is csv or json')
   const cols = EXPORT_COLUMNS[group]
-  const rows = (mockTokenStats()[group] || []).map((r) => {
-    const x = group === 'sessions' ? r : { ...r, project: r.name || '', agent: r.agent || r.name || '' }
+  const rows = (mockTokenStats()[group === 'payers' ? 'billing' : group] || []).map((r) => {
+    const x = ['sessions', 'engines', 'payers'].includes(group) ? r : { ...r, project: r.name || '', agent: r.agent || r.name || '' }
     return Object.fromEntries(cols.map((c) => [c, x[c] ?? '']))
   })
   const cell = (v) => { const t = String(v); return typeof v === 'string' && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t }
