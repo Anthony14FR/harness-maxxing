@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useMatch } from 'react-router'
 import { useSessionsUI } from '@/pages/sessions/store'
 import { useSessionSeeded, useUsage } from '@/lib/queries'
@@ -59,7 +59,9 @@ function usePlanUsage(payload?: UsagePayload) {
     </>
   )
   const name = plan ? (plan.plan ? plan.plan.charAt(0).toUpperCase() + plan.plan.slice(1) : null) : payload!.plan || null
-  return { rows, lines, other: other ? engine!.label : null, plan: name }
+  // the logo in the ring: the engine's plan (ChatGPT for Codex...), else the Claude plan
+  const mark = other ? { id: engine!.provider || engine!.id, name: engine!.provider_label || engine!.label } : { id: 'claude', name: 'Claude' }
+  return { rows, lines, other: other ? engine!.label : null, plan: name, mark }
 }
 
 const used = (w: { pct: number }) => Math.min(100, Math.max(0, Math.round(w.pct)))
@@ -90,7 +92,7 @@ function creditPercent(q?: NonNullable<UsagePayload['engine']>['quota']) {
  *  inner arc (the week). Arcs glide (500 ms) and change colour smoothly (70 % warning, 90 % critical), the ring pops
  *  once when the main level changes; all instant under reduced motion. Presentational: see `useFocusedRing`. */
 function PlanRing({
-  showMark = false,
+  mark,
   pct,
   tone: mainTone,
   second,
@@ -98,7 +100,8 @@ function PlanRing({
   label,
   className,
 }: {
-  showMark?: boolean
+  /** whose logo is drawn faintly behind the figure (`ProviderMark`): a provider or engine id and its name */
+  mark?: { id: string; name: string }
   pct: number
   tone: MeterTone
   /** a thin inner ring (the week) */
@@ -120,8 +123,8 @@ function PlanRing({
         <RingArc r={r} width={w} pct={pct} tone={mainTone} size={size} />
         {second && <RingArc r={r2} width={w2} pct={second.pct} tone={second.tone} size={size} />}
       </svg>
-      {/* Claude's sparkle as a faint watermark behind the figure */}
-      {showMark && <ClaudeMark className="mx-claude-mark absolute" style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }} />}
+      {/* the provider's logo (Claude, ChatGPT...) as a faint watermark behind the figure */}
+      {mark && <ProviderMark {...mark} className="mx-claude-mark absolute" style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }} />}
       <span
         aria-hidden
         className={cn('relative font-semibold tabular-nums leading-none transition-colors duration-[400ms] ease-out motion-reduce:transition-none', mainTone ? toneText(mainTone) : 'text-foreground')}
@@ -136,18 +139,42 @@ function PlanRing({
   )
 }
 
-/** An eight-ray sparkle in Claude's terracotta, drawn faintly inside the quota ring (a generic glyph drawn here, not
- *  Anthropic's logo); its opacity is `.mx-claude-mark` (globals.css, lighter in light theme). */
-function ClaudeMark({ className, style }: { className?: string; style?: CSSProperties }) {
-  return (
-    <svg viewBox="0 0 12 12" aria-hidden className={cn('shrink-0', className)} style={style} fill="none" stroke="#D97757" strokeLinecap="round">
-      <path d="M6 1v10M1 6h10" strokeWidth={1.7} />
-      <path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" strokeWidth={1.3} />
-    </svg>
-  )
+let logos: typeof import('./providerLogos') | null = null
+let loading: Promise<typeof import('./providerLogos')> | null = null
+
+/** The providers' logos, loaded once on demand (their own chunk, not the first load); null until then. */
+function useLogos() {
+  const [m, setM] = useState(logos)
+  useEffect(() => {
+    if (m) return
+    let live = true
+    ;(loading ??= import('./providerLogos').then((x) => (logos = x))).then((x) => live && setM(x), () => {})
+    return () => {
+      live = false
+    }
+  }, [m])
+  return m
 }
 
-/** The sidebar's Claude quota entry (under CPU / RAM / disk): the ring (Claude's sparkle faint inside it) alone in the
+/** A provider's logo faint inside its quota ring (Claude, ChatGPT, Grok, Gemini, Kimi...: providerLogos.ts); an
+ *  unknown provider gets the first letter of its name; its opacity is `.mx-claude-mark` (globals.css). */
+function ProviderMark({ id, name, className, style }: { id: string; name: string; className?: string; style?: CSSProperties }) {
+  const m = useLogos()
+  if (!m) return null
+  const logo = m.logoOf(id)
+  if (!logo)
+    return (
+      <svg viewBox="0 0 12 12" aria-hidden className={cn('shrink-0', className)} style={style}>
+        <text x="6" y="8.6" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor">
+          {(name.trim()[0] || id[0] || '?').toUpperCase()}
+        </text>
+      </svg>
+    )
+  // static markup of providerLogos.ts (checked against the package), never data from the server
+  return <svg viewBox="0 0 24 24" aria-hidden className={cn('shrink-0', className)} style={style} fill={logo.fill} fillRule={logo.fillRule} dangerouslySetInnerHTML={{ __html: logo.body }} />
+}
+
+/** The sidebar's Claude quota entry (under CPU / RAM / disk): the ring (the plan's logo faint inside it) alone in the
  *  folded bar, with "Claude quota · Max" and "5 h 47 % · Week 12 %" beside it once unfolded; the quota and its resets in a
  *  tooltip; a link to Settings -> Usage. The ring keeps its size and place in both states (only the text around it
  *  changes), and it is the same link, so the keyboard focus survives folding. Nothing without plan usage. */
@@ -170,6 +197,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
   const detail = pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
+  const mark = { id: e.provider || e.id, name: e.provider_label || e.label } // OpenRouter's logo in its credits ring...
   return (
     <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
       <Link
@@ -181,9 +209,14 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        {pct != null ? <PlanRing pct={pct} tone={tone({ pct })} /> : <svg viewBox="0 0 40 40" className="size-10 shrink-0 -rotate-90" aria-hidden>
-          <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className="stroke-muted" />
-        </svg>}
+        {pct != null ? <PlanRing mark={mark} pct={pct} tone={tone({ pct })} /> : (
+          <span className="relative inline-flex size-10 shrink-0 items-center justify-center">
+            <svg viewBox="0 0 40 40" className="absolute inset-0 size-10 -rotate-90" aria-hidden>
+              <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className="stroke-muted" />
+            </svg>
+            <ProviderMark {...mark} className="mx-claude-mark absolute" style={{ width: 21, height: 21 }} />
+          </span>
+        )}
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
@@ -220,7 +253,7 @@ function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlan
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        <PlanRing showMark={!c.other} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
+        <PlanRing mark={c.mark} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>

@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Sidebar: each provider's logo in its quota ring** (Claude, OpenAI for Codex, Grok, Gemini, Antigravity, Kimi, Qwen, Alibaba, Z.AI, MiniMax, GitHub Copilot, OpenCode, Mistral, DeepSeek, OpenRouter; the initial of its name for another one). It follows the engine and the plan of the session.
 - **Sidebar: every plan's quota shown like Claude's.** Codex on a ChatGPT plan gets the same ring and entry ("Codex quota · Plus", any window length such as a 30-day plan, resets and the age of the reading); a plan that does not tell its usage (Kimi Code, Z.AI Coding Plan...) says so instead of showing nothing.
 - **Sessions: wider tabs.** Session tabs grow into the free width of the bar (up to 17rem) so more of each title shows.
 - **Sidebar: light icon animations** on hover and on the current page (off when your system asks for reduced motion).
