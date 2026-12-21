@@ -640,15 +640,17 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     [sid],
   )
 
-  // Voice message sent directly: an optimistic voice bubble while the recording uploads, then sent with `voice`.
-  const onSendVoice = async (file: File) => {
+  // Voice message sent directly: an optimistic voice bubble while the recording uploads, then sent with `voice`
+  // (with what the box held: text, files, @).
+  const onSendVoice = async (file: File, text: string, attachments: string[], clientId?: string, named?: SentMention[]) => {
     if (!(await engineSettled(sid))) return false
     const { add, remove } = usePending.getState()
-    const lid = add(sid, { text: '', attachments: [], queued: running, voice: true })
+    const mentions = named?.map((m) => ({ kind: m.kind, ref: m.ref }))
+    const lid = add(sid, { text, attachments, queued: running, voice: true, mentions: named, cid: clientId })
     thread.current?.scrollToBottom()
     try {
       const up = await uploadAttachment(path, file)
-      const r = await send.mutateAsync({ id: sid, text: '', voice: up.path })
+      const r = await send.mutateAsync({ id: sid, text, attachments, voice: up.path, client_id: clientId, mentions })
       // in place: the live stream may have settled it already, it must not come back
       if (r.queued !== running) usePending.getState().setQueued(sid, lid, r.queued)
       return true
@@ -1436,7 +1438,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
     if (made.current) return toMade(made.current, text, attachments, { client_id: clientId })
     return start({ message: text, client_id: clientId, attachments }, { text, attachments, queued: false })
   }
-  const onSendVoice = async (file: File) => {
+  const onSendVoice = async (file: File, text: string, attachments: string[], clientId?: string) => {
     let voice: string
     try {
       voice = (await uploadAttachment(col.path, file)).path
@@ -1444,8 +1446,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
       toast.error(errorMessage(e))
       return false
     }
-    if (made.current) return toMade(made.current, '', [], { voice })
-    return start({ voice }, { text: '', attachments: [], queued: false, voice: true })
+    if (made.current) return toMade(made.current, text, attachments, { voice, client_id: clientId })
+    return start({ voice, client_id: clientId, ...(text ? { message: text } : {}), attachments }, { text, attachments, queued: false, voice: true })
   }
 
   // The first message was being sent when the page went away: if the server made the session (its first message,

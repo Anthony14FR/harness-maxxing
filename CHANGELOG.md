@@ -15,6 +15,7 @@ Changed:
 - **Dependencies updated** (minor and patch versions only): the web interface (Radix UI, TanStack Query, React Router, Vite, TypeScript 7.1, highlight.js, lucide-react, CodeMirror YAML) and the server (FastAPI, Starlette, Uvicorn, python-multipart, PyYAML, Hugging Face Hub, filelock, protobuf).
 
 Fixed:
+- **A voice message takes the pictures and text of the message box with it.** Recording a voice note after attaching files sent the recording alone and left the files behind: they now go in the same message, and a file still uploading is waited for.
 - **Scheduled jobs: the archive keeps the last 200 removals.** A line separator in pasted text could make an older job disappear from the list too soon.
 - **Keys: the list no longer shows the start of a value.** It showed the first 4 characters of every key (the start of a password, for one); now only a public kind marker such as `sk-proj-…` or `ghp_…`, otherwise `…`. A revealed value hides again as soon as you leave the tab, and the browser never keeps the list or a revealed value.
 - **Smoother motion:** sidebar icons ease under the pointer, and notifications such as "Harness finished" glide in on a soft curve.

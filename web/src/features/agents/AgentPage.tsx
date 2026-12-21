@@ -1066,17 +1066,28 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
     setText(next.text)
     caretTo(next.caret)
   })
-  // Voice message sent directly (voice setting on by default), as in a session: the recording goes at once, its
-  // session transcribes it and its words fill the message. Not sendable now, or refused: it comes back attached.
+  // Voice message sent directly (voice setting on by default), as in a session: the recording goes at once with what
+  // the box holds (text, attached files), its session transcribes it and its words fill the message. Not sendable
+  // now, or refused: it comes back attached (and the text and files with it).
   const onVoiceMessage = (file: File) => {
     if (busy) return void files.add([file])
     const reply = replyTo?.id
+    const v = text.trim()
+    const kept = files.atts
+    const paths = files.paths
     // not sent: back attached, or in the draft when the page was left meanwhile (shown when it comes back)
-    const keepVoice = () => (alive.current ? files.add([file]) : startUpload(key, a.path, file, Math.random().toString(36).slice(2)))
+    const keepVoice = (e?: unknown) => {
+      if (v || kept.length) bringBackDraft(key, v, kept, t, e)
+      if (alive.current) files.add([file])
+      else startUpload(key, a.path, file, Math.random().toString(36).slice(2))
+    }
+    files.dismissNotices()
+    setText('')
+    files.clear()
     onSend?.()
     setVoiceUp(true)
     uploadAttachment(a.path, file)
-      .then((up) => run.mutateAsync({ path: a.path, voice: up.path, reply_to: reply, ...nextPick() }))
+      .then((up) => run.mutateAsync({ path: a.path, voice: up.path, text: v || undefined, attachments: paths, reply_to: reply, ...nextPick() }))
       .then(
         (r) => {
           if (!r.started) {
@@ -1085,8 +1096,8 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
           } else if (alive.current && reply) onCancelReply()
         },
         (e) => {
-          keepVoice()
-          toast.error(errorMessage(e))
+          keepVoice(e)
+          if (!v && !kept.length) toast.error(errorMessage(e))
         },
       )
       .finally(() => alive.current && setVoiceUp(false))
