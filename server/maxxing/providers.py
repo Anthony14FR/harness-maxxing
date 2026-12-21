@@ -211,6 +211,22 @@ def engine_env(cfg: dict, engine: str, model: str = "", agent: bool = False) -> 
 
 
 def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str:
+    return _payer(cfg, engine, model, agent)[0]
+
+
+def billing_source(cfg: dict, engine: str, model: str, agent: bool) -> tuple[str, dict]:
+    """Only attach a vault revision when this turn actually uses the selected provider key."""
+    from maxxing import vault
+    pid, selected = _payer(cfg, engine, model, agent)
+    payer = get(pid)
+    funding = "unknown"
+    if payer:
+        funding = "subscription" if payer.get("plan") or payer["kind"] == "subscription" else "api"
+    ref = vault.connection_ref(chosen_key(cfg, pid)) if selected else ""
+    return pid, {"funding": funding, "key": ref or "unknown"}
+
+
+def _payer(cfg: dict, engine: str, model: str = "", agent: bool = False) -> tuple[str, bool]:
     """Who pays a turn of `engine` on `model` (Settings -> Usage, subscription / API cost): the id of the key provider
     it goes through, else the engine's subscription id (Claude, ChatGPT: its own sign-in), else "" (unknown).
     The same choice as engine_env: a `provider/...` model goes through that provider's key; a vendor key the engine
@@ -222,39 +238,39 @@ def billing(cfg: dict, engine: str, model: str = "", agent: bool = False) -> str
     sub_id = str(sub.get("id") or "") if isinstance(sub, dict) else ""
     via = engines.provider_of(model)
     if via and (get(via) or {}).get("kind") == "key" and key_value(cfg, via):
-        return via
+        return via, True
     env = engine_env(cfg, engine, model, agent)
     # a variable shared by an API and its plan (ZHIPU_API_KEY: zai, zai-coding-plan) is paid by the one whose key it holds
     used = [p["id"] for p in for_engine(engine)
             if p["kind"] == "key" and env.get(p["env"]) and env.get(p["env"]) == key_value(cfg, p["id"])]
     if not sub_id:
-        return used[0] if used else ""
+        return (used[0], True) if used else ("", False)
     if sub_id == "claude":
         s = config.load_secrets()
         if s.get("anthropic_api_key") and not s.get("claude_oauth_token"):
-            return "anthropic"
-        return sub_id
+            return "anthropic", False
+        return sub_id, False
     # an engine whose credential says its mode (Codex: auth.json): decided by that mode, never by a login check that
     # may time out - its plan's sign-in is used over any key (the vault key reaches it only without an auth.json)
     plan = getattr(mod, "subscription_signed_in", None)
     if callable(plan):
         try:
             if plan():
-                return sub_id
+                return sub_id, False
             own = own_key(engine)
             if own:                      # signed in with an API key of its own (`codex login --with-api-key`)
-                return own
+                return own, False
         except Exception:  # noqa: BLE001 - its credential unreadable: the key it got, else its plan
             pass
-        return used[0] if used else sub_id
+        return (used[0], True) if used else (sub_id, False)
     signed = getattr(mod, "signed_in", None)
     if used and callable(signed):
         try:
             if not signed():
-                return used[0]
+                return used[0], True
         except Exception:  # noqa: BLE001 - its sign-in unreadable: its plan, as before
             pass
-    return sub_id
+    return sub_id, False
 
 
 def own_key(engine: str) -> str:

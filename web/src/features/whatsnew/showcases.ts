@@ -24,6 +24,7 @@ const SHOWCASES: Record<string, TourStep[]> = {
   'git-branch-menu': [{ id: 'git-branch-menu', targets: [], title: 'show.gitBranchMenu.title', body: 'show.gitBranchMenu.body' }],
   'dashboard-motion': [{ id: 'dashboard-motion', targets: [], title: 'show.dashMotion.title', body: 'show.dashMotion.body', route: (c) => (c.pathname === '/' ? null : '/') }],
   git: [{ id: 'git', targets: [], title: 'show.git.title', body: 'show.git.body', route: (c) => (c.pathname === '/git' ? null : '/git') }],
+  usage: [{ id: 'usage', targets: [], title: 'show.usage.title', body: 'show.usage.body', route: (c) => (c.pathname === '/settings/usage' ? null : '/settings/usage') }],
   accounts: [{ id: 'accounts', targets: [], title: 'show.accounts.title', body: 'show.accounts.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   team: [{ id: 'team', targets: [], title: 'show.team.title', body: 'show.team.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   agents: [{ id: 'agents', targets: [], title: 'show.agents.title', body: 'show.agents.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],

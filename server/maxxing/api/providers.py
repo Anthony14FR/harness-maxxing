@@ -12,7 +12,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import bus, config, providers
+from .. import balances, bus, config, providers, vault
 from ..security import require_auth
 
 router = APIRouter(prefix="/api/providers", tags=["providers"], dependencies=[Depends(require_auth)])
@@ -33,6 +33,8 @@ def _state(with_usage: bool = False) -> dict:
                 and vault.get_in_scope(p["env"], "") is not None else ""   # one limited to some topics is refused
             if with_usage and row["connected"] and p.get("quota") == "openrouter":
                 row["usage"] = providers.openrouter_usage(providers.key_value(cfg, p["id"]))
+            if with_usage and row["connected"] and p["id"] in balances.SOURCES:
+                row["balances"] = balances.readings(cfg, p["id"])
         out.append(row)
     return {"providers": out, "keys": names}
 
@@ -77,3 +79,23 @@ async def put_provider(pid: str, body: ProviderIn):
                 from None
         return _state()
     return await asyncio.to_thread(run)
+
+
+class CreditLimits(BaseModel):
+    ref: str = Field(max_length=150)
+    currency: str = Field(pattern="^(USD|CNY)$")
+    low: float = Field(ge=0, le=1e9)
+    critical: float = Field(ge=0, le=1e9)
+
+
+@router.put("/{pid}/alerts")
+def save_alerts(pid: str, body: CreditLimits):
+    if pid not in balances.SOURCES or (body.low and body.critical >= body.low):
+        raise HTTPException(400, "Invalid thresholds")
+    with config._lock:
+        name = providers.chosen_key(config.load_config(), pid)
+        if not name or not body.ref or vault.connection_ref(name) != body.ref:
+            raise HTTPException(409, "The selected key changed")
+        config.update_config(balance_alerts={f"{pid}:{name}:{body.currency}":
+                                             {"low": body.low, "critical": body.critical}})
+    return {"ok": True}

@@ -24,7 +24,7 @@ walls when the policy has some):
                                           "allow" (once: "always" makes some agents write a settings file) when the
                                           turn asks nothing (bypass, or Harness's walls), "reject" when its mode
                                           asks and nobody can answer. A question to the user (`question`) is asked
-                                          the same way when the turn has approvals, else "cancelled"; a finished
+                                          through the interactive context, else "cancelled"; a finished
                                           plan (`plan`) ends a plan-mode turn: it is the answer
     -> session/prompt (again)             a message written while the turn runs (`INJECT`: an agent that reads a
                                           prompt sent during a turn before its next model call); its reply is waited
@@ -126,6 +126,7 @@ class Turn(helper.Turn):
                 self.approval = {"folder": env["MAXXING_APPROVAL_DIR"], "session": env.get("MAXXING_SESSION") or "",
                                  "agent_path": env.get("MAXXING_AGENT_PATH") or "",
                                  "timeout": env.get("MAXXING_APPROVAL_TIMEOUT") or approval_mcp.DEFAULT_TIMEOUT_S}
+        self.questions = self.spec.question_context or self.approval
         self._injects = 0                    # messages sent during the turn whose reply has not come
         self._inject_text: dict[int, str] = {}   # their texts, by request id
         self.unsent: list[str] = []          # those the agent refused: run as the next messages (helper.main)
@@ -420,7 +421,7 @@ class Turn(helper.Turn):
         if plan is not None:
             return self._planned(msg, plan)
         if self.question(msg):
-            if self.approval is None or not self.allows():
+            if self.questions is None or not self.allows() or self.spec.ephemeral or self.spec.fork:
                 return self._answer(msg, None)
             return self._ask(msg, question=True)
         if not self.allows():
@@ -443,37 +444,41 @@ class Turn(helper.Turn):
             return self._send({"id": msg["id"], "result": {"outcome": {"outcome": "cancelled"}}})
         self._send({"id": msg["id"], "result": {"outcome": {"outcome": "selected", "optionId": pick.get("optionId")}}})
 
+    def question_args(self, msg: dict) -> dict:
+        call = msg["params"].get("toolCall") or {}
+        return {"tool_name": "ask_user", "tool_kind": "ask_user", "tool_use_id": str(call.get("toolCallId") or ""),
+                "input": {"question": str(call.get("title") or ""), "options": self.answers(msg)}}
+
+    def question_result(self, msg: dict, got: dict) -> None:
+        n = got["choice"] if got.get("behavior") == "answer" else -1
+        opts = [o for o in msg["params"].get("options") or [] if isinstance(o, dict)]
+        self._answer(msg, None, str(opts[n].get("optionId")) if 0 <= n < len(opts) else "")
+
     def _ask(self, msg: dict, question: bool = False) -> None:
         """Harness's Allow / Deny (approval_mcp.ask: the card in the session, Telegram), in a thread of its own: the
-        turn's other messages and an interrupt are read meanwhile. A question: its answer is the option the user
-        names in the reason of a Deny (its label or its number); anything else leaves the agent to decide."""
+        turn's other messages and an interrupt are read meanwhile. Questions have their own structured response."""
         p = msg.get("params") or {}
         call = p.get("toolCall") if isinstance(p.get("toolCall"), dict) else {}
         if question:
-            labels = self.answers(msg)
-            args = {"tool_name": "ask_user", "tool_kind": "ask_user", "tool_use_id": str(call.get("toolCallId") or ""),
-                    "input": {"question": str(call.get("title") or ""), "options": labels,
-                              "how": "Deny with the option's label or number as the reason to answer it."}}
+            args = self.question_args(msg)
         else:
             uid = str(call.get("toolCallId") or "")
             t = self._tools.get(uid) or {}
             name = t.get("name") or self.name_of(call) or "tool"
             raw = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else (t.get("raw") or {})
             kind, inp, _srv = self.tool(name, str(call.get("kind") or t.get("kind") or ""), raw)
+            if kind == "ask_user":  # A permission request cannot accept a question response.
+                return self._answer(msg, None)
             args = {"tool_name": name, "tool_kind": kind, "input": inp, "tool_use_id": uid}
 
         def wait() -> None:
             try:
-                got = approval_mcp.ask(args, ctx=self.approval)
+                got = approval_mcp.ask(args, ctx=self.questions if question else self.approval)
             except Exception:  # noqa: BLE001 - never leave the agent waiting
                 got = {"behavior": "deny"}
             if not question:
                 return self._answer(msg, got.get("behavior") == "allow")
-            said = str(got.get("message") or "").partition(":")[2].strip().rstrip(".").strip().lower()
-            labels = [x.lower() for x in self.answers(msg)]
-            opts = [o for o in p.get("options") or [] if isinstance(o, dict)]
-            n = labels.index(said) if said in labels else int(said) - 1 if said.isdigit() else -1
-            self._answer(msg, None, str(opts[n].get("optionId")) if 0 <= n < len(opts) else "")
+            self.question_result(msg, got)
         threading.Thread(target=wait, daemon=True).start()
 
     def _planned(self, msg: dict, plan: str) -> None:
@@ -573,12 +578,12 @@ class Turn(helper.Turn):
             return
         self.interrupted = True
         self.soft = not hard and getattr(self, "soft", True)
-        if self.approval is not None:        # a card still waiting: nobody can use its answer any more
+        if self.questions is not None:       # a card still waiting: nobody can use its answer any more
             with approval_mcp._mine_lock:
                 mine = set(approval_mcp._mine)
             if mine:
                 try:
-                    approval_mcp.expire(Path(self.approval["folder"]), self.approval["session"] or None, mine)
+                    approval_mcp.expire(Path(self.questions["folder"]), self.questions["session"] or None, mine)
                 except Exception:  # noqa: BLE001
                     pass
         if p is None:

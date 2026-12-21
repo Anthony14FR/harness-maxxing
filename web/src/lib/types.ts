@@ -457,6 +457,7 @@ type SessionCopy = {
 export type AgentRoleVersion = { version: number; at: number; by: string; why: string; chars: number }
 /** A tool call an agent waits on (agents with `approvals`): Allow / Deny in the session. */
 export type Approval = {
+  questions?: { prompt: string; multi: boolean; text: boolean; options: { label: string; description: string }[] }[]
   id: string
   session: string
   agent_path: string
@@ -473,7 +474,7 @@ export type Approval = {
   summary: string
   at: number
   expires: number | null
-  status: 'pending' | 'allow' | 'deny' | 'timeout' | 'expired'
+  status: 'pending' | 'allow' | 'deny' | 'answer' | 'timeout' | 'expired'
   message: string
   decided_at: number | null
   /** The input was too long to keep whole: only Deny (the server refuses Allow). */
@@ -1165,6 +1166,8 @@ export type MemoryReview = { mode: 'auto' | 'ask' | 'off'; items: MemoryReviewIt
 export type MemoryInfo = { max_lines: number; max_bytes?: number; files: MemoryFile[] }
 export type TokenCounts = { input: number; output: number; cache_read: number; cache_write: number; total: number; cost_usd: number; turns: number; sessions: number }
 export type TokenStats = {
+  facets?: Record<string, string[]>
+  models?: (TokenCounts & { model: string })[]
   totals: TokenCounts
   projects: (TokenCounts & { name: string })[]
   topics: (TokenCounts & { path: string })[]
@@ -1336,7 +1339,7 @@ export type UsagePayload = {
   retry_at?: number
   /** The active engine and what pays its default model: provider "claude" = the plan above; "openrouter" = the credits
    *  of its key (`quota`, dollars). */
-  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; /** false: a plan whose usage nothing tells (no reading, never "0 %") */ plan_readable?: boolean; quota: { used: number; limit: number | null; remaining: number | null } | null }
+  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; /** false: a plan whose usage nothing tells (no reading, never "0 %") */ plan_readable?: boolean; balances?: Balance[]; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
 /** GET /api/stats/plans: the plan usage of another engine's subscription (ChatGPT for Codex), signed in to it only.
@@ -2197,7 +2200,13 @@ export type ChatModels = { engine: string; label: string; default: string; model
 /** GET /api/engines/{id}/catalog: every model it could run, by provider (favourites). */
 export type EngineCatalog = { engine: string; groups: { provider: string; label: string; connected: boolean | null; models: { id: string; name: string; free: boolean }[] }[] }
 /** GET /api/providers (Settings -> Providers). */
+export type Balance = {
+  ref: string; scope: 'account' | 'key'; amount: number; currency: string; at: number; stale: boolean
+  low: number; critical: number; level: number; limit?: number; granted?: number | null; paid?: number | null
+}
+
 export type Provider = {
+  balances?: Balance[]
   id: string
   label: string
   kind: 'subscription' | 'key'

@@ -14,6 +14,10 @@ A key: **OpenRouter**'s, or **DeepSeek API**'s own (models named `deepseek/<mode
 Settings -> Keys, then choose it in Settings -> Providers. Signing in with a DeepSeek account is
 not supported yet.
 
+**Settings -> Usage** shows the DeepSeek account balance in each currency when you use a direct key.
+With OpenRouter, it shows the remaining allowance on a capped key. You can set low-credit alerts there.
+An alert leaves the current turn running.
+
 **Install** in its panel downloads the version Harness was tested with. It is a large program (about 1.3 GB) that
 needs Node.js 24.9 or newer: when the server's Node.js is older, Harness downloads the official Node.js build for this
 engine alone (its checksum is verified) and leaves the server's untouched. Everything stays in Harness's own folder.

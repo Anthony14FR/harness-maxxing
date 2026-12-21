@@ -494,7 +494,7 @@ starts one: read what you drop in, as you would any script.
   | is told to ask nothing by a flag | `argv`, only when `self.allows()` |
   | names its tools elsewhere than in the title, or not at all | `name_of(update)` |
   | names its MCP tools its own way, or passes them through a tool of its own | `tool(name, kind, raw)` |
-  | asks the user a question as a permission request | `question(msg)` -> answered "cancelled" |
+  | asks the user a question as a permission request | `question(msg)` -> question_args / question_result with TurnSpec.question_context, otherwise cancelled |
   | says the tokens of each model call | `self.tokens(contract.usage(...))` from `on()` |
   | says the tokens of the turn in the prompt's reply | `replied(result)` -> `self.total(contract.usage(...))` |
   | can have its tokens priced | `price()` (`pricelist.cost`), `COST_KIND = "estimated"` |
@@ -894,8 +894,7 @@ pictures inside the turn's folder go as image blocks of the prompt, `acp.Turn.pi
 during the turn is a second `session/prompt`, read before its next model call; the pipe is closed only once its reply
 came), approvals (with `TurnSpec.approval_tool`, a permission request goes to Harness's approval files with
 `approval_mcp.ask`, in a thread of its own, and the approval server is not given to the agent; without it, a mode that
-asks gets "reject"), questions (`answer-<n>` options: asked the same way, the answer being the option the user names
-in the reason of a Deny, by label or number; without approvals "cancelled", and it decides by itself) and plan mode
+asks gets "reject"), questions (the zero-based choice maps to the original `answer-<n>` option ID) and plan mode
 (its "Ready to code?" request, kind `switch_mode`, ends the turn: the plan becomes the answer, the request is
 cancelled and the turn too, read as finished; the user validates in Harness and the next message runs in the
 session's mode) and the side question (`FORKS`: `HelperEngine.fork_ask` runs an ephemeral plan-mode turn with

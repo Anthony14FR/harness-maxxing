@@ -5,11 +5,12 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
 - Standard voice calls now follow the session engine and model. Choose Fast or a configured model, preview the speaking voice, and find playback and message preferences together in Settings → Voice.
 - Choose what happens after recording. Keep the transcript in the message box for review or send the voice message immediately and see its transcript in the conversation.
 - Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.
-
-New:
+- **Answer questions directly in a session.** Choose an option or type an answer when supported. Simple choices also work from Notifications and Telegram.
+- **Check remaining credits and filter usage.** Set low and critical alerts for DeepSeek balances and OpenRouter key limits. Filter new turns by engine, provider, model, key revision, payment and cost source. [Show me](#show:usage)
 - **Sidebar: each provider's logo in its quota ring** (Claude, OpenAI for Codex, Grok, Gemini, Antigravity, Kimi, Qwen, Alibaba, Z.AI, MiniMax, GitHub Copilot, OpenCode, Mistral, DeepSeek, OpenRouter; the initial of its name for another one). It follows the engine and the plan of the session.
 - **Sidebar: every plan's quota shown like Claude's.** Codex on a ChatGPT plan gets the same ring and entry ("Codex quota · Plus", any window length such as a 30-day plan, resets and the age of the reading); a plan that does not tell its usage (Kimi Code, Z.AI Coding Plan...) says so instead of showing nothing.
 - **Sessions: wider tabs.** Session tabs grow into the free width of the bar (up to 17rem) so more of each title shows.
@@ -24,6 +25,8 @@ Changed:
 
 Fixed:
 - **A turn whose engine quits before starting** (no answer, no error) now ends with an error saying so, instead of looking done.
+- **Settings -> Devices: a new pairing code after ten devices added in a row.** Each code already used still counted for 15 minutes, so after ten devices paired within that time Harness refused a new code ("Too many codes waiting") although none was waiting. Only the codes not used yet count now.
+- **A file with a long name sent from Discord, Slack, WhatsApp and the other apps is no longer lost.** A name of about 85 Chinese or Japanese characters or more was too long to be saved, and the message never reached its session; a long name also lost its extension (`.pdf`, `.docx`). The name is now shortened as on Telegram, extension kept.
 - **Reinstalling an engine no longer breaks a session starting at that moment.** Settings -> Engine -> Install (even of the same version) wrote the Codex, OpenCode, Kimi... binary in place, and a session starting meanwhile failed with "Text file busy": the new version now goes to a folder beside it and replaces the old one in one step.
 - **A voice message now waits in the message box.** Recording no longer hides your text and pictures: only the bottom bar becomes the recorder, with a smooth live level. When you stop, the recording becomes a chip beside your files (listen, remove), and Send sends one message with your text, pictures and the voice, shown as one bubble in the conversation.
 - **Quotes move smoothly.** In the quotes card of the message box, folding, unfolding, going to the previous or next quote, removing or adding one and typing a note no longer make things jump: the card and the box glide to their new height, the quote slides or fades out while the next one comes in, and the Quote pill of a selection glides along when the selection grows and fades out when it goes (instant when your system asks for reduced motion).

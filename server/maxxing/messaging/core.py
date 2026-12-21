@@ -99,8 +99,7 @@ def _topic_dir(path: str) -> Path:
 
 
 def _safe_name(name: str, default: str) -> str:
-    name = re.sub(r"[^\w.\- ]+", "_", os.path.basename(name or "")).strip(" ._")[:120]
-    return name or default
+    return shared.safe_name(name, default, strip=" ._")
 
 
 def _unique(p: Path) -> Path:

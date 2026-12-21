@@ -94,3 +94,7 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
   }
   return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }
+
+export function fmtCredit(value: number, lang: string) {
+  return value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}

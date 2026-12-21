@@ -69,7 +69,7 @@ export function useEngineCatalog(engine: string, enabled: boolean) {
 }
 
 export function useProviders(usage = false) {
-  return useQuery({ queryKey: [...engineKeys.providers, usage], queryFn: () => api.get<ProvidersState>(`/api/providers${usage ? '?usage=1' : ''}`), staleTime: 30_000 })
+  return useQuery({ queryKey: [...engineKeys.providers, usage], queryFn: () => api.get<ProvidersState>(`/api/providers${usage ? '?usage=1' : ''}`), refetchInterval: usage ? 120_000 : false, staleTime: 30_000 })
 }
 
 export function useSaveProvider() {

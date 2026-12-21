@@ -119,6 +119,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
   skills and MCP servers are shared, and the rules of a beta engine hold inside the Sandbox (`maxxing engines`; adapters: `docs/dev/ENGINES.md`);
   several subscription accounts per engine, with an optional automatic switch at the usage limit, and a list of
   engines that carry on when the main one stops.
+- **Usage** tracks plan windows, DeepSeek balances and OpenRouter key limits. Set credit alerts and filter usage by provider, engine, model or key revision. Export the same selection as CSV or JSON.
 - **Jarvis** (optional) - one assistant to talk to who runs Harness: it creates projects and topics, hands work to
   sessions and agents, gets their answers back by itself (work board), gives a morning brief and tidies its memory
   every night (`maxxing jarvis`).

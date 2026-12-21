@@ -352,6 +352,7 @@ class TurnSpec:
     #                                      {"mcpServers": {name: {command, args?, env?} | {type, url, headers?}}}:
     #                                      read them with `mcp_servers(spec)`
     mcp_strict: bool = False             # only those servers (False: the ones the user configured for the engine too)
+    question_context: dict | None = None  # interactive turns only, independent of tool permissions
     approval_tool: str = ""              # the MCP tool (`mcp__server__tool`) the engine calls before a tool that is
     #                                      not pre-allowed ("" = the turn does not ask)
     tools_free: list[str] = field(default_factory=list)  # tool rules that never ask in this turn (an agent's list,

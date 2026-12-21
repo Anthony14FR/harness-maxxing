@@ -49,6 +49,47 @@ function changeLine(t: TFn, line: string): string {
   return out.includes(vals) ? out : `${field}: ${vals}` // '' while the agents texts download
 }
 
+function QuestionCard({ a }: { a: Approval }) {
+  const t = useT()
+  const send = useDecideApproval()
+  const uid = React.useId()
+  const questions = a.questions!
+  const [answers, setAnswers] = React.useState(() => questions.map(() => ({ choices: [] as number[], text: '' })))
+  const ready = answers.every((item) => item.choices.length || item.text.trim())
+  if (send.isSuccess) return null
+  return (
+    <div className="grid min-w-0 gap-3 rounded-lg border border-primary/40 bg-card p-3 text-sm" data-testid="approval-question">
+      <Sensitive block>
+        {questions.map((q, i) => {
+          const value = answers[i]
+          const update = (choices: number[], text: string) => setAnswers((prev) => prev.map((v, j) => i === j ? { choices, text } : v))
+          return (
+            <fieldset key={i} className="mb-2 grid min-w-0 gap-1" disabled={send.isPending}>
+              <legend className="mb-1 font-medium whitespace-pre-wrap [overflow-wrap:anywhere]">{q.prompt}</legend>
+              {q.options.map((o, j) => (
+                <label key={j} className="flex cursor-pointer items-start gap-2 rounded-md p-1.5 hover:bg-accent">
+                  <input className="mt-1 shrink-0" type={q.multi ? 'checkbox' : 'radio'} name={uid + i}
+                    checked={value.choices.includes(j)}
+                    onChange={(e) => update(!q.multi ? [j] : e.target.checked ? [...value.choices, j] : value.choices.filter((x) => x !== j), q.multi ? value.text : '')} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{o.label}
+                    {o.description && <span className="block text-xs text-muted-foreground">{o.description}</span>}
+                  </span>
+                </label>
+              ))}
+              {q.text && <Input maxLength={2000} value={value.text} placeholder={t('approval.write')} aria-label={q.prompt}
+                onChange={(e) => update(q.multi ? value.choices : [], e.target.value)} />}
+            </fieldset>
+          )
+        })}
+      </Sensitive>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate({ id: a.id, decision: 'deny' })}>{t('common.cancel')}</Button>
+        <Button size="sm" disabled={!ready || send.isPending} onClick={() => send.mutate({ id: a.id, decision: 'answer', answers })}>{t('approval.answer')}</Button>
+      </div>
+    </div>
+  )
+}
+
 /** One waiting request: the tool and its input, Allow / Deny with an optional message (also in an agent's thread and
  *  in the window of the Office). `plain`: no frame nor title (the window has its own). */
 export function ApprovalCard({ approval: a, className, plain }: { approval: Approval; className?: string; plain?: boolean }) {
@@ -63,6 +104,7 @@ export function ApprovalCard({ approval: a, className, plain }: { approval: Appr
   const name = change ? t('approval.agentChange') : role ? t('approval.agentRole') : kind === 'mcp' ? mcpToolName(a.tool) : a.tool
   const diff = React.useMemo(() => toolDiff(a.tool, a.input, 0, true, kind), [a.tool, a.input, kind])
   const left = useSecondsLeft(a.expires)
+  if (a.kind === 'question' && a.questions?.length) return <QuestionCard key={a.id} a={a} />
   const send = (decision: 'allow' | 'deny', always = false, full = false) => {
     setChoice(full ? 'full' : always ? 'always' : decision)
     decide.mutate({ id: a.id, decision, message: message.trim() || undefined, always, full }, { onSettled: () => setChoice(null) })

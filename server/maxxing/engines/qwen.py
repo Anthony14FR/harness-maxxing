@@ -33,7 +33,7 @@ CAPS: dict = {
     "steer": True, "inject": False, "aside": False, "plan_mode": False, "approvals": False,
     "modes": ["bypass", "sandbox"], "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True,
     "cost": "estimated", "quotas": False, "effort": [], "models": "provider", "images": False, "thinking": True,
-    "agents": True, "oneshot": True, "via": [], "subagents": False, "ask_user": False, "voice": True,
+    "agents": True, "oneshot": True, "via": [], "subagents": False, "ask_user": True, "voice": True,
 }
 BIN_ENV, BIN_PATH = "MAXXING_QWEN_BIN", "npm/node_modules/.bin/qwen"
 FORWARDED_ENV = (BIN_ENV, "FAKE_QWEN_DIR")   # what the runner unit receives (the binary, the test double)
@@ -127,6 +127,22 @@ class Turn(acp.Turn):
 
     def question(self, msg: dict) -> bool:   # its question to the user comes as a permission, even in yolo
         return ((msg.get("params") or {}).get("_meta") or {}).get("qwenInteractionKind") == "user_question"
+
+    def question_args(self, msg: dict) -> dict:
+        p = msg["params"]
+        return {"tool_name": "ask_user_question", "tool_kind": "ask_user",
+                "tool_use_id": (p.get("toolCall") or {}).get("toolCallId"),
+                "input": {"questions": p["_meta"].get("qwenQuestions")}}
+
+    def question_result(self, msg: dict, got: dict) -> None:
+        answers = (got.get("updatedInput") or {}).get("answers")
+        submit = any(o.get("optionId") == "proceed_once" and o.get("kind") == "allow_once"
+                     for o in msg["params"].get("options", []) if isinstance(o, dict))
+        if self.interrupted or not answers or not submit:
+            return self._answer(msg, None)
+        self._send({"id": msg["id"], "result": {
+            "outcome": {"outcome": "selected", "optionId": "proceed_once"},
+            "answers": {str(i): value for i, value in enumerate(answers.values())}}})
 
     def on(self, up: dict) -> None:
         u = (up.get("_meta") or {}).get("usage")

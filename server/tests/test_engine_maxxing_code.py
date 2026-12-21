@@ -149,7 +149,7 @@ def _approval_file(mx, timeout: int = 30) -> tuple[Path, Path]:
     return f, folder
 
 
-def _answering(folder: Path, status: str, message: str = ""):
+def _answering(folder: Path, status: str, message: str = "", **extra):
     """A thread that answers the first approval request written in `folder` like the user's Allow / Deny; the
     request it saw is kept in the returned list."""
     import threading
@@ -163,7 +163,7 @@ def _answering(folder: Path, status: str, message: str = ""):
                 d = json.loads(f.read_text() or "{}")
                 if d.get("status") == "pending":
                     seen.append(d)
-                    f.write_text(json.dumps({**d, "status": status, "message": message}))
+                    f.write_text(json.dumps({**d, "status": status, "message": message, **extra}))
                     return
             time.sleep(0.1)
     threading.Thread(target=run, daemon=True).start()
@@ -344,9 +344,9 @@ def test_pre_allowed_tools_are_written_as_its_allow_rules_but_never_in_plan_mode
     assert "allow" not in json.loads(call["files"]["settings.json"])["permissions"]
 
 
-def test_a_question_is_asked_and_the_answer_named_in_the_reason_is_picked(mx):
+def test_a_question_returns_the_selected_option_id(mx):
     cfg, folder = _approval_file(mx)
-    seen = _answering(folder, "deny", "blue")
+    seen = _answering(folder, "answer", answers=[{"choices": [1]}])
     evs, call, _ = _run(mx, "ASK me", mode="default", approval_tool="mcp__maxxing-approval__approve",
                         mcp_configs=[str(cfg)])
     assert call["question"] == {"outcome": "selected", "optionId": "answer-1"} and evs[-1]["ok"]

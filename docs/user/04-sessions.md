@@ -343,6 +343,16 @@ into another app, the content arrives as plain text (a file as its path).
   or **Settings → Features → Line under each answer**. The choice applies to every device; hiding the cost also
   hides the session total in the header.
 
+## Answer a question
+
+When Claude Code, Qwen Code or Maxxing Code sends a question, a card appears above the composer. Pick one
+option, check several, or type your own reply where offered. Complete each question and press **Answer**.
+**Cancel** closes the request. Answering never grants tool permissions. Use Keys for secrets.
+
+Notifications and Telegram offer direct choices for a short single question with up to three short options.
+Open longer forms in the session. Only the first response counts. Stopping a turn closes its pending requests.
+An engine can also ask in plain conversation. Reply to those messages in the composer as usual.
+
 ## Claude artifacts
 
 Claude Code can publish a page it wrote as an **artifact** on claude.ai (its `Artifact` tool): a link you open

@@ -103,7 +103,14 @@ function Status() {
                 <MeterBar pct={r.pct ?? 0} tone={r.tone} label={r.label} className="h-1 w-8 bg-muted-foreground/15" />
               </span>
             ))}
-            {quota && (
+            {quota && 'amount' in quota ? (
+              <span className={cn('text-xs tabular-nums max-md:hidden', quota.level === 2 && 'text-destructive', quota.level === 1 && 'text-warning')} data-testid="desk-quota">
+                {quota.pct != null && <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden className="mr-1 inline-block">
+                  <RingArc r={7.5} width={3} pct={quota.pct} tone={quota.level === 2 ? 'error' : quota.level === 1 ? 'warn' : undefined} size={18} />
+                </svg>}
+                <Sensitive length={8}>{quota.amount}</Sensitive>
+              </span>
+            ) : quota && (
               <span className="flex items-center gap-1.5 text-xs max-md:hidden" data-testid="desk-quota">
                 <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden className="shrink-0">
                   <RingArc r={7.5} width={3} pct={quota.main.pct} tone={quota.main.tone} size={18} />

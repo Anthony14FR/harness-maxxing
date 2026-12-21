@@ -21,17 +21,26 @@ from . import cli
 def _usage_configure(p) -> None:
     sub = p.add_subparsers(dest="usage_cmd", required=True)
     e = sub.add_parser("export", help="tokens and cost as CSV or JSON (every session)")
-    e.add_argument("--group", default="days", choices=["days", "projects", "topics", "agents", "sessions", "engines", "payers"])
+    e.add_argument("--group", default="days", choices=["days", "projects", "topics", "agents", "sessions", "engines", "payers", "models"])
+    from . import stats
+    for field in (*stats.DIMENSIONS, "from", "to"):
+        e.add_argument("--" + field)
     e.add_argument("--format", default="csv", choices=["csv", "json"])
     e.add_argument("-o", "--output", help="write to this file instead of the terminal")
 
 
 def _usage(a) -> int:
     from . import stats
+    filters = {k: vars(a)[k] for k in stats.DIMENSIONS if vars(a).get(k)}
+    try:
+        start, end = stats.period(vars(a).get("from"), getattr(a, "to", None))
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     if a.format == "csv":
-        text = stats.export_csv(a.group)
+        text = stats.export_csv(a.group, start, end, filters)
     else:
-        cols, rows = stats.export_rows(a.group)
+        cols, rows = stats.export_rows(a.group, start, end, filters)
         text = json.dumps({"group": a.group, "columns": cols, "rows": rows}, ensure_ascii=False, indent=1) + "\n"
     if a.output:
         with open(a.output, "w", encoding="utf-8", newline="") as f:

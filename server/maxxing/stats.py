@@ -244,11 +244,96 @@ def _share(tk: dict, tok: int) -> dict:
     return out
 
 
-def compute(full: bool = False, since: str | None = None, until: str | None = None) -> dict:
+DIMENSIONS = ("engine", "provider", "model", "key", "funding", "pricing")
+
+
+def _slice(m, tk, filters, facets, since, until, models):
+    """Project joint counters before grouping. Legacy counters are never attributed to a current key."""
+    records = m.get("usage_dimensions")
+    records = records if isinstance(records, dict) else {}
+    selected = store.empty_tokens()
+    days, engines, billing = {}, {}, {}
+    cost = turns = 0
+    known = store.empty_tokens()
+    known_cost = known_turns = 0
+    legacy = {d: {"tokens": _int(v.get("tokens")), "cost": _float(v.get("cost"))}
+              for d, v in (m.get("days") or {}).items() if isinstance(v, dict)} if isinstance(m.get("days"), dict) else {}
+    refs: dict[str, set] = {}
+
+    def matches(dim):
+        for k, v in dim.items():
+            facets[k].add(v)
+        return all(dim[k] == v for k, v in filters.items())
+
+    def add(day, counts, usd, count, dim):
+        nonlocal cost, turns
+        n = sum(counts.values())
+        if day:
+            d = days.setdefault(day, {"tokens": 0, "cost": 0.0})
+            d["tokens"] += n
+            d["cost"] = round(d["cost"] + usd, 6)
+        if day is not None and since and not since <= day <= until:
+            return
+        for k, v in counts.items():
+            selected[k] += v
+        cost += usd
+        turns += count
+        _add(models.setdefault(dim["model"], {"model": dim["model"]}), counts, usd, count)
+        refs.setdefault(dim["provider"], set()).add(dim["key"])
+        for group, field in ((engines, "engine"), (billing, "provider")):
+            part = group.setdefault(dim[field], {"tokens": 0, "cost": 0.0})
+            part["tokens"] += n
+            part["cost"] += usd
+
+    for raw, series in records.items():
+        try:
+            values = json.loads(raw)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(values, dict) or not isinstance(series, dict):
+            continue
+        dim = {k: _text(values.get(k)) or "unknown" for k in DIMENSIONS}
+        include = matches(dim)
+        for day, row in series.items():
+            if not isinstance(row, dict) or (day and not _DAY.fullmatch(day)):
+                continue
+            counts = {k: _int(row.get(k)) for k in known}
+            usd, count = _float(row.get("cost")), _int(row.get("turns"))
+            for k, v in counts.items():
+                known[k] += v
+            known_cost += usd
+            known_turns += count
+            if day in legacy:
+                legacy[day]["tokens"] -= sum(counts.values())
+                legacy[day]["cost"] -= usd
+            if include:
+                add(day, counts, usd, count, dim)
+    rest = {k: max(0, v - known[k]) for k, v in tk.items()}
+    rest_cost = max(0, round(_float(m.get("cost_usd")) - known_cost, 6))
+    rest_turns = max(0, _int(m.get("turns")) - known_turns)
+    unknown = {k: "unknown" for k in DIMENSIONS}
+    if (sum(rest.values()) or rest_cost or rest_turns) and matches(unknown):
+        for day, row in legacy.items():
+            if row["tokens"] > 0 or row["cost"] > 1e-9:
+                d = days.setdefault(day, {"tokens": 0, "cost": 0.0})
+                d["tokens"] += max(0, row["tokens"])
+                d["cost"] += max(0, row["cost"])
+        if since:
+            n, rest_cost = _in_period({"days": legacy}, since, until)
+            rest_turns = round(rest_turns * n / max(1, sum(rest.values())))
+            rest = _share(rest, max(0, n))
+        # Already restricted to the period. Do not count the same dates twice.
+        if sum(rest.values()) or rest_cost > 1e-9 or rest_turns:
+            add(None, rest, max(0, rest_cost), rest_turns, unknown)
+    return {**m, "tokens": selected, "cost_usd": round(cost, 6), "turns": turns, "days": days,
+            "engine_usage": engines, "billing": billing, "latency": [] if filters else m.get("latency"), "_refs": refs}
+
+
+def compute(full: bool = False, since: str | None = None, until: str | None = None, filters: dict | None = None) -> dict:
     """The usage payload. `full` (the export) keeps every session instead of the top 100. `since` / `until`
-    (YYYY-MM-DD, Harness time zone, both included): only what was used on those days - tokens and cost exactly
-    (the meta `days`), the rest (input / output / cache, turns, engines, payers) in each session's own proportions
-    (the meta keeps them for the whole session only). `days` (the chart) is never cut."""
+    (YYYY-MM-DD, Harness time zone, both included): project joint counters for new turns. On old sessions
+    only tokens and cost have daily totals. Unknown joint dimensions never match a specific filter.
+    The chart includes days outside the period for navigation."""
     period = bool(since and until)
     totals: dict = {}
     projects: dict[str, dict] = {}
@@ -261,15 +346,48 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
     guess: dict = {}
     starts: list[float] = []
     firsts: list[float] = []
-    for sid in store.list_ids():
+    facets = {k: set() for k in DIMENSIONS}
+    models = {}
+    local = (filters or {}).get("funding") == "local"
+    from . import local_models_usage
+    for date, model, who, incoming, outgoing, requests in local_models_usage.token_rows():
+        if not _DAY.fullmatch(date):
+            continue
+        facets["funding"].add("local")
+        if not local:
+            break
+        dim = dict(funding="local", provider="local", engine="unknown", model=model, key=who, pricing="none")
+        for field, value in dim.items():
+            facets[field].add(value)
+        if any(dim[k] != v for k, v in filters.items()):
+            continue
+        entry = days.setdefault(date, {"date": date, "tokens": 0, "cost_usd": 0.0})
+        entry["tokens"] += incoming + outgoing
+        if not period or since <= date <= until:
+            counts = {**store.empty_tokens(), "input": incoming, "output": outgoing}
+            for dst in (totals, models.setdefault(model, {"model": model})):
+                _add(dst, counts, 0, requests)
+                dst["sessions"] = 0
+    refs: dict[str, set] = {}
+    for sid in (() if local else store.list_ids()):
         m = store.read_cached(sid)          # shared, never mutated here: unchanged metas are not parsed again
         if m is None:
             continue
+        original = m
         tk = _tokens(sid, m)
+        exact = bool(filters or m.get("usage_dimensions"))
+        if exact:
+            m = _slice(m, tk, filters or {}, facets, since, until, models)
+            tk = m["tokens"]
+            for pid, keys in m["_refs"].items():
+                refs.setdefault(pid, set()).update(keys)
+        elif sum(tk.values()) or m.get("cost_usd"):
+            for options in facets.values():
+                options.add("unknown")
         cost = _float(m.get("cost_usd"))
         turns = _int(m.get("turns"))
         all_tok, all_cost, st, sc = sum(tk.values()), cost, 1.0, 1.0
-        if period:
+        if period and not exact:
             p_tok, p_cost = _in_period(m, since, until)   # type: ignore[arg-type]
             st = min(1.0, p_tok / all_tok) if all_tok else 0.0
             sc = min(1.0, p_cost / all_cost) if all_cost > 0 else 0.0
@@ -286,17 +404,22 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
                 for cur in (cur, path_days.setdefault(path, {}).setdefault(day, {"date": day, "tokens": 0, "cost_usd": 0.0})):
                     cur["tokens"] += _int(d.get("tokens"))
                     cur["cost_usd"] = round(cur["cost_usd"] + _float(d.get("cost")), 6)
-        if period:
+        if exact and (filters or period) and not (all_tok or all_cost or turns):
+            continue
+        if period and not exact:
             if not p_tok and p_cost <= 0:              # nothing used in the period: not a row of it
                 continue
             tk = _share(tk, min(p_tok, all_tok) if all_tok else p_tok)
             cost = min(p_cost, all_cost) if all_cost > 0 else p_cost
             turns = max(1, round(turns * st)) if turns and p_tok else 0
+        if not exact:
+            _add(models.setdefault("unknown", {"model": "unknown"}), tk, cost, turns)
         _add(totals, tk, cost, turns)
         _add(projects.setdefault(_project_of(path), {"name": _project_of(path)}), tk, cost, turns)
         _add(topics.setdefault(path, {"path": path}), tk, cost, turns)
-        _by_engine(by_engine, m, all_tok, all_cost, st, sc)
-        _by_billing(by_billing, m, all_tok, all_cost, guess, st, sc)
+        # Lifetime engine and payer counters predate the joint dimensions. Preserve them on upgrade.
+        _by_engine(by_engine, original if not filters and not period else m, all_tok, all_cost, st, sc)
+        _by_billing(by_billing, original if not filters and not period else m, all_tok, all_cost, guess, st, sc)
         title = _text(m.get("title"))
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
                          "archived": bool(m.get("archived")), "updated": _when(m.get("updated")) or _when(m.get("created")),
@@ -310,15 +433,22 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
     sessions.sort(key=by_total, reverse=True)
     # the chart: the last DAYS_KEPT days, and every day of the period (an old one a quiet session still has)
     recent = set(sorted(days)[-store.DAYS_KEPT:])
+    payers = _billing_rows(by_billing, bool(period and until < store.day_of(time.time())))
+    for payer in payers:
+        keys = refs.get(payer["id"])
+        if keys:
+            payer["key"] = next(iter(keys)).split("@")[0] if len(keys) == 1 and "unknown" not in keys else ""
     return {
         "totals": totals or {**store.empty_tokens(), "total": 0, "cost_usd": 0.0, "turns": 0, "sessions": 0},
+        "models": sorted(models.values(), key=by_total, reverse=True),
         "projects": sorted(projects.values(), key=by_total, reverse=True),
         "topics": sorted(topics.values(), key=by_total, reverse=True),
         "agents": sorted(agents, key=by_total, reverse=True),
         "sessions": sessions if full else sessions[:100],
         "engines": sorted(by_engine.values(), key=lambda x: (x["total"], x["cost_usd"]), reverse=True),
         # who paid: the subscriptions (value at the API price) and the API keys (their real cost)
-        "billing": _billing_rows(by_billing, bool(period and until < store.day_of(time.time()))),  # type: ignore[operator]
+        "billing": payers,
+        "facets": {k: sorted(v) for k, v in facets.items()},
         "days": [days[k] for k in sorted(days) if k in recent or (period and since <= k <= until)],  # type: ignore[operator]
         # recent turns of every session: seconds until Claude Code's first event / its first answer
         "latency": {"start_s": _median(starts), "first_answer_s": _median(firsts), "turns": len(starts)},
@@ -332,10 +462,10 @@ _cache_periods: dict[tuple, dict] = {}     # (full, since, until) -> a cache lik
 PERIODS_KEPT = 8
 
 
-def _cache_of(full: bool, since: str | None, until: str | None) -> dict:
-    if not (since and until):
+def _cache_of(full: bool, since: str | None, until: str | None, filters=None) -> dict:
+    if not filters and not (since and until):
         return _cache_full if full else _cache
-    key = (full, since, until)
+    key = (full, since, until, tuple(sorted((filters or {}).items())))
     with _lock:
         c = _cache_periods.get(key)
         if c is None:
@@ -369,12 +499,12 @@ def invalidate() -> None:
             c["at"], c["data"] = 0.0, None
 
 
-def tokens(force: bool = False, full: bool = False, since: str | None = None, until: str | None = None) -> dict:
+def tokens(force: bool = False, full: bool = False, since: str | None = None, until: str | None = None, filters=None) -> dict:
     """The usage payload, cached CACHE_S seconds. `force` (the Refresh button) recomputes unless the cache is
     under FORCE_MIN_S old. The computation runs outside `_lock`: readers of a cached payload never wait for it,
     and calls that arrive while it runs share its result instead of starting another one. `full`: every session
     (the export), cached apart with the same rules; so is each period (`since` / `until`, see compute)."""
-    cache = _cache_of(full, since, until)
+    cache = _cache_of(full, since, until, filters)
     today = store.day_of(time.time())                  # a payload of another day (midnight, a new zone) is not reused
     with _lock:
         age = time.time() - cache["at"]
@@ -396,7 +526,8 @@ def tokens(force: bool = False, full: bool = False, since: str | None = None, un
     try:
         with _lock:
             gen = _gen[0]
-        data = (compute(full=full, since=since, until=until) if since and until
+        data = (compute(full=full, since=since, until=until, filters=filters) if filters else
+                compute(full=full, since=since, until=until) if since and until
                 else compute(full=True) if full else compute())
         with _lock:
             if gen == _gen[0]:                         # (else a turn ended meanwhile: computed again next time)
@@ -460,11 +591,12 @@ def subscription_plans() -> list[dict]:
 
 
 # ---------------------------------------------------------------- export (Settings -> Usage, `maxxing usage export`)
-EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions", "engines", "payers")
+EXPORT_GROUPS = ("days", "projects", "topics", "agents", "sessions", "engines", "payers", "models")
 _DATA_KEY = {"payers": "billing"}          # the export group -> its list in the payload
 _COUNTS = ("total", "input", "output", "cache_read", "cache_write", "cost_usd", "turns")
 _COLUMNS = {
     "days": ("date", "tokens", "cost_usd"),
+    "models": ("model", *_COUNTS),
     "projects": ("project", *_COUNTS, "sessions"),
     "topics": ("path", "label", "agent", *_COUNTS, "sessions"),
     "agents": ("path", "agent", "label", *_COUNTS, "sessions"),
@@ -475,12 +607,12 @@ _COLUMNS = {
 }
 
 
-def export_rows(group: str, since: str | None = None, until: str | None = None) -> tuple[tuple[str, ...], list[dict]]:
+def export_rows(group: str, since: str | None = None, until: str | None = None, filters=None) -> tuple[tuple[str, ...], list[dict]]:
     """(columns, rows) of one grouping of the usage, every session included (of the period `since` / `until` when
     given; the days: only those of the period). Raises ValueError on an unknown group."""
     if group not in EXPORT_GROUPS:
         raise ValueError(group)
-    data = tokens(full=True, since=since, until=until)        # concurrent exports share one computation, cached CACHE_S seconds
+    data = tokens(full=True, since=since, until=until, filters=filters)        # concurrent exports share one computation, cached CACHE_S seconds
     cols = _COLUMNS[group]
     rows = []
     for r in data.get(_DATA_KEY.get(group, group)) or []:
@@ -503,10 +635,10 @@ def _cell(v) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
-def export_csv(group: str, since: str | None = None, until: str | None = None) -> str:
+def export_csv(group: str, since: str | None = None, until: str | None = None, filters=None) -> str:
     import csv
     import io
-    cols, rows = export_rows(group, since, until)
+    cols, rows = export_rows(group, since, until, filters)
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(cols)
