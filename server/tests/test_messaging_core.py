@@ -263,6 +263,24 @@ def test_files_are_saved_in_the_topic(env, mx):
     assert "a.pdf" in text
 
 
+def test_a_file_with_a_long_cjk_name_reaches_the_session(env, mx):
+    """A file of 150 CJK characters (450 bytes) could not be saved ("File name too long"): the message was lost."""
+    c, ch, svc = env
+    store.update("discord", enabled=True, owners=["u1"], home="dm1")
+    raw = "\u6587" * 150 + ".pdf"
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="", msg_id="9", files=[FileIn(ref="x", name=raw)]))
+        for p in list(c._pending.values()):
+            if p.task:
+                p.task.cancel()
+    run(go())
+    _, _, files, _, _ = svc.messages[-1]
+    assert files and Path(files[0]).exists() and Path(files[0]).name.endswith(".pdf")
+    assert Path(files[0]).name.startswith("\u6587") and len(Path(files[0]).name.encode()) <= 200
+
+
 @pytest.mark.parametrize("flavour,expect", [
     ("slack", "*Title*\n• *bold* and <https://x.io|link>"),
     ("whatsapp", "*Title*\n• *bold* and link (https://x.io)"),
@@ -333,6 +351,20 @@ def test_two_attachments_of_the_same_name_at_once_get_two_names(tmp_path):
     a = mcore._unique(folder / "report.pdf")
     b = mcore._unique(folder / "report.pdf")             # the first one is not written yet
     assert a != b and a.exists() and b.name == "report-2.pdf"
+
+
+@pytest.mark.parametrize("raw", ["a" * 200 + ".pdf", "\u6587" * 150 + ".pdf", "\u6587" * 90 + ".pdf"])
+def test_a_long_attachment_name_keeps_its_extension_and_fits_a_file_name(raw, tmp_path):
+    """The name was cut to 120 characters: the extension was lost, and 85 CJK characters or more (3 bytes each)
+    went past the 255 bytes Linux allows, so the file could not be created."""
+    name = mcore._safe_name(raw, "file")
+    assert name.endswith(".pdf") and len(name) <= 120 and len(name.encode()) <= 200
+    assert mcore._unique(tmp_path / name).exists()
+
+
+def test_a_short_attachment_name_is_kept_as_it_is():
+    assert mcore._safe_name("_report 2026.pdf_", "file") == "report 2026.pdf"
+    assert mcore._safe_name("", "file") == "file"
 
 
 def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
