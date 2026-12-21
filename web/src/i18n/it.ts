@@ -5,6 +5,13 @@ import type { en } from './en'
 export const it: Record<keyof typeof en, string> = {
   "show.usage.body": "Controlla gli avvisi di credito e filtra per fornitore, modello o chiave.",
   "show.usage.title": "Esplora utilizzo",
+  "stats.subscriptions": "Abbonamenti",
+  "stats.credits": "Crediti API",
+  "stats.consumption": "Consumo",
+  "stats.alertsRetry": "Avvisi e ripresa",
+  "stats.filters": "Filtri",
+  "stats.clear": "Cancella tutto",
+  "stats.caller": "Chiamante",
   "stats.localHint": "Solo gateway locale, fino a 31 giorni. I turni contano le richieste senza sessione o progetto.",
   "stats.all": "Tutti",
   "stats.category.local": "Gateway locale",

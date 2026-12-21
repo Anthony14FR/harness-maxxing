@@ -4,6 +4,13 @@ import type { en } from './en'
 export const fr: Record<keyof typeof en, string> = {
   "show.usage.body": "Consultez les alertes de crédit et filtrez par fournisseur, modèle ou clé.",
   "show.usage.title": "Explorer l’utilisation",
+  "stats.subscriptions": "Abonnements",
+  "stats.credits": "Crédits API",
+  "stats.consumption": "Consommation",
+  "stats.alertsRetry": "Alertes et reprise",
+  "stats.filters": "Filtres",
+  "stats.clear": "Tout effacer",
+  "stats.caller": "Appelant",
   "stats.localHint": "Passerelle locale seule, sur 31 jours maximum. Les tours comptent les requêtes, sans attribution à une session ou un projet.",
   "stats.all": "Tous",
   "stats.category.local": "Passerelle locale",

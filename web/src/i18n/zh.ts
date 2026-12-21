@@ -5,6 +5,13 @@ import type { en } from './en'
 export const zh: Record<keyof typeof en, string> = {
   "show.usage.body": "查看余额提醒，按提供商、模型或密钥筛选。",
   "show.usage.title": "查看用量",
+  "stats.subscriptions": "订阅",
+  "stats.credits": "API 余额",
+  "stats.consumption": "用量",
+  "stats.alertsRetry": "提醒与恢复",
+  "stats.filters": "筛选",
+  "stats.clear": "全部清除",
+  "stats.caller": "调用方",
   "stats.localHint": "仅本地网关，最多 31 天。轮次表示请求数，不归属会话或项目。",
   "stats.all": "全部",
   "stats.category.local": "本地网关",

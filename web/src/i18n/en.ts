@@ -3,6 +3,13 @@
 export const en = {
   "show.usage.body": "Check credit alerts and filter usage by provider, model or key.",
   "show.usage.title": "Explore usage",
+  "stats.subscriptions": "Subscriptions",
+  "stats.credits": "API credits",
+  "stats.consumption": "Usage",
+  "stats.alertsRetry": "Alerts and retries",
+  "stats.filters": "Filters",
+  "stats.clear": "Clear all",
+  "stats.caller": "Caller",
   "stats.localHint": "Local gateway only, up to 31 days. Turns count requests. No session or project attribution.",
   "stats.all": "All",
   "stats.category.local": "Local gateway",

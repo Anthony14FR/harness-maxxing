@@ -5,6 +5,13 @@ import type { en } from './en'
 export const pt: Record<keyof typeof en, string> = {
   "show.usage.body": "Veja alertas de saldo e filtre por provedor, modelo ou chave.",
   "show.usage.title": "Explorar o uso",
+  "stats.subscriptions": "Assinaturas",
+  "stats.credits": "Créditos de API",
+  "stats.consumption": "Consumo",
+  "stats.alertsRetry": "Alertas e retomada",
+  "stats.filters": "Filtros",
+  "stats.clear": "Limpar tudo",
+  "stats.caller": "Chamador",
   "stats.localHint": "Somente gateway local, até 31 dias. Os turnos contam solicitações sem sessão ou projeto.",
   "stats.all": "Todos",
   "stats.category.local": "Gateway local",

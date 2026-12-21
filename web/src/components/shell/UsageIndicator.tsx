@@ -4,6 +4,7 @@ import { useSessionsUI } from '@/pages/sessions/store'
 import { useSessionSeeded, useUsage } from '@/lib/queries'
 import { fmtDate, fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { fmtCredit } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
 import type { UsagePayload, UsageWindow } from '@/lib/types'
 import { usePresentation } from '@/components/ui/sensitive'
@@ -79,11 +80,12 @@ function usePlanRing(payload?: UsagePayload) {
 }
 
 export function useFocusedRing() {
+  const lang = useLang()
   const { data } = useFocusedUsage()
   const plan = usePlanRing(data)
   const pct = creditPercent(data?.engine?.quota)
   const balance = data?.engine?.balances?.find((b) => !b.stale)
-  if (balance) return { amount: balance.amount.toFixed(2) + ' ' + balance.currency, level: balance.level, pct }
+  if (balance) return { amount: fmtCredit(balance.amount, lang) + ' ' + balance.currency, level: balance.level, pct }
   return pct == null ? plan : { main: { label: data?.engine?.provider_label, pct, tone: tone({ pct }) }, second: null }
 }
 
@@ -192,6 +194,7 @@ export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
 /** The sidebar's entry (a link to Settings -> Usage, as the Claude plan's) when the active engine is not paid by the Claude plan: "OpenCode · OpenRouter" and what is left
  *  of the key's credits (a ring when the key has a limit). Nothing to read (another provider): the engine's name only. */
 function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
+  const lang = useLang()
   const t = useT()
   const masked = usePresentation()
   const balances = e.balances?.filter((b) => !b.stale) || []
@@ -201,7 +204,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   const usd = (n: number) => '$' + n.toFixed(2)
   // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
   const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
-  const detail = masked ? '' : balances.length ? balances.map((b) => b.amount.toFixed(2) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
+  const detail = masked ? '' : balances.length ? balances.map((b) => fmtCredit(b.amount, lang) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   const mark = { id: e.provider || e.id, name: e.provider_label || e.label } // OpenRouter's logo in its credits ring...
   return (

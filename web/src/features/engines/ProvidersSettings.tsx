@@ -3,9 +3,10 @@
 // Settings -> Engine); a key provider uses the vault entry chosen here, among those of Settings -> Keys - one named
 // like its usual variable is offered, never taken without being chosen.
 import * as React from 'react'
+import { fmtCredit } from '@/lib/format'
 import { Link } from 'react-router'
 import { ExternalLink } from 'lucide-react'
-import { useT } from '@/i18n'
+import { useLang, useT } from '@/i18n'
 import { useEngines, useProviders, usePutSecret, useSaveProvider } from '@/lib/queries'
 import type { Engine, Provider } from '@/lib/types'
 import { Badge, Button, Input, Select, Sensitive, Skeleton } from '@/components/ui'
@@ -88,6 +89,7 @@ function SubRow({ p, e, engines }: { p: Provider; e?: Engine; engines: string })
 }
 
 function KeyRow({ p, names, engines }: { p: Provider; names: string[]; engines: string }) {
+  const lang = useLang()
   const t = useT()
   const save = useSaveProvider()
   const put = usePutSecret()
@@ -122,7 +124,7 @@ function KeyRow({ p, names, engines }: { p: Provider; names: string[]; engines: 
           <span>{t('providers.usedBy', { engines })}</span>
           {lost && <span className="text-destructive">{t('providers.lost', { name: p.key! })}</span>}
           {p.balances?.length ? <Sensitive>{p.balances.filter((b) => !b.stale).map((b) =>
-            <span key={b.currency}>{t('providers.left', { left: b.amount.toFixed(2) + ' ' + b.currency })}</span>)}</Sensitive> : p.usage && (
+            <span key={b.currency}>{t('providers.left', { left: fmtCredit(b.amount, lang) + ' ' + b.currency })}</span>)}</Sensitive> : p.usage && (
             <Sensitive>
               {p.usage.remaining != null
                 ? t('providers.credits', { left: usd(p.usage.remaining), limit: usd(p.usage.limit ?? 0) })

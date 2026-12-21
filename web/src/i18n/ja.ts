@@ -5,6 +5,13 @@ import type { en } from './en'
 export const ja: Record<keyof typeof en, string> = {
   "show.usage.body": "残高通知を確認し、プロバイダー、モデル、キーで絞り込めます。",
   "show.usage.title": "使用状況を見る",
+  "stats.subscriptions": "サブスクリプション",
+  "stats.credits": "API クレジット",
+  "stats.consumption": "使用量",
+  "stats.alertsRetry": "アラートと再開",
+  "stats.filters": "フィルター",
+  "stats.clear": "すべてクリア",
+  "stats.caller": "呼び出し元",
   "stats.localHint": "ローカルゲートウェイのみ、最大31日分。ターンはリクエスト数で、セッションやプロジェクトには紐付きません。",
   "stats.all": "すべて",
   "stats.category.local": "ローカルゲートウェイ",

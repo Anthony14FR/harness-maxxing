@@ -5,6 +5,13 @@ import type { en } from './en'
 export const de: Record<keyof typeof en, string> = {
   "show.usage.body": "Guthabenwarnungen prüfen und nach Anbieter, Modell oder Schlüssel filtern.",
   "show.usage.title": "Nutzung ansehen",
+  "stats.subscriptions": "Abonnements",
+  "stats.credits": "API-Guthaben",
+  "stats.consumption": "Verbrauch",
+  "stats.alertsRetry": "Warnungen und Wiederaufnahme",
+  "stats.filters": "Filter",
+  "stats.clear": "Alle löschen",
+  "stats.caller": "Aufrufer",
   "stats.localHint": "Nur lokales Gateway, bis zu 31 Tage. Runden zählen Anfragen ohne Sitzungs- oder Projektzuordnung.",
   "stats.all": "Alle",
   "stats.category.local": "Lokales Gateway",

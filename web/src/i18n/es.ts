@@ -5,6 +5,13 @@ import type { en } from './en'
 export const es: Record<keyof typeof en, string> = {
   "show.usage.body": "Consulta alertas de saldo y filtra por proveedor, modelo o clave.",
   "show.usage.title": "Explorar el uso",
+  "stats.subscriptions": "Suscripciones",
+  "stats.credits": "Créditos de API",
+  "stats.consumption": "Consumo",
+  "stats.alertsRetry": "Alertas y reintentos",
+  "stats.filters": "Filtros",
+  "stats.clear": "Borrar todo",
+  "stats.caller": "Solicitante",
   "stats.localHint": "Solo pasarela local, hasta 31 días. Los turnos cuentan solicitudes sin sesión ni proyecto.",
   "stats.all": "Todos",
   "stats.category.local": "Pasarela local",

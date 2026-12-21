@@ -1,12 +1,12 @@
 import * as React from 'react'
-import { Link } from 'react-router'
-import { BarChart3, Download, RotateCw } from 'lucide-react'
+import { Link, useLocation } from 'react-router'
+import { BarChart3, Download, RotateCw, SlidersHorizontal } from 'lucide-react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
 import { useMut } from '@/lib/queries/util'
 import type { Balance, SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtDate, fmtNumber } from '@/lib/format'
+import { fmtCredit, fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -72,7 +72,9 @@ function QuotaCard() {
     return t('stats.reason.other', { code: reason })
   }
   return (
-    <SettingsCard title={t('stats.quota')} description={t('stats.quotaDesc')}>
+    <section>
+      <h4 className="text-sm font-medium">{t('stats.quota')}</h4>
+      <p className="text-[13px] text-muted-foreground">{t('stats.quotaDesc')}</p>
       <SettingRow label={t('stats.quotaEnable')} description={t('stats.quotaEnableDesc')} htmlFor="mx-usage">
         <Switch id="mx-usage" checked={on} disabled={!settings} onCheckedChange={(v) => save.mutate({ usage_widget: v })} />
       </SettingRow>
@@ -100,8 +102,7 @@ function QuotaCard() {
           )}
         </div>
       )}
-      <OtherEnginesQuota />
-    </SettingsCard>
+    </section>
   )
 }
 
@@ -121,7 +122,9 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
     return m ? t('stats.windowHours', { count: Math.round(m / 6) / 10 }) : t('stats.windowOther')
   }
   return (
-    <SettingsCard title={t('stats.subPlan', { name })} description={t('stats.subPlanDesc', { name, engine: p.engine_label })}>
+    <section className="mt-4 grid gap-2 border-t pt-4">
+      <h4 className="text-sm font-medium">{t('stats.subPlan', { name })}</h4>
+      <p className="text-[13px] text-muted-foreground">{t('stats.subPlanDesc', { name, engine: p.engine_label })}</p>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" data-testid={`plan-${p.id}`}>
         {p.plan && (
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('stats.subPlanName', { name, plan: p.plan.charAt(0).toUpperCase() + p.plan.slice(1) })}</p>
@@ -145,11 +148,11 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
           <Callout tone="info">{t('stats.subPlanEmpty', { engine: p.engine_label })}</Callout>
         )}
       </div>
-    </SettingsCard>
+    </section>
   )
 }
 
-function CreditAlert({ pid, label, row }: { pid: string; label: string; row: Balance }) {
+function CreditAlert({ pid, row }: { pid: string; row: Balance }) {
   const t = useT()
   const [low, setLow] = React.useState(String(row.low))
   const [critical, setCritical] = React.useState(String(row.critical))
@@ -158,12 +161,11 @@ function CreditAlert({ pid, label, row }: { pid: string; label: string; row: Bal
   }), { invalidate: [['engines'], ['system', 'usage']], successToast: t('common.saved') })
   const invalid = !low || !critical || Number(low) < 0 || Number(critical) < 0 || (Number(low) > 0 && Number(low) <= Number(critical))
   return (
-    <div className="grid gap-2 border-t py-3">
-      <span className="text-sm font-medium">{label} · {row.currency}</span>
+    <div className="mt-3 grid gap-2">
       <div className="flex flex-wrap items-end gap-2">
         {([[t('stats.low'), low, setLow], [t('stats.critical'), critical, setCritical]] as const).map(([name, value, change]) => (
-          <label key={name} className="grid gap-1 text-xs">{name}
-            <Input type="number" min={0} step="any" value={value} onChange={(e) => change(e.target.value)} className="h-8 w-28" />
+          <label key={name} className="grid gap-1 text-xs">{name} ({row.currency})
+            <Input type="number" min={0} step="any" value={value} onChange={(e) => change(e.target.value)} className="h-9 w-28" />
           </label>
         ))}
         <Button size="sm" disabled={invalid || save.isPending || (Number(low) === row.low && Number(critical) === row.critical)} onClick={() => save.mutate()}>{t('common.save')}</Button>
@@ -173,43 +175,43 @@ function CreditAlert({ pid, label, row }: { pid: string; label: string; row: Bal
   )
 }
 
-function CreditAlerts() {
-  const { data } = useProviders(true)
-  return <>{data?.providers.flatMap((p) => p.balances?.map((row) =>
-    <CreditAlert key={[p.id, row.ref, row.currency, row.low, row.critical].join(':')} pid={p.id} label={p.label} row={row} />) || [])}</>
-}
-
-function OtherEnginesQuota() {
+function CreditsCard({ plansReady }: { plansReady: boolean }) {
+  const { hash, key } = useLocation()
   const lang = useLang()
   const t = useT()
   const { data } = useProviders(true)
   React.useEffect(() => {
-    const id = location.hash.slice(1)
+    const id = hash.slice(1)
     if (id.startsWith('credits-')) document.getElementById(id)?.scrollIntoView({ block: 'center' })
-  }, [!!data])
+  }, [hash, key, !!data, plansReady])
   const rows = (data?.providers || []).filter((p) => p.connected && (p.usage || p.balances?.length))
   if (!rows.length) return null
   return (
-    <ul className="mt-4 grid gap-2 border-t pt-3 text-sm" data-testid="quota-engines">
-      {rows.map((p) => (
-        <li key={p.id} id={`credits-${p.id}`} className="grid gap-1">
-          <span className="font-medium">{p.label}</span>
-          <Sensitive block>
-            {p.balances?.length ? p.balances.map((b) => (
-              <div key={b.currency} className={cn('text-xs tabular-nums', b.level === 2 ? 'text-destructive' : b.level === 1 ? 'text-warning' : 'text-muted-foreground')}>
-                {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {b.amount.toFixed(2)} {b.currency}
-                {b.limit != null && ` / ${b.limit.toFixed(2)} ${b.currency}`}
-                {b.granted != null && ` · ${t('stats.granted')} ${b.granted.toFixed(2)}`}
-                {b.paid != null && ` · ${t('stats.paid')} ${b.paid.toFixed(2)}`}
-                {b.stale && ` · ${t('stats.stale')} ${fmtDate(b.at, lang)}`}
-              </div>
-            )) : p.usage && (p.usage.remaining != null && p.usage.limit != null
-              ? t('providers.credits', { left: '$' + p.usage.remaining.toFixed(2), limit: '$' + p.usage.limit.toFixed(2) })
-              : t('providers.used', { used: '$' + p.usage.used.toFixed(2) }))}
-          </Sensitive>
-        </li>
-      ))}
-    </ul>
+    <SettingsCard title={t('stats.credits')}>
+      <ul className="grid gap-4 divide-y text-sm" data-testid="quota-engines">
+        {rows.map((p) => (
+          <li key={p.id} id={`credits-${p.id}`} className="grid min-w-0 gap-2 pt-4 first:pt-0">
+            <span className="font-medium">{p.label}</span>
+            <Sensitive block>
+              {p.balances?.length ? p.balances.map((b) => (
+                <div key={b.currency}>
+                  <div className={cn('text-xs tabular-nums', b.level === 2 ? 'text-destructive' : b.level === 1 ? 'text-warning' : 'text-muted-foreground')}>
+                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang)} {b.currency}
+                    {b.limit != null && ` / ${fmtCredit(b.limit, lang)} ${b.currency}`}
+                    {b.granted != null && ` · ${t('stats.granted')} ${fmtCredit(b.granted, lang)}`}
+                    {b.paid != null && ` · ${t('stats.paid')} ${fmtCredit(b.paid, lang)}`}
+                    {b.stale && ` · ${t('stats.stale')} ${fmtDate(b.at, lang)}`}
+                  </div>
+                  <CreditAlert key={[p.id, b.ref, b.currency, b.low, b.critical].join(':')} pid={p.id} row={b} />
+                </div>
+              )) : p.usage && (p.usage.remaining != null && p.usage.limit != null
+                ? t('providers.credits', { left: '$' + p.usage.remaining.toFixed(2), limit: '$' + p.usage.limit.toFixed(2) })
+                : t('providers.used', { used: '$' + p.usage.used.toFixed(2) }))}
+            </Sensitive>
+          </li>
+        ))}
+      </ul>
+    </SettingsCard>
   )
 }
 
@@ -288,7 +290,7 @@ function AlertsCard() {
   const plans = PLAN_PCTS.includes(plan) ? PLAN_PCTS : [...PLAN_PCTS, plan].sort((a, b) => a - b)
   const factors = SPEND_FACTORS.includes(factor) ? SPEND_FACTORS : [...SPEND_FACTORS, factor].sort((a, b) => a - b)
   return (
-    <SettingsCard title={t('stats.alerts')} description={t('stats.alertsDesc')}>
+    <SettingsCard title={t('stats.alertsRetry')} description={t('stats.alertsDesc')}>
       <SettingRow label={t('stats.alertSpend')} description={t('stats.alertSpendDesc')} htmlFor="mx-alert-spend">
         <Select
           id="mx-alert-spend"
@@ -326,10 +328,10 @@ function AlertsCard() {
           options={plans.map((p) => ({ value: String(p), label: p ? t('stats.alertPlanFrom', { n: p }) : t('stats.alertOff') }))}
         />
       </SettingRow>
-      <Sensitive block><CreditAlerts /></Sensitive>
       <SettingRow label={t('stats.alertErrors')} description={t('stats.alertErrorsDesc')} htmlFor="mx-alert-errors">
         <Switch id="mx-alert-errors" data-testid="alert-errors" checked={s?.alert_tool_errors !== false} disabled={!s} onCheckedChange={(v) => save.mutate({ alert_tool_errors: v })} />
       </SettingRow>
+      <LimitRetryCard />
     </SettingsCard>
   )
 }
@@ -351,7 +353,7 @@ function LimitRetryCard() {
   }
   const on = s?.limit_retry !== false
   return (
-    <SettingsCard>
+    <>
       <SettingRow label={t('stats.limitRetry')} description={t('stats.limitRetryDesc')} htmlFor="mx-limit-retry">
         <Switch id="mx-limit-retry" data-testid="limit-retry" checked={on} disabled={!s} onCheckedChange={(v) => save.mutate({ limit_retry: v })} />
       </SettingRow>
@@ -383,7 +385,7 @@ function LimitRetryCard() {
           />
         </SettingRow>
       )}
-    </SettingsCard>
+    </>
   )
 }
 
@@ -447,30 +449,50 @@ const categories = ['unknown', 'reported', 'estimated', 'none', 'subscription', 
 
 function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void }) {
   const t = useT()
-  const keys = dimensions.filter((field) => facets[field]?.length || filters[field])
+  const [open, setOpen] = React.useState(false)
+  const local = filters.funding === 'local'
+  const keys = dimensions.filter((field) => (facets[field]?.length || filters[field]) &&
+    (!local || field === 'funding' || field === 'model' || field === 'key'))
+  const active = keys.filter((field) => filters[field])
+  const labelFor = (field: typeof dimensions[number]) =>
+    local && field === 'key' ? t('stats.caller') : t(`stats.filter.${field}`)
+  const display = (field: typeof dimensions[number], value: string) => {
+    const category = categories.find((v) => v === value && (v === 'unknown' || field === 'pricing' || field === 'funding'))
+    return category ? t(`stats.category.${category}`) : value
+  }
   if (!keys.length) return null
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="usage-filters">
-      {keys.map((field) => {
-        const label = t(`stats.filter.${field}`)
-        const options = (facets[field] || []).map((value) => {
-          const category = categories.find((v) => v === value && (v === 'unknown' || field === 'pricing' || field === 'funding'))
-          return { value: 'v:' + value, label: category ? t(`stats.category.${category}`) : value }
-        })
-        return (
-          <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
-            {label}
-            <Select aria-label={label} value={filters[field] ? 'v:' + filters[field] : 'all'} options={[{ value: 'all', label: t('stats.all') }, ...options]}
-              onValueChange={(id) => {
-                const v = id === 'all' ? '' : id.slice(2)
-                const next: Record<string, string> = field === 'funding' && (v === 'local' || filters.funding === 'local') ? {} : { ...filters }
-                if (v) next[field] = v
-                else delete next[field]
-                set(next)
-              }} />
-          </label>
-        )
-      })}
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" aria-expanded={open} data-testid="usage-toggle" onClick={() => setOpen(!open)}>
+          <SlidersHorizontal /> {t('stats.filters')}{active.length ? ` (${active.length})` : ''}
+        </Button>
+        {!!active.length && <Button size="sm" variant="ghost" data-testid="usage-clear" onClick={() => set({})}>{t('stats.clear')}</Button>}
+      </div>
+      {!!active.length && <ul className="flex min-w-0 flex-wrap gap-1 text-xs">
+        {active.map((field) => <li key={field} className="min-w-0 rounded-md bg-muted px-2 py-1 [overflow-wrap:anywhere]">
+          <span className="text-muted-foreground">{labelFor(field)} · </span>{display(field, filters[field])}
+        </li>)}
+      </ul>}
+      {open && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="usage-filters">
+        {keys.map((field) => {
+          const label = labelFor(field)
+          const options = (facets[field] || []).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
+          return (
+            <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+              {label}
+              <Select aria-label={label} value={filters[field] ? 'v:' + filters[field] : 'all'} options={[{ value: 'all', label: t('stats.all') }, ...options]}
+                onValueChange={(id) => {
+                  const v = id === 'all' ? '' : id.slice(2)
+                  const next: Record<string, string> = field === 'funding' && (v === 'local' || filters.funding === 'local') ? {} : { ...filters }
+                  if (v) next[field] = v
+                  else delete next[field]
+                  set(next)
+                }} />
+            </label>
+          )
+        })}
+      </div>}
     </div>
   )
 }
@@ -511,7 +533,7 @@ function TokensCard() {
   const exportQs = '&' + new URLSearchParams(params).toString()
   return (
     <SettingsCard
-      title={t('stats.tokens')}
+      title={t('stats.consumption')}
       description={t('stats.tokensDesc')}
       actions={
         <Button variant="ghost" size="sm" onClick={() => void refresh()} loading={refreshing}>
@@ -696,15 +718,17 @@ function TokensCard() {
 
 export function UsageSection() {
   const plans = useSubscriptionPlans()
+  const t = useT()
   return (
     <SectionStack>
+      <SettingsCard title={t('stats.subscriptions')}>
+        <QuotaCard />
+        {!plans.isError && plans.data?.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+      </SettingsCard>
+      <CreditsCard plansReady={!plans.isPending} />
+      <TokensCard />
       <BudgetCard />
       <AlertsCard />
-      <LimitRetryCard />
-      <QuotaCard />
-      {/* the other plans (ChatGPT): one card each, as children of the stack; none on a failed reading (never an old one) */}
-      {plans.isError ? [] : (plans.data?.plans || []).map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
-      <TokensCard />
     </SectionStack>
   )
 }
