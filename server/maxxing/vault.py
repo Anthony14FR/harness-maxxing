@@ -185,6 +185,14 @@ def record_check(name: str, command: str, ok: bool, out: str, at: float) -> bool
     return True
 
 
+def connection_ref(name: str) -> str:
+    """A public vault name and independent revision, never derived from its value."""
+    entry = _vault().get(name) if name else None
+    if not entry or not in_scope(entry, ""):
+        return ""
+    return name + ("@" + entry["revision"] if entry.get("revision") else "")
+
+
 def get(name: str) -> str | None:
     e = _vault().get(name)
     return e["value"] if e else None
@@ -246,6 +254,9 @@ def put(name: str, value: str | None = None, note: str | None = None, expose: bo
                 raise VaultError("value must be text without a null byte", "invalid_value")
             if value != cur.get("value") and isinstance(cur.get("check"), dict):   # its last result was the old value's
                 cur["check"] = {"command": cur["check"].get("command")}
+            if value != cur.get("value"):
+                import uuid
+                cur["revision"] = uuid.uuid4().hex[:12]
             cur["value"] = value
         if not cur.get("value"):
             raise VaultError("a new secret needs a value", "value_required")

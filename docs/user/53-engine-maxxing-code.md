@@ -39,10 +39,8 @@ each turn, and every permission mode:
   Claude Code.
 - **Plan mode**: Maxxing Code explores without changing anything, and its plan comes back as the answer; you validate
   it as usual, then it does the work.
-- **Questions**: when it asks you a question in the middle of a turn (in Ask me mode, or for an agent with
-  approvals), it shows as an approval card with the question and its choices: press **Deny** and write the choice
-  (its label or its number) as the reason. Allow, or another reason, lets it choose by itself. In the other modes it
-  chooses by itself and says which choice it took.
+- **Questions** appear in interactive sessions and for agents with approvals. Pick the option and press
+  **Answer**. The engine receives the selected option even if two choices have the same label.
 
 ## How Harness adapts it
 

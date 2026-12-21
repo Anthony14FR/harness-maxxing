@@ -557,6 +557,36 @@ def j_sign_out(r: Run) -> None:
         raise Failure("the pages are still open after a sign-out")
 
 
+def j_usage_filters(r: Run) -> None:
+    """A long model stays readable on a phone. Clearing filters also clears the download URL."""
+    r.mock.scenario("ready")
+    pg = r.page(SMALL_PHONE)
+    model = "openrouter/deepseek/deepseek-v3.2-speciale"
+
+    def tokens(route):
+        response = route.fetch()
+        data = response.json()
+        data["facets"] = {"funding": ["api", "local"], "model": [model], "key": ["example"]}
+        route.fulfill(response=response, json=data)
+
+    pg.route("**/api/stats/tokens*", tokens)
+    r.go(pg, "/settings/usage")
+    toggle = pg.get_by_test_id("usage-toggle")
+    toggle.click()
+    filters = pg.get_by_test_id("usage-filters")
+    filters.get_by_role("combobox").nth(1).click()
+    pg.get_by_role("option", name=model, exact=True).click()
+    toggle.click()
+    pg.locator("li").filter(has_text=model).first.wait_for()
+    export = pg.get_by_test_id("usage-export-json")
+    if filters.count() or "model=" not in (export.get_attribute("href") or ""):
+        raise Failure("closing the filters must keep the active model in the export")
+    pg.get_by_test_id("usage-clear").click()
+    if "model=" in (export.get_attribute("href") or ""):
+        raise Failure("the download still filters by model after Clear all")
+    r.healthy(pg)
+
+
 def j_usage_agents(r: Run) -> None:
     """Settings -> Usage counts each agent, and the table can be downloaded as it is shown."""
     r.mock.scenario("ready")
@@ -906,7 +936,7 @@ JOURNEYS = {
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
-    "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
 }
 

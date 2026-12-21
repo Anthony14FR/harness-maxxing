@@ -288,7 +288,8 @@ def day_of(when: float) -> str:
     return workspace_time.day_key(when)
 
 
-def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "") -> None:
+def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "",
+              dimensions: dict | None = None, count_turn: bool = True) -> None:
     """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
     once it exists (new sessions; older ones are backfilled from their log first, see stats.py). `engine_usage`
     {engine: {tokens, cost}}: what each engine used in this session (Settings -> Usage, by engine). `billing`
@@ -317,6 +318,21 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
     d = days.get(day) if isinstance(days.get(day), dict) else {"tokens": 0, "cost": 0.0}
     days[day] = {"tokens": int(d.get("tokens") or 0) + total, "cost": round(float(d.get("cost") or 0) + float(cost or 0), 6)}
     m["days"] = {k: days[k] for k in sorted(days)[-DAYS_KEPT:]}
+    if dimensions is not None:
+        # Keep joint counters, not a row per message. Fold expired dates into the lifetime total.
+        buckets = m.setdefault("usage_dimensions", {})
+        ident = json.dumps({**dimensions, "engine": engine, "provider": via or UNKNOWN_PAYER}, sort_keys=True)
+        dates = buckets.setdefault(ident, {})
+        row = dates.setdefault(day, {})
+        for k, n in {**u, "turns": int(count_turn), "cost": float(cost or 0)}.items():
+            row[k] = round(row.get(k, 0) + n, 6)
+        for series in buckets.values():
+            for old in list(series):
+                if old and old not in m["days"]:
+                    archive = series.setdefault("", {})
+                    for k, n in series.pop(old).items():
+                        archive[k] = round(archive.get(k, 0) + n, 6)
+
 
 
 def context_window_of(result: dict, real_model: str | None = None) -> int | None:

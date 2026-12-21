@@ -1,11 +1,12 @@
 import * as React from 'react'
-import { Link } from 'react-router'
-import { BarChart3, Download, RotateCw } from 'lucide-react'
+import { Link, useLocation } from 'react-router'
+import { BarChart3, Download, RotateCw, SlidersHorizontal } from 'lucide-react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
-import type { SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtDate, fmtNumber } from '@/lib/format'
+import { useMut } from '@/lib/queries/util'
+import type { Balance, SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
+import { fmtCredit, fmtDate, fmtNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -15,8 +16,8 @@ import { SettingsCard, SectionStack } from './ui'
 import { DayBars, PeriodBar, fmtShort, resolve, usePeriod, useRolling } from './UsagePeriod'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
-type Group = 'projects' | 'topics' | 'agents' | 'sessions'
-const GROUP_KEY = { projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
+type Group = 'models' | 'projects' | 'topics' | 'agents' | 'sessions'
+const GROUP_KEY = { models: 'stats.filter.model', projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
 const cost = (v: number) => `$${v.toFixed(v < 10 ? 2 : 0)}`
 
 
@@ -71,7 +72,9 @@ function QuotaCard() {
     return t('stats.reason.other', { code: reason })
   }
   return (
-    <SettingsCard title={t('stats.quota')} description={t('stats.quotaDesc')}>
+    <section>
+      <h4 className="text-sm font-medium">{t('stats.quota')}</h4>
+      <p className="text-[13px] text-muted-foreground">{t('stats.quotaDesc')}</p>
       <SettingRow label={t('stats.quotaEnable')} description={t('stats.quotaEnableDesc')} htmlFor="mx-usage">
         <Switch id="mx-usage" checked={on} disabled={!settings} onCheckedChange={(v) => save.mutate({ usage_widget: v })} />
       </SettingRow>
@@ -99,8 +102,7 @@ function QuotaCard() {
           )}
         </div>
       )}
-      <OtherEnginesQuota />
-    </SettingsCard>
+    </section>
   )
 }
 
@@ -120,7 +122,9 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
     return m ? t('stats.windowHours', { count: Math.round(m / 6) / 10 }) : t('stats.windowOther')
   }
   return (
-    <SettingsCard title={t('stats.subPlan', { name })} description={t('stats.subPlanDesc', { name, engine: p.engine_label })}>
+    <section className="mt-4 grid gap-2 border-t pt-4">
+      <h4 className="text-sm font-medium">{t('stats.subPlan', { name })}</h4>
+      <p className="text-[13px] text-muted-foreground">{t('stats.subPlanDesc', { name, engine: p.engine_label })}</p>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" data-testid={`plan-${p.id}`}>
         {p.plan && (
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('stats.subPlanName', { name, plan: p.plan.charAt(0).toUpperCase() + p.plan.slice(1) })}</p>
@@ -144,30 +148,70 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
           <Callout tone="info">{t('stats.subPlanEmpty', { engine: p.engine_label })}</Callout>
         )}
       </div>
-    </SettingsCard>
+    </section>
   )
 }
 
-/** The credits left on the providers paid by key (OpenRouter): the plan usage above is the Claude subscription's. */
-function OtherEnginesQuota() {
+function CreditAlert({ pid, row }: { pid: string; row: Balance }) {
+  const t = useT()
+  const [low, setLow] = React.useState(String(row.low))
+  const [critical, setCritical] = React.useState(String(row.critical))
+  const save = useMut(() => api.put(`/api/providers/${encodeURIComponent(pid)}/alerts`, {
+    ref: row.ref, currency: row.currency, low: Number(low), critical: Number(critical),
+  }), { invalidate: [['engines'], ['system', 'usage']], successToast: t('common.saved') })
+  const invalid = !low || !critical || Number(low) < 0 || Number(critical) < 0 || (Number(low) > 0 && Number(low) <= Number(critical))
+  return (
+    <div className="mt-3 grid gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        {([[t('stats.low'), low, setLow], [t('stats.critical'), critical, setCritical]] as const).map(([name, value, change]) => (
+          <label key={name} className="grid gap-1 text-xs">{name} ({row.currency})
+            <Input type="number" min={0} step="any" value={value} onChange={(e) => change(e.target.value)} className="h-9 w-28" />
+          </label>
+        ))}
+        <Button size="sm" disabled={invalid || save.isPending || (Number(low) === row.low && Number(critical) === row.critical)} onClick={() => save.mutate()}>{t('common.save')}</Button>
+      </div>
+      <span className="text-xs text-muted-foreground">{t('stats.limitHint')}</span>
+    </div>
+  )
+}
+
+function CreditsCard({ plansReady }: { plansReady: boolean }) {
+  const { hash, key } = useLocation()
+  const lang = useLang()
   const t = useT()
   const { data } = useProviders(true)
-  const rows = (data?.providers || []).filter((p) => p.connected && p.usage)
+  React.useEffect(() => {
+    const id = hash.slice(1)
+    if (id.startsWith('credits-')) document.getElementById(id)?.scrollIntoView({ block: 'center' })
+  }, [hash, key, !!data, plansReady])
+  const rows = (data?.providers || []).filter((p) => p.connected && (p.usage || p.balances?.length))
   if (!rows.length) return null
-  const usd = (n: number) => '$' + n.toFixed(2)
   return (
-    <ul className="mt-4 grid gap-1 border-t pt-3 text-sm" data-testid="quota-engines">
-      {rows.map((p) => (
-        <li key={p.id} className="flex flex-wrap gap-x-2">
-          <span className="font-medium">{p.label}</span>
-          <span className="text-muted-foreground">
-            {p.usage!.remaining != null
-              ? t('providers.credits', { left: usd(p.usage!.remaining), limit: usd(p.usage!.limit ?? 0) })
-              : t('providers.used', { used: usd(p.usage!.used) })}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <SettingsCard title={t('stats.credits')}>
+      <ul className="grid gap-4 divide-y text-sm" data-testid="quota-engines">
+        {rows.map((p) => (
+          <li key={p.id} id={`credits-${p.id}`} className="grid min-w-0 gap-2 pt-4 first:pt-0">
+            <span className="font-medium">{p.label}</span>
+            <Sensitive block>
+              {p.balances?.length ? p.balances.map((b) => (
+                <div key={b.currency}>
+                  <div className={cn('text-xs tabular-nums', b.level === 2 ? 'text-destructive' : b.level === 1 ? 'text-warning' : 'text-muted-foreground')}>
+                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang)} {b.currency}
+                    {b.limit != null && ` / ${fmtCredit(b.limit, lang)} ${b.currency}`}
+                    {b.granted != null && ` · ${t('stats.granted')} ${fmtCredit(b.granted, lang)}`}
+                    {b.paid != null && ` · ${t('stats.paid')} ${fmtCredit(b.paid, lang)}`}
+                    {b.stale && ` · ${t('stats.stale')} ${fmtDate(b.at, lang)}`}
+                  </div>
+                  <CreditAlert key={[p.id, b.ref, b.currency, b.low, b.critical].join(':')} pid={p.id} row={b} />
+                </div>
+              )) : p.usage && (p.usage.remaining != null && p.usage.limit != null
+                ? t('providers.credits', { left: '$' + p.usage.remaining.toFixed(2), limit: '$' + p.usage.limit.toFixed(2) })
+                : t('providers.used', { used: '$' + p.usage.used.toFixed(2) }))}
+            </Sensitive>
+          </li>
+        ))}
+      </ul>
+    </SettingsCard>
   )
 }
 
@@ -246,7 +290,7 @@ function AlertsCard() {
   const plans = PLAN_PCTS.includes(plan) ? PLAN_PCTS : [...PLAN_PCTS, plan].sort((a, b) => a - b)
   const factors = SPEND_FACTORS.includes(factor) ? SPEND_FACTORS : [...SPEND_FACTORS, factor].sort((a, b) => a - b)
   return (
-    <SettingsCard title={t('stats.alerts')} description={t('stats.alertsDesc')}>
+    <SettingsCard title={t('stats.alertsRetry')} description={t('stats.alertsDesc')}>
       <SettingRow label={t('stats.alertSpend')} description={t('stats.alertSpendDesc')} htmlFor="mx-alert-spend">
         <Select
           id="mx-alert-spend"
@@ -287,6 +331,7 @@ function AlertsCard() {
       <SettingRow label={t('stats.alertErrors')} description={t('stats.alertErrorsDesc')} htmlFor="mx-alert-errors">
         <Switch id="mx-alert-errors" data-testid="alert-errors" checked={s?.alert_tool_errors !== false} disabled={!s} onCheckedChange={(v) => save.mutate({ alert_tool_errors: v })} />
       </SettingRow>
+      <LimitRetryCard />
     </SettingsCard>
   )
 }
@@ -308,7 +353,7 @@ function LimitRetryCard() {
   }
   const on = s?.limit_retry !== false
   return (
-    <SettingsCard>
+    <>
       <SettingRow label={t('stats.limitRetry')} description={t('stats.limitRetryDesc')} htmlFor="mx-limit-retry">
         <Switch id="mx-limit-retry" data-testid="limit-retry" checked={on} disabled={!s} onCheckedChange={(v) => save.mutate({ limit_retry: v })} />
       </SettingRow>
@@ -340,7 +385,7 @@ function LimitRetryCard() {
           />
         </SettingRow>
       )}
-    </SettingsCard>
+    </>
   )
 }
 
@@ -373,9 +418,9 @@ function PayBlock({ title, hint, rows, empty, testid, n }: { title: string; hint
         <ul className="mt-1.5 grid gap-0.5 border-t pt-1.5 text-[11px] text-muted-foreground">
           {rows.map((r) => (
             <li key={r.id} className="flex min-w-0 items-baseline gap-2">
-              <span className="min-w-0 truncate" title={r.key ? `${r.label} · ${r.key}` : r.label}>
+              <span className="min-w-0 truncate" title={r.label}>
                 {r.label}
-                {r.key && <span className="ml-1 font-mono">{r.key}</span>}
+                {r.key && <Sensitive><span className="ml-1 font-mono">{r.key}</span></Sensitive>}
               </span>
               <span className="ml-auto shrink-0 tabular-nums">{t('stats.payTokens', { tokens: n(r.total) })}</span>
               <span className="shrink-0 font-medium text-foreground tabular-nums">
@@ -392,10 +437,64 @@ function PayBlock({ title, hint, rows, empty, testid, n }: { title: string; hint
 }
 
 function rowsOf(data: TokenStats, group: Group, root: string) {
+  if (group === 'models') return (data.models || []).map((r) => ({ key: r.model, label: r.model, href: null as string | null, c: r }))
   if (group === 'projects') return data.projects.map((p) => ({ key: p.name || '~', label: p.name || root, href: null as string | null, c: p as Omit<TokenCounts, 'sessions'> & { sessions?: number } }))
   if (group === 'topics') return data.topics.map((tp) => ({ key: tp.path || '~', label: tp.path ? tp.path.replace(/^projects\//, '').replace('/topics/', ' / ').replace('/agents/', ' · ') : root, href: `/sessions?path=${encodeURIComponent(tp.path)}`, c: tp }))
   if (group === 'agents') return (data.agents || []).map((a) => ({ key: a.path, label: a.label, href: `/sessions?path=${encodeURIComponent(a.path)}`, c: a }))
   return data.sessions.map((s) => ({ key: s.id, label: s.title, href: `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`, c: s }))
+}
+
+const dimensions = ['funding', 'provider', 'engine', 'model', 'key', 'pricing'] as const
+const categories = ['unknown', 'reported', 'estimated', 'none', 'subscription', 'api', 'local'] as const
+
+function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void }) {
+  const t = useT()
+  const [open, setOpen] = React.useState(false)
+  const local = filters.funding === 'local'
+  const keys = dimensions.filter((field) => (facets[field]?.length || filters[field]) &&
+    (!local || field === 'funding' || field === 'model' || field === 'key'))
+  const active = keys.filter((field) => filters[field])
+  const labelFor = (field: typeof dimensions[number]) =>
+    local && field === 'key' ? t('stats.caller') : t(`stats.filter.${field}`)
+  const display = (field: typeof dimensions[number], value: string) => {
+    const category = categories.find((v) => v === value && (v === 'unknown' || field === 'pricing' || field === 'funding'))
+    return category ? t(`stats.category.${category}`) : value
+  }
+  if (!keys.length) return null
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" aria-expanded={open} data-testid="usage-toggle" onClick={() => setOpen(!open)}>
+          <SlidersHorizontal /> {t('stats.filters')}{active.length ? ` (${active.length})` : ''}
+        </Button>
+        {!!active.length && <Button size="sm" variant="ghost" data-testid="usage-clear" onClick={() => set({})}>{t('stats.clear')}</Button>}
+      </div>
+      {!!active.length && <ul className="flex min-w-0 flex-wrap gap-1 text-xs">
+        {active.map((field) => <li key={field} className="min-w-0 rounded-md bg-muted px-2 py-1 [overflow-wrap:anywhere]">
+          <span className="text-muted-foreground">{labelFor(field)} · </span>{display(field, filters[field])}
+        </li>)}
+      </ul>}
+      {open && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="usage-filters">
+        {keys.map((field) => {
+          const label = labelFor(field)
+          const options = (facets[field] || []).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
+          return (
+            <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
+              {label}
+              <Select aria-label={label} value={filters[field] ? 'v:' + filters[field] : 'all'} options={[{ value: 'all', label: t('stats.all') }, ...options]}
+                onValueChange={(id) => {
+                  const v = id === 'all' ? '' : id.slice(2)
+                  const next: Record<string, string> = field === 'funding' && (v === 'local' || filters.funding === 'local') ? {} : { ...filters }
+                  if (v) next[field] = v
+                  else delete next[field]
+                  set(next)
+                }} />
+            </label>
+          )
+        })}
+      </div>}
+    </div>
+  )
 }
 
 function TokensCard() {
@@ -408,15 +507,18 @@ function TokensCard() {
   const [serverToday, setServerToday] = React.useState<string | null>(null)
   const today = serverToday || wt.today // the workspace's day; the server's own once it answered
   const range = resolve(period, today)
-  const params = range ? { from: range.from, to: range.to } : {}
-  const key = [...qk.stats.tokens, range?.from ?? '', range?.to ?? '']
+  const [filters, setFilters] = React.useState<Record<string, string>>({})
+  const params = range ? { ...filters, from: range.from, to: range.to } : filters
+  const key = [...qk.stats.tokens, range?.from ?? '', range?.to ?? '', filters]
   // (qk.stats.tokens as a prefix: a turn's end still refreshes it; the previous period stays shown while loading)
   const q = useQuery({ queryKey: key, queryFn: () => api.get<TokenStats>('/api/stats/tokens', params), staleTime: 30_000, placeholderData: keepPreviousData, enabled: wt.ready || !!serverToday })
   React.useEffect(() => {
     if (q.data?.today && q.data.today !== serverToday) setServerToday(q.data.today)
   }, [q.data?.today, serverToday])
   const active = React.useMemo(() => new Set((q.data?.days || []).filter((d) => d.tokens > 0).map((d) => d.date)), [q.data?.days])
-  const [group, setGroup] = React.useState<Group>('projects')
+  const [chosenGroup, setGroup] = React.useState<Group>('projects')
+  const local = filters.funding === 'local'
+  const group = local ? 'models' : chosenGroup === 'agents' && !q.data?.agents?.length ? 'projects' : chosenGroup
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async () => {
     setRefreshing(true)
@@ -428,10 +530,10 @@ function TokensCard() {
   }
   const n = (v: number) => compact(v, lang)
   const data = q.data
-  const exportQs = range ? `&from=${range.from}&to=${range.to}` : ''
+  const exportQs = '&' + new URLSearchParams(params).toString()
   return (
     <SettingsCard
-      title={t('stats.tokens')}
+      title={t('stats.consumption')}
       description={t('stats.tokensDesc')}
       actions={
         <Button variant="ghost" size="sm" onClick={() => void refresh()} loading={refreshing}>
@@ -439,6 +541,8 @@ function TokensCard() {
         </Button>
       }
     >
+      {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} /></div></Sensitive>}
+      {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />}
       {q.isPending ? (
         <div className="grid gap-3">
           <Skeleton className="h-16" />
@@ -448,7 +552,8 @@ function TokensCard() {
         <EmptyState compact icon={BarChart3} title={t('stats.empty')} />
       ) : (
         <div className={cn('grid gap-5 transition-opacity duration-300', q.isPlaceholderData && 'opacity-60')}>
-          <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />
+
+          {local && <Callout tone="info">{t('stats.localHint')}</Callout>}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="usage-billing">
             <Tile label={t('stats.total')} num={data.totals.total} fmt={(v) => n(Math.round(v))} hint={t('stats.turns', { count: data.totals.turns })} />
             <Tile label={t('stats.inOut')} value={`${n(data.totals.input)} / ${n(data.totals.output)}`} />
@@ -460,7 +565,7 @@ function TokensCard() {
                 hint={data.latency.first_answer_s != null ? t('stats.turnStartHint', { first: data.latency.first_answer_s.toFixed(1), count: data.latency.turns }) : undefined}
               />
             )}
-            {data.billing && (
+            {!local && data.billing && (
               <>
                 <PayBlock
                   testid="usage-sub-cost"
@@ -508,7 +613,7 @@ function TokensCard() {
             </div>
           )}
           <div className="grid gap-2">
-            <Segmented<Group>
+            {!local && <div className="min-w-0 overflow-x-auto"><Segmented<Group>
               value={group}
               onChange={setGroup}
               size="sm"
@@ -518,8 +623,9 @@ function TokensCard() {
                 { value: 'topics', label: t('stats.byTopic') },
                 ...(data.agents?.length ? [{ value: 'agents' as const, label: t('stats.byAgent') }] : []),
                 { value: 'sessions', label: t('stats.bySession') },
+                { value: 'models', label: t('stats.filter.model') },
               ]}
-            />
+            /></div>}
             <div className="-mx-2 overflow-x-auto">
               <table className="w-full text-sm" data-testid="usage-table">
                 <thead>
@@ -590,6 +696,7 @@ function TokensCard() {
                   <Download /> {t('stats.exportDays')}
                 </a>
               </Button>
+              {!local && <>
               <Button asChild variant="ghost" size="sm">
                 <a href={`/api/stats/export?group=payers&format=csv${exportQs}`} download="harness-usage-payers.csv" data-testid="usage-export-payers">
                   <Download /> {t('stats.exportPayers')}
@@ -600,6 +707,7 @@ function TokensCard() {
                   <Download /> {t('stats.exportEngines')}
                 </a>
               </Button>
+              </>}
             </div>
           </div>
         </div>
@@ -610,15 +718,17 @@ function TokensCard() {
 
 export function UsageSection() {
   const plans = useSubscriptionPlans()
+  const t = useT()
   return (
     <SectionStack>
+      <SettingsCard title={t('stats.subscriptions')}>
+        <QuotaCard />
+        {!plans.isError && plans.data?.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+      </SettingsCard>
+      <CreditsCard plansReady={!plans.isPending} />
+      <TokensCard />
       <BudgetCard />
       <AlertsCard />
-      <LimitRetryCard />
-      <QuotaCard />
-      {/* the other plans (ChatGPT): one card each, as children of the stack; none on a failed reading (never an old one) */}
-      {plans.isError ? [] : (plans.data?.plans || []).map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
-      <TokensCard />
     </SectionStack>
   )
 }

@@ -17,15 +17,19 @@ def _session(path: str, title: str, *, tokens: bool = True, results: list[dict] 
     return m["id"]
 
 
-def test_add_usage_and_stats(client, mx):
-    a = _session("projects/acme/topics/blog", "A")
-    with store.edit(a) as m:
-        store.add_usage(m, {"input": 10, "output": 5, "cache_read": 100, "cache_write": 1}, 0.5, 1_700_000_000)
-        m["cost_usd"], m["turns"] = 0.5, 1
+def test_add_usage_and_stats(mx, request):
+    # Publish a completed session atomically. A 0 -> 1 transition fires the real watcher
+    # and invalidates the cache between the two reads below.
+    m = store.new_meta("projects/acme/topics/blog", "A")
+    store.add_usage(m, {"input": 10, "output": 5, "cache_read": 100, "cache_write": 1}, 0.5, 1_700_000_000)
+    m["cost_usd"], m["turns"] = 0.5, 1
+    store.create(m)
+    a = m["id"]
     # an older session without counters: backfilled from its log
     b = _session("projects/acme/topics/shop", "B", tokens=False,
                  results=[{"input_tokens": 1, "output_tokens": 2}, {"input_tokens": 3, "output_tokens": 4}])
     _session("", "Root")
+    client = request.getfixturevalue("client")  # start the watcher after its baseline is ready
     r = client.get("/api/stats/tokens?force=1").json()
     assert r["totals"]["input"] == 14 and r["totals"]["output"] == 11 and r["totals"]["total"] == 126
     assert r["totals"]["sessions"] == 3

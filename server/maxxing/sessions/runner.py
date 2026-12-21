@@ -524,7 +524,7 @@ class Runner:
                 m["cost_usd"] = round(float(m.get("cost_usd") or 0) + cost, 6)
                 if a.result is not None:
                     store.add_usage(m, a.usage or (a.result or {}).get("usage"), cost, time.time(), self.engine,
-                                    getattr(self, "_via", "") or store.UNKNOWN_PAYER)
+                                    getattr(self, "_via", "") or store.UNKNOWN_PAYER, self._dimensions(a), False)
         except (KeyError, TypeError, ValueError):
             pass
 
@@ -779,6 +779,10 @@ class Runner:
             "folder": str(approvals_dir()), "session": self.sid,
             "agent_path": str(meta.get("path") or "") if agent else "",
             "timeout": _approval_timeout(agent.get("approval_timeout_s") or cfg.get("approval_timeout_s"))}
+        self.questions = self.asks
+        if not agent and not meta.get("cron") and item.get("source") not in ("cron", "system") and engines.caps(eng).get("ask_user"):
+            self.questions = {"folder": str(approvals_dir()), "session": self.sid, "agent_path": "",
+                              "timeout": _approval_timeout(cfg.get("approval_timeout_s"))}
         budget = agent.get("budget_usd")                # an agent's cap, or a scheduled job's budget per run
         if budget is None and not agent and meta.get("budget_usd"):
             budget = cron_cap(meta, self.sid)           # the thread's running total counts: the cap starts above it
@@ -806,10 +810,12 @@ class Runner:
                 self.remote["engine"] = eng
         except remote_run.RemoteError as e:
             off = str(e)
+        self._usage_dims = {"model": model, "funding": "unknown", "key": "unknown"}
         self._via = ""                                  # who pays this turn (Settings -> Usage): a plan or a key
         if not self.remote:
             try:
-                self._via = providers.billing(cfg, eng, model, bool(agent))
+                self._via, source = providers.billing_source(cfg, eng, model, bool(agent))
+                self._usage_dims.update(source)
             except Exception:  # noqa: BLE001 - never stops a turn: its cost is then counted as not known
                 self._via = ""
         if off:                                         # never run here instead, nor there with less protection
@@ -884,6 +890,7 @@ class Runner:
                 effort=effort if effort in spawn.EFFORTS and effort in engines.caps(eng)["effort"] else "",
                 mode=spawn.engine_mode(mode), system=system, subagents=subagents,
                 mcp_configs=[f for f in (*mcp.files, approval, web, dev) if f], mcp_strict=mcp.strict,
+                question_context=self.questions if not self.remote else None,
                 approval_tool=approval_mcp.PROMPT_TOOL if approval else "",
                 tools_free=free, tools_off=list(agent.get("tools_off") or []), budget_usd=budget,
                 add_dirs=list(agent.get("add_dirs") or []),
@@ -1010,7 +1017,7 @@ class Runner:
             errs = res.get("errors") if isinstance(res.get("errors"), list) else []
             self._fallback(cfg, agent, item, eng, model, a.final_text or str(res.get("final_text") or ""),
                            "; ".join(str(e) for e in errs) or a.stderr)
-        for k, v in (("approval", approval), ("web", web), ("dev", dev)):
+        for k, v in (("approval", approval or self.questions), ("web", web), ("dev", dev)):
             if v:
                 self.res_left[k] = True
         if not (a.handover and not a.warm):            # (the process works on for the next item: its pending
@@ -1682,11 +1689,17 @@ class Runner:
             self._write_line(h)
         a.held = []
 
+    def _dimensions(self, a: Attempt) -> dict:
+        dim = dict(getattr(self, "_usage_dims", {}))
+        dim["model"] = a.real_model or dim.get("model") or "unknown"
+        dim["pricing"] = (a.result or {}).get("cost_kind") or "unknown"
+        return dim
+
     def _ask(self, pr: _Proc, ev: dict) -> None:
         """The engine's own permission question (contract `ask`), e.g. Claude Code's sandbox asking to reach a host
         that is not in the agent's domains: asked like any approval when the turn has approvals (Allow / Deny, in
         a thread: the reading goes on), else denied at once - unanswered, the turn would wait until its timeout."""
-        ctx = getattr(self, "asks", None)
+        ctx = getattr(self, "questions", None) if ev.get("kind") == "ask_user" else getattr(self, "asks", None)
         driver = self.driver
 
         def answer() -> None:
@@ -1699,7 +1712,8 @@ class Runner:
                     r = {"behavior": "deny", "message": f"The request could not be asked: {e}"}
             else:
                 r = {"behavior": "deny", "message": "Not allowed in this run (the owner was not asked)."}
-            pr.stdin.send(driver.encode_answer(ev, r.get("behavior") == "allow", str(r.get("message") or "")))
+            answered = {**ev, "input": r["updatedInput"]} if "updatedInput" in r else ev
+            pr.stdin.send(driver.encode_answer(answered, r.get("behavior") == "allow", str(r.get("message") or "")))
 
         threading.Thread(target=answer, daemon=True).start()
 
@@ -1820,7 +1834,7 @@ class Runner:
             m["cost_usd"] = round(_num(m.get("cost_usd")) + float(cost or 0), 6)
             if a.result is not None:
                 store.add_usage(m, a.usage or res.get("usage"), float(cost or 0), time.time(), self.engine,
-                                getattr(self, "_via", "") or store.UNKNOWN_PAYER)
+                                getattr(self, "_via", "") or store.UNKNOWN_PAYER, self._dimensions(a))
             if a.real_model:
                 m["real_model"] = a.real_model
             if a.start_s is not None:                  # Stats: how fast turns start (last LATENCY_KEPT turns)
@@ -2136,11 +2150,13 @@ def approval_config(sid: str, path: str, timeout_s: object) -> str:
     """The MCP config (a file, 0600: <state>/approvals/config/<sid>.json) of Harness's approval server
     (approval_mcp.py): the engine asks its tool `approval_mcp.PROMPT_TOOL` before every tool call that is not
     pre-allowed (TurnSpec.approval_tool)."""
+    from maxxing.engines.rules import NATIVE_KIND
     folder = approvals_dir() / "config"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     timeout = _approval_timeout(timeout_s)
     spec = {"type": "stdio", "command": sys.executable, "args": ["-I", str(Path(approval_mcp.__file__).resolve())],
-            "env": {"MAXXING_APPROVAL_DIR": str(approvals_dir()), "MAXXING_SESSION": sid,
+            "env": {"MAXXING_QUESTION_TOOL": next(name for name, kind in NATIVE_KIND.items() if kind == "ask_user"),
+                    "MAXXING_APPROVAL_DIR": str(approvals_dir()), "MAXXING_SESSION": sid,
                     "MAXXING_AGENT_PATH": path, "MAXXING_APPROVAL_TIMEOUT": str(timeout)}}
     f = folder / f"{sid}.json"
     data = {"mcpServers": {approval_mcp.SERVER_NAME: spec}}

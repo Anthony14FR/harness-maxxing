@@ -316,3 +316,18 @@ class Meter:
             pass
         self.buf = bytearray()
         return self.tin, self.tout or self.chunks
+
+
+def token_rows():
+    """Local gateway observations for an explicit local usage query. No session attribution."""
+    if not _on():
+        return
+    flush()
+    for day, rows in _load()["days"].items():
+        if not isinstance(rows, dict):
+            continue
+        for key, row in rows.items():
+            if not isinstance(row, dict) or "\t" not in key:
+                continue
+            model, who = key.split("\t", 1)
+            yield day, model, who, int(_num(row.get("in"))), int(_num(row.get("out"))), int(_num(row.get("req")))

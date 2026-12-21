@@ -44,8 +44,7 @@ topic, sandboxed agents, the small calls, thinking with the models that think.
   the provider's catalogue; a model without a list price shows no cost, and a budget is then refused.
 - Each message carries about 20,000 tokens of Qwen Code's own instructions.
 - Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to
-  task, side questions, an agent's own rules. Pictures attached to a message are given as file paths. It cannot ask
-  you questions in the middle of a turn.
+  task, side questions, an agent's own rules. Pictures attached to a message are given as file paths. Interactive sessions can show questions mid-turn. Select options or type answers in the question card.
 
 ## From a terminal
 
