@@ -273,7 +273,7 @@ def test_a_quiet_night_costs_nothing(client, topic, mx):
     (mx["ws"] / topic / "memory.md").write_text("# m\n- new\n")
     jarvis.mark_dream(time.time() - 60)
     s = jarvis.dream(force=False)
-    assert s and s["model"] == "sonnet"
+    assert s and not s["model"]  # resolve the active engine default at turn time
 
 
 def test_a_queued_agent_run_is_bound_when_it_ends(client, topic):

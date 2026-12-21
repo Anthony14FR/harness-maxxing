@@ -39,7 +39,7 @@ TEMPLATE = config.TEMPLATES_DIR / "jarvis"
 
 DEFAULTS: dict[str, Any] = {
     "model": "",              # its conversation's model ("" = the server's)
-    "dream_model": "sonnet",  # the night pass's model (a reading and writing job: no need for the biggest one)
+    "dream_model": "",        # the active engine's default unless the owner chose a backstage model
     "root": True,             # the sessions it starts run without permission prompts (mode bypass), like itself
     "ask_first": True,        # it asks the owner before publishing, paying, deleting or writing to someone
     "internals": False,       # show its project, sessions and night passes in the tree and the lists
@@ -812,9 +812,8 @@ def _due(hhmm: str, last: Any, now: float) -> bool:
 
 
 def brief(now: float | None = None) -> dict:
-    """The morning brief: a new conversation (setting `daily`), then its backstage agent prepares the brief (Sonnet,
-    the reading) and it comes into the conversation when ready (on_turn_end -> _brief_to_conversation): Jarvis only
-    passes it on. The agent cannot start (off, budget): Jarvis makes the brief itself, as before. -> the conversation."""
+    """Prepare the brief backstage and deliver it to the conversation in on_turn_end.
+    If the agent is off, Jarvis prepares it directly. Budget and rate limits still apply."""
     from . import agents
     _ensure_on()                                  # off: refused BEFORE the day is marked as done
     now = now or time.time()
