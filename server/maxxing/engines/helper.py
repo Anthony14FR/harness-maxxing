@@ -846,19 +846,28 @@ def _exchange(a: Path, b: Path) -> bool:
     return f(at, os.fsencode(str(a)), at, os.fsencode(str(b)), 2) == 0     # 2 = RENAME_EXCHANGE
 
 
-def _swap_in(new: Path, d: Path) -> None:
-    """Put the freshly installed `new` folder in place of `d`; the old one is removed (a running binary keeps
-    its file until it exits)."""
-    import shutil
+def _swap_in(new: Path, d: Path) -> Path | None:
+    """Put the freshly installed `new` folder in place of `d`. Returns where the old `d` now is (None: there was
+    none), for the caller to remove once the new one is checked, or to put back (`_put_back`)."""
     if d.is_dir() and not d.is_symlink():
-        if not _exchange(new, d):
-            old = d.with_name(f"{d.name}.old-{os.getpid()}")
-            os.rename(d, old)
-            os.rename(new, d)
-            new = old
-        shutil.rmtree(new, ignore_errors=True)
-    else:
+        if _exchange(new, d):
+            return new
+        old = d.with_name(f"{d.name}.old-{os.getpid()}")
+        os.rename(d, old)
         os.rename(new, d)
+        return old
+    os.rename(new, d)
+    return None
+
+
+def _put_back(old: Path, d: Path) -> None:
+    """The folder `_swap_in` took out goes back in place of `d`; the one swapped in is removed."""
+    import shutil
+    if _exchange(old, d):
+        shutil.rmtree(old, ignore_errors=True)
+    else:
+        shutil.rmtree(d, ignore_errors=True)
+        os.rename(old, d)
 
 
 def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
@@ -886,11 +895,15 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
             return False, f"npm install could not run: {e}"[:800]
         if p.returncode:
             return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
-        _swap_in(tmp, d)
+        old = _swap_in(tmp, d)
+        if not eng.binary():                # npm exited 0 without the binary: the engine that worked stays
+            if old:
+                _put_back(old, d)
+            return False, (p.stderr or p.stdout or f"npm install did not bring the {eng.LABEL} program").strip()[-800:]
+        if old:
+            shutil.rmtree(old, ignore_errors=True)    # a running binary keeps its file until it exits
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    if not eng.binary():
-        return False, (p.stderr or p.stdout or "npm install failed").strip()[-800:]
     return True, version
 
 

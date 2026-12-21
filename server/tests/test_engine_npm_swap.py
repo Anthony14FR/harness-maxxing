@@ -8,17 +8,19 @@ import stat
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from maxxing.engines import helper
 
 
-def _fake_npm(bin_dir: Path, code: int = 0) -> None:
+def _fake_npm(bin_dir: Path, code: int = 0, makes_binary: bool = True) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     (bin_dir / "node").write_text("#!/bin/sh\nexit 0\n")
     (bin_dir / "npm").write_text(
         "#!/bin/sh\n"
         f"[ {code} -ne 0 ] && exit {code}\n"
         'while [ "$1" != "--prefix" ]; do shift; done; p="$2"\n'
-        'mkdir -p "$p/bin" && printf new > "$p/bin/tool"\n')
+        + ('mkdir -p "$p/bin" && printf new > "$p/bin/tool"\n' if makes_binary else 'mkdir -p "$p/lib"\n'))
     for f in ("node", "npm"):
         (bin_dir / f).chmod(0o755)
 
@@ -56,6 +58,23 @@ def test_a_failed_install_leaves_the_installed_engine_as_it_was(tmp_path, monkey
     (home / "npm" / "bin").mkdir(parents=True)
     (home / "npm" / "bin" / "tool").write_text("old")
     ok, _ = helper.npm_install(_engine(home), "tool@2.0.0", "2.0.0")
+    assert not ok
+    assert (home / "npm" / "bin" / "tool").read_text() == "old"
+    assert sorted(p.name for p in home.iterdir()) == ["npm"]
+
+
+@pytest.mark.parametrize("atomic", [True, False])
+def test_an_install_without_a_binary_keeps_the_working_one(tmp_path, monkeypatch, atomic):
+    """npm exits 0 but brought no binary (a platform package skipped, a renamed bin): the failure is reported and
+    the engine that worked still works (also with the two renames used without an atomic swap)."""
+    if not atomic:
+        monkeypatch.setattr(helper, "_exchange", lambda a, b: False)
+    _fake_npm(tmp_path / "bin", makes_binary=False)
+    monkeypatch.setattr(helper, "node", lambda *a, **k: str(tmp_path / "bin" / "node"))
+    home = tmp_path / "home"
+    (home / "npm" / "bin").mkdir(parents=True)
+    (home / "npm" / "bin" / "tool").write_text("old")
+    ok, _ = helper.npm_install(_engine(home), "tool@9.9.9", "9.9.9")
     assert not ok
     assert (home / "npm" / "bin" / "tool").read_text() == "old"
     assert sorted(p.name for p in home.iterdir()) == ["npm"]
