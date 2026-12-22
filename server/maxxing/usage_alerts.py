@@ -273,13 +273,18 @@ def plan_check(windows: dict, now: float | None = None) -> None:
         reset = w.get("resets_at") if isinstance(w.get("resets_at"), (int, float)) and not isinstance(w.get("resets_at"), bool) else None
         if not math.isfinite(pct) or pct < pct_at or (reset is not None and reset <= now):
             continue
-        if not _plan_said(f"{key}:{round(reset / 3600) if reset else store.day_of(now)}"):
+        said = f"{key}:{round(reset / 3600) if reset else store.day_of(now)}"
+        if not _plan_said(said):
             continue
         when = _resets(reset)
-        feed.post(f"Claude plan: the {label} window is at {pct:.0f} %",
-                  f"The {label} limit of your Claude plan is {pct:.0f} % used (alert from {pct_at:.0f} %, Settings -> "
-                  f"Usage).{when} Scheduled jobs and agents stop when it is full.", "warning", "system", URL,
-                  dedupe=f"usage:plan:{key}:{round(reset / 3600) if reset else store.day_of(now)}", actions=OPEN)
+        try:
+            feed.post(f"Claude plan: the {label} window is at {pct:.0f} %",
+                      f"The {label} limit of your Claude plan is {pct:.0f} % used (alert from {pct_at:.0f} %, "
+                      f"Settings -> Usage).{when} Scheduled jobs and agents stop when it is full.", "warning",
+                      "system", URL, dedupe=f"usage:plan:{said}", actions=OPEN)
+        except Exception:  # noqa: BLE001 - not said: said at the next reading, and the other window still is
+            _plan_forget(said)
+            log.exception("usage alerts: Claude plan, window %s", key)
 
 
 def _resets(reset: float | None) -> str:
