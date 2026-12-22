@@ -262,6 +262,7 @@ export function loadCompose(accounts?: string[]): LocalCompose | null {
     /* private mode */
   }
   if (best) loaded = best.slot!
+  void sweepFiles()
   return best
 }
 // a left message being taken: written only once this tab has it (another tab may be writing it)
@@ -278,6 +279,7 @@ export function saveCompose(slot: string, c: Omit<LocalCompose, 'at' | 'slot'>) 
     // back from the browser's cache, the dialog keeps it instead of finding no copy and closing
     written.delete(slot)
     drop(slotKey(slot))
+    void saveFiles(slot, [])
   }
 }
 /** The dialog is done with the message of `slot` (sent, saved, thrown away): its copy and files go, no other one. */
@@ -310,6 +312,29 @@ export async function saveFiles(slot: string, files: File[]): Promise<void> {
       const tx = d.transaction('files', 'readwrite')
       if (files.length) tx.objectStore('files').put(files, filesKey(slot))
       else tx.objectStore('files').delete(filesKey(slot))
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+  d.close()
+}
+/** Drops the files of a message that has no copy left (lost to a full storage, dropped by hand) and no dialog. */
+async function sweepFiles(): Promise<void> {
+  const d = await db()
+  if (!d) return
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = d.transaction('files', 'readwrite')
+      const store = tx.objectStore('files')
+      const r = store.getAllKeys()
+      r.onsuccess = () => {
+        for (const k of r.result) {
+          if (typeof k !== 'string' || (k !== 'compose' && !k.startsWith('compose:'))) continue
+          const slot = k === 'compose' ? '' : k.slice('compose:'.length)
+          if (localStorage.getItem(slotKey(slot)) === null && !held(slot)) store.delete(k)
+        }
+      }
       tx.oncomplete = tx.onerror = tx.onabort = () => resolve()
     } catch {
       resolve()
