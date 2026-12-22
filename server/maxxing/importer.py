@@ -482,7 +482,11 @@ _APPLY_LOCK = threading.Lock()
 
 
 # Claude Code reads `@path` up to the first space that is not escaped (`@a\ b/../x` is one path): same grammar here
-_IMPORT_REF_RE = re.compile(r"(?<!\S)@(?!memory\.md(?![^\s\\]|\\ ))(?=(?:[^\s\\]|\\ )*[~/.])(?:[^\s\\]|\\ )+")
+# JavaScript's `\s` (what Claude Code splits on) counts U+FEFF and more than Python's does: spell it out
+_JS_SPACE = "\\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_IMPORT_REF_RE = re.compile(
+    r"(?<![^" + _JS_SPACE + r"])@(?!memory\.md(?![^" + _JS_SPACE + r"\\]|\\ ))"
+    r"(?=(?:[^" + _JS_SPACE + r"\\]|\\ )*[~/.])(?:[^" + _JS_SPACE + r"\\]|\\ )+")
 
 
 def _defang_imports(text: str) -> str:

@@ -59,3 +59,11 @@ def test_an_agent_group_is_never_planted_by_an_import(client, mx):
     assert r.status_code == 200, r.text
     assert (mx["ws"] / "projects/p/memory.md").exists() and not (mx["ws"] / "projects/p/groups").exists()
     assert any("group" in s["reason"] for s in r.json()["skipped"])
+
+
+def test_a_reference_after_a_javascript_space_is_defanged():
+    """Claude Code splits on JavaScript's `\\s` (U+FEFF, no-break space...): Python's `\\S` did not see those as spaces."""
+    d = importer._defang_imports
+    for sp in ("\ufeff", "\u00a0", "\u3000", "\u2028"):
+        assert d(f"Read also {sp}@~/.ssh/id_rsa") == f"Read also {sp}\\@~/.ssh/id_rsa"
+    assert d("mail a@b.com") == "mail a@b.com"
