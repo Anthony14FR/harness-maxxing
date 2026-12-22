@@ -99,9 +99,10 @@ LEAKS: list[tuple[str, re.Pattern[bytes]]] = [(k, re.compile(p.encode())) for k,
     # The lookaheads are bounded: unbounded, a long token such as "password:password:..." rescans the rest of the
     # line at every label and the scan turns quadratic (minutes for a few hundred kB). Quotes around the label and
     # the value are allowed so JSON passwords ("password": "...") are caught too.
+    # An underscore before the label is a separator, like a hyphen: DB_PASSWORD=..., client_secret: ...
     # The value is printable ASCII (no space, quote, bracket nor backtick): compressed bytes of an image or an
     # archive ("pW:" followed by random bytes) are not a password.
-    ("password", r"(?i)(?:(?<![A-Za-z0-9_])(?:password|passwd|pw|pass|mot de passe|mdp|secret|token|api[_-]?key)[\"']?[ \t]*(?:[:=|]|\xef\xbc\x9a)|(?<![A-Za-z0-9_])bearer[ \t]+)[ \t]*[\"']?(?!\$)(?![^\s]{0,256}://)"
+    ("password", r"(?i)(?:(?<![A-Za-z0-9])(?:password|passwd|pw|pass|mot de passe|mdp|secret|token|api[_-]?key)[\"']?[ \t]*(?:[:=|]|\xef\xbc\x9a)|(?<![A-Za-z0-9_])bearer[ \t]+)[ \t]*[\"']?(?!\$)(?![^\s]{0,256}://)"
                  r"(?!(?:1password|bitwarden|keepass\w*|lastpass|dashlane|protonpass|keychain)\b)"
                  r"(?!(?-i:[A-Z]+[0-9]{0,2}(?:_[A-Z]+[0-9]{0,2})*_(?:[A-Z]+[0-9]{0,2}|[0-9]+))[,.;:)\]|]?(?=[\s`'\"]|$))"
                  r"(?=[!#-&*-;=?-_a-~]{0,128}\d)(?=[!#-&*-;=?-_a-~]{0,128}[A-Za-z])[!#-&*-;=?-_a-~]{8,}"),

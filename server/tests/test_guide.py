@@ -174,3 +174,8 @@ def test_one_card_lists_topics_and_sessions_once(client, topic, monkeypatch):
     guide._write_card("welcome")
     assert calls == {"topics": 1, "sessions": 1}
     assert guide.load()["cards"]["welcome"]["status"] == "ready"
+
+
+def test_what_the_guide_reads_hides_prefixed_passwords():
+    out = guide._redact("The key is named SHOP_DB_PASS2.\nDB_PASSWORD=Hunter2xyz9\n")
+    assert "Hunter2xyz9" not in out and "[secret]" in out and "SHOP_DB_PASS2" in out
