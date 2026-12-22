@@ -523,8 +523,9 @@ def test_a_member_stopped_in_a_group_message_is_not_shown_as_a_recipient(tmp_pat
     run.mkdir()
     out = _run_ts(run, mod, """const bob = { handle: 'bob' }, ann = { handle: 'ann' }
         const map = new Map([['all', null], ['bob', bob], ['ann', ann]])
-        return ['stop @Bob', 'stop @bob and @ann, go', '@bob please', 'nonstop @bob'].map((t) => m.namedIn(t, map, [bob, ann]).map((x) => x.handle))""")
-    assert out == [[], ["ann"], ["bob"], ["bob"]]
+        return ['stop @Bob', 'stop @bob and @ann, go', '@bob please', 'nonstop @bob',
+          '@all stop @bob', '@bob stop @bob', 'stop @all', '@all stop @all', '@bob @ann stop @all'].map((t) => m.namedIn(t, map, [bob, ann]).map((x) => x.handle))""")
+    assert out == [[], ["ann"], ["bob"], ["bob"], ["ann"], [], [], [], []]
 
 
 def test_the_domain_bar_is_only_offered_for_hosts_the_server_accepts_as_a_site(tmp_path):
