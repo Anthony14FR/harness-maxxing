@@ -25,7 +25,7 @@ def _u16(s: str) -> int:
 
 # The rest of the line may be anything (```js title="app.js"), but never a backtick after ```: that is inline code.
 _FENCE = re.compile(r"^\s{0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$")
-_FENCE_LANG = re.compile(r"\s*([\w+#.-]{1,30})\s*$")
+_FENCE_LANG = re.compile(r"\s*([\w+#.-]{1,30})(?=[\s{,]|$)")
 # The closing "###" is stripped in code: a lazy group before "\s*#*\s*$" backtracks
 # cubically on a long run of spaces.
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
