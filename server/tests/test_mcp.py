@@ -76,6 +76,17 @@ def test_validation(env):
         assert e.value.code == code
 
 
+def test_too_many_empty_args_refused_before_the_cli(env, monkeypatch):
+    from maxxing import mcp
+    monkeypatch.setattr(mcp, "_cli", lambda *a, **k: pytest.fail("the CLI must not run"))
+    for spec in ({"type": "stdio", "command": "npx", "args": [""] * 200000},
+                 {"type": "stdio", "command": "npx", "env": {f"V{i}": "" for i in range(300)}},
+                 {"type": "http", "url": "https://a.example.com/mcp", "headers": {f"H{i}": "" for i in range(300)}}):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.add("big", spec, None)
+        assert (e.value.status, e.value.code) == (400, "too_long")
+
+
 def test_failed_add_hides_the_keys_it_exposed(env, monkeypatch):
     from maxxing import mcp, vault
     vault.put("K1", "x" * 30, expose=False)

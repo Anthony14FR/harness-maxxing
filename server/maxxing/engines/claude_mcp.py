@@ -568,6 +568,7 @@ def _folder_of(where: str | None) -> str | None:
 
 
 MAX_VALUE = 8192                                         # one address, argument, header or env value
+MAX_ITEMS = 256                                          # arguments, headers or env variables of one server
 
 
 def build(spec: dict) -> dict:
@@ -602,6 +603,8 @@ def build(spec: dict) -> dict:
         raise McpError(400, "bad_type", "type must be http, sse or stdio")
     values = [cfg.get("url") or cfg.get("command"), *cfg.get("args", []),
               *[v for d in (cfg.get("headers"), cfg.get("env")) for kv in (d or {}).items() for v in kv]]
+    if any(len(cfg.get(k) or ()) > MAX_ITEMS for k in ("args", "headers", "env")):
+        raise McpError(400, "too_long", f"at most {MAX_ITEMS} arguments, headers or variables")
     if any(len(v) > MAX_VALUE for v in values) or sum(map(len, values)) > 4 * MAX_VALUE:
         raise McpError(400, "too_long", f"each value is limited to {MAX_VALUE} characters")
     return cfg
