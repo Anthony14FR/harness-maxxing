@@ -1156,3 +1156,11 @@ def test_uninstall_without_root_leaves_the_system_files(env, monkeypatch):
     assert run_cli("uninstall", "--yes") == 0
     assert not cmd_core.UNIT_PATH.exists()                    # its own unit goes
     assert cmd_core.CADDY_SITE.exists() and cmd_core.JOBS_SLICE_PATH.exists() and jail.exists()
+
+
+def test_a_crashing_check_keeps_its_own_id(env, monkeypatch):
+    """The checks that read the config ran through lambdas: one that crashed was reported as id "<lambda>"."""
+    run_cli("init", "--workspace", str(env["ws"]), "--quiet")
+    config.update_config(messaging="x")                   # a hand-edited config.json: check_messaging crashes
+    ids = [c["id"] for c in cmd_core.collect_checks(fetch=False) if c["title"] == "check failed to run"]
+    assert "check_messaging" in ids and "<lambda>" not in ids
