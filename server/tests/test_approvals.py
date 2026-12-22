@@ -876,3 +876,22 @@ def test_the_expiry_never_overwrites_an_answer_given_at_the_same_moment(tmp_path
     assert approval_mcp.expire(folder, session="s1") == 0
     t.join()
     assert approval_mcp.read(f)["status"] == "allow"
+
+
+@pytest.mark.parametrize("qs", ["abc", [{"prompt": "x"}], [1], {"a": 1},
+                                [{"prompt": "x", "options": [1], "multi": False, "text": False}]])
+def test_a_question_with_damaged_questions_is_refused_not_a_crash(client, mx, qs):
+    from maxxing import approval_mcp, approvals
+    folder = approvals.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    rid = "abababababababab"
+    now = time.time()
+    approval_mcp.write_atomic(folder / f"{rid}.json", {
+        "id": rid, "session": "s1", "tool": "AskUserQuestion", "kind": "question", "questions": qs,
+        "input": {}, "at": now, "expires": now + 60, "status": "pending"})
+    approvals.scan(force=True)
+    assert approvals.get(rid)["questions"] == []
+    assert approvals._feed_new(approvals.get(rid)) is not None              # the feed event is posted, Open only
+    with pytest.raises(approvals.ApprovalError) as e:
+        approvals.decide(rid, "answer", answers=[{"choices": [0]}])
+    assert e.value.status == 400
