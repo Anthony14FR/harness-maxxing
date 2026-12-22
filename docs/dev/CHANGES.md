@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Stats subtract all dated engine counters from lifetime totals before attributing legacy usage to a single remaining engine. Mixed residuals stay unknown.
 - Sessions: resolve local Markdown destinations (including sandbox: paths and raw file URLs) inside the configured files root or agent scope. Ask engines to return verified workspace paths.
 
 ## 2.4.0 - 2026-12-21

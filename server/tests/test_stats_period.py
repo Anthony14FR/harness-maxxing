@@ -100,3 +100,25 @@ def test_a_monthly_plan_is_not_counted_as_api_cost(client, mx):
              billing={"openrouter": {"tokens": 10, "cost": 0.1}, "opencode-go": {"tokens": 10, "cost": 0.1}})
     rows = {b["id"]: b for b in client.get("/api/stats/tokens?force=1").json()["billing"]}
     assert rows["opencode-go"]["plan"] is True and rows["openrouter"]["plan"] is False
+
+
+def test_period_recovers_engine_before_switch_without_copying_new_model(mx):
+    import json
+    day = "2026-12-01"
+    later = "2026-12-02"
+    _session("", "Switch", {day: {"tokens": 42, "cost": 1}, later: {"tokens": 8, "cost": 2}},
+             {"input": 50}, 3, 2, engine="codex",
+             engine_usage={"claude-code": {"tokens": 42, "cost": 1}, "codex": {"tokens": 8, "cost": 2}},
+             usage_dimensions={json.dumps({"engine": "codex", "model": "new"}):
+                               {later: {"input": 8, "cost": 2, "turns": 1}}})
+    data = stats.compute(since=day, until=day)
+    assert [(r["engine"], r["total"], r["cost_usd"]) for r in data["engines"]] == [("claude-code", 42, 1)]
+    assert data["models"][0]["model"] == "unknown"
+    assert stats.compute(filters={"engine": "claude-code"})["totals"]["total"] == 42
+    assert stats.compute(filters={"engine": "codex"})["totals"]["total"] == 8
+
+
+def test_mixed_legacy_engines_are_not_guessed(mx):
+    _session("", "Mixed", {}, {"input": 50}, 3, 2,
+             engine_usage={"claude-code": {"tokens": 42, "cost": 1}, "codex": {"tokens": 8, "cost": 2}})
+    assert stats.compute(filters={"engine": "unknown"})["totals"]["total"] == 50

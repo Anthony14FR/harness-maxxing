@@ -147,7 +147,7 @@ def _add(acc: dict, tk: dict, cost: float, turns: int) -> None:
     acc["sessions"] = acc.get("sessions", 0) + 1
 
 
-def _by_engine(acc: dict, m: dict, total: int, cost: float, st: float = 1.0, sc: float = 1.0) -> None:
+def _engine_parts(m: dict, total: int, cost: float) -> dict[str, tuple[int, float]]:
     """What each engine used (meta `engine_usage`, written per turn); what was used before it existed is the
     session's own engine (Claude Code for every session older than Engines)."""
     from . import engines
@@ -158,7 +158,12 @@ def _by_engine(acc: dict, m: dict, total: int, cost: float, st: float = 1.0, sc:
     if rest[0] > 0 or rest[1] > 1e-9:
         t, c = parts.get(own, (0, 0.0))
         parts[own] = (t + max(rest[0], 0), c + max(rest[1], 0.0))
-    for eid, (t, c) in parts.items():
+    return parts
+
+
+def _by_engine(acc: dict, m: dict, total: int, cost: float, st: float = 1.0, sc: float = 1.0) -> None:
+    from . import engines
+    for eid, (t, c) in _engine_parts(m, total, cost).items():
         t, c = round(t * st), c * sc                   # a period: this session's share of it
         row = acc.setdefault(eid, {"engine": eid, "label": engines.caps(eid)["label"] if engines.known(eid) else eid,
                                    "total": 0, "cost_usd": 0.0, "sessions": 0})
@@ -256,6 +261,7 @@ def _slice(m, tk, filters, facets, since, until, models):
     cost = turns = 0
     known = store.empty_tokens()
     known_cost = known_turns = 0
+    recorded_engines = {}
     legacy = {d: {"tokens": _int(v.get("tokens")), "cost": _float(v.get("cost"))}
               for d, v in (m.get("days") or {}).items() if isinstance(v, dict)} if isinstance(m.get("days"), dict) else {}
     refs: dict[str, set] = {}
@@ -301,6 +307,10 @@ def _slice(m, tk, filters, facets, since, until, models):
             usd, count = _float(row.get("cost")), _int(row.get("turns"))
             for k, v in counts.items():
                 known[k] += v
+            # Subtract every recorded day, including those outside the requested period.
+            part = recorded_engines.setdefault(dim["engine"], [0, 0.0])
+            part[0] += sum(counts.values())
+            part[1] += usd
             known_cost += usd
             known_turns += count
             if day in legacy:
@@ -312,6 +322,17 @@ def _slice(m, tk, filters, facets, since, until, models):
     rest_cost = max(0, round(_float(m.get("cost_usd")) - known_cost, 6))
     rest_turns = max(0, _int(m.get("turns")) - known_turns)
     unknown = {k: "unknown" for k in DIMENSIONS}
+    if sum(rest.values()) or rest_cost:
+        # Use the same pre-Engines fallback as lifetime stats. A single residual
+        # engine is unambiguous even if the session switched engines later.
+        lifetime = _engine_parts(m, sum(tk.values()), _float(m.get("cost_usd")))
+        candidates = []
+        for eid, (total, cost_usd) in lifetime.items():
+            n, usd = recorded_engines.get(eid, (0, 0.0))
+            if total > n or cost_usd - usd > 1e-6:
+                candidates.append(eid)
+        if len(candidates) == 1:
+            unknown["engine"] = candidates[0]
     if (sum(rest.values()) or rest_cost or rest_turns) and matches(unknown):
         for day, row in legacy.items():
             if row["tokens"] > 0 or row["cost"] > 1e-9:
@@ -382,8 +403,12 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
             for pid, keys in m["_refs"].items():
                 refs.setdefault(pid, set()).update(keys)
         elif sum(tk.values()) or m.get("cost_usd"):
-            for options in facets.values():
-                options.add("unknown")
+            for field, options in facets.items():
+                if field == "engine":
+                    historical = _engine_parts(m, sum(tk.values()), _float(m.get("cost_usd")))
+                    options.add(next(iter(historical)) if len(historical) == 1 else "unknown")
+                else:
+                    options.add("unknown")
         cost = _float(m.get("cost_usd"))
         turns = _int(m.get("turns"))
         all_tok, all_cost, st, sc = sum(tk.values()), cost, 1.0, 1.0

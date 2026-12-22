@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- Usage keeps older activity under its original engine when you select a date range.
 - File links in answers now open in the viewer and show media previews when the file is in your workspace. Sessions are asked to deliver files there.
 
 ## 2.4.0 - 2026-12-21
