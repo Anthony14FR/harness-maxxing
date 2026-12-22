@@ -130,3 +130,16 @@ def test_a_json_nested_too_deep_is_a_warning_not_a_crash(client, mx):
 def test_an_id_ending_with_a_newline_is_not_a_character():
     assert avatars.is_id("robot") and not avatars.is_id("robot\n")
     assert agents._clean_avatar({"special": "robot\n"}, "w")["special"] == "none"
+
+
+def test_a_name_or_a_file_name_that_is_not_utf8_never_breaks_the_whole_list(client, mx):
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    _put(mx, "robot", ROBOT)
+    _put(mx, "evil", json.dumps({**ROBOT, "name": "X\ud800"}))             # JSON escape of a lone surrogate
+    d = os.fsencode(str(mx["ws"] / "avatars"))
+    os.close(os.open(d + b"/\xff.json", os.O_CREAT | os.O_WRONLY, 0o644))   # a file name that is not UTF-8
+    r = client.get("/api/agents/specials")
+    assert r.status_code == 200
+    body = r.json()
+    assert [s["id"] for s in body["specials"]] == ["robot"]
+    assert len(body["warnings"]) == 2 and any("evil.json" in w for w in body["warnings"])
