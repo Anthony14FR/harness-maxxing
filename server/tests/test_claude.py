@@ -168,3 +168,23 @@ def test_a_test_that_breaks_keeps_the_credential_stored_before(client, mx, monke
         client.post("/api/claude/auth", json={"kind": "api_key", "value": "sk-ant-api-NEWNEWNEW"})
     assert config.get_secret("claude_oauth_token") == "sk-ant-oat-GOODGOODGOOD"
     assert config.get_secret("anthropic_api_key") in (None, "")
+
+
+def test_removing_the_token_while_a_failing_test_runs_keeps_it_removed(mx, monkeypatch, tmp_path):
+    """A failing sign-in test put back the credential stored before it, undoing a Remove made meanwhile."""
+    import asyncio
+    import time
+    import maxxing.api.claude as cl
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(cl, "_auth_lock", asyncio.Lock())
+    config.set_secrets({"claude_oauth_token": "sk-ant-oat-OLD0123456789", "anthropic_api_key": None})
+    monkeypatch.setattr(cl, "run_test", lambda *a, **k: (time.sleep(1), {"ok": False, "error": "bad key"})[1])
+
+    async def go():
+        save = asyncio.create_task(cl.set_auth(cl.AuthIn(kind="api_key", value="sk-ant-api-0123456789")))
+        await asyncio.sleep(0.4)
+        await cl.delete_auth()
+        return await save
+
+    assert asyncio.run(go())["ok"] is False
+    assert not config.get_secret("claude_oauth_token") and not config.get_secret("anthropic_api_key")
