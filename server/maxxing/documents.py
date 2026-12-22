@@ -115,7 +115,7 @@ class _NoDtd:
             self.p.Parse(data, not data)
         except _Prolog:
             self.done = True
-        except (expat.ExpatError, LookupError):          # LookupError: an encoding Python does not know
+        except (expat.ExpatError, LookupError, ValueError):   # LookupError: an encoding Python does not know; ValueError: one expat refuses (shift_jis...)
             raise self.broken or Unreadable("unsupported", "This document cannot be read") from None
         if self.done:
             self.p = None
@@ -248,7 +248,7 @@ class _Pack:
                     break
             else:
                 parser.close()
-        except (ET.ParseError, LookupError):             # LookupError: an encoding Python does not know
+        except (ET.ParseError, LookupError, ValueError):  # LookupError: unknown encoding; ValueError: one expat refuses (shift_jis...)
             raise Unreadable("unsupported", "This document cannot be read") from None
         if root is None:
             raise Unreadable("unsupported", "This document cannot be read")
@@ -262,7 +262,7 @@ class _Pack:
         try:
             with self.zf.open(info) as f:
                 yield from ET.iterparse(_Capped(f, self), events=("start", "end"))
-        except (ET.ParseError, LookupError):
+        except (ET.ParseError, LookupError, ValueError):
             raise _Full from None
         except _ZIP_ERRORS:
             raise Unreadable("unsupported", "This document cannot be read") from None
