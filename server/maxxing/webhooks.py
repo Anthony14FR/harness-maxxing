@@ -132,10 +132,22 @@ def _locked() -> Iterator[None]:
                 fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def _sane(h: Any) -> bool:
+    """A hook every reader can use: an id, a trigger and an action of a known kind (a hand-edited entry may lack them)."""
+    if not isinstance(h, dict) or not HID_RE.match(str(h.get("id") or "")):
+        return False
+    t, a = h.get("trigger"), h.get("action")
+    if not isinstance(t, dict) or t.get("kind") not in TRIGGERS or not isinstance(a, dict) or a.get("kind") not in ACTIONS:
+        return False
+    if t["kind"] == "in" and not isinstance(t.get("source"), str):
+        return False
+    return a["kind"] != "shell" or isinstance(a.get("command"), str)
+
+
 def _load() -> list[dict]:
     data = config.read_json(hooks_path(), {}) or {}
     hooks = data.get("hooks") if isinstance(data, dict) else None
-    return [h for h in hooks if isinstance(h, dict) and HID_RE.match(str(h.get("id") or ""))] if isinstance(hooks, list) else []
+    return [h for h in hooks if _sane(h)] if isinstance(hooks, list) else []
 
 
 def _save(hooks: list[dict]) -> None:
@@ -1222,6 +1234,8 @@ def run_shell(hid: str, cid: str) -> int:
     from . import crons
     h = get(hid)
     a = h["action"]
+    if a["kind"] != "shell":
+        raise WebhookError(400, "not_shell", f"{hid} does not run a script")
     d = call_dir(hid, cid)
     req = config.read_json(d / "request.json", {}) or {}
     cwd = Path(a.get("cwd") or "") if a.get("cwd") else config.workspace()

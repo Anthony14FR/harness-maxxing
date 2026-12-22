@@ -3317,6 +3317,8 @@ async def set_token(tok: str) -> dict:
                 raise SetupError("bad_token", "Telegram rejected this token - copy it again from @BotFather "
                                  "(or revoke it there and paste the new one).") from None
             raise SetupError("unreachable", f"Could not reach Telegram: {e.description}") from None
+        if not isinstance(me, dict) or not me.get("id"):  # "ok" without the bot: never stored, never our poller stopped
+            raise SetupError("unreachable", "Telegram answered without the bot's details. Try again in a moment.")
         try:
             hook = await c.call("getWebhookInfo") or {}
         except TelegramError as e:
@@ -3343,6 +3345,10 @@ async def set_token(tok: str) -> dict:
             if e.network:
                 raise SetupError("unreachable", f"Could not reach Telegram: {e.description}") from None
             log.info("telegram getUpdates probe: %s", e.description)
+        except BaseException:
+            if own:                                     # whatever broke the probe, our bridge runs again
+                await start()
+            raise
     finally:
         await c.aclose()
     bot = {"id": me.get("id"), "username": me.get("username") or "",

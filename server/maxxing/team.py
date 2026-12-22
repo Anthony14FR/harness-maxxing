@@ -77,7 +77,7 @@ def _path() -> Path:
 
 def _load() -> dict:
     doc = config.read_json(_path(), None)
-    if not isinstance(doc, dict):
+    if not isinstance(doc, dict) or not isinstance(doc.get("chats", []), list):
         if doc is not None or _path().exists():      # unreadable: moved aside (never overwritten, no chat lost)
             stamp = workspace_time.stamp()
             dest, n = _path().with_name(f"team.json.damaged-{stamp}"), 1
@@ -87,7 +87,9 @@ def _load() -> dict:
                 os.replace(_path(), dest)
                 log.error("team.json is damaged: kept as %s", dest)
         doc = {"me": ME, "chats": []}
-    doc.setdefault("chats", [])
+    doc["chats"] = [c for c in doc.get("chats", []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    for c in doc["chats"]:                           # edited by hand: a chat without its messages is an empty chat
+        c["messages"] = [m for m in c.get("messages") or [] if isinstance(m, dict)] if isinstance(c.get("messages"), list) else []
     return doc
 
 
@@ -166,7 +168,7 @@ def _summary(chat: dict, doc: dict) -> dict:
     read_at = chat.get("read_at", 0)
     unread = sum(1 for m in msgs if m["author"] != ME and m.get("kind") != "info" and m.get("recv", m["at"]) > read_at)
     return {k: v for k, v in chat.items() if k != "messages"} | {
-        "last": ({"author": last["author"], "at": last["at"], "kind": last.get("kind", "text"),
+        "last": ({"author": last["author"], "at": last["at"], "recv": last.get("recv", last["at"]), "kind": last.get("kind", "text"),
                   "text": (last.get("poll") or {}).get("question") or last["text"][:140]
                   or ", ".join(f["name"] for f in last.get("files") or []),
                   "files": len(last.get("files") or []), "deleted": bool(last.get("deleted"))} if last else None),
@@ -247,15 +249,18 @@ def messages(cid: str) -> dict:
         return {"chat": _summary(chat, doc), "messages": chat["messages"]}
 
 
-def mark_read(cid: str) -> None:
+def mark_read(cid: str, upto: float | None = None) -> None:
+    """Read up to `upto` (the arrival - `recv` - of the last message shown): one that arrived after the page drew
+    stays unread. Without it: everything up to now."""
     now = time.time()
+    upto = now if upto is None else min(_finite(upto, now), now)
     with _lock:
         chat = _chat(_peek(), cid)
-        newest = max((m.get("recv", m["at"]) for m in chat["messages"]), default=0)
+        newest = max((m.get("recv", m["at"]) for m in chat["messages"] if m.get("recv", m["at"]) <= upto), default=0)
         if chat.get("read_at", 0) < newest:              # something new to mark: written, else nothing to write
             doc = _load()
             chat = _chat(doc, cid)
-            chat["read_at"] = now
+            chat["read_at"] = upto
             _save(doc)
         if not chat.get("remote") or chat.get("left") or now - _read_sent.get(cid, 0) < READ_EVERY:
             return

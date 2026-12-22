@@ -478,3 +478,24 @@ def test_a_ui_never_built_here_is_not_blamed_on_new_build_tools(ui, capsys):
     assert run_cli("update", "--preflight") == 0
     out = capsys.readouterr().out
     assert "never built on this server" in out and "changes its build tools" not in out
+
+
+def test_a_timed_out_build_step_returns_even_when_a_detached_process_keeps_its_output_open(tmp_path):
+    import os
+    import signal
+    import threading
+    import time
+    pidfile, res = tmp_path / "pid", []
+    cmd = ["sh", "-c", f"setsid sleep 40 & echo $! > {pidfile}; sleep 40"]
+    th = threading.Thread(target=lambda: res.append(webbuild._run(cmd, tmp_path, dict(os.environ), 2)), daemon=True)
+    t0 = time.monotonic()
+    th.start()
+    th.join(25)
+    try:
+        assert not th.is_alive(), "still waiting for the detached process"
+        assert time.monotonic() - t0 < 25 and not res[0][0] and "timed out" in res[0][1]
+    finally:
+        try:
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass

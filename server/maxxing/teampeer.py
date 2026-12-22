@@ -515,22 +515,39 @@ def forget(address: str) -> None:
     address = normalize(address)
     with _lock:
         doc = _load()
-        p = _drop_link(doc, address)
+        dropped: list[dict] = []
+        p = _drop_link(doc, address, dropped)
         _save(doc)
+    _given_up(dropped)
     if p and p.get("status") == "accepted":
         with contextlib.suppress(PeerError):
             _deliver_now(address, {"type": "bye"}, key=_unb64(p["key"]))
 
 
-def _drop_link(doc: dict, address: str) -> dict | None:
+def _drop_link(doc: dict, address: str, dropped: list[dict] | None = None) -> dict | None:
     """The contact link with an address goes (caller holds the lock and saves). Shared groups stay: it becomes a
-    group member again, and only what goes to those groups stays in the outbox."""
+    group member again, and only what goes to those groups stays in the outbox. The outbox entries removed are
+    added to `dropped` (for `_given_up`, once the lock is released)."""
     p = doc["peers"].pop(address, None)
     gk = (p or {}).get("group_keys") or {}
-    doc["outbox"] = [o for o in doc["outbox"] if o["to"] != address or (o.get("chat") or "") in gk]
+    keep = []
+    for o in doc["outbox"]:
+        if o["to"] != address or (o.get("chat") or "") in gk:
+            keep.append(o)
+        elif dropped is not None:
+            dropped.append(o)
+    doc["outbox"] = keep
     if gk:
         doc["peers"][address] = {k: v for k, v in p.items() if k not in ("key", "fingerprint", "since")} | {"status": "group"}
     return p
+
+
+def _given_up(entries: list[dict]) -> None:
+    """Outbox entries that will never go: their messages stop waiting for those people (no clock forever)."""
+    from . import team
+    for o in entries:
+        if o.get("msg") and o.get("chat"):
+            team.delivered(o["chat"], o["msg"], pid(o["to"]))
 
 
 # ---- signing --------------------------------------------------------------------------------------------------
@@ -636,6 +653,7 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
             raise PeerError(403, "forbidden", "Not a contact yet")
     elif scope and (kind not in ("message", "vote", "react", "pin", "typing", "read", "edit", "delete", "leave", "profile") or str(event.get("chat") or "") != scope):
         raise PeerError(403, "forbidden", "A group key only works in its own group")
+    dropped: list[dict] = []
     with _lock:
         doc = _load() if kind in ("accept", "refuse", "bye", "profile") else _peek()   # the others only read
         p = doc["peers"].get(frm) or {}
@@ -647,9 +665,8 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
             return {"ok": True}
         if kind in ("refuse", "bye"):
             if p.get("status") in ("waiting", "accepted", "request"):
-                _drop_link(doc, frm)
+                _drop_link(doc, frm, dropped)
                 _save(doc)
-            return {"ok": True}
         if kind == "profile" and scope:       # a group member: only its photo version (the group's creator holds
             if scope in (p.get("group_keys") or {}):   # this pair key too; the bytes come from the member's server)
                 photo = _clean_profile(event.get("profile"))["photo"]
@@ -663,6 +680,9 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
             return {"ok": True}
         if kind == "presence" and p.get("status") != "accepted":   # "my Harness is open": last_seen (contacts only)
             raise PeerError(403, "forbidden", "Not a contact")
+    if kind in ("refuse", "bye"):
+        _given_up(dropped)
+        return {"ok": True}
     touch(frm)
     if kind != "presence":
         team.apply_remote(frm, p.get("status") == "accepted" and not scope, event)
@@ -919,13 +939,14 @@ def _outbox_round() -> None:
             cur = next((x for x in doc["outbox"] if x["id"] == o["id"]), None)
             if cur is None:
                 continue
-            if ok is not False or now - cur["created"] > OUTBOX_DAYS * 86400:
+            gone = ok is not False or now - cur["created"] > OUTBOX_DAYS * 86400
+            if gone:
                 doc["outbox"].remove(cur)      # delivered, never deliverable (None) or too old
             else:
                 cur["tries"] += 1
                 cur["next"] = now + RETRY[min(cur["tries"] - 1, len(RETRY) - 1)]
             config.write_json(_path(), doc, mode=0o600)
-        if ok and o.get("msg"):
+        if gone and o.get("msg"):          # delivered, or given up: the message no longer waits for that person
             team.delivered(o["chat"], o["msg"], pid(o["to"]))
 
 

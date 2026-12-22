@@ -63,7 +63,7 @@ function useMessageNotifier() {
       const open = () => (bubbles && !location.pathname.startsWith('/team') ? useTeamUI.getState().openChat(c.id) : navigate(`/team?chat=${encodeURIComponent(c.id)}`))
       rang = true
       if (away && showSystemNotification(title, body, open, `mx-team-${c.id}`)) continue
-      showMessagePopup(c.id, { at: c.last!.at, text: body }, open)
+      showMessagePopup(c.id, { at: c.last!.at, recv: c.last!.recv, text: body }, open)
     }
     if (rang && useUI.getState().notifySound) playBubble()
   }, [team, enabled, navigate])

@@ -564,10 +564,16 @@ def _folder_of(where: str | None) -> str | None:
     p = _ws() / where
     if not p.is_dir():
         raise McpError(404, "folder_missing", f"{where} does not exist")
-    return str(p.resolve())                              # the key Claude Code gives it (a symlinked workspace)
+    real = p.resolve()                                   # the key Claude Code gives it (a symlinked workspace)
+    try:
+        real.relative_to(_ws().resolve())
+    except ValueError:                                   # a link inside the workspace that leads out of it
+        raise McpError(400, "bad_where", "where must be a folder of the workspace") from None
+    return str(real)
 
 
 MAX_VALUE = 8192                                         # one address, argument, header or env value
+MAX_ITEMS = 256                                          # arguments, headers or env variables of one server
 
 
 def build(spec: dict) -> dict:
@@ -602,6 +608,8 @@ def build(spec: dict) -> dict:
         raise McpError(400, "bad_type", "type must be http, sse or stdio")
     values = [cfg.get("url") or cfg.get("command"), *cfg.get("args", []),
               *[v for d in (cfg.get("headers"), cfg.get("env")) for kv in (d or {}).items() for v in kv]]
+    if any(len(cfg.get(k) or ()) > MAX_ITEMS for k in ("args", "headers", "env")):
+        raise McpError(400, "too_long", f"at most {MAX_ITEMS} arguments, headers or variables")
     if any(len(v) > MAX_VALUE for v in values) or sum(map(len, values)) > 4 * MAX_VALUE:
         raise McpError(400, "too_long", f"each value is limited to {MAX_VALUE} characters")
     return cfg
@@ -797,7 +805,12 @@ def remove(sid: str) -> None:
             return _dict(p.get("mcpServers")).pop(name, None) is not None
         _write_cfg(drop)
     else:
-        _cli(["remove", "-s", scope, "--", name], folder)
+        try:
+            _cli(["remove", "-s", scope, "--", name], folder)
+        except McpError as e:                            # already gone (a second click, a stale list)
+            if e.code == "cli_failed" and "No MCP server found" in e.message:
+                raise McpError(404, "not_found", f"no {name} there") from None
+            raise
     _status.pop(sid, None)
 
 

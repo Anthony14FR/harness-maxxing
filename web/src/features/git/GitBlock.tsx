@@ -19,6 +19,8 @@ import { CommitDetail } from './CommitDetail'
 export type GitBlockSpec = { repo: string; branches: string[]; limit: number; highlight: string[] }
 
 const unquote = (v: string) => v.replace(/^(['"])(.*)\1$/, '$2')
+// "a, b", "[a, b]", "- a, b": the names, never an empty one (an empty highlight would match every commit)
+const splitList = (v: string) => unquote(v.trim().replace(/^\[(.*)\]$/, '$1')).split(/[,\s]+/).map(unquote).filter(Boolean)
 
 export function parseGitBlock(code: string): GitBlockSpec | null {
   const spec: GitBlockSpec = { repo: '', branches: [], limit: 30, highlight: [] }
@@ -28,8 +30,8 @@ export function parseGitBlock(code: string): GitBlockSpec | null {
     if (!line) continue
     const item = items && /^-\s*(.+)$/.exec(line)
     if (items && item) {
-      const v = unquote(item[1].trim())
-      spec[items].push(items === 'highlight' ? v.toLowerCase() : v)
+      const vs = splitList(item[1])
+      spec[items].push(...(items === 'highlight' ? vs.map((s) => s.toLowerCase()) : vs))
       continue
     }
     items = null
@@ -37,7 +39,7 @@ export function parseGitBlock(code: string): GitBlockSpec | null {
     if (!m) continue
     const k = m[1].toLowerCase()
     const v = unquote(m[2])
-    const list = () => v.split(/[,\s]+/).map(unquote).filter(Boolean)
+    const list = () => splitList(v)
     if (k === 'repo' || k === 'path') spec.repo = v
     else if (k === 'branches' || k === 'branch') {
       spec.branches = list()

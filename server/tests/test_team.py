@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import time
@@ -271,6 +272,23 @@ def test_read_receipts_mute_presence(client, sent, monkeypatch):
     assert _wait(lambda: len(signals) == 2) and {a for a, _ in signals} == {LEA, TOM} and signals[0][1] == {"type": "presence"}
 
 
+def test_read_covers_only_the_messages_shown(client, sent):
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    shown = client.get(f"/api/team/chats/{dm}").json()["messages"]                  # the page draws: no message yet
+    upto = max((m.get("recv", m["at"]) for m in shown), default=0)
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abcd", "at": time.time(), "text": "new", "kind": "text"}})
+    assert client.post(f"/api/team/chats/{dm}/read", json={"upto": upto}).status_code == 200
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 1                 # arrived after the page drew
+    last = client.get("/api/team").json()["chats"][0]["last"]
+    client.post(f"/api/team/chats/{dm}/read", json={"upto": last["recv"]})           # now shown (the popup sends it)
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 0
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abce", "at": time.time(), "text": "x", "kind": "text"}})
+    client.post(f"/api/team/chats/{dm}/read", json={"upto": 9e15})                  # never past now
+    assert client.get("/api/team").json()["chats"][0]["read_at"] <= time.time()
+    client.post(f"/api/team/chats/{dm}/read")                                        # no bound: everything (CLI, older pages)
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 0
+
+
 def test_presence_from_a_contact_only(client, sent):
     teampeer.receive(LEA, {"type": "presence"})
     assert client.get("/api/team").json()["people"][teampeer.pid(LEA)]["status"] == "online"
@@ -356,6 +374,18 @@ def test_a_damaged_team_file_is_kept_aside(client, sent):
     kept = list(team._path().parent.glob("team.json.damaged-*"))
     assert len(kept) == 1 and kept[0].read_text() == '{"chats": [ broken'
     assert len(team.state()["chats"]) == 1
+
+
+def test_a_team_file_of_the_wrong_shape_is_not_a_500(client, sent):
+    team._path().parent.mkdir(parents=True, exist_ok=True)
+    team._path().write_text('{"chats": null}')                     # valid JSON, edited by hand
+    r = client.get("/api/team")
+    assert r.status_code == 200 and r.json()["chats"] == []
+    assert [p.read_text() for p in team._path().parent.glob("team.json.damaged-*")] == ['{"chats": null}']
+    team._path().write_text(json.dumps({"me": "me", "chats": [{"id": "c_1", "kind": "group", "members": []}, 5]}))
+    r = client.get("/api/team")
+    assert r.status_code == 200 and [c["id"] for c in r.json()["chats"]] == ["c_1"]   # a chat without messages: empty
+    assert client.get("/api/team/chats/c_1").status_code == 200
 
 
 def test_two_damaged_team_files_in_the_same_second_are_both_kept(sent, monkeypatch):

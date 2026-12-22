@@ -485,8 +485,8 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
 | GET | `/api/mcp` | – | `{servers:[McpServer], checking, checked_at, config_file, auto}` (first call starts a check; `auto` = config `mcp_auto`) |
 | PUT | `/api/mcp/auto` | `{enabled}` | `{ok, enabled}` - config `mcp_auto` (turning it on starts a check: it lists the claude.ai connectors) |
 | POST | `/api/mcp/check` | – | `{checking:true}` - `claude mcp list` per folder in the background, then bus `mcp` |
-| POST | `/api/mcp` | `{name, where:"" \| "projects/…", type:"http"\|"sse"\|"stdio", url?, command?, args?, headers?, env?}` | `{id, exposed:[vault keys now exposed]}` · `400 bad_name\|bad_url\|bad_command\|bad_type\|bad_where\|too_long` (a value over 8192 characters, or 32768 in all), `404 folder_missing`, `409 exists` |
-| DELETE | `/api/mcp?id=` | – | `{ok}` |
+| POST | `/api/mcp` | `{name, where:"" \| "projects/…", type:"http"\|"sse"\|"stdio", url?, command?, args?, headers?, env?}` | `{id, exposed:[vault keys now exposed]}` · `400 bad_name\|bad_url\|bad_command\|bad_type\|bad_where\|too_long` (a value over 8192 characters, 32768 in all, or more than 256 arguments, headers or variables), `404 folder_missing`, `409 exists` |
+| DELETE | `/api/mcp?id=` | – | `{ok}` · `400 bad_id`, `404 not_found` (already removed) |
 | POST | `/api/mcp/login` | `{id}` | `{login, url}` - runs `claude mcp login --no-browser` in a pseudo-terminal; replaces an attempt already open for that server · `400 no_login_url`, `404 folder_missing\|not_found` (no such server), `429 too_many_logins` (4 attempts of other servers open), `500 no_claude\|cli_failed` |
 | POST | `/api/mcp/login/{login}` | `{redirect}` (the localhost callback URL, 8,192 characters at most) | `{ok, message}` · `400 bad_redirect\|login_failed`, `404 login_expired` (also cancelled meanwhile), `409 busy` (already being finished), `504 timeout` |
 | DELETE | `/api/mcp/login/{login}` | – | `{ok}` |
@@ -1345,7 +1345,7 @@ not_https|not_public`, `404 not_found`, `409 nothing_new|not_reachable`, `502 su
 | GET | `/api/team/people/{id}/photo?v=` | – | a contact's photo: fetched once per version from its server (signed GET `/api/team-peer/photo`, ≤ 512 KB, checked image and SHA-256), kept in `<state>/team/photos/`; `404` none / unreachable (asked again after 10 min) |
 | POST | `/api/team/chats` | `{kind: dm\|group, members:[contact ids], name?, emoji?}` | Chat (a DM with the same person returns the existing one); a group is sent to every member with its pair keys |
 | GET | `/api/team/chats/{cid}` | – | `{chat, messages:[Message]}` (format: `team.py` docstring) |
-| POST | `/api/team/chats/{cid}/read` | – | `{ok}` |
+| POST | `/api/team/chats/{cid}/read` | `{upto?}` (the `recv` of the last message shown: a later one stays unread; none = up to now) | `{ok}` |
 | POST | `/api/team/chats/{cid}/messages` | `{text, reply_to?, files?:[{path}]}` | Message (`pending` = members not reached yet) |
 | POST | `/api/team/chats/{cid}/messages/{mid}/edit` | `{text}` | Message (`edited`; own messages only) |
 | POST | `/api/team/chats/{cid}/messages/{mid}/delete` | – | Message (`deleted`; own messages only) |

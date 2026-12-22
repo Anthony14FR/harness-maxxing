@@ -76,6 +76,17 @@ def test_validation(env):
         assert e.value.code == code
 
 
+def test_too_many_empty_args_refused_before_the_cli(env, monkeypatch):
+    from maxxing import mcp
+    monkeypatch.setattr(mcp, "_cli", lambda *a, **k: pytest.fail("the CLI must not run"))
+    for spec in ({"type": "stdio", "command": "npx", "args": [""] * 200000},
+                 {"type": "stdio", "command": "npx", "env": {f"V{i}": "" for i in range(300)}},
+                 {"type": "http", "url": "https://a.example.com/mcp", "headers": {f"H{i}": "" for i in range(300)}}):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.add("big", spec, None)
+        assert (e.value.status, e.value.code) == (400, "too_long")
+
+
 def test_failed_add_hides_the_keys_it_exposed(env, monkeypatch):
     from maxxing import mcp, vault
     vault.put("K1", "x" * 30, expose=False)
@@ -162,6 +173,18 @@ def test_a_symlinked_workspace_keeps_a_topic_s_servers(linked):
     assert "ads" in projects[str(linked.real / "projects/acme/topics/news")]["mcpServers"]
 
 
+def test_a_link_leading_out_of_the_workspace_is_refused(linked, monkeypatch):
+    from maxxing import mcp
+    out = linked.tmp / "outside"
+    out.mkdir()
+    (linked.real / "projects/escape").symlink_to(out)
+    monkeypatch.setattr(mcp, "_cli", lambda *a, **k: pytest.fail("the CLI must not run"))
+    for where in ("projects/escape", "projects/escape/."):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.add("ads", {"type": "http", "url": "https://ads.example.com/mcp"}, where)
+        assert (e.value.status, e.value.code) == (400, "bad_where")
+
+
 def test_remove_in_deleted_folder(env):
     from maxxing import mcp
     mcp.add("ads", {"type": "stdio", "command": "x"}, "projects/acme/topics/blog")
@@ -216,6 +239,17 @@ def test_oauth_login(env):
     with pytest.raises(mcp.McpError) as e:
         mcp.login_finish(st["login"], "http://localhost:4321/callback?code=1")
     assert e.value.code == "login_expired"
+
+
+def test_removing_a_server_already_gone_is_404(env, client):  # noqa: F811
+    from maxxing import mcp
+    blog = str(env.ws / "projects/acme/topics/blog")
+    for sid in ("user||nope", f"local|{blog}|nope"):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.remove(sid)
+        assert (e.value.status, e.value.code) == (404, "not_found")
+    r = client.delete("/api/mcp", params={"id": "user||nope"})
+    assert r.status_code == 404 and r.json()["error"] == "not_found", r.text
 
 
 def test_api(env, client):  # noqa: F811

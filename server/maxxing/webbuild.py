@@ -304,7 +304,12 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float) -> tupl
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
             os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
+        try:                                    # a detached descendant (setsid) may still hold the pipe open
+            p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(OSError):
+                p.stdout.close()                # type: ignore[union-attr]
+            p.wait()
         return False, f"{' '.join(cmd[:3])}: timed out after {int(timeout)} s"
     # tools may print bytes that are not UTF-8 (a file name in an error): never a reason to fail the caller
     return p.returncode == 0, out.decode("utf-8", "replace").strip()

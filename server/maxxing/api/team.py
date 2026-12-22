@@ -93,9 +93,13 @@ async def get_chat(cid: str):
     return JSONResponse(await _call(team.messages, cid))
 
 
+class ReadIn(BaseModel):
+    upto: Optional[float] = None      # the arrival (`recv`) of the last message shown: a later one stays unread
+
+
 @router.post("/chats/{cid}/read")
-async def read(cid: str):
-    await _call(team.mark_read, cid)
+async def read(cid: str, body: Optional[ReadIn] = None):
+    await _call(team.mark_read, cid, body.upto if body else None)
     return {"ok": True}
 
 

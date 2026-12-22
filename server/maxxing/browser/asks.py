@@ -73,8 +73,10 @@ def _all() -> list[dict]:
         del _parsed[gone]
     for f in files:
         d = _read(f)
-        if d and ID_RE.match(str(d.get("id") or "")) and _num(d.get("at")) and _num(d.get("decided_at")):
-            out.append(d)
+        if (d and ID_RE.match(str(d.get("id") or "")) and _num(d.get("at")) and _num(d.get("decided_at"))
+                and isinstance(d.get("status"), str)
+                and all(isinstance(d.get(k), (str, type(None))) for k in ("session", "owner", "profile"))):
+            out.append(d)                              # a field of another type (a hand-edited file) would break every pass
     return sorted(out, key=lambda d: d.get("at") or 0)
 
 
@@ -239,6 +241,11 @@ def scan() -> bool:
             _new(d)
         elif prev is not None or now - float(d.get("decided_at") or now) < 60:
             _done(d)
+    known = {d["id"] for d in items}
+    for f in folder().glob("*.json"):                    # unreadable (truncated, hand-edited): removed once old enough
+        with contextlib.suppress(OSError):
+            if f.stem not in known and now - f.stat().st_mtime > KEEP_S:
+                f.unlink()
     if changed:
         _recount()
         bus.invalidate("browser", "sessions", "agents")

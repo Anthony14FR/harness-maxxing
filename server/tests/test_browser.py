@@ -2163,6 +2163,33 @@ def test_a_browser_ask_with_a_bad_timestamp_does_not_break_the_listing(tmp_path,
     asks.prime()
 
 
+def test_a_browser_ask_with_a_field_of_the_wrong_type_is_left_out(tmp_path, mx, monkeypatch):
+    import os
+    from maxxing import browser
+    from maxxing.browser import asks
+    folder = browser.asks_dir()
+    folder.mkdir(parents=True)
+    now = time.time()
+    ok = {"id": "a" * 16, "session": "s2", "owner": "web", "at": now, "status": "pending"}
+    for d in (ok, {**ok, "id": "b" * 16, "session": ["x"]},
+              {**ok, "id": "c" * 16, "session": "s3", "owner": "agent:acme/blog/bot", "status": 2, "decided_at": now}):
+        (folder / f"{d['id']}.json").write_text(json.dumps(d))
+    monkeypatch.setattr(asks, "_seen", {})                           # ids already seen by other tests
+    monkeypatch.setattr(asks, "_counts", {})
+    monkeypatch.setattr(asks, "_running", lambda sid: True)
+    monkeypatch.setattr(asks, "_new", lambda d: None)
+    done = []
+    monkeypatch.setattr(asks, "_done", lambda d: done.append(d["id"]))
+    for _ in range(10):
+        asks.scan()
+    assert asks.waiting("s2") == 1 and len(done) <= 1
+    old = folder / ("d" * 16 + ".json")
+    old.write_text('{"id": "dddd')                                   # truncated (a full disk), 30 days old
+    os.utime(old, (now - 30 * 86400, now - 30 * 86400))
+    asks.scan()
+    assert not old.exists() and (folder / f"{ok['id']}.json").exists()
+
+
 def test_a_decision_is_announced_once_even_if_the_scan_runs_in_between(tmp_path, mx, monkeypatch):
     from maxxing import browser
     from maxxing.browser import asks

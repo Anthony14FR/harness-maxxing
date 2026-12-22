@@ -47,7 +47,7 @@ export type TeamChat = {
   left?: boolean | 'self' | 'removed'
   /** person -> read up to (their "Seen") */
   seen?: Record<string, number>
-  last: { author: string; at: number; kind: TeamMessage['kind']; text: string; files: number; deleted?: boolean } | null
+  last: { author: string; at: number; recv?: number; kind: TeamMessage['kind']; text: string; files: number; deleted?: boolean } | null
   unread: number
   updated: number
   /** pinned messages, shared with every member, newest last */
@@ -156,7 +156,11 @@ export function useTeamMute() {
 /** "This Harness is open" for the contacts (the server sends it at most every 2 min). */
 export const teamPresence = () => api.post<Ok>('/api/team/presence').catch(() => undefined)
 export function useTeamRead() {
-  return useMut((cid: string) => api.post<Ok>(`${chatUrl(cid)}/read`), { invalidate: unlessBus([teamKeys.state]), errorToast: false })
+  // upto: the arrival of the last message shown - one that arrives meanwhile stays unread
+  return useMut(({ cid, upto }: { cid: string; upto?: number }) => api.post<Ok>(`${chatUrl(cid)}/read`, upto === undefined ? {} : { upto }), {
+    invalidate: unlessBus([teamKeys.state]),
+    errorToast: false,
+  })
 }
 export function useTeamCreateChat() {
   return useMut((b: { kind: 'dm' | 'group'; members: string[]; name?: string; emoji?: string }) => api.post<TeamChat>('/api/team/chats', b), { invalidate: inv })

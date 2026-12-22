@@ -123,6 +123,19 @@ async def test_webhook_can_be_removed_then_the_token_saved(api, tg):
     assert r.status_code == 400 and r.json()["error"] == "bad_token"
 
 
+async def test_the_same_token_saved_while_getme_answers_no_bot_keeps_the_bridge_running(api, tg, monkeypatch):
+    await _linked(api, tg)
+    from maxxing.telegram.client import Client
+    real = Client.call
+
+    async def call(self, method, *a, **k):
+        return None if method == "getMe" else await real(self, method, *a, **k)
+    monkeypatch.setattr(Client, "call", call)
+    r = await api.post("/api/telegram/token", json={"token": TG_TOKEN})
+    assert r.status_code == 400 and r.json()["error"] == "unreachable"
+    assert gateway.status()["running"] and gateway.link_status()["linked"]
+
+
 async def test_webhook_check_failure_is_not_ignored(api, tg):
     tg.fail_once["getWebhookInfo"] = (500, "Internal Server Error")
     r = await api.post("/api/telegram/token", json={"token": TG_TOKEN})

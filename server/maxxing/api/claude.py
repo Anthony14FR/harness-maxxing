@@ -192,6 +192,7 @@ async def set_auth(body: AuthIn):
         raise HTTPException(400, detail={"error": "invalid", "message": "This does not look like a token"})
     async with _auth_lock:                              # two saves at once never restore each other's credential
         before = {name: config.get_secret(name) for name in SECRET_FOR.values()}
+        login = await asyncio.to_thread(claude_auth.credentials_where)   # a working `claude` sign-in on the server
         # one stored credential at a time
         config.set_secrets({name: value if kind == body.kind else None for kind, name in SECRET_FOR.items()})
         try:
@@ -200,7 +201,8 @@ async def set_auth(body: AuthIn):
             config.set_secrets({name: v or None for name, v in before.items()})
             claude_auth.forget()
             raise
-        if not res["ok"] and any(before.values()):      # a token that fails its test: the one stored before stays
+        # a token that fails its test: the one stored before, or the `claude` sign-in it would hide, stays
+        if not res["ok"] and (any(before.values()) or login not in (None, "damaged")):
             config.set_secrets({name: v or None for name, v in before.items()})
             claude_auth.forget()
     if res["ok"] and body.kind == "oauth_token":

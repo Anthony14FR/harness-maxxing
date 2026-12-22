@@ -86,7 +86,7 @@ def _line(h: dict) -> str:
     state = "on " if h["enabled"] else "off"
     page = "webhook" if h["trigger"]["kind"] == "in" else "event"
     last = h.get("last_call")
-    last_txt = f"{last['status']} {_when(last['at'])}" if last else "never called"
+    last_txt = f"{last.get('status', '?')} {_when(last.get('at'))}" if last else "never called"
     extra = "  [needs its signing secret]" if h.get("needs_secret") else \
         "  [no secret: anyone with its URL can call it]" if h.get("open") and not h["trigger"].get("unsigned") else ""
     return f"{h['id']}  {state}  {page:<7}  {h['name']}  - {webhooks.describe(h)}  - {last_txt}{extra}"
@@ -164,7 +164,7 @@ def _handler(a) -> int:
             for r in rows:
                 took = f" {r['duration_s']:.1f}s" if isinstance(r.get("duration_s"), (int, float)) else ""
                 err = f"  ({r['error']})" if r.get("error") else ""
-                print(f"{r['id']}  {_when(r['at'])}  {r['status']:<8} {r.get('trigger', ''):<6} {r.get('summary', '')}{took}{err}")
+                print(f"{r['id']}  {_when(r.get('at'))}  {r.get('status', '?'):<8} {r.get('trigger', ''):<6} {r.get('summary', '')}{took}{err}")
             return 0
         if c == "call":
             print(json.dumps(webhooks.call(a.id, a.call), indent=2, ensure_ascii=False))
@@ -184,7 +184,7 @@ def _handler(a) -> int:
             if a.json:
                 print(json.dumps(rows, indent=2, ensure_ascii=False))
             for r in rows if not a.json else []:
-                print(f"{r['id']}  {_when(r['at'])}  {json.dumps(r.get('fields') or r['data'], ensure_ascii=False)[:300]}")
+                print(f"{r['id']}  {_when(r.get('at'))}  {json.dumps(r.get('fields') or r.get('data'), ensure_ascii=False)[:300]}")
             return 0
     except W as e:
         print(f"{e.code}: {e.message}", file=sys.stderr)
