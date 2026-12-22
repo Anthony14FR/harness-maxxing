@@ -66,7 +66,7 @@ export function Combobox({
       <PopoverContent sheet className={cn('w-[var(--radix-popover-trigger-width)] min-w-64 p-0', contentClassName)} align="start">
         <Cmdk loop>
           <Cmdk.Input placeholder={searchPlaceholder || t('common.search')} className="h-10 w-full border-b bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground max-md:h-12 max-md:text-base" />
-          <Cmdk.List className="max-h-64 overflow-y-auto p-1">
+          <Cmdk.List className="mx-combo-list max-h-64 overflow-y-auto p-1">
             <Cmdk.Empty className="py-6 text-center text-sm text-muted-foreground">{t('common.noResults')}</Cmdk.Empty>
             {(list ?? []).map((o) => (
               <Cmdk.Item

@@ -599,3 +599,12 @@ def test_a_webhook_call_detail_cannot_widen_its_dialog():
     assert "min-w-0" in box and "grid-cols-[minmax(0,1fr)]" in box
     err = re.search(r'\{c\.error && <Callout[^>]*className="([^"]*)"', src)
     assert err and "[overflow-wrap:anywhere]" in err[1].split()      # a long error breaks instead of widening
+
+
+def test_a_combobox_list_in_the_phone_sheet_has_one_scroll_area():
+    # the sheet is 72 % of the visible height: a fixed max-h-64 list inside it made two nested scroll areas
+    css = _read("styles", "globals.css")
+    m = re.search(r"html\[data-compact\]\s+\.mx-sheet\s+\.mx-combo-list\s*\{([^}]*)\}", css)
+    assert m and re.search(r"max-height:[^;]*var\(--vvh[^;]*0\.72", m[1])
+    assert "mx-combo-list" in _read("components", "ui", "combobox.tsx")
+    assert "max-h-64" in _read("components", "ui", "combobox.tsx")      # the desktop look stays

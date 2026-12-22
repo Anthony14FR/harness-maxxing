@@ -695,6 +695,11 @@ html[data-compact] .mx-sheet {
   padding: 0.25rem 0.5rem calc(0.5rem + var(--safe-bottom));
   will-change: transform;
 }
+/* A Combobox list in the sheet: the sheet is 72 % of the visible height, the list takes what the search field leaves
+ * (one scroll area, the search stays in sight above the keyboard). */
+html[data-compact] .mx-sheet .mx-combo-list {
+  max-height: calc(var(--vvh, 100dvh) * 0.72 - 5.25rem - var(--safe-bottom));
+}
 html[data-compact] .mx-sheet::before {
   content: '';
   display: block;
