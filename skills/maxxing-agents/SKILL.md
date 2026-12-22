@@ -181,7 +181,8 @@ source (exit 2).
   /api/agents/<p>/<t>/<a>/run {text, reply_to: <thread message id>}` (the Reply button, or a Telegram reply to one of
   its results) sends the text to the session that produced that message, which goes on with its whole context.
 - A new conversation, or a message handed by another agent, gets the agent's **last 3 results** appended as framed
-  context. Schedule and feed runs get nothing: they stay isolated.
+  context. Schedule and feed runs receive no previous answers. A fresh scheduled run can receive the previous
+  failure status and counts of blocked starts for that same job.
 - A turn written directly in one of its sessions (Sessions page) also posts its result in the agent's thread.
 - Its thread: `{{STATE_DIR}}/agents/<p>__<t>__<a>.jsonl` (`run` with `reply_to` when it continued a session,
   `result` with `session` and `cost`).
@@ -263,6 +264,12 @@ maxxing agents sandbox-setup                   # as root: what the sandbox needs
 maxxing agents group list | show <p>/<g> | create <p>/<g> --member … | update <p>/<g> … | say <p>/<g> <text>   # see "Groups"
 ```
 `<agent>` = `projects/<p>/topics/<t>/agents/<a>`, `<p>/<t>/<a>`, or just `<a>` when the name is unique.
+
+## When the owner corrects an agent
+Check its current role, memory and actual trigger or setting. For a lasting correction, use `maxxing agents teach`
+on the intended agent, then read the saved rule back. Resolve conflicting instructions with the owner when the
+intended replacement is unclear. Keep one-off requests out of the role. Check the effect in the next available
+result against the owner's goal. A successful turn alone does not establish that the work was done.
 
 ## Debug "it did not run"
 1. `maxxing agents list`: is it `on`? today's cost against its budget?

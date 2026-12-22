@@ -207,19 +207,32 @@ def _runs(path: str) -> dict:
     res = [m for m in msgs if m.get("kind") == "result" and m.get("session") not in chat and not m.get("group")
            and isinstance(m.get("at"), (int, float)) and m["at"] >= since]
     ok = sum(1 for m in res if m.get("ok") is not False)
+    reported = sum(1 for m in res if m.get("ok") is not False and m.get("blocked"))
     timed = sum(1 for m in res if m.get("ok") is False and "timeout" in str(m.get("text") or "").lower())
     try:
         pending = agents.pending_changes(path)
     except Exception:  # noqa: BLE001
         pending = 0
+    blocked: dict[str, int] = {}
+    for m in msgs:
+        reason = m.get("reason")
+        if (m.get("kind") == "skip" and reason in agents.SCHEDULE_BLOCKS
+                and str(m.get("trigger")).startswith("cron:") and isinstance(m.get("at"), (int, float))
+                and m["at"] >= since):
+            blocked[reason] = blocked.get(reason, 0) + 1
     total = len(res)
-    autonomy = round(100 * ok / total) if total else None
-    text = (f"Last {RUNS_DAYS} days: {total} run{'s' * (total != 1)}, {ok} ok, {total - ok} failed"
+    attempts = total + sum(blocked.values())
+    autonomy = round(100 * (ok - reported) / attempts) if attempts else None
+    text = (f"Last {RUNS_DAYS} days: {total} run{'s' * (total != 1)}, {ok - reported} ok, {total - ok} failed"
             + (f" ({timed} hit the time limit)" if timed else "")
+            + (f", {reported} reported blocked" if reported else "")
+            + ("; scheduled starts skipped: " + ", ".join(f"{agents.SCHEDULE_BLOCKS[k]} ({v})"
+                                                            for k, v in blocked.items()) if blocked else "")
             + (f"; autonomy {autonomy} %" if autonomy is not None else "")
             + (f"; {pending} change request{'s' * (pending != 1)} waiting for your OK" if pending else "") + ".")
-    return {"runs": total, "ok": ok, "failed": total - ok, "timed_out": timed, "pending_changes": pending,
-            "autonomy": autonomy, "text": text}
+    return {"runs": total, "ok": ok - reported, "failed": total - ok, "blocked": reported,
+            "timed_out": timed, "pending_changes": pending,
+            "autonomy": autonomy, "scheduled_skips": blocked, "text": text}
 
 
 def _schedules(path: str) -> list[dict]:
