@@ -9,6 +9,8 @@ import base64
 import logging
 import re
 
+from . import secretrules
+
 _NB = r"(?<![A-Za-z0-9])"     # not \b: a key right after "_" (MY_KEY_sk-...) must still match
 
 
@@ -45,6 +47,13 @@ _PATTERNS = [
     (re.compile(_NB + r"((?:AKIA|ASIA)[0-9A-Z]{4})[0-9A-Z]{12}(?![0-9A-Z])"), r"\1<redacted>"),  # AWS access keys
     (re.compile(_NB + r"([sr]k_(?:live|test)_)[A-Za-z0-9]{16,}"), r"\1<redacted>"),    # Stripe keys
     (re.compile(_NB + r"(hf_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                     # Hugging Face tokens
+    (re.compile(_NB + r"(csk-)[A-Za-z0-9]{20,}"), r"\1<redacted>"),                    # Cerebras keys
+    (re.compile(_NB + r"(shp(?:at|ss|ca|pa)_)[a-fA-F0-9]{30,}"), r"\1<redacted>"),     # Shopify tokens
+    (re.compile(_NB + r"(whsec_)[A-Za-z0-9+/=]{24,}"), r"\1<redacted>"),               # Stripe webhook secrets
+    (re.compile(_NB + r"(SG\.)[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}"), r"\1<redacted>"),  # SendGrid keys
+    # a private key, up to its END line (or the end of a cut text)
+    (re.compile(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----).*?(?:-----END [A-Z ]{0,40}-----|\Z)", re.S),
+     r"\1<redacted>"),
     # JSON Web Tokens; "_" and "-" are in the token's alphabet: with _NB every "-eyJ" of a long run rescans to its end
     (re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),
     (re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{8,}={0,2})"), _basic),                        # Basic auth
@@ -65,6 +74,8 @@ _PATTERNS = [
     # the value needs 16+ characters ("the token expired", "api key: missing" stay)
     (re.compile(r"""(?i)((?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?token|token|secret[_-]?key|secret)\\?["']?\s*[:=]\s*"""
                 r"""\\?["']?)[A-Za-z0-9._~+/=-]{16,}"""), r"\1<redacted>"),
+    # the ways the backup scanner knows: DB_PASS=, SECRET_KEY=, **Password:** ..., --password ...
+    (re.compile(secretrules.HEAD + r"(?!<redacted>)" + secretrules.VALUE), r"\g<head><redacted>"),
 ]
 
 

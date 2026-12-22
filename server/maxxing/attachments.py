@@ -885,7 +885,7 @@ def _slim(path: str) -> str | None:
     if _animated(path, ext):
         return None
     codec = {".jpg": ["-q:v", "4", "-f", "mjpeg"], ".jpeg": ["-q:v", "4", "-f", "mjpeg"],
-             ".png": ["-c:v", "png", "-compression_level", "9", "-f", "image2"],
+             ".png": ["-c:v", "png", "-compression_level", "9", "-f", "image2", "-update", "1"],
              ".webp": ["-c:v", "libwebp", "-quality", "80", "-f", "webp"]}[ext]
     fmt = ",format=rgba|rgb24" if ext == ".png" else ""
     d, name = os.path.split(path)
@@ -894,9 +894,13 @@ def _slim(path: str) -> str | None:
         os.close(fd)
     except OSError as e:
         raise _Later(str(e)) from None
-    from .api.files import _capped, _nice
-    cmd = [*_nice(), *_capped(), ff, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-filter_threads", "1",
-           "-threads", "1", "-i", path, "-frames:v", "1", "-map_metadata", "-1",
+    from .api.files import IMAGE_FORMATS, _capped, _nice
+    # picture demuxers only, and no "%" pattern: a text file named .png would else be read as a list of other files
+    # (ffconcat) and one of them drawn into the attachment (as in api/files._ffmpeg_thumb)
+    single = ["-f", "image2", "-pattern_type", "none"] if "%" in path else []
+    cmd = [*_nice(), *_capped(), ff, "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file",
+           "-format_whitelist", IMAGE_FORMATS, "-filter_threads", "1", "-threads", "1", *single, "-i", path,
+           "-frames:v", "1", "-map_metadata", "-1",
            "-vf", f"scale='min({IMAGE_PX},iw)':'min({IMAGE_PX},ih)':force_original_aspect_ratio=decrease{fmt}",
            "-threads", "1", *codec, tmp]
     later = None

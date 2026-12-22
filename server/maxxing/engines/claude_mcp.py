@@ -205,11 +205,12 @@ def _url_masked(url: str, mask: str = MASK) -> str:
     return urlunsplit((u.scheme, netloc, path, values(u.query) if u.query else "", frag))
 
 
-SECRET_NAME_RE = re.compile(r"key|token|secret|pass|auth|cred|cookie|session|bearer|signature|private", re.I)
+SECRET_NAME_RE = re.compile(r"key|token|secret|pass|auth|cred|cookie|session|bearer|signature|private"
+                            r"|(?<=[a-z0-9])(?<!\Aold)(?<![^a-z]old)[_-]?pwd(?:_?\d+)?\Z|(?:\A|[_-])pw\Z", re.I)     # MYSQL_PWD, DB_PW, not PWD / OLDPWD (folders)
 # the scheme starts a word and is short: on a long run of letters with no "://" each try stops quickly (linear)
 USERINFO_RE = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://([^/\s@]+)@")
 ENV_ARG_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")     # NAME of a NAME=value argument (docker -e, env)
-SECRET_FLAG_RE = re.compile(r"(?:key|token|secret|pass|password|auth|credentials?|cookie|bearer)\Z", re.I)
+SECRET_FLAG_RE = re.compile(r"(?:key|token|secret|pass|password|auth|credentials?|cookie|bearer|[_-]pwd|[a-z0-9][_-]pw)\Z", re.I)
 HEADER_ARG_RE = re.compile(r"\A\s*([A-Za-z0-9-]+)\s*:(.*)\Z", re.S)
 SECRET_FLAG_FULL_RE = re.compile(r"--(?:pw|pwd|pat|passwd|passphrase)\Z", re.I)    # names the suffix rule misses
 SHORT_SECRET_FLAGS = ("-p", "-k")       # -p password / -k key, but also -p port or package: judged on the value

@@ -1324,3 +1324,53 @@ def test_snapshot_stops_reading_past_the_restore_limit(ws, monkeypatch):
         backup.snapshot()
     assert e.value.code == "too_large" and "would be larger" in str(e.value)
     assert len([p for p in read if p.parent.name.startswith("p") and p.parent.name[1:].isdigit()]) == 2
+
+
+VALUE = "Kx9mQ2vL" + "r7TzW4"
+LABELLED = [f"**Password:** {VALUE}", f"**DB_PASSWORD:** {VALUE}", f"*Password*: {VALUE}", f"`password`: {VALUE}",
+            f"Mot de passe\u00a0: {VALUE}", f"CONTRASEÑA: {VALUE}", f"Password (admin): {VALUE}", f"SECRET_KEY={VALUE}", f"DB_PWD={VALUE}",
+            f"AWS_SECRET_ACCESS_KEY={VALUE}", f'"dbPassword": "{VALUE}"', f'"clientSecret": "{VALUE}"',
+            f"PGPASSWORD={VALUE}", f"DB_PASS={VALUE}", f"passphrase: {VALUE}", f"mysql --password {VALUE}"]
+
+
+@pytest.mark.parametrize("line", LABELLED)
+def test_a_labelled_password_is_known_by_the_backup_the_guide_and_the_journal(line):
+    from maxxing import guide, logs
+    assert backup.scan_bytes(line.encode()) == ["password"]
+    for out in (guide._redact(line), logs.redact(line)):
+        assert not any(VALUE[i:i + 3] in out for i in range(len(VALUE) - 2)), out
+    assert logs.redact(line + " next words").endswith(" next words")
+
+
+@pytest.mark.parametrize("text", [
+    "| Test | pass | v2.4.0-beta |", "tests that pass (see below): report-2026-12-22.md", "PWD=/root/dev2/site",
+    "**Password:** in the vault", "**Password:** `SHOP_DB_PASS2`", "password (admin): $DB_PASS1", "--password  --host=db1.example",
+    "**Password:**1Password", "1Password: v2.4.0-beta", "**Password:** SHOP_DB_PASS2\u00a0|"])
+def test_the_password_labels_leave_plain_text_alone(text):
+    from maxxing import logs
+    assert backup.scan_bytes(text.encode()) == [] and logs.redact(text) == text
+
+
+@pytest.mark.parametrize("head,kind", [("xai-", "xAI key"), ("gsk_", "Groq key"), ("csk-", "Cerebras key"),
+                                       ("glpat-", "GitLab token"), ("xapp-", "Slack token")])
+def test_scanner_knows_the_keys_the_journal_hides(head, kind):
+    from maxxing import logs
+    key = head + "a1B2" * 8
+    assert kind in backup.scan_bytes(f"note {key} end".encode()) and key not in logs.redact(f"note {key} end")
+
+
+def test_scanner_knows_temporary_aws_keys_and_basic_sign_in():
+    assert backup.scan_bytes(b"ASIA" + b"A1B2C3D4E5F6G7H8") == ["AWS access key"]
+    assert backup.scan_bytes(b"Authorization: Basic " + b"dXNlcjpLeDlt" * 2) == ["Basic sign-in"]
+    assert backup.scan_bytes(b"Authorization: Basic authentication required") == []
+
+
+@pytest.mark.parametrize("unit", ["password:", "password ", "password (", "**password", "secret_access_key=", "aPassword",
+                                  "--password ", "password\u00a0", "-----BEGIN " + "PRIVATE KEY-----"])
+def test_the_shared_password_rule_is_linear(unit):
+    from maxxing import logs
+    text = unit * (200_000 // len(unit)) + unit.strip() + " " * 100_000
+    t = time.monotonic()
+    backup.scan_bytes(text.encode())
+    logs.redact(text)
+    assert time.monotonic() - t < 10

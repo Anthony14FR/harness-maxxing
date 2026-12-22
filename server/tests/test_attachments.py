@@ -489,3 +489,18 @@ def test_held_is_bounded(client, topic, monkeypatch):
         time.sleep(0.02)
         r = client.post("/api/attachments/held", json={"paths": [p]}).json()
     assert r["held"] == 2 and set(attachments._state()["held"]) == {b, c}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_playlist_named_like_a_picture_never_draws_another_file(tmp_path):
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=800x600", "-frames:v", "1",
+                    str(tmp_path / "other.png")], check=True)
+    fake = tmp_path / "a.png"
+    fake.write_text("ffconcat version 1.0\nfile 'other.png'\n" + "# pad\n" * 200_000)
+    assert attachments._slim(str(fake)) is None
+    # a real picture still becomes lighter, a "%" in its name included
+    for name in ("real.png", "50%02d.png"):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "nullsrc=s=2400x1800,geq=random(1)*255:128:128",
+                        "-frames:v", "1", "-update", "1", "-f", "image2pipe", "-c:v", "png", str(tmp_path / "x")], check=True)
+        os.replace(tmp_path / "x", tmp_path / name)
+        assert attachments._slim(str(tmp_path / name)), name

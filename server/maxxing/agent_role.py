@@ -17,6 +17,7 @@ import hashlib
 import re
 import secrets as _secrets
 import time
+import unicodedata
 from typing import Any
 
 from . import config
@@ -205,18 +206,33 @@ def restore(path: str, version: int, by: str = "owner") -> dict:
 
 
 # ---- proposals ---------------------------------------------------------------------------------------
+LINE_CHARS = 2000                         # of one line shown on the card
+
+
+def _shown(line: str) -> str:
+    """A line as the owner must read it: characters that hide or reorder text (zero-width, bidi, controls) by their
+    code, as an emoji's joiner and the tabulation stay."""
+    return "".join(c if c in "\t\u200d" or unicodedata.category(c) not in ("Cf", "Cc", "Zl", "Zp") else f"<U+{ord(c):04X}>"
+                   for c in line)
+
+
 def diff(old: str, new: str) -> dict:
-    """{diff, plus, minus, cut}: the unified line diff (cut to DIFF_LINES / DIFF_CHARS), lines added / removed."""
-    lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), "role", "proposed", n=2, lineterm=""))[2:]
+    """{diff, plus, minus, cut}: the unified line diff (cut to DIFF_LINES / DIFF_CHARS, a line to LINE_CHARS), lines
+    added / removed; `cut`: the owner does not see everything."""
+    def rows(t: str) -> list[str]:      # not splitlines: it would drop U+2028 and the like without showing them
+        return t.replace("\r\n", "\n").removesuffix("\n").split("\n") if t else []
+    lines = list(difflib.unified_diff(rows(old), rows(new), "role", "proposed", n=2, lineterm=""))[2:]
     plus = sum(1 for ln in lines if ln.startswith("+"))
     minus = sum(1 for ln in lines if ln.startswith("-"))
-    kept, size = [], 0
-    for ln in lines:
+    kept, size, short = [], 0, False
+    for ln in map(_shown, lines):
+        if len(ln) > LINE_CHARS:
+            ln, short = ln[:LINE_CHARS] + " [...]", True
         if len(kept) >= DIFF_LINES or size + len(ln) > DIFF_CHARS:
             break
-        kept.append(ln[:2000])
-        size += len(kept[-1]) + 1
-    return {"diff": "\n".join(kept), "plus": plus, "minus": minus, "cut": len(kept) < len(lines)}
+        kept.append(ln)
+        size += len(ln) + 1
+    return {"diff": "\n".join(kept), "plus": plus, "minus": minus, "cut": short or len(kept) < len(lines)}
 
 
 def _pending(path: str) -> list[dict]:

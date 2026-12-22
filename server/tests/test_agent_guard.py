@@ -416,7 +416,8 @@ def test_domain_wildcards_name_a_site_not_an_extension(client, topic, mx):
     _create(client, domains=["*.example.com"])
     for d in ("*.com", "*.io", "*.co.uk", "*.github.io", "*.s3.amazonaws.com", "*.s3.eu-west-3.amazonaws.com",
               "*.amazonaws.com", "*.blogspot.com", "*.cloudfront.net", "*.blob.core.windows.net",
-              "*.storage.googleapis.com", "*.r2.dev"):
+              "*.storage.googleapis.com", "*.r2.dev", "*.co.id", "*.com.pl", "*.ac.jp", "*.eu.org", "*.nip.io",
+              "*.supabase.co"):
         r = client.patch("/api/agents/acme/blog/writer", json={"domains": [d]})
         assert r.status_code == 400 and r.json()["error"] == "bad_domain", d
     ok = ["*.example.com", "*.api.example.co.uk", "api.github.com", "user.github.io", "*.example.io",

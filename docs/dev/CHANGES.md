@@ -5,6 +5,18 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- New `secretrules.py` (stdlib only): the label rule of a written password (`HEAD`, `VALUE`), used by `backup.LEAKS`
+  (compiled to bytes, hence no class with a non-ASCII character) and by `logs._PATTERNS`. A new form goes there, never in one
+  of the two. On purpose not matched: "password is X", a value on the next line, a value starting with
+  quotes / brackets / accents. `pass` takes `:` or `=`, not `|`, and no note in parentheses.
+- `guide._head` masks, then cuts.
+- `agent_role.diff`: `cut` is also true when a line was shortened; format and control characters are shown as `<U+202E>`.
+- `agents._runs_last_hour` counts the whole thread, not its last 500 messages (each refused start adds one).
+- `agents._wildcard_too_wide` holds the public suffixes; `mail/access._public_suffix` only calls it.
+- `attachments._slim`: `-format_whitelist`, `-pattern_type none` and `-update 1` (a "%" in the name), as in `_ffmpeg_thumb`.
+
 ## 2.4.0 - 2026-12-21
 
 - `claude_models.CHECK_EVERY_S` 24 h -> 1 h; its loop also keeps `<state>/engines/prices.json` fresh (`pricelist.table`,

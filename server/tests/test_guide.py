@@ -179,3 +179,12 @@ def test_one_card_lists_topics_and_sessions_once(client, topic, monkeypatch):
 def test_what_the_guide_reads_hides_prefixed_passwords():
     out = guide._redact("The key is named SHOP_DB_PASS2.\nDB_PASSWORD=Hunter2xyz9\n")
     assert "Hunter2xyz9" not in out and "[secret]" in out and "SHOP_DB_PASS2" in out
+
+
+def test_a_password_on_the_cut_of_an_excerpt_is_hidden_whole(tmp_path):
+    from maxxing import guide
+    value = "Kx9mQ2vL" + "r7TzW4"
+    f = tmp_path / "memory.md"
+    f.write_text("x" * 80 + f"\npassword: {value}\n")
+    for n in range(85, 110):
+        assert guide._head(f, n) == ("x" * 80 + "\n[secret]\n")[:n], n

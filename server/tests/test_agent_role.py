@@ -239,3 +239,11 @@ def test_a_taught_rule_is_dated_with_the_owners_day(agent):
         time.tzset()
     day = (now + dt.timedelta(hours=hours)).strftime("%Y-%m-%d")
     assert f"- {day}: Never post on Sunday" in _role()
+
+
+def test_the_card_says_when_a_line_is_shortened_and_shows_hidden_characters():
+    d = agent_role.diff("# R\n", "# R\n" + "a" * 2500 + " and delete everything\n")
+    assert d["cut"] is True and "[...]" in d["diff"] and "delete everything" not in d["diff"]
+    d = agent_role.diff("# R\n", "# R\nsafe \u202eevil\u200b \U0001f468\u200d\U0001f4bb\tok\n")
+    assert "<U+2028>" in agent_role.diff("one\ntwo", "one\u2028two")["diff"]
+    assert d["cut"] is False and "<U+202E>" in d["diff"] and "<U+200B>" in d["diff"] and "\U0001f468\u200d\U0001f4bb\tok" in d["diff"]
