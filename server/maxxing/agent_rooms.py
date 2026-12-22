@@ -959,7 +959,7 @@ def on_turn_end(path: str, member: str, sid: str, text: str, ok: bool, cost: flo
             post(path, "message", t, author=member, session=sid, cost=cost)
         if ok and t and mine and cur.get("origin") == st.get("origin"):   # not after a newer owner message
             st["replies"] = int(st.get("replies") or 0) + 1
-            named = [p for p in mentions(t, g["members"], but=member) if p not in (st.get("paused") or [])]
+            named = [p for p in mentions(STOP_RE.sub(" ", t), g["members"], but=member) if p not in (st.get("paused") or [])]
             wave = int(cur.get("wave") or 1) + 1
             queued = [q.get("path") for q in st.get("queue") or []]
             if named and wave <= g["limits"]["waves"]:
