@@ -91,8 +91,21 @@ def _load() -> dict:
         doc = {"me": ME, "chats": []}
     doc["chats"] = [c for c in doc.get("chats", []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     for c in doc["chats"]:                           # edited by hand: a chat without its messages is an empty chat
-        c["messages"] = [m for m in c.get("messages") or [] if isinstance(m, dict)] if isinstance(c.get("messages"), list) else []
+        c["messages"] = [_sound(m) for m in c["messages"] if _sound_ok(m)] if isinstance(c.get("messages"), list) else []
     return doc
+
+
+def _sound_ok(m: object) -> bool:
+    """A message the pages can read: an id and an author as text, a date (and arrival) as a finite number."""
+    return (isinstance(m, dict) and isinstance(m.get("id"), str) and isinstance(m.get("author"), str)
+            and all(isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool) and math.isfinite(m[k])
+                    for k in ("at", "recv") if k in m or k == "at"))
+
+
+def _sound(m: dict) -> dict:
+    if not isinstance(m.get("text"), str):               # no text (a poll, a file...) or junk: an empty one
+        m["text"] = ""
+    return m
 
 
 _peeked: tuple[tuple | None, dict] | None = None

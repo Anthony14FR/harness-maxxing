@@ -1055,3 +1055,18 @@ def test_a_held_back_receipt_is_dropped_when_the_chat_is_gone(client, sent, monk
     team._save(doc)
     time.sleep(0.5)
     assert len(signals) == 1 and dm not in team._read_later
+
+
+def test_one_damaged_message_does_not_break_the_team_page(client, sent):
+    good = {"id": "m_good", "author": "me", "at": 5.0, "text": "kept", "kind": "text"}
+    msgs = [good, {"id": "m_1", "at": 1, "text": "x"}, {"id": "m_2", "author": "me", "at": 2, "kind": "text"},
+            {"id": "m_3", "author": "me", "at": "yesterday", "text": "x"}, {"id": "m_4", "author": "me", "at": 6, "recv": "x", "text": "x"},
+            {"id": "m_5", "author": "me", "at": 7, "text": ["x"]}, "junk"]
+    team._path().parent.mkdir(parents=True, exist_ok=True)
+    team._path().write_text(json.dumps({"me": "me", "chats": [{"id": "c_1", "kind": "group", "members": [], "messages": msgs}]}))
+    r = client.get("/api/team")
+    assert r.status_code == 200 and r.json()["chats"][0]["last"]["text"] == ""      # the last good one: m_5, its text emptied
+    got = client.get("/api/team/chats/c_1")
+    assert got.status_code == 200
+    ids = [m["id"] for m in got.json()["messages"]]
+    assert ids == ["m_good", "m_2", "m_5"] and got.json()["messages"][0]["text"] == "kept"
