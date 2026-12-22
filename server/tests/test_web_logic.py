@@ -101,8 +101,9 @@ def test_a_rename_field_left_without_the_focus_does_not_hold_the_list_over_the_p
 def test_the_agents_layout_never_reads_a_project_name_from_the_prototype():
     # a project named "constructor" (a valid slug) with 2 agents: lay.agents[p] was Object, and the page crashed
     src = (WEB / "features" / "agents" / "layout.tsx").read_text(encoding="utf-8")
-    assert not re.search(r"lay\.(?:agents|colors)\[", src)
-    assert "Array.isArray(list)" in src
+    order = (WEB / "features" / "agents" / "order.ts").read_text(encoding="utf-8")
+    assert not re.search(r"lay\.(?:agents|colors)\[", src + order)
+    assert "Array.isArray(list)" in order
 
 
 def test_a_group_limit_keeps_what_is_typed_until_the_field_is_left():
@@ -3019,3 +3020,38 @@ def test_the_git_graph_layout_draws_the_same_with_its_runs_built_in_one_pass(tmp
       return [same, histories.length]
     """)
     assert out[0] == out[1] == 151
+
+
+AGENTS_ORDER = WEB / "features" / "agents" / "order.ts"
+
+
+def test_the_agents_order_follows_the_layout_without_searching_the_lists_again_and_again(tmp_path):
+    out = _run_ts(tmp_path, AGENTS_ORDER, """
+const mk = (project, topic, name) => ({ project, topic, display_name: name, path: `projects/${project}/topics/${topic}/agents/${name}` })
+const agents = []
+for (let i = 0; i < 2000; i++) agents.push(mk('big', 't', 'a' + String(i).padStart(4, '0')))
+agents.push(mk('zed', 't', 'x'), mk('acme', 't', 'y'), mk('ws', 't', 'z'))
+const hand = agents.filter((a) => a.project === 'big').map((a) => a.path).reverse()
+const lay = { projects: ['zed'], colors: {}, agents: { big: hand } }
+let searches = 0
+const real = Array.prototype.indexOf
+Array.prototype.indexOf = function (...a) { searches++; return real.apply(this, a) }
+const groups = m.groupAgents(lay, ['ws', 'big'], agents)
+Array.prototype.indexOf = real
+return {
+  projects: groups.map((g) => g.project),
+  first: groups.find((g) => g.project === 'big').agents.slice(0, 2).map((a) => a.display_name),
+  size: groups.reduce((n, g) => n + g.agents.length, 0),
+  searches,
+  proto: m.groupAgents({ projects: [], colors: {}, agents: {} }, [], [mk('constructor', 't', 'q')]).length,
+}""")
+    assert out["projects"] == ["zed", "ws", "big", "acme"]       # by hand, then the workspace order, then by name
+    assert out["first"] == ["a1999", "a1998"] and out["size"] == 2003 and out["proto"] == 1
+    assert out["searches"] == 0                                  # ranks come from a Map, not an indexOf per comparison
+
+
+def test_the_agents_layout_api_is_one_object_until_something_changes():
+    src = (WEB / "features" / "agents" / "layout.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function useAgentsLayout"):src.index("// ---- drag and drop")]
+    assert "return React.useMemo(() => {" in body and "}, [colorOf, group, projects, lay, all, mutate])" in body
+    assert "save.mutate" not in body                             # the whole `save` result is a new object every render

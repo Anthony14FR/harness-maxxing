@@ -12,19 +12,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useCompact } from '@/stores/media'
 import { OUTFIT, projectColor } from './Avatar'
 import { nearestAccent } from '@/features/pcolor'
+import { groupAgents, own, sortAgents, sortProjects } from './order'
 
 const EMPTY: AgentsLayout = { projects: [], colors: {}, agents: {} }
-
-/** Position in a hand-picked order (not listed = after every listed one). */
-const rank = (list: string[] | undefined, x: string) => {
-  const i = Array.isArray(list) ? list.indexOf(x) : -1
-  return i < 0 ? 1e9 : i
-}
-/** `o[k]` when `o` has it: a project named "constructor" must not read Object.prototype.constructor. */
-const own = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined)
-/** The default order of agents inside a project: by topic, then name. */
-const ORDER = new Intl.Collator()
-const byTopicName = (x: Agent, y: Agent) => ORDER.compare(x.topic, y.topic) || ORDER.compare(x.display_name, y.display_name)
 
 /** `[x moved to the place of target]` (the others shift by one). */
 function moveTo<T>(list: T[], x: T, target: T): T[] {
@@ -72,48 +62,36 @@ export function useAgentsLayout(): AgentsLayoutApi {
   const { data: lay = EMPTY } = useAgentsLayoutData()
   const { data: ws } = useWorkspace()
   const { data } = useAgents()
-  const save = useSaveAgentsLayout()
+  const { mutate } = useSaveAgentsLayout() // stable between renders
   const all = React.useMemo(() => data?.agents || [], [data])
   const wsOrder = React.useMemo(() => (ws?.projects || []).map((p) => p.name), [ws])
 
   const colorOf = useProjectColorOf()
-  const sortProjects = React.useCallback(
-    (ps: string[]) => [...ps].sort((x, y) => rank(lay.projects, x) - rank(lay.projects, y) || rank(wsOrder, x) - rank(wsOrder, y) || x.localeCompare(y)),
-    [lay, wsOrder],
-  )
-  const sortAgents = React.useCallback(
-    (p: string, list: Agent[]) => [...list].sort((x, y) => rank(own(lay.agents, p), x.path) - rank(own(lay.agents, p), y.path) || byTopicName(x, y)),
-    [lay],
-  )
-  const group = React.useCallback(
-    (agents: Agent[]) => {
-      const m = new Map<string, Agent[]>()
-      for (const a of agents) m.set(a.project, [...(m.get(a.project) || []), a])
-      return sortProjects([...m.keys()]).map((p) => ({ project: p, agents: sortAgents(p, m.get(p)!) }))
-    },
-    [sortProjects, sortAgents],
-  )
-  const projects = React.useMemo(() => sortProjects([...new Set(all.map((a) => a.project))]), [all, sortProjects])
+  const group = React.useCallback((agents: Agent[]) => groupAgents(lay, wsOrder, agents), [lay, wsOrder])
+  const projects = React.useMemo(() => sortProjects(lay, wsOrder, [...new Set(all.map((a) => a.project))]), [all, lay, wsOrder])
 
-  const put = (next: Partial<AgentsLayout>) => save.mutate({ ...EMPTY, ...lay, ...next })
-  const moveProject = (p: string, target: string) => {
-    const next = moveTo(projects, p, target)
-    // Names kept on purpose (a project with no agent for now, a renamed one coming back) stay after the moved ones.
-    if (next !== projects) put({ projects: [...next, ...(lay?.projects || []).filter((x) => !next.includes(x))] })
-  }
-  const stepProject = (p: string, dir: -1 | 1, among = projects) => {
-    const target = among[among.indexOf(p) + dir]
-    if (target) moveProject(p, target)
-  }
-  const moveAgent = (path: string, target: Agent) => {
-    const p = target.project
-    if (!path.startsWith(`projects/${p}/`)) return
-    const list = sortAgents(p, all.filter((x) => x.project === p)).map((x) => x.path)
-    const next = moveTo(list, path, target.path)
-    if (next !== list) put({ agents: { ...lay.agents, [p]: next } })
-  }
-  const setColor = (p: string, color: string) => put({ colors: { ...lay.colors, [p]: color } })
-  return { colorOf, group, projects, moveProject, stepProject, moveAgent, setColor }
+  // One object while nothing changed: AgentsPage memoizes its groups on it.
+  return React.useMemo(() => {
+    const put = (next: Partial<AgentsLayout>) => mutate({ ...EMPTY, ...lay, ...next })
+    const moveProject = (p: string, target: string) => {
+      const next = moveTo(projects, p, target)
+      // Names kept on purpose (a project with no agent for now, a renamed one coming back) stay after the moved ones.
+      if (next !== projects) put({ projects: [...next, ...(lay?.projects || []).filter((x) => !next.includes(x))] })
+    }
+    const stepProject = (p: string, dir: -1 | 1, among = projects) => {
+      const target = among[among.indexOf(p) + dir]
+      if (target) moveProject(p, target)
+    }
+    const moveAgent = (path: string, target: Agent) => {
+      const p = target.project
+      if (!path.startsWith(`projects/${p}/`)) return
+      const list = sortAgents(lay, p, all.filter((x) => x.project === p)).map((x) => x.path)
+      const next = moveTo(list, path, target.path)
+      if (next !== list) put({ agents: { ...lay.agents, [p]: next } })
+    }
+    const setColor = (p: string, color: string) => put({ colors: { ...lay.colors, [p]: color } })
+    return { colorOf, group, projects, moveProject, stepProject, moveAgent, setColor }
+  }, [colorOf, group, projects, lay, all, mutate])
 }
 
 // ---- drag and drop ----------------------------------------------------------------------------------
