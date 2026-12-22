@@ -177,6 +177,18 @@ def _has_var(value) -> bool:
     return "$" in str(value).replace("$$", "")
 
 
+def _shape(s: dict, key: str, svc: str, problems: list[str], kinds=list, what="a list"):
+    """s[key] when it has the shape compose expects (absent or empty: None); otherwise a problem is added and None is returned,
+    so that the rules never iterate over a number or a string (and never let a refused form pass unread)."""
+    v = s.get(key)
+    if v is None or v == "" and kinds is not str:
+        return None
+    if isinstance(v, kinds):
+        return v
+    problems.append(f"{svc}: {key} must be {what}")
+    return None
+
+
 def _port(spec, svc: str, notes: list[str], problems: list[str]):
     """One entry of `ports:`, returned bound to 127.0.0.1 (or None when refused)."""
     if isinstance(spec, dict):
@@ -301,20 +313,31 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         for k in ("devices", "device_cgroup_rules", "gpus", "volumes_from", "cgroup_parent"):
             if s.get(k):
                 problems.append(f"{svc}: {k} is refused")
-        caps = {str(c).upper().removeprefix("CAP_") for c in s.get("cap_add") or []}
+        caps = {str(c).upper().removeprefix("CAP_") for c in _shape(s, "cap_add", svc, problems) or []}
         if caps & BAD_CAPS:
             problems.append(f"{svc}: capability {', '.join(sorted(caps & BAD_CAPS))} refused")
-        if any("unconfined" in str(o) for o in s.get("security_opt") or []):
+        if any("unconfined" in str(o) for o in _shape(s, "security_opt", svc, problems) or []):
             problems.append(f"{svc}: an unconfined security profile is refused")
-        for f in ([s["env_file"]] if isinstance(s.get("env_file"), (str, dict)) else s.get("env_file") or []):
+        env_file = _shape(s, "env_file", svc, problems, (str, dict, list), "a string, a mapping or a list")
+        for f in ([env_file] if isinstance(env_file, (str, dict)) else env_file or []):
             p = f.get("path") if isinstance(f, dict) else f
             if _has_var(p) or str(p).startswith("/") or os.path.normpath(str(p)).startswith(".."):
                 problems.append(f"{svc}: env_file {p} must be in the app folder")
-        if s.get("ports"):
-            s["ports"] = [x for x in (_port(p, svc, notes, problems) for p in s["ports"]) if x is not None]
-        if s.get("volumes"):
-            s["volumes"] = [x for x in (_mount(v, svc, name, allow_socket, problems) for v in s["volumes"]) if x is not None]
-        limits = ((s.get("deploy") or {}).get("resources") or {}).get("limits") or {}
+        ports = _shape(s, "ports", svc, problems)
+        if ports:
+            s["ports"] = [x for x in (_port(p, svc, notes, problems) for p in ports) if x is not None]
+        volumes = _shape(s, "volumes", svc, problems)
+        if volumes:
+            s["volumes"] = [x for x in (_mount(v, svc, name, allow_socket, problems) for v in volumes) if x is not None]
+        deploy = _shape(s, "deploy", svc, problems, dict, "a mapping") or {}
+        resources = deploy.get("resources")
+        if resources is not None and not isinstance(resources, dict):
+            problems.append(f"{svc}: deploy.resources must be a mapping")
+            resources = None
+        limits = (resources or {}).get("limits")
+        if limits is not None and not isinstance(limits, dict):
+            problems.append(f"{svc}: deploy.resources.limits must be a mapping")
+        limits = limits if isinstance(limits, dict) else {}
         if not s.get("mem_limit") and not limits.get("memory"):
             s["mem_limit"] = DEFAULT_MEM
             notes.append(f"{svc}: memory limited to {DEFAULT_MEM} (set mem_limit to change)")
@@ -328,8 +351,10 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
 def published_ports(doc: dict) -> list[int]:
     out = []
     for s in doc.get("services", {}).values():
-        for p in s.get("ports") or []:
-            host = p.get("published") if isinstance(p, dict) else str(p).split(":")[1]
+        ports = s.get("ports") if isinstance(s, dict) else None
+        for p in ports if isinstance(ports, list) else []:
+            parts = str(p).split(":")
+            host = p.get("published") if isinstance(p, dict) else parts[1] if len(parts) > 1 else None
             if str(host).isdigit():
                 out.append(int(host))
     return out

@@ -84,6 +84,24 @@ def test_rules_allow_what_is_safe():
     docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['./data/a$$b:/a']\n")
 
 
+@pytest.mark.parametrize("field", ["ports: 8080", "cap_add: 5", "volumes: 5", "env_file: 5", "security_opt: 1", "deploy: x",
+                                   "cap_add: SYS_ADMIN", "security_opt: seccomp=unconfined", "deploy: {resources: x}",
+                                   "deploy: {resources: {limits: 3}}", "ports: {a: 1}"])
+def test_rules_refuse_a_key_of_the_wrong_shape_with_a_problem_not_a_crash(field):
+    with pytest.raises(ActionError) as e:
+        docker.validate("services:\n  a:\n    image: x/y:1\n    " + field + "\n")
+    assert e.value.code == "invalid_compose" and "must be" in str(e.value)
+
+
+def test_rules_keep_the_valid_shapes_of_those_keys():
+    doc, _ = docker.validate("services:\n  a:\n    image: x/y:1\n    env_file: ./a.env\n    cap_add: [NET_BIND_SERVICE]\n"
+                             "    deploy: {resources: {limits: {memory: 1g}}}\n    security_opt: ['no-new-privileges:true']\n"
+                             "    ports: ['127.0.0.1:80:80']\n    volumes: ['./data:/d']\n")
+    assert doc["services"]["a"]["ports"] == ["127.0.0.1:80:80"] and "mem_limit" not in doc["services"]["a"]
+    docker.validate("services:\n  a:\n    image: x/y:1\n    env_file: [./a.env, {path: ./b.env}]\n    ports:\n    cap_add:\n")
+    assert docker.published_ports({"services": {"a": {"ports": 5}, "b": "x", "c": {"ports": ["80"]}}}) == []
+
+
 @pytest.fixture
 def fake_docker(org, tmp_path, monkeypatch):
     """A docker binary that records its calls; `compose ps` answers one running container."""
