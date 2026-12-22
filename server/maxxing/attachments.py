@@ -917,6 +917,16 @@ def _slim(path: str) -> str | None:
 _DICTATION = re.compile(r"/attachments/voice/[^/]+/voice-\d{8}-\d{6}(?:-\d+)?\.\w+$")
 
 
+def _since(path: str, mt: int) -> float:
+    """When the file arrived, in seconds: its mtime, or its ctime when later. unzip / tar give back the dates of the
+    archive, so an extracted file looks years old by its mtime alone (the ctime only says when it was written here)."""
+    try:
+        ct = os.stat(path, follow_symlinks=False).st_ctime_ns
+    except OSError:
+        ct = 0
+    return max(mt, ct) / 1e9
+
+
 def _kind(path: str, size: int, ctx: _Ctx, big: int) -> str:
     # a voice message, a dictation (api/voice keeps the audio only once transcribed) or a Telegram / messaging voice
     # note sent in a message (one whose transcription failed is never sent: kept like any file)
@@ -1052,12 +1062,12 @@ def _run(manual: bool) -> dict:
             kind = _kind(p, size, ctx, big)
             age = t0 - mt / 1e9
             if kind == "voice":
-                at = ctx.voice_ok.get(p) if p in ctx.voice else mt / 1e9
+                at = ctx.voice_ok.get(p) if p in ctx.voice else _since(p, mt)
                 if at is not None and t0 - at >= voice_s:
                     gone.append((p, "voice"))
-            elif kind == "big" and age >= big_s:
+            elif kind == "big" and age >= big_s and t0 - _since(p, mt) >= big_s:
                 gone.append((p, "big"))
-            elif kind == "picture" and age >= image_s and size >= SLIM_MIN_BYTES:
+            elif kind == "picture" and age >= image_s and size >= SLIM_MIN_BYTES and t0 - _since(p, mt) >= image_s:
                 mark = slim.get(p)
                 if not (isinstance(mark, list) and mark[:2] == [size, mt]):
                     pictures.append(p)

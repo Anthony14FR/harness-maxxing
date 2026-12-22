@@ -16,12 +16,14 @@ from maxxing.sessions import store
 from conftest import wait_idle
 
 DAY = 86400
+_REAL_SINCE = attachments._since
 
 
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(attachments, "_usage", {"at": 0.0, "data": None})   # another test's workspace
+    monkeypatch.setattr(attachments, "_since", lambda p, mt: mt / 1e9)      # tests age files with os.utime (no ctime)
     monkeypatch.setattr(attachments, "_hashes", {})
 
 
@@ -458,3 +460,20 @@ def test_free_up_space_does_not_count_attachments_moved_to_the_trash_as_freed(cl
     assert not Path(p).exists() and len(_items(client)) == 1   # in the trash, still on the disk
     assert r["freed"] < 500_000                                  # the disk did not get that space back
     assert r["parts"][0]["to_trash"] >= 500_000                 # said apart
+
+
+def test_a_file_extracted_from_an_archive_keeps_its_old_dates_but_is_not_old(client, topic, monkeypatch):
+    # unzip / tar give back the archive's mtime; what counts is when the file arrived here (its ctime)
+    monkeypatch.setattr(attachments, "_since", _REAL_SINCE)      # the real age, not the one the other tests fake
+    p = _up(client, topic, "holiday.mp4", b"v" * 1000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [p]}).json()
+    wait_idle(client, s["id"])
+    _age(p, 30)                                                  # mtime of 30 days, ctime of now
+    _on()
+    out = attachments.run_pass()
+    assert out["big"] == 0 and Path(p).exists()
+    # the same file seen 40 days later by the clock: old, and cleaned
+    later = os.stat(p).st_ctime + 40 * DAY
+    monkeypatch.setattr(attachments.time, "time", lambda: later)
+    out = attachments.run_pass()
+    assert out["big"] == 1 and not Path(p).exists(), out
