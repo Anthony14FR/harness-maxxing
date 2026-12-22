@@ -288,6 +288,11 @@ def day_of(when: float) -> str:
     return workspace_time.day_key(when)
 
 
+def _count(v) -> int | float:
+    """A stored counter, or 0 for anything else (a bool, a string, NaN, infinity)."""
+    return v if type(v) in (int, float) and math.isfinite(v) else 0
+
+
 def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str = "", via: str = "",
               dimensions: dict | None = None, count_turn: bool = True, *, plan_allowance: bool = False) -> None:
     """Add one turn (its `result` usage {input, output, cache_read, cache_write} + cost) to the meta counters. `tokens` is only kept up to date
@@ -324,18 +329,24 @@ def add_usage(m: dict, usage: dict | None, cost: float, when: float, engine: str
     m["days"] = {k: days[k] for k in sorted(days)[-DAYS_KEPT:]}
     if dimensions is not None:
         # Keep joint counters, not a row per message. Fold expired dates into the lifetime total.
-        buckets = m.setdefault("usage_dimensions", {})
+        buckets = m["usage_dimensions"] = m["usage_dimensions"] if isinstance(m.get("usage_dimensions"), dict) else {}
+        for key, series in list(buckets.items()):       # a damaged level is dropped, never an exception
+            if not isinstance(series, dict):
+                del buckets[key]
+                continue
+            for old in [d for d, r in series.items() if not isinstance(r, dict)]:
+                del series[old]
         ident = json.dumps({**dimensions, "engine": engine, "provider": via or UNKNOWN_PAYER}, sort_keys=True)
         dates = buckets.setdefault(ident, {})
         row = dates.setdefault(day, {})
         for k, n in {**u, "turns": int(count_turn), "cost": float(cost or 0)}.items():
-            row[k] = round(row.get(k, 0) + n, 6)
+            row[k] = round(_count(row.get(k)) + n, 6)
         for series in buckets.values():
             for old in list(series):
                 if old and old not in m["days"]:
                     archive = series.setdefault("", {})
                     for k, n in series.pop(old).items():
-                        archive[k] = round(archive.get(k, 0) + n, 6)
+                        archive[k] = round(_count(archive.get(k)) + _count(n), 6)
 
 
 

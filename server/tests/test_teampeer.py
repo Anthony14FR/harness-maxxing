@@ -657,3 +657,39 @@ def test_a_message_stops_waiting_for_a_contact_removed_or_an_event_given_up(mx, 
     round_()
     assert teampeer._load()["outbox"] == []
     assert "pending" not in team.messages(cid)["messages"][-1]
+
+
+def test_a_message_given_up_is_marked_not_delivered_never_delivered(mx, monkeypatch):
+    _setup(monkeypatch)
+    round_ = teampeer._outbox_round
+    monkeypatch.setattr(teampeer, "_outbox_round", lambda: None)      # the real worker (other tests) stays out
+    lea = teampeer.pid(LEA)
+    cid = team.create_chat("dm", [lea])["id"]
+
+    def last() -> dict:
+        return team.messages(cid)["messages"][-1]
+
+    def sent(result, age=0.0):
+        monkeypatch.setattr(teampeer, "_deliver_now", lambda *a, **k: result)
+        teampeer._save(teampeer._load() | {"outbox": []})
+        team.send(cid, "hi")
+        doc = teampeer._load()
+        for o in doc["outbox"]:
+            o["created"] -= age
+        teampeer._save(doc)
+        assert last().get("pending") == [lea]
+        round_()
+    sent(True)
+    assert "pending" not in last() and "undelivered" not in last()    # delivered
+    sent(None)                                                        # refused for good
+    assert "pending" not in last() and last()["undelivered"] == [lea]
+    sent(False, 8 * 86400)                                            # their server off for more than 7 days
+    assert "pending" not in last() and last()["undelivered"] == [lea]
+    sent(False)                                                       # still retried: the clock stays
+    assert last().get("pending") == [lea] and "undelivered" not in last()
+    monkeypatch.setattr(teampeer, "_deliver_now", lambda *a, **k: None)
+    teampeer.forget(LEA)                                              # contact removed before it went
+    assert "pending" not in last() and last()["undelivered"] == [lea]
+    assert "undelivered" not in team._wire(last())                    # never sent to the other servers
+    team.delete_message(cid, last()["id"])
+    assert "undelivered" not in last()

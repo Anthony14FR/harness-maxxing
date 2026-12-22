@@ -544,3 +544,92 @@ def test_the_embedded_artifact_buttons_are_big_enough_to_tap():
     src = (WEB / "pages" / "sessions" / "ArtifactEmbed.tsx").read_text(encoding="utf-8")
     cls = re.findall(r"(?:className=|cn\()[\"']([^\"']*px-1\.5 py-0\.5[^\"']*)", src)
     assert len(cls) == 2 and all({"pointer-coarse:h-9", "pointer-coarse:px-2.5"} <= set(c.split()) for c in cls)
+
+
+def test_the_buttons_of_a_diagram_are_big_enough_to_tap():
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text()
+    sized = re.findall(r"'?\"?[^'\"\n]*\bsize-7\b[^'\"\n]*", src)
+    assert len(sized) >= 3
+    for cls in sized:
+        assert "max-md:size-10" in cls.split() and "pointer-coarse:size-10" in cls.split(), cls
+
+
+def test_the_show_diagram_button_stays_clear_of_the_copy_button_on_touch():
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text()
+    # Copy is 40 px wide (right-1.5) on a phone: whatever sits beside it starts at least 46 px from the right edge
+    rights = [int(n) for n in re.findall(r"\babsolute top-1(?:\.5)? right-(\d+)(?![\d.])", src)]
+    assert len(rights) == 3
+    assert all(n * 4 >= 46 for n in rights), rights
+
+
+def test_a_wide_diagram_keeps_a_readable_width_and_scrolls_in_its_own_box():
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text()
+    box = re.search(r'className="(mx-diagram[^"]*)"', src)
+    classes = box[1].split()
+    # the drawing never shrinks under a width taken from its own size, the box scrolls; centered by margins (a flex
+    # justify-center would cut the left of a drawing wider than the box, out of the scroll's reach)
+    assert "overflow-x-auto" in classes and "[&_svg]:min-w-(--mx-min)" in classes
+    assert "justify-center" not in classes and "[&_svg]:mx-auto" in classes
+    assert "'--mx-min'" in src and "0.4" in src
+
+
+def test_the_tag_of_a_commit_stays_in_sight_beside_its_branches_on_a_phone():
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text()
+    tag = re.search(r"if \(r\.kind === 'tag'\)\s*return \(\s*<span [^>]*className=\{cn\(([^\n]*)\)\}", src)
+    # first in its box (a phone clips what does not fit, from the end), and allowed to shrink like the branches
+    assert tag and "max-sm:order-first" in tag[1] and "fit(r.name)" in tag[1] and "'shrink-0" not in tag[1]
+
+
+def test_the_sha_link_of_a_commit_row_is_big_enough_to_tap_where_it_shows():
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text()
+    link = re.search(r"className=\{cn\(idCls, ([^\n]*)\)\}\s*data-testid=\"git-sha-link\"", src)
+    assert link and "pointer-coarse:min-h-10" in link[1]
+    # a tall link must be a flex box, and only at the width where the id shows (idCls hides it below)
+    assert "md:pointer-coarse:inline-flex" in link[1] and "sm:pointer-coarse:inline-flex" in link[1]
+def _read(*p: str) -> str:
+    return WEB.joinpath(*p).read_text(encoding="utf-8")
+
+
+def test_a_webhook_call_detail_cannot_widen_its_dialog():
+    # a grid with an implicit auto column grows with a long unbroken text (an URL, base64): the content then went
+    # past the dialog with no scrollbar
+    src = _read("features", "webhooks", "WebhooksSettings.tsx")
+    i = src.index("webhooks.field.summary")
+    box = re.findall(r'<div className="([^"]*\bgrid\b[^"]*)">\s*<dl ', src[:i])[-1].split()
+    assert "min-w-0" in box and "grid-cols-[minmax(0,1fr)]" in box
+    err = re.search(r'\{c\.error && <Callout[^>]*className="([^"]*)"', src)
+    assert err and "[overflow-wrap:anywhere]" in err[1].split()      # a long error breaks instead of widening
+
+
+def test_a_combobox_list_in_the_phone_sheet_has_one_scroll_area():
+    # the sheet is 72 % of the visible height: a fixed max-h-64 list inside it made two nested scroll areas
+    css = _read("styles", "globals.css")
+    m = re.search(r"html\[data-compact\]\s+\.mx-sheet\s+\.mx-combo-list\s*\{([^}]*)\}", css)
+    assert m and re.search(r"max-height:[^;]*var\(--vvh[^;]*0\.72", m[1])
+    assert "mx-combo-list" in _read("components", "ui", "combobox.tsx")
+    assert "max-h-64" in _read("components", "ui", "combobox.tsx")      # the desktop look stays
+
+
+def test_a_long_account_name_stays_inside_the_accounts_menu():
+    src = _read("features", "accounts", "AccountsPage.tsx")
+    ul = re.search(r'<ul className="([^"]*)">\s*\{TABS\.map', src)
+    assert ul and "grid-cols-[minmax(0,1fr)]" in ul[1].split()
+
+
+def test_the_feedback_dialog_gives_the_focus_back_to_the_visible_help_button():
+    # it opens from a Help menu entry that is unmounted when the dialog closes: Radix's default left the focus on body
+    src = _read("components", "shell", "FeedbackDialog.tsx")
+    assert re.search(r"<DialogContent[^>]*onCloseAutoFocus=\{backToHelp\}", src)
+    fn = src[src.index("function backToHelp"):]
+    fn = fn[: fn.index("\n}\n")]
+    assert 'data-testid="help-menu"' in fn and "getClientRects" in fn and "preventDefault" in fn and ".focus()" in fn
+
+
+def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
+    # in Portuguese the tabs get wider after the first paint (dictionary, font): the active one stayed off screen
+    src = _read("pages", "settings", "index.tsx")
+    i = src.index("new ResizeObserver(")
+    eff = src[src.rindex("React.useEffect", 0, i): src.index("\n  }, [", i)]
+    assert "[data-active]" in eff and "scrollTo" in eff
+    assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
+    assert "behavior" not in eff                                                # instant: no smooth scroll to chase

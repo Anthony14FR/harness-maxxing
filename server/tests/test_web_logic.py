@@ -3132,3 +3132,10 @@ def test_an_animated_avatar_is_watched_and_the_css_pauses_the_ones_marked_off():
     css = (WEB / "styles" / "globals.css").read_text(encoding="utf-8")
     assert "ref={animate ? pauseOffscreen : undefined}" in avatar          # a still face has nothing to pause
     assert re.search(r"svg\[data-off\] \*[^{]*\{[^}]*animation-play-state: paused !important", css)
+
+
+def test_a_team_message_never_delivered_is_not_shown_as_delivered():
+    chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
+    i = chat.index("m.undelivered?.length")                           # its own mark, apart from the clock of `pending`
+    assert "team.undelivered" in chat[i:i + 400] and "m.undelivered.map" in chat[i:i + 400]
+    assert "team.undelivered" in (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")

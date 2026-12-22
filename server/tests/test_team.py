@@ -1001,3 +1001,72 @@ def test_the_newest_summary_is_the_last_to_arrive_even_from_a_slow_clock(client,
     with pytest.raises(team.TeamError) as e:           # her summary came last: nothing new since
         team.summarize(cid)
     assert e.value.code == "nothing_new" and len(seen) == 1
+
+
+def test_the_seen_receipt_stops_at_the_last_message_shown(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    team._read_sent.clear()
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    now = time.time()
+    for mid, at in (("m_0123abcd", now - 20), ("m_0123abce", now - 10)):
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": at, "text": mid, "kind": "text"}})
+    first, second = (m.get("recv", m["at"]) for m in team.messages(dm)["messages"])
+    assert first < second
+    team.mark_read(dm, first)                                        # the second one arrived after the page drew
+    assert team.state()["chats"][0]["unread"] == 1
+    # compared with the date each message has at its sender: the first one is seen, not the second
+    assert _wait(lambda: signals) and signals[0]["type"] == "read" and now - 20 <= signals[0]["at"] < now - 10
+
+
+def test_the_last_seen_receipt_is_not_lost_when_two_messages_come_close(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    monkeypatch.setattr(team, "READ_EVERY", 0.3)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+
+    def arrives(mid: str) -> float:
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": time.time(), "text": mid, "kind": "text"}})
+        team.mark_read(dm, time.time())
+        return team.messages(dm)["messages"][-1]["recv"]
+    arrives("m_0123abcd")
+    second = arrives("m_0123abce")
+    team.mark_read(dm)                                               # nothing new: no second timer, no older receipt
+    assert len(signals) == 1 and len(team._read_later) == 1
+    assert _wait(lambda: len(signals) == 2, 100)
+    # the other server ignores a receipt that moves by 1 s or less: this one is a whole READ_EVERY later (2 s for real)
+    assert signals[1]["at"] >= second and signals[1]["at"] >= signals[0]["at"] + 0.29
+    time.sleep(0.5)
+    assert len(signals) == 2 and not team._read_later
+
+
+def test_a_held_back_receipt_is_dropped_when_the_chat_is_gone(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    monkeypatch.setattr(team, "READ_EVERY", 0.2)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    for mid in ("m_0123abcd", "m_0123abce"):
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": time.time(), "text": mid, "kind": "text"}})
+        team.mark_read(dm)
+        time.sleep(0.01)
+    assert len(signals) == 1 and dm in team._read_later
+    doc = team._load()
+    doc["chats"] = []
+    team._save(doc)
+    time.sleep(0.5)
+    assert len(signals) == 1 and dm not in team._read_later
+
+
+def test_one_damaged_message_does_not_break_the_team_page(client, sent):
+    good = {"id": "m_good", "author": "me", "at": 5.0, "text": "kept", "kind": "text"}
+    msgs = [good, {"id": "m_1", "at": 1, "text": "x"}, {"id": "m_2", "author": "me", "at": 2, "kind": "text"},
+            {"id": "m_3", "author": "me", "at": "yesterday", "text": "x"}, {"id": "m_4", "author": "me", "at": 6, "recv": "x", "text": "x"},
+            {"id": "m_5", "author": "me", "at": 7, "text": ["x"]}, "junk"]
+    team._path().parent.mkdir(parents=True, exist_ok=True)
+    team._path().write_text(json.dumps({"me": "me", "chats": [{"id": "c_1", "kind": "group", "members": [], "messages": msgs}]}))
+    r = client.get("/api/team")
+    assert r.status_code == 200 and r.json()["chats"][0]["last"]["text"] == ""      # the last good one: m_5, its text emptied
+    got = client.get("/api/team/chats/c_1")
+    assert got.status_code == 200
+    ids = [m["id"] for m in got.json()["messages"]]
+    assert ids == ["m_good", "m_2", "m_5"] and got.json()["messages"][0]["text"] == "kept"

@@ -24,6 +24,8 @@ export type TeamMessage = {
   files?: (TeamFile & { pending?: boolean; failed?: boolean })[]
   /** people it was not delivered to yet (chats with real people) */
   pending?: string[]
+  /** people it was given up for: never delivered, never sent again */
+  undelivered?: string[]
   poll?: { question: string; multi: boolean; options: { id: string; label: string; votes: string[] }[] }
   summary?: { from: number; to: number; count: number; cost_usd: number; duration_ms: number }
   sent?: { session: string; title: string; at: number }[]

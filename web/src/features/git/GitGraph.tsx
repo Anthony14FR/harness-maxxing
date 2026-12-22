@@ -154,7 +154,7 @@ function RefBadge({ r, lane, menu }: { r: GitRef; lane: number; menu?: BadgeHand
   const c = color(lane)
   if (r.kind === 'tag')
     return (
-      <span title={r.name} className={cn(badge, 'shrink-0 border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400')}>
+      <span title={r.name} className={cn(badge, fit(r.name), 'max-sm:order-first border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400')}>
         <Tag className="size-3 shrink-0" />
         <BadgeName name={r.name} />
       </span>
@@ -387,7 +387,7 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
                 title={t('git.commit.openGithub')}
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}
-                className={cn(idCls, 'rounded underline decoration-dotted underline-offset-2 outline-none hover:text-primary hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring')}
+                className={cn(idCls, compact ? 'sm:pointer-coarse:inline-flex' : 'md:pointer-coarse:inline-flex', 'pointer-coarse:min-h-10 pointer-coarse:items-center rounded underline decoration-dotted underline-offset-2 outline-none hover:text-primary hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring')}
                 data-testid="git-sha-link"
               >
                 {c.sha.slice(0, 7)}

@@ -269,6 +269,23 @@ function SettingsPage({ section }: { section: string }) {
       else if (bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = bottom - nav.clientHeight
     }
   }, [section])
+  React.useEffect(() => {
+    // The tabs change width after the first paint (language dictionary, font): centre the active one again, unless
+    // the user has taken the strip in hand for this section. Scrolling does not resize anything: no loop.
+    const ul = tabs.current
+    if (!ul || typeof ResizeObserver === 'undefined') return
+    let hand = false
+    let first = true       // the first call only reports the present sizes: the effect above has just centred
+    const touched = () => { hand = true }
+    const centre = () => {
+      const el = ul.querySelector<HTMLElement>('[data-active]')
+      if (!hand && el) ul.scrollTo({ left: el.offsetLeft - ul.clientWidth / 2 + el.clientWidth / 2 })
+    }
+    const ro = new ResizeObserver(() => { if (first) first = false; else centre() })
+    ul.querySelectorAll('li').forEach((li) => ro.observe(li))
+    for (const ev of ['pointerdown', 'wheel', 'touchstart']) ul.addEventListener(ev, touched, { passive: true })
+    return () => { ro.disconnect(); for (const ev of ['pointerdown', 'wheel', 'touchstart']) ul.removeEventListener(ev, touched) }
+  }, [section, !!meta])
   if (!meta) {
     const moved = Object.hasOwn(SECTION_MOVED, section) ? SECTION_MOVED[section] : undefined   // never constructor, __proto__…
     if (moved) {

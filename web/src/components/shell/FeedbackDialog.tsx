@@ -11,6 +11,15 @@ import { useUI } from '@/stores/ui'
 import { useFeedbackDialog } from './dialog-stores'
 import { type Shot, type Zone, ZoneSelect, blobBase64, shootZone } from './zoneShot'
 
+/** The dialog opens from a Help menu entry that is gone by then: focus goes back to the Help button that is on screen
+ *  (sidebar, top bar or the touch Apps panel); with none, Radix does its default. */
+function backToHelp(e: Event) {
+  const b = [...document.querySelectorAll<HTMLElement>('[data-testid="help-menu"]')].find((x) => x.getClientRects().length > 0)
+  if (!b) return
+  e.preventDefault()
+  b.focus()
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX = 4000
 
@@ -119,7 +128,7 @@ export function FeedbackDialog() {
     {picking && <ZoneSelect onDone={picked} />}
     {shooting && <div data-capture-skip className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-popover px-4 py-2 text-sm shadow-lg"><Spinner /> {t('feedback.zoneTaking')}</div>}
     <Dialog open={open && !picking && !shooting} onOpenChange={setOpen}>
-      <DialogContent className="md:max-w-lg">
+      <DialogContent className="md:max-w-lg" onCloseAutoFocus={backToHelp}>
         {sent ? (
           <div className="grid justify-items-center gap-3 py-4 text-center">
             <CheckCircle2 className="size-10 text-success" />

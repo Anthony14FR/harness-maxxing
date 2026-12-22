@@ -189,3 +189,26 @@ def test_expired_question_and_wrong_decision(mx):
     with pytest.raises(approvals.ApprovalError) as error:
         approvals.decide(rid, "answer", answers=[{"text": "No"}])
     assert error.value.status == 409
+
+
+def test_a_damaged_usage_dimensions_counter_never_stops_a_turn_from_being_recorded(mx):
+    at = time.time()
+    day = store.day_of(at)
+    dims = {"model": "one", "funding": "api"}
+    for damaged in ([], {"k": None}, {"k": {"2020-01-01": 1}}, {"k": []},
+                    {"k": {day: {"input": "abc", "cost": True, "turns": float("nan"), "output": float("inf")}}}):
+        m = store.new_meta("", "Damaged")
+        m["usage_dimensions"] = damaged
+        store.add_usage(m, {"input": 5, "output": 2}, 0.5, at, "claude", "sub", dims)
+        assert m["days"][day]["tokens"] == 7
+        rows = [r for series in m["usage_dimensions"].values() for r in series.values()]
+        new = [r for series in m["usage_dimensions"].values() for d, r in series.items() if d == day and r.get("input") == 5]
+        assert new, damaged
+        assert new[0]["output"] == 2 and new[0]["turns"] == 1 and new[0]["cost"] == 0.5
+        assert all(isinstance(r, dict) for r in rows)
+    # valid counters keep their sums and rounding, expired days still fold into the "" total
+    m = store.new_meta("", "Valid")
+    store.add_usage(m, {"input": 1}, 0.1, at, "claude", "sub", dims)
+    store.add_usage(m, {"input": 2}, 0.2, at, "claude", "sub", dims)
+    row = next(iter(m["usage_dimensions"].values()))[day]
+    assert (row["input"], row["turns"], row["cost"]) == (3, 2, 0.3)

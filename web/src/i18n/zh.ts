@@ -3563,6 +3563,7 @@ export const zh: Record<keyof typeof en, string> = {
   "team.empty": "暂无聊天",
   "team.emptyDesc": "与拥有自己 Harness 的人建立联系：聊天、建群、发起投票、发送文件，让 Claude 总结讨论，还能把任意消息发送到你的某个会话。",
   "team.notDelivered": "尚未送达 {names}（对方服务器无响应：将会重新发送）",
+  "team.undelivered": "未送达 {names}：不会重新发送",
   "team.fileLoading": "下载中…",
   "team.fileFailed": "无法下载",
   "team.msg.reply": "回复",

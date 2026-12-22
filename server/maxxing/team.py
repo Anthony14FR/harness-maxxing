@@ -10,7 +10,7 @@ emoji, members: [ids], created, read_at, remote, admin, pins?: [{msg, by, at}] (
 last, at most PINS_MAX), messages: [Message]}]}; Message = {id, author, at, text,
 kind: text|summary|poll, reply_to?, files?: [{path, name, size, mime, fid?, pending?, failed?}], poll?: {question,
 multi, options: [{id, label, votes: [ids]}]}, sent?: [{session, title, at}], reactions?: {emoji: [ids]}, pending?:
-[ids not delivered yet], recv?: when it reached this server (messages of others: unread counts on it, not
+[ids not delivered yet], undelivered?: [ids it was given up for: never sent again], recv?: when it reached this server (messages of others: unread counts on it, not
 on the sender's clock)}. People's ids are `teampeer.pid(address)` (the contacts: `teampeer.people()`).
 """
 from __future__ import annotations
@@ -63,6 +63,8 @@ _typing_sent: dict[str, float] = {}             # chat -> when the user's last s
 _typing_gen: dict[tuple[str, str], int] = {}   # the live expiry timer of (chat, person); older ones stop
 READ_EVERY = 2                  # the user's "read up to" goes out at most this often per chat
 _read_sent: dict[str, float] = {}
+_read_at: dict[str, float] = {}                 # chat -> the "read up to" of the last receipt sent (never goes back)
+_read_later: dict[str, threading.Timer] = {}    # chat -> the one delayed receipt waiting for READ_EVERY to pass
 
 
 class TeamError(Exception):
@@ -89,8 +91,21 @@ def _load() -> dict:
         doc = {"me": ME, "chats": []}
     doc["chats"] = [c for c in doc.get("chats", []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     for c in doc["chats"]:                           # edited by hand: a chat without its messages is an empty chat
-        c["messages"] = [m for m in c.get("messages") or [] if isinstance(m, dict)] if isinstance(c.get("messages"), list) else []
+        c["messages"] = [_sound(m) for m in c["messages"] if _sound_ok(m)] if isinstance(c.get("messages"), list) else []
     return doc
+
+
+def _sound_ok(m: object) -> bool:
+    """A message the pages can read: an id and an author as text, a date (and arrival) as a finite number."""
+    return (isinstance(m, dict) and isinstance(m.get("id"), str) and isinstance(m.get("author"), str)
+            and all(isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool) and math.isfinite(m[k])
+                    for k in ("at", "recv") if k in m or k == "at"))
+
+
+def _sound(m: dict) -> dict:
+    if not isinstance(m.get("text"), str):               # no text (a poll, a file...) or junk: an empty one
+        m["text"] = ""
+    return m
 
 
 _peeked: tuple[tuple | None, dict] | None = None
@@ -262,11 +277,43 @@ def mark_read(cid: str, upto: float | None = None) -> None:
             chat = _chat(doc, cid)
             chat["read_at"] = upto
             _save(doc)
-        if not chat.get("remote") or chat.get("left") or now - _read_sent.get(cid, 0) < READ_EVERY:
+        if not chat.get("remote") or chat.get("left"):
             return
-        _read_sent[cid] = now
-        addrs = _addresses(chat)
-    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": now})   # "Seen" at the others (best effort)
+        if (wait := READ_EVERY - (now - _read_sent.get(cid, 0))) > 0:
+            if chat.get("read_at", 0) > _read_at.get(cid, 0) and cid not in _read_later:   # one at the end of the delay
+                _read_later[cid] = t = threading.Timer(min(wait, READ_EVERY), _send_read_later, (cid,))
+                t.daemon = True
+                t.start()
+            return
+        at, addrs = _receipt(chat, now)
+    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": at})   # "Seen" at the others (best effort)
+
+
+def _receipt(chat: dict, now: float) -> tuple[float, list[str]]:
+    """Under the lock: the receipt to send now -> its date (never before the last one's), the addresses."""
+    cid = chat["id"]
+    _read_sent[cid] = now
+    _read_at[cid] = max(_receipt_at(chat, now), _read_at.get(cid, 0))
+    return _read_at[cid], _addresses(chat)
+
+
+def _send_read_later(cid: str) -> None:
+    """The receipt held back by READ_EVERY goes out, with what is read by now (the chat may be gone)."""
+    with _lock:
+        _read_later.pop(cid, None)
+        chat = next((c for c in _peek()["chats"] if c["id"] == cid), None)
+        if not chat or not chat.get("remote") or chat.get("left") or chat.get("read_at", 0) <= _read_at.get(cid, 0):
+            return
+        at, addrs = _receipt(chat, time.time())
+    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": at})
+
+
+def _receipt_at(chat: dict, now: float) -> float:
+    """The date the others get as "read up to": now, or just before the first message still unread here. That one
+    counts on its sender's clock (`at`), the clock the others compare the receipt with."""
+    unread = [m["at"] for m in chat["messages"] if m["author"] != ME
+              and m.get("kind") != "info" and m.get("recv", m["at"]) > chat.get("read_at", 0)]
+    return min([now, *(t - 0.001 for t in unread)])
 
 
 # ---- writing ------------------------------------------------------------------------------------------------
@@ -422,7 +469,8 @@ def _broadcast(cid: str, chat: dict, event: dict) -> None:
         teampeer.send(_addresses(chat), event | {"chat": cid}, None)
 
 
-def delivered(cid: str, mid: str, who: str) -> None:
+def delivered(cid: str, mid: str, who: str, failed: bool = False) -> None:
+    """`who` no longer has to receive the message: it arrived, or (`failed`) it never will (kept in `undelivered`)."""
     with _lock:
         try:                                      # nothing to change (a late or repeated receipt): never parsed again
             if who not in (_message(_chat(_peek(), cid), mid).get("pending") or []):
@@ -435,6 +483,8 @@ def delivered(cid: str, mid: str, who: str) -> None:
             m["pending"].remove(who)
             if not m["pending"]:
                 m.pop("pending")
+            if failed and who not in (m.get("undelivered") or []):
+                m.setdefault("undelivered", []).append(who)
             _save(doc)
 
 
@@ -568,7 +618,7 @@ def edit_message(cid: str, mid: str, text: str) -> dict:
 def _blank(msg: dict) -> list[dict]:
     """A message becomes "deleted": its text, files, poll and reactions go. -> the files it had."""
     files = msg.get("files") or []
-    for k in ("files", "poll", "reactions", "summary", "reply_to", "edited", "pending"):
+    for k in ("files", "poll", "reactions", "summary", "reply_to", "edited", "pending", "undelivered"):
         msg.pop(k, None)
     msg |= {"text": "", "deleted": True}
     return files

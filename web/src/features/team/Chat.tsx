@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { Link } from 'react-router'
 import {
-  ArrowLeft, BarChart3, Bell, BellOff, Check, CheckCheck, Clock, Copy, FileText, Loader2, LogOut, MessageCircleMore, MessageSquareShare, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search,
+  AlertCircle, ArrowLeft, BarChart3, Bell, BellOff, Check, CheckCheck, Clock, Copy, FileText, Loader2, LogOut, MessageCircleMore, MessageSquareShare, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search,
    Settings2, Smile, Sparkles, SquarePen, Trash2, UserPlus, Users, X,
 } from 'lucide-react'
 import {
@@ -729,6 +729,11 @@ function MessageRow({
                   {mine && !!m.pending?.length && (
                     <span title={t('team.notDelivered', { names: m.pending.map((p) => personOf(team, p).name).join(', ') })}>
                       <Clock className="size-3" />
+                    </span>
+                  )}
+                  {mine && !!m.undelivered?.length && (
+                    <span title={t('team.undelivered', { names: m.undelivered.map((p) => personOf(team, p).name).join(', ') })}>
+                      <AlertCircle className="size-3 text-primary-foreground" />
                     </span>
                   )}
                 </span>

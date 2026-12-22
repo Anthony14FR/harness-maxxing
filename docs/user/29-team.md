@@ -70,6 +70,8 @@ new invitation: an invitation never replaces an existing contact.
 - **Groups**: their creator renames them, adds friends and removes members; anyone can **leave** (final). The
   thread says who joined, was removed or left.
 - A small clock on a message: not delivered yet to someone (their server is off); Harness retries for 7 days.
+  After that, or when their server refused it or the contact was removed, the clock gives way to a warning icon: hover it to see who did not
+  get the message (it is never sent again).
 
 ## Summarize
 
