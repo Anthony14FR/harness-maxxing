@@ -287,6 +287,8 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         n = n if isinstance(n, dict) else {}
         if "host" in (str(nname), str(n.get("name")), str(n.get("driver"))):
             problems.append(f"network {nname}: the host network exposes every port: refused")
+        if _has_var(n.get("name")) or _has_var(n.get("driver")):
+            problems.append(f"network {nname}: name and driver cannot use a variable: write the value")
     if "version" in doc:
         doc.pop("version")
     for svc, s in doc["services"].items():
@@ -303,6 +305,9 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             tag = last.split(":", 1)[1] if ":" in last else ""
             if not tag or tag == "latest" or _has_var(img):
                 problems.append(f"{svc}: image {img} is not pinned: give a version tag (not latest)")
+        for k in ("network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup"):
+            if _has_var(s.get(k)):
+                problems.append(f"{svc}: {k} cannot use a variable: write the value")
         if s.get("network_mode") == "host":
             problems.append(f"{svc}: network_mode host exposes every port: refused")
         if s.get("privileged"):
@@ -313,10 +318,14 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
         for k in ("devices", "device_cgroup_rules", "gpus", "volumes_from", "cgroup_parent"):
             if s.get(k):
                 problems.append(f"{svc}: {k} is refused")
-        caps = {str(c).upper().removeprefix("CAP_") for c in _shape(s, "cap_add", svc, problems) or []}
+        cap_add, sec_opt = _shape(s, "cap_add", svc, problems) or [], _shape(s, "security_opt", svc, problems) or []
+        for k, vals in (("cap_add", cap_add), ("security_opt", sec_opt)):
+            if any(_has_var(c) for c in vals):
+                problems.append(f"{svc}: {k} cannot use a variable: write the values")
+        caps = {str(c).upper().removeprefix("CAP_") for c in cap_add}
         if caps & BAD_CAPS:
             problems.append(f"{svc}: capability {', '.join(sorted(caps & BAD_CAPS))} refused")
-        if any("unconfined" in str(o) for o in _shape(s, "security_opt", svc, problems) or []):
+        if any("unconfined" in str(o) for o in sec_opt):
             problems.append(f"{svc}: an unconfined security profile is refused")
         env_file = _shape(s, "env_file", svc, problems, (str, dict, list), "a string, a mapping or a list")
         for f in ([env_file] if isinstance(env_file, (str, dict)) else env_file or []):

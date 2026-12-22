@@ -65,6 +65,18 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: nginx:$T\n", "not pinned"),
     ("services:\n  a:\n    image: x/y:1\n    env_file: ./$E\n", "env_file"),
     ("services:\n  a:\n    image: x/y:1\n    configs: [c]\nconfigs:\n  c: {file: ./$F}\n", "configs c"),
+    ("services:\n  a:\n    image: x/y:1\n    network_mode: ${NM:-host}\n", "network_mode cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    network_mode: $NM\n", "network_mode cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    pid: ${P:-host}\n", "pid cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    ipc: ${P:-host}\n", "ipc cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    userns_mode: ${P:-host}\n", "userns_mode cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    uts: ${P:-host}\n", "uts cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    cgroup: ${P:-host}\n", "cgroup cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    privileged: ${P:-true}\n", "privileged"),
+    ("services:\n  a:\n    image: x/y:1\n    cap_add: ['${C:-SYS_ADMIN}']\n", "cap_add cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    security_opt: ['seccomp:${S:-unconfined}']\n", "security_opt cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [n]\nnetworks:\n  n: {driver: '${D:-host}'}\n", "network n: name and driver"),
+    ("services:\n  a:\n    image: x/y:1\n    networks: [n]\nnetworks:\n  n: {external: true, name: '${D:-host}'}\n", "network n: name and driver"),
     ("not: [compose\n", "YAML"),
     ("services: {}\n", "no services"),
 ])
@@ -75,6 +87,8 @@ def test_rules_refuse(bad, why):
 
 
 def test_rules_allow_what_is_safe():
+    docker.validate("services:\n  a:\n    image: x/y:1\n    network_mode: bridge\n    cap_add: [NET_BIND_SERVICE]\n"
+                    "    environment: {A: '${A:-1}'}\n    command: ['run', '${CMD:-x}']\n")
     docker.validate("services:\n  a:\n    image: x/y@sha256:" + "a" * 64 + "\n"
                     "    volumes: ['/etc/localtime:/etc/localtime:ro', './data/a:/a', {type: tmpfs, target: /tmp}]\n")
     docker.validate("services:\n  a:\n    image: x/y:1\n    volumes: ['/var/run/docker.sock:/s:ro']\n", allow_socket=True)
