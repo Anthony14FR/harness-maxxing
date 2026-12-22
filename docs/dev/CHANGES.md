@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `prwatch.events()` stores `updated` only once comments, reviews and line comments are all read: a `GitError` in between left the new `updated_at` in `prwatch.json`, so they were not read again until the pull request moved.
+
 - Sessions: retire a warm process when launch settings change, including engine_choice. A queued message still wins under the session lock. Idle model labels follow the selection while real_model retains the last response.
 
 - Harness Link: `toolchain go1.26.12` in `link/go.mod` (GO-2026-7049, -7051, -7052 in `net/http`). `link/VERSION` is not raised: the published 0.4.0 binaries are unchanged until the next Link release.
