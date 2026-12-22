@@ -714,20 +714,22 @@ def suspend(aid: str) -> dict:
     a = account(aid)
     if a["status"] not in ("running", "stopped"):
         raise HubError("this account is not built yet", "not_ready", 409)
-    incus.set_config(container(aid), {"boot.autostart": "false"})
-    incus.stop(container(aid))
-    journal("suspend", aid)
-    return _edit(aid, status="stopped")
+    with _busy(aid):                           # an update running now would start it again when it puts its snapshot back
+        incus.set_config(container(aid), {"boot.autostart": "false"})
+        incus.stop(container(aid))
+        journal("suspend", aid)
+        return _edit(aid, status="stopped")
 
 
 def resume(aid: str) -> dict:
     a = account(aid)
     if a["status"] not in ("running", "stopped"):
         raise HubError("this account is not built yet", "not_ready", 409)
-    incus.set_config(container(aid), {"boot.autostart": "true"})
-    incus.start(container(aid))                # a container that cannot start is said, not recorded as running
-    journal("resume", aid)
-    a = _edit(aid, status="running")
+    with _busy(aid):
+        incus.set_config(container(aid), {"boot.autostart": "true"})
+        incus.start(container(aid))            # a container that cannot start is said, not recorded as running
+        journal("resume", aid)
+        a = _edit(aid, status="running")
     with contextlib.suppress(HubError, IncusError):
         for _ in range(20):                    # the service inside needs a moment before it takes the rules
             if incus.exec_(container(aid), ["maxxing", "managed", "status"], timeout=20, env={"HOME": "/root"})[0] == 0:
