@@ -33,6 +33,7 @@ VIRTUAL_IF = ("docker", "br-", "veth", "lo", "virbr", "cni", "flannel", "kube")
 DB_IMAGES = {"postgres": "postgres", "postgis": "postgres", "timescale": "postgres", "pgvector": "postgres",
              "mysql": "mysql", "mariadb": "mariadb", "redis": "redis", "valkey": "redis", "mongo": "mongodb",
              "clickhouse": "clickhouse", "minio": "minio", "garage": "garage"}
+DB_TOOLS = ("exporter", "express", "commander", "insight", "postgrest")   # tools named after the base they serve
 PG_SQL = ("select datname, pg_database_size(datname), pg_get_userbyid(datdba) from pg_database "
           "where not datistemplate order by 1")
 
@@ -278,6 +279,8 @@ def listeners():
 
 def engine_of(image):
     base = image.split("@")[0].rsplit("/", 1)[-1].split(":")[0].lower()
+    if any(t in base for t in DB_TOOLS):                  # postgres-exporter, mongo-express...: not a database
+        return None
     for k, v in DB_IMAGES.items():
         if k in base:
             return v
