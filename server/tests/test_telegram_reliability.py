@@ -496,3 +496,32 @@ def test_service_records_the_refs_of_each_turn(mx, monkeypatch):
     store.update(sid, pid=None)
     service.stop(sid)                                                   # the queue goes: nothing left to answer
     assert service.live_refs(sid) == set()
+
+
+async def test_stop_during_the_first_heartbeat_does_not_leave_poller_pid(monkeypatch):
+    """stop() while the heartbeat is still being written in its thread (a slow disk): state.json must not keep the
+    poller_pid of a stopped poller (poller_running() would say it is running)."""
+    import time
+    gateway.update_state(poller_pid=None, last_poll_ok=None)
+    gw = gateway.Gateway("1:AAA")
+    gw.loop = asyncio.get_running_loop()
+
+    async def call(method, **kw):
+        if method == "getUpdates":
+            await asyncio.sleep(0.01)
+            return []
+        return True
+    gw.client.call = call
+    orig = gateway.update_state
+
+    def slow(**ch):
+        if ch.get("poller_pid"):
+            time.sleep(0.4)
+        return orig(**ch)
+    monkeypatch.setattr(gateway, "update_state", slow)
+    gw.running = True
+    gw._task = gw.loop.create_task(gw._run())
+    await asyncio.sleep(0.1)
+    await gw.stop()
+    await asyncio.sleep(0.6)                                    # the heartbeat's thread has finished by now
+    assert gateway.load_state().get("poller_pid") is None

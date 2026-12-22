@@ -1126,8 +1126,9 @@ class Gateway:
         finally:
             self.running = False
             try:
-                if load_state().get("poller_pid") == os.getpid():
-                    update_state(poller_pid=None)
+                with _state_lock:                            # after a heartbeat still being written in its thread
+                    if load_state().get("poller_pid") == os.getpid():
+                        update_state(poller_pid=None)
             except OSError:
                 pass
 
@@ -1141,12 +1142,20 @@ class Gateway:
         if self._poll_err:
             changes.update(poll_error=None, poll_error_code=None)
         try:
-            await asyncio.to_thread(update_state, **changes)
+            await asyncio.to_thread(self._beat_write, changes)
         except OSError:
             return
         if self._poll_err:
             self._poll_err = False
             bus.invalidate("telegram")
+
+    def _beat_write(self, changes: dict[str, Any]) -> None:
+        """In a worker thread, which may finish after stop() was cancelled: a stopping gateway never writes its
+        poller_pid back after the end of _run cleared it (checked under the lock the clearing takes)."""
+        with _state_lock:
+            if self._stopping:
+                changes = {k: v for k, v in changes.items() if k != "poller_pid"}
+            update_state(**changes)
 
     async def _poll(self) -> None:
         backoff = 1.0
