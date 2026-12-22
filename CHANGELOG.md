@@ -11,6 +11,7 @@ New:
 
 Fixed:
 - Scheduled agents now see recent failures, reported blockers and skipped starts for the same job. Agent checks count scheduled starts missed because of budget or hourly limits.
+- **Telegram: a code block with a title or options after its language is shown as code.** The rest of the message was shown as code instead.
 - Changing the model of an idle session shows the new choice immediately and releases the previous process. The next message resumes the conversation.
 - **Harness Link is built with a patched version of Go.** The security fixes of its network library come with the next release of the app.
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.

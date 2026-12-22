@@ -195,6 +195,21 @@ def test_code_fence_with_a_giant_language_name_is_still_delivered():
         assert parts and all(len(p) <= fmt.LIMIT for p in parts)
 
 
+@pytest.mark.parametrize("info, lang", [
+    ('js title="app.js"', "js"), ("python {1,3}", "python"), ("ts{2}", "ts"), ("rust,ignore", "rust"),
+    ("12:15:src/app.py", ""), ("{.python}", "")])
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_a_code_fence_with_more_than_a_language_is_a_code_block(fence, info, lang):
+    # the opening line was not seen as a fence: the closing one opened a block that took the rest of the message
+    out = fmt.to_html(f"Edit:\n\n{fence}{info}\nlet a = 1;\n{fence}\n\nNow **run** it.")
+    code = f'<pre><code class="language-{lang}">let a = 1;</code></pre>' if lang else "<pre>let a = 1;</pre>"
+    assert out == f"Edit:\n\n{code}\n\nNow <b>run</b> it."
+
+
+def test_triple_backticks_closed_on_their_line_stay_inline_code():
+    assert fmt.to_html("```ls -la``` lists\n\nthe **files**") == "<code>ls -la</code> lists\n\nthe <b>files</b>"
+
+
 def test_heading_with_a_long_run_of_spaces_renders_quickly():
     import time
     assert fmt._line("## Title ##") == "<b>Title</b>"
