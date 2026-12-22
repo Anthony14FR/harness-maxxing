@@ -3055,3 +3055,35 @@ def test_the_agents_layout_api_is_one_object_until_something_changes():
     body = src[src.index("export function useAgentsLayout"):src.index("// ---- drag and drop")]
     assert "return React.useMemo(() => {" in body and "}, [colorOf, group, projects, lay, all, mutate])" in body
     assert "save.mutate" not in body                             # the whole `save` result is a new object every render
+
+
+def test_the_avatars_out_of_the_window_share_one_observer_and_are_marked_off(tmp_path):
+    (tmp_path / "offscreen.ts").write_text((WEB / "features" / "agents" / "offscreen.ts").read_text(encoding="utf-8"),
+                                           encoding="utf-8")
+    out = _run_main(tmp_path, """
+const made = [], seen = new Set()
+globalThis.IntersectionObserver = class {
+  constructor(cb) { this.cb = cb; made.push(this) }
+  observe(el) { seen.add(el) }
+  unobserve(el) { seen.delete(el) }
+}
+const face = () => { const attrs = new Set(); return { attrs, setAttribute: (k) => attrs.add(k), removeAttribute: (k) => attrs.delete(k) } }
+const { pauseOffscreen } = await import('./offscreen.ts')
+const faces = Array.from({ length: 50 }, face)
+const stops = faces.map((f) => pauseOffscreen(f))
+const watched = seen.size
+made[0].cb(faces.map((f, i) => ({ target: f, isIntersecting: i < 10 })))   // 10 in the window, 40 out
+const off = faces.filter((f) => f.attrs.has('data-off')).length
+made[0].cb([{ target: faces[20], isIntersecting: true }])                    // one scrolls into view
+const back = faces.filter((f) => f.attrs.has('data-off')).length
+stops[21]()                                                                 // an avatar leaves the page
+const out = { observers: made.length, watched, off, back, left: seen.size, cleared: !faces[21].attrs.has('data-off') }
+""")
+    assert out == {"observers": 1, "watched": 50, "off": 40, "back": 39, "left": 49, "cleared": True}
+
+
+def test_an_animated_avatar_is_watched_and_the_css_pauses_the_ones_marked_off():
+    avatar = (WEB / "features" / "agents" / "Avatar.tsx").read_text(encoding="utf-8")
+    css = (WEB / "styles" / "globals.css").read_text(encoding="utf-8")
+    assert "ref={animate ? pauseOffscreen : undefined}" in avatar          # a still face has nothing to pause
+    assert re.search(r"svg\[data-off\] \*[^{]*\{[^}]*animation-play-state: paused !important", css)

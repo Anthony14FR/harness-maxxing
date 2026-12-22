@@ -6,6 +6,7 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 import type { AgentAvatar } from '@/lib/types'
 import { useAgentSpecials } from '@/lib/queries'
+import { pauseOffscreen } from './offscreen'
 import { AVATAR_PARTS, GRID, isCustomSpecial, normalize, pixelsOf, registerSpecials, specialsVersion, subscribeSpecials, type Run } from './pixels'
 
 export { AVATAR_OPTIONS, AVATAR_PARTS, DEFAULT_AVATAR, FANCY_SKINS, customSpecials, isCustomSpecial, HAIR, OUTFIT, PROJECT_COLORS, SKIN, partPixels, projectColor, randomAvatar, type AvatarPart } from './pixels'
@@ -56,6 +57,7 @@ function AvatarIcon({ avatar, size = 32, className, title, tile = true, mood = '
       shapeRendering="crispEdges"
       role={title ? 'img' : undefined}
       aria-hidden={title ? undefined : true}
+      ref={animate ? pauseOffscreen : undefined}
       className={cn('shrink-0', blink && 'mx-px-blinker', className)}
       style={animate ? ({ '--mx-blink-delay': `${delay}s`, '--mx-look-l': `${-px.look[0]}px`, '--mx-look-r': `${px.look[1]}px` } as React.CSSProperties) : undefined}
     >
