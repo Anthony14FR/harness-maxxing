@@ -23,7 +23,9 @@ def _u16(s: str) -> int:
     characters let a message full of emoji go over the limit and be refused)."""
     return len(s.encode("utf-16-le", "surrogatepass")) // 2
 
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]{0,30})\s*$")
+# The rest of the line may be anything (```js title="app.js"), but never a backtick after ```: that is inline code.
+_FENCE = re.compile(r"^\s{0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$")
+_FENCE_LANG = re.compile(r"\s*([\w+#.-]{1,30})\s*$")
 # The closing "###" is stripped in code: a lazy group before "\s*#*\s*$" backtracks
 # cubically on a long run of spaces.
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
@@ -188,7 +190,9 @@ def blocks(md: str) -> list[Block]:
         fm = _FENCE.match(ln)
         if fm:
             flush()
-            fence, lang = fm.group(1), fm.group(2)
+            fence = fm.group(1) or fm.group(3)
+            lm = _FENCE_LANG.match(fm.group(2) or fm.group(4) or "")
+            lang = lm.group(1) if lm else ""
             j = i + 1
             body: list[str] = []
             while j < n and not (lines[j].strip().startswith(fence[0] * len(fence))
