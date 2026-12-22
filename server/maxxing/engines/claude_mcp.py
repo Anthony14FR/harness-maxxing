@@ -564,7 +564,12 @@ def _folder_of(where: str | None) -> str | None:
     p = _ws() / where
     if not p.is_dir():
         raise McpError(404, "folder_missing", f"{where} does not exist")
-    return str(p.resolve())                              # the key Claude Code gives it (a symlinked workspace)
+    real = p.resolve()                                   # the key Claude Code gives it (a symlinked workspace)
+    try:
+        real.relative_to(_ws().resolve())
+    except ValueError:                                   # a link inside the workspace that leads out of it
+        raise McpError(400, "bad_where", "where must be a folder of the workspace") from None
+    return str(real)
 
 
 MAX_VALUE = 8192                                         # one address, argument, header or env value

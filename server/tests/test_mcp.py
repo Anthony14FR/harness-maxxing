@@ -173,6 +173,18 @@ def test_a_symlinked_workspace_keeps_a_topic_s_servers(linked):
     assert "ads" in projects[str(linked.real / "projects/acme/topics/news")]["mcpServers"]
 
 
+def test_a_link_leading_out_of_the_workspace_is_refused(linked, monkeypatch):
+    from maxxing import mcp
+    out = linked.tmp / "outside"
+    out.mkdir()
+    (linked.real / "projects/escape").symlink_to(out)
+    monkeypatch.setattr(mcp, "_cli", lambda *a, **k: pytest.fail("the CLI must not run"))
+    for where in ("projects/escape", "projects/escape/."):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.add("ads", {"type": "http", "url": "https://ads.example.com/mcp"}, where)
+        assert (e.value.status, e.value.code) == (400, "bad_where")
+
+
 def test_remove_in_deleted_folder(env):
     from maxxing import mcp
     mcp.add("ads", {"type": "stdio", "command": "x"}, "projects/acme/topics/blog")
