@@ -537,3 +537,10 @@ def test_the_call_button_is_big_enough_to_tap_on_a_phone():
     src = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
     cls = re.search(r'className="([^"]*pointer-coarse:h-10[^"]*)"\s*aria-label=\{phase === \'speaking\'', src)
     assert cls and {"pointer-coarse:min-w-10", "pointer-coarse:justify-center"} <= set(cls[1].split())
+
+
+def test_the_embedded_artifact_buttons_are_big_enough_to_tap():
+    # "claude.ai" and "Open" were 20 px high on a phone
+    src = (WEB / "pages" / "sessions" / "ArtifactEmbed.tsx").read_text(encoding="utf-8")
+    cls = re.findall(r"(?:className=|cn\()[\"']([^\"']*px-1\.5 py-0\.5[^\"']*)", src)
+    assert len(cls) == 2 and all({"pointer-coarse:h-9", "pointer-coarse:px-2.5"} <= set(c.split()) for c in cls)

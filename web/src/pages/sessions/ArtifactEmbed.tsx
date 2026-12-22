@@ -19,7 +19,7 @@ export default function ArtifactEmbed({ path, onOpen, link }: { path: string; on
           <Sensitive>{baseName(path)}</Sensitive>
         </span>
         {link && (
-          <a href={link} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <a href={link} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 pointer-coarse:h-9 pointer-coarse:px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground">
             <ExternalLink className="size-3.5" />
             {t('sessions.artifact.claude')}
           </a>
@@ -27,7 +27,7 @@ export default function ArtifactEmbed({ path, onOpen, link }: { path: string; on
         <button
           type="button"
           onClick={onOpen}
-          className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground', !link && 'ml-auto')}
+          className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 pointer-coarse:h-9 pointer-coarse:px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground', !link && 'ml-auto')}
         >
           <Maximize2 className="size-3.5" />
           {t('sessions.open')}
