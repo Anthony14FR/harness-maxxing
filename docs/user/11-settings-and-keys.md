@@ -418,7 +418,8 @@ See [Security](security).
 
 Store API keys and tokens your projects need (for example `OPENAI_API_KEY`, `SHOP_TOKEN`):
 
-- names are UPPER_CASE (`A-Z`, digits, `_`), values are hidden and shown only on **Reveal**;
+- names are UPPER_CASE (`A-Z`, digits, `_`), values are hidden and shown only on **Reveal**, or by a click on
+  the name of the key in an answer of a session or an agent;
 - add a note (what it is for, where it comes from);
 - **Add key** refuses a name already in the list (open that key with **Edit** to change it); a pasted
   multi-line value (a PEM or SSH private key) keeps its line breaks;

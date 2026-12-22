@@ -13,6 +13,7 @@ import { groupUrl } from '@/lib/queries/agentGroups'
 import { fileRawUrl, fileThumbUrl } from '@/lib/queries/files'
 import { ItemContext, useFileLink, type ItemCtx } from '@/pages/sessions/Items'
 import { linkifyMarkdown, scopeOf } from '@/pages/sessions/util'
+import { KEY_PARTS } from '@/features/keys/KeyName'
 
 export const Markdown = React.lazy(() => import('@/components/ui/markdown').then((m) => ({ default: m.Markdown })))
 
@@ -64,16 +65,17 @@ function scopedImage(src: string, scope: readonly string[]): string | null {
 }
 
 /** The text of an answer (markdown, file links of the scope open the viewer: useFileLink; the others are plain text
- *  titled with their real path: Markdown). `components`: extra Markdown overrides (@name chips). */
+ *  titled with their real path: Markdown). `components`: extra Markdown overrides (@name chips), on top of the names of keys (KeyName). */
 export function AnswerText({ text, components }: { text: string; components?: Components }) {
   const { scope, filesRoot } = React.useContext(ItemContext)
   const roots = scope ?? filesRoot
   const md = React.useMemo(() => linkifyMarkdown(text, roots), [text, roots])
   const onLink = useFileLink()
+  const parts = React.useMemo(() => ({ ...KEY_PARTS, ...components }), [components])
   const localImage = React.useCallback((src: string) => (scope ? scopedImage(src, scope) : src), [scope])
   return (
     <React.Suspense fallback={<p className="whitespace-pre-wrap break-words">{text}</p>}>
-      <Markdown className="text-sm" onLink={onLink} components={components} localImage={localImage}>
+      <Markdown className="text-sm" onLink={onLink} components={parts} localImage={localImage}>
         {md}
       </Markdown>
     </React.Suspense>

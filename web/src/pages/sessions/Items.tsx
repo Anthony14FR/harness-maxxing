@@ -8,6 +8,7 @@ import { useT, useLang, withGroups } from '@/i18n'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
+import { KEY_PARTS } from '@/features/keys/KeyName'
 import { filePreviewUrl, fileRawUrl, fileStamp, fileThumbUrl, prefetchImage, PREVIEW_W, useAttachmentGone } from '@/lib/queries/files'
 import { Thumb } from '@/features/files/Thumb'
 import type { ChangesEvent, ClaudeModel, MessageFrom, ResultField, SentMention, ToolKind } from '@/lib/types'
@@ -714,7 +715,7 @@ const AssistantMessage = React.memo(function AssistantMessage({ text, onFork }: 
       {/* in the thread's right padding, at the first line (the left one is under the resize handle of the column on the left) */}
       <MessageGrip text={text.trim()} className="absolute top-0.5 -right-4 w-4 max-md:hidden" />
       <Sensitive block placeholder={<MaskedLines />}>
-        <Markdown onLink={onLink} className="mx-assistant">
+        <Markdown onLink={onLink} components={KEY_PARTS} className="mx-assistant">
           {md}
         </Markdown>
         <MessageMedia text={text} />

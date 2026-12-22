@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Names of vault keys in answers: `features/keys/KeyName.tsx` (`KEY_PARTS`, a Markdown `code` override used by session answers, side questions and `AnswerText` of agents). Inline code shaped like an upper-case name reads `GET /api/secrets` (names, no values) and, when the vault has it, opens `KeyCard` (lazy), which calls `/api/secrets/{name}/reveal` on the click only and keeps the value out of the query cache. `useHideSecret` (30 s, tab left) is shared with Settings -> Keys. No server change.
+
 - Sessions: retire a warm process when launch settings change, including engine_choice. A queued message still wins under the session lock. Idle model labels follow the selection while real_model retains the last response.
 
 - Harness Link: `toolchain go1.26.12` in `link/go.mod` (GO-2026-7049, -7051, -7052 in `net/http`). `link/VERSION` is not raised: the published 0.4.0 binaries are unchanged until the next Link release.

@@ -33,6 +33,7 @@ import {
   useContextMenu,
 } from '@/components/ui'
 import { Callout } from '@/features/common'
+import { useHideSecret } from '@/features/keys/useHideSecret'
 import { cn } from '@/lib/utils'
 import { SettingsCard, SectionStack } from './ui'
 import { KeyFilesCard } from './KeyFiles'
@@ -158,16 +159,10 @@ function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
   const [revealed, setRevealed] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(false)
   // A revealed value is hidden again after 30 s or when the tab is left, and never kept in a cache.
-  React.useEffect(() => {
-    if (revealed === null) return
-    const id = setTimeout(() => setRevealed(null), 30_000)
-    const hide = () => document.hidden && setRevealed(null) // the tab left: hidden at once, not 30 s later
-    document.addEventListener('visibilitychange', hide)
-    return () => {
-      clearTimeout(id)
-      document.removeEventListener('visibilitychange', hide)
-    }
-  }, [revealed])
+  useHideSecret(
+    revealed !== null,
+    React.useCallback(() => setRevealed(null), []),
+  )
   const reveal = async () => {
     if (revealed !== null) return setRevealed(null)
     setLoading(true)
