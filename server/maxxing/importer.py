@@ -519,17 +519,29 @@ def _apply(path: Path) -> dict[str, Any]:
                             pass
         except _UNREADABLE:
             raise _unreadable() from None
+        making: tuple[list[str], str, Path] | None = None    # the level being made: half made when its call fails
         try:
             for pr in plan["projects"]:
-                if not (root / "projects" / pr["name"]).is_dir():
+                d = root / "projects" / pr["name"]
+                if not d.is_dir():
+                    making = (created_projects, pr["name"], d)
                     workspace.create_project(pr["name"])
                     created_projects.append(pr["name"])
+                    making = None
                 for t in pr["topics"]:
-                    if not (root / "projects" / pr["name"] / "topics" / t["name"]).is_dir():
+                    d = root / "projects" / pr["name"] / "topics" / t["name"]
+                    if not d.is_dir():
+                        making = (created_topics, f"{pr['name']}/{t['name']}", d)
                         workspace.create_topic(pr["name"], t["name"])
                         created_topics.append(f"{pr['name']}/{t['name']}")
-        except Exception:                                    # a topic that cannot be made: no half-created project is left behind
+                        making = None
+        except Exception as e:                               # a topic that cannot be made: no half-created project is left behind
+            if making and not isinstance(e, workspace.WorkspaceError) and making[2].is_dir():
+                making[0].append(making[1])                  # a full disk after its folder: without CLAUDE.md for good
             _undo_levels(created_projects, created_topics)
+            if isinstance(e, OSError):
+                raise ImportFailed(507, "write_failed", f"the import could not be written ({e.strerror or e}): "
+                                   "nothing was changed, free some space and apply it again") from None
             raise
         new_levels = {f"projects/{p}" for p in created_projects} | {
             f"projects/{t.split('/')[0]}/topics/{t.split('/')[1]}" for t in created_topics}

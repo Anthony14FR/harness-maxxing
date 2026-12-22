@@ -362,3 +362,18 @@ def test_a_failed_import_keeps_an_empty_folder_the_user_already_had(client, mx, 
                                                    "projects/demo/topics/blog/z_fail.md": "z\n"}, "z_fail.md")
     assert r.status_code == 507, r.text
     assert docs.is_dir() and not (docs / "a.md").exists() and not (docs / "new").exists()
+
+
+def test_a_full_disk_while_a_project_is_made_is_507_and_the_retry_makes_it_whole(client, mx, monkeypatch):
+    """The folder of the new project was left without CLAUDE.md (a raw 500), and the next Apply never wrote it."""
+    workspace.ensure_root()
+    uid, r = _apply_failing_on(client, monkeypatch, {"projects/newp/memory.md": "- fact\n",
+                                                     "projects/newp/topics/tt/memory.md": "- t\n"},
+                               "CLAUDE.md", "write_text")
+    assert r.status_code == 507 and "write_failed" in r.text, r.text
+    assert not (workspace.root() / "projects" / "newp").exists()
+    r = client.post(f"/api/import/{uid}/apply")
+    assert r.status_code == 200, r.text
+    p = workspace.root() / "projects" / "newp"
+    assert "@memory.md" in (p / "CLAUDE.md").read_text()
+    assert (p / "topics" / "tt" / "CLAUDE.md").is_file()
