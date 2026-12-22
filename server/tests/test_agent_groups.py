@@ -615,3 +615,19 @@ def test_a_message_time_that_is_not_a_number_does_not_break_the_room(client, top
     assert client.get(f"{G}/messages?after=5").status_code == 200
     assert agent_rooms._answers_last_hour(g["path"]) == 0
     assert client.post(f"{G}/messages", json={"text": "@writer hi"}).status_code == 200
+
+
+def test_a_post_that_waited_for_the_lock_still_reaches_a_reader_of_newer_messages(client, topic, mx):
+    import threading
+    import time
+    path = _setup(client)["path"]
+    done: list = []
+    with agent_rooms._lock:                             # a turn end holds the lock while stop() posts
+        t = threading.Thread(target=lambda: done.append(agent_rooms.post(path, "note", "late")))
+        t.start()
+        time.sleep(0.2)
+        agent_rooms.post(path, "note", "first")
+        read_up_to = agent_rooms.room(path)[-1]["at"]
+    t.join()
+    after = client.get(f"{G}/messages", params={"after": read_up_to}).json()["messages"]
+    assert [m["text"] for m in after] == ["late"]

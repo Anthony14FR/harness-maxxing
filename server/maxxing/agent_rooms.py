@@ -422,6 +422,8 @@ def post(path: str, kind: str, text: str, author: str = "", **extra: Any) -> dic
     with _lock:                                         # the trim rewrites the file: never two at once
         if not exists(path):
             return msg
+        # timed under the lock: a post that waited must not land after a newer one (after= readers would miss it)
+        msg["at"] = max(time.time(), _last_at(f) + 1e-6)
         try:
             with f.open("a") as fh:
                 fh.write(json.dumps(msg, ensure_ascii=False) + "\n")
@@ -433,6 +435,21 @@ def post(path: str, kind: str, text: str, author: str = "", **extra: Any) -> dic
     from . import bus
     bus.invalidate(f"agent-groups:{path}", "agent-groups")
     return msg
+
+
+def _last_at(f: Path) -> float:
+    """The time of the newest message (0 if none; ignored if in the future, a damaged line must not shift every post)."""
+    try:
+        for ln in _tail(f):
+            try:
+                m = json.loads(ln)
+            except ValueError:
+                continue
+            at = _finite(m.get("at")) if isinstance(m, dict) else 0.0
+            return at if at <= time.time() + 60 else 0.0
+    except OSError:
+        pass
+    return 0.0
 
 
 def _trim(f: Path) -> None:
