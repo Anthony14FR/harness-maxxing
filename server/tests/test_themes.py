@@ -653,3 +653,13 @@ def test_advanced_css_cannot_grow_a_pseudo_element_over_the_app(tmp_path):
         t, warn, _ = themes.load(_theme(tmp_path, "gfine", {"name": "F", "css": css}))
         assert t["css"], (css, warn)
     assert _client_ok(tmp_path, bad + ok) == [False] * len(bad) + [True] * len(ok)
+
+
+def test_a_long_number_in_the_advanced_css_is_checked_in_linear_time(tmp_path):
+    # a number written as \d*\.?\d+ backtracks quadratically: 16 KB of digits froze the server for ~10 s on every read
+    import time
+    for prop in ("margin", "border"):
+        css = "& aside::after { " + prop + ": " + "1" * (16 * 1024 - 40) + "? }"
+        t0 = time.monotonic()
+        themes.load(_theme(tmp_path, "slow" + prop, {"name": "S", "css": css}))
+        assert time.monotonic() - t0 < 1, prop
