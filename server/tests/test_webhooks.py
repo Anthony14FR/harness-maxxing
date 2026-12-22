@@ -726,3 +726,23 @@ def test_a_deeply_nested_json_body_is_refused_and_leaves_no_orphan_folder(mx, mo
     with pytest.raises(OSError):
         webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, b'{"a": 1}')
     assert sorted(p.name for p in root.iterdir()) == sorted(x["id"] for x in webhooks._records(h["id"]))
+
+
+def test_a_broken_hook_or_call_record_never_breaks_the_lists(client, capsys):
+    from types import SimpleNamespace as NS
+    from maxxing import cmd_webhooks
+    good = webhooks.create({"name": "keep", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    data = config.read_json(webhooks.hooks_path(), {})
+    data["hooks"] += [{"id": "w_deadbeef", "name": "broken"},
+                      {"id": "w_deadbeee", "name": "half", "trigger": {"kind": "in"}, "action": {"kind": "store"}}]
+    config.write_json(webhooks.hooks_path(), data)
+    assert [h["id"] for h in webhooks.list_hooks()] == [good["id"]]
+    r = client.get("/api/webhooks")
+    assert r.status_code == 200, r.text
+    webhooks._calls_file(good["id"]).write_text(json.dumps({"id": "c_1"}) + "\n")      # a call without status nor at
+    for cmd in ("list", "show", "calls"):
+        assert cmd_webhooks._handler(NS(wh_cmd=cmd, id=good["id"], json=False, sign_secret=False, limit=20)) == 0
+    assert "c_1" in capsys.readouterr().out
+    with pytest.raises(webhooks.WebhookError) as e:            # `webhooks run` on a hook that runs no script
+        webhooks.run_shell(good["id"], "c_1")
+    assert e.value.code == "not_shell"
