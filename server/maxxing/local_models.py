@@ -23,6 +23,7 @@ import fcntl
 import hashlib
 import hmac
 import logging
+import math
 import os
 import platform
 import re
@@ -156,7 +157,8 @@ def _load() -> dict:
         if not isinstance(k.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", k["hash"]):
             k["hash"] = ""                   # a hash typed by hand (non-ASCII...) never makes a check fail
         for f, empty in (("created", 0), ("last_used", None)):       # a date written as text never breaks the list
-            if isinstance(k.get(f), bool) or not isinstance(k.get(f), (int, float)):
+            if isinstance(k.get(f), bool) or not isinstance(k.get(f), (int, float)) \
+                    or (isinstance(k[f], float) and not math.isfinite(k[f])):    # NaN / Infinity: not JSON
                 k[f] = empty
     return data
 

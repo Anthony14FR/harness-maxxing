@@ -377,6 +377,17 @@ def test_odd_last_used_does_not_break_list_keys(mx):
     assert k["last_used"] is None and k["created"] == 0
 
 
+@pytest.mark.parametrize("val", [float("nan"), float("inf"), -float("inf")])
+def test_non_finite_dates_keep_the_list_serializable(mx, val):
+    lm.ensure_default_key()
+    data = json.loads(lm._path().read_text())
+    data["keys"][0].update(created=val, last_used=val)       # json.load accepts NaN / Infinity
+    lm._path().write_text(json.dumps(data))
+    json.dumps(lm.list_keys(), allow_nan=False)
+    k = lm.list_keys()[0]
+    assert k["last_used"] is None and k["created"] == 0
+
+
 def test_new_default_key_vault_failure_leaves_no_half_state(mx, monkeypatch):
     lm.ensure_default_key()
     before, real_set = lm.default_key_value(), config.set_secret
