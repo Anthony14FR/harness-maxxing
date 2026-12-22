@@ -525,7 +525,7 @@ class Runner:
                 if a.result is not None:
                     store.add_usage(m, a.usage or (a.result or {}).get("usage"), cost, time.time(), self.engine,
                                     getattr(self, "_via", "") or store.UNKNOWN_PAYER, self._dimensions(a), False)
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, AttributeError):
             pass
 
     def _end_proc(self) -> None:
