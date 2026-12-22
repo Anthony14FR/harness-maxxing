@@ -636,3 +636,24 @@ def test_a_pin_goes_through_a_group_key_and_an_older_servers_refusal_is_final(cl
     teampeer.send([LEA], {"type": "react", "chat": "d_x", "msg": "m_0123abcd", "emoji": "👍", "on": True})
     round_()
     assert [o["tries"] for o in teampeer._load()["outbox"]] == [1]
+
+
+def test_a_message_stops_waiting_for_a_contact_removed_or_an_event_given_up(mx, monkeypatch):
+    _setup(monkeypatch)
+    round_ = teampeer._outbox_round
+    monkeypatch.setattr(teampeer, "_outbox_round", lambda: None)      # the real worker (other tests) stays out
+    monkeypatch.setattr(teampeer, "_deliver_now", lambda *a, **k: None)   # the bye of forget, the outbox: never deliverable
+    lea = teampeer.pid(LEA)
+    cid = team.create_chat("dm", [lea])["id"]
+    teampeer._save(teampeer._load() | {"outbox": []})                  # the chat's own announce is not the point
+    m = team.send(cid, "hi")
+    assert team.messages(cid)["messages"][-1].get("pending") == [lea]
+    teampeer.forget(LEA)                                               # removed before the message went
+    assert teampeer._load()["outbox"] == []
+    assert "pending" not in team.messages(cid)["messages"][-1] and m["id"] == team.messages(cid)["messages"][-1]["id"]
+    _setup(monkeypatch)                                                # a contact again, the event cannot go (None)
+    m = team.send(cid, "again")
+    assert team.messages(cid)["messages"][-1].get("pending") == [lea]
+    round_()
+    assert teampeer._load()["outbox"] == []
+    assert "pending" not in team.messages(cid)["messages"][-1]
