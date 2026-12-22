@@ -161,8 +161,8 @@ export const useUI = create<UIState>()(
           theme: look.mode ? s.theme : (o.mode ?? s.theme),   // a one-mode theme forces its mode while in use (bindUIToDocument), the setting stays
           accent: o.accent ?? s.accent,
           tint: o.tint ?? s.tint,
-          font: o.font && o.font in SANS_FONTS ? o.font : s.font,
-          monoFont: o.mono && o.mono in MONO_FONTS ? o.mono : s.monoFont,
+          font: o.font && Object.hasOwn(SANS_FONTS, o.font) ? o.font : s.font,
+          monoFont: o.mono && Object.hasOwn(MONO_FONTS, o.mono) ? o.mono : s.monoFont,
           density: o.density ?? s.density,
           lookChosen: true,
         }))
@@ -195,17 +195,23 @@ export const useUI = create<UIState>()(
       merge: (persisted, current) => {
         const p = (persisted || {}) as Partial<UIState>
         const out = { ...current, ...p }
+        // a damaged value (or one an older or newer version wrote) falls back to the default, never shown as is
+        for (const k of Object.keys(current) as (keyof UIState)[])
+          if (typeof current[k] === 'boolean' && typeof out[k] !== 'boolean') (out as Record<string, unknown>)[k] = current[k]
         // Saved before lookChosen existed: a browser that stored a theme or accent had picked it.
         if (p.lookChosen === undefined) out.lookChosen = p.theme !== undefined || p.accent !== undefined
+        if (out.theme !== 'light' && out.theme !== 'system') out.theme = 'dark'
+        if (out.density !== 'compact') out.density = 'comfortable'
+        if (!(LANGUAGE_IDS as readonly string[]).includes(out.language)) out.language = current.language
         if (!ACCENTS.includes(out.accent)) out.accent = 'blue'
-        if (!(out.font in SANS_FONTS)) out.font = 'inter'
+        if (typeof out.font !== 'string' || !Object.hasOwn(SANS_FONTS, out.font)) out.font = 'inter'
         if (out.tint !== 'tinted') out.tint = 'neutral'
         if (out.material !== 'glass') out.material = 'solid'
         // its advanced CSS checked with another build (an update came since): off until the server says (useThemeSync)
         const ct = out.customTheme as ThemeLook | null | undefined
-        out.customTheme = ct && typeof ct === 'object' && typeof ct.css === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(ct.id) ? { ...ct, extra: typeof ct.extra === 'string' && ct.ui === uiBuild() ? ct.extra : '', cssState: ct.cssState ?? 'none', logo: ct.logo && isThemeFile(ct.logo.light) && isThemeFile(ct.logo.dark) ? ct.logo : null } : null
+        out.customTheme = ct && typeof ct === 'object' && typeof ct.css === 'string' && /^[a-z0-9][a-z0-9-]{1,39}$/.test(ct.id) ? { ...ct, mode: ct.mode === 'light' || ct.mode === 'dark' ? ct.mode : null, extra: typeof ct.extra === 'string' && ct.ui === uiBuild() ? ct.extra : '', cssState: ct.cssState ?? 'none', logo: ct.logo && isThemeFile(ct.logo.light) && isThemeFile(ct.logo.dark) ? ct.logo : null } : null
         out.themeCssOff = out.themeCssOff === true
-        if (!(out.monoFont in MONO_FONTS)) out.monoFont = 'system'
+        if (typeof out.monoFont !== 'string' || !Object.hasOwn(MONO_FONTS, out.monoFont)) out.monoFont = 'system'
         if (out.layout !== 'touch' && out.layout !== 'desktop' && out.layout !== 'windows') out.layout = 'auto'
         out.sidebarWidth = typeof out.sidebarWidth === 'number' && Number.isFinite(out.sidebarWidth) ? clampSidebar(out.sidebarWidth) : null
         out.secondBarOpen = out.secondBarOpen !== false
