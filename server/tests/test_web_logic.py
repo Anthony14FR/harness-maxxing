@@ -278,6 +278,22 @@ def test_the_project_filter_puts_stacked_sessions_and_widths_back(tmp_path):
     assert out == [["a b^ c", {"a": 400, "c": 300}, 0], ["d e^ f", {}, 0], None]
 
 
+def test_a_stored_sessions_layout_keeps_only_the_columns_it_can_read(tmp_path):
+    store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the strip helpers)
+    mod = tmp_path / "strip.ts"
+    mod.write_text("type Col = any\n" + store[store.index("export const MAX_STACK"):store.index("export const ROW_SPLIT_MIN")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """return [m.validCols([{kind: 'session', id: 'x'}, 'x', 5, null, {key: 'a', kind: 'session'}, {key: 'b', kind: 'new'},
+                             {key: 'c', kind: 'session', id: 's'}, {key: 'c', kind: 'session', id: 't'},
+                             {key: 'n', kind: 'new', path: 'p/q', wide: true}, {key: 'z', kind: 'other'}]).map((c) => c.key),
+                m.validCols(null), m.validCols({})]""")
+    assert out == [["c", "n"], [], []]
+    body = store[store.index("merge: (persisted, current)"):store.index("return p\n      },")]
+    assert "validCols(p.cols)" in body and "p.focused = null" in body
+
+
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
     mod = tmp_path / "quotes.ts"

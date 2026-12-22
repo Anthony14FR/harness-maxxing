@@ -123,6 +123,18 @@ function canShift(cols: Col[], key: string, dir: -1 | 1): boolean {
   return dir < 0 ? i > 0 : i < cols.length - 1
 }
 
+/** The columns of an older or hand-edited storage that a column can be: an object with a string key and what its kind
+ *  needs (session: id, new: path), each key once. Anything else would crash the page when it is read. */
+export function validCols(raw: unknown): Col[] {
+  const seen = new Set<string>()
+  return (Array.isArray(raw) ? raw : []).filter((c): c is Col => {
+    if (!c || typeof c !== 'object' || typeof c.key !== 'string' || seen.has(c.key)) return false
+    const ok = c.kind === 'session' ? typeof c.id === 'string' : c.kind === 'new' && typeof c.path === 'string'
+    if (ok) seen.add(c.key)
+    return ok
+  })
+}
+
 export const ROW_SPLIT_MIN = 0.2
 export const ROW_SPLIT_MAX = 0.8
 
@@ -477,7 +489,7 @@ export const useSessionsUI = create<State>()(
         // the choice existed, it showed columns: it stays in Zones.
         if (persisted && typeof (persisted as Partial<State>).tabs !== 'boolean') p.tabs = false
         if (p.listBy !== 'session') p.listBy = 'project'
-        p.cols = normalizeCols(Array.isArray(p.cols) ? p.cols : [])
+        p.cols = normalizeCols(validCols(p.cols))
         if (typeof p.rowSplit !== 'number' || !(p.rowSplit >= ROW_SPLIT_MIN && p.rowSplit <= ROW_SPLIT_MAX)) p.rowSplit = 0.5
         if (!FLAT_SORTS.includes(p.flatSort)) p.flatSort = 'used'
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
@@ -489,7 +501,8 @@ export const useSessionsUI = create<State>()(
         // (the open sessions each project space once kept for itself, `spaces`, are dropped: one list, filtered)
         delete (p as { spaces?: unknown }).spaces
         const open = new Set(p.cols.map((c) => c.key))
-        p.hidden = (Array.isArray(p.hidden) ? p.hidden : []).filter((c) => c && typeof c.key === 'string' && !open.has(c.key))
+        p.hidden = validCols(p.hidden).filter((c) => !open.has(c.key))
+        if (typeof p.focused !== 'string' || !(open.has(p.focused) || p.hidden.some((c) => c.key === p.focused))) p.focused = null
         p.hiddenOrder = Array.isArray(p.hiddenOrder) ? p.hiddenOrder.filter((k) => typeof k === 'string') : []
         const lay = (p.hiddenLayout ?? {}) as Partial<HiddenLayout>
         const rec = (o: unknown, t: string) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => typeof v === t))
