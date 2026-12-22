@@ -3098,6 +3098,24 @@ def test_an_odd_devtools_answer_is_tried_again_then_reported_as_no_answer(tmp_pa
     assert len(asked) > 1                               # tried again
 
 
+def test_the_browser_connection_waits_one_second_at_most_to_close(tmp_path):
+    """The relay stops reading when its client is slow: the browser's close frame is then never read, and the
+    close handshake must not hold the route for the default 10 s."""
+    from websockets.asyncio.server import unix_serve
+    from maxxing.browser import relay
+
+    async def go():
+        async def handler(ws):
+            await ws.wait_closed()
+        async with unix_serve(handler, str(tmp_path / "cdp.sock")):
+            up = await relay.connect(tmp_path / "cdp.sock", "/x")
+            try:
+                return up.close_timeout
+            finally:
+                await up.close()
+    assert asyncio.run(go()) <= 1
+
+
 def test_a_tools_list_with_an_item_left_out_is_written_once(monkeypatch):
     from maxxing import browser, config
     from maxxing.browser import cdm

@@ -266,14 +266,16 @@ def _clean_layout(data: Any, strict: bool = False) -> dict:
         bad("The layout must be an object")
     out = {k: v for k, v in d.items() if k not in ("projects", "colors", "agents")}
     projects: list[str] = []
+    seen: set[str] = set()                               # a set and an early stop: a huge list must not cost n²
     for p in field("projects", list, "projects must be a list of project names"):
         if not isinstance(p, str) or not SLUG_RE.match(p):
             bad(f"Not a project name: {p!r}")
-        elif p not in projects:
+        elif p not in seen:
+            if len(projects) >= MAX_LAYOUT_PROJECTS:
+                bad(f"At most {MAX_LAYOUT_PROJECTS} projects")
+                break
+            seen.add(p)
             projects.append(p)
-    if len(projects) > MAX_LAYOUT_PROJECTS:
-        bad(f"At most {MAX_LAYOUT_PROJECTS} projects")
-        projects = projects[:MAX_LAYOUT_PROJECTS]
     colors: dict[str, str] = {}
     raw = field("colors", dict, "colors must be an object {project: color}")
     for p, c in raw.items():
@@ -294,15 +296,17 @@ def _clean_layout(data: Any, strict: bool = False) -> dict:
             bad(f"agents.{p}: a project name and a list of agent paths")
             continue
         keep: list[str] = []
+        kept: set[str] = set()
         for x in paths:
             parsed = parse(x) if isinstance(x, str) else None
             if not parsed or parsed[0] != p:
                 bad(f"Not an agent path of project {p}: {x!r}")
-            elif (norm := "projects/{}/topics/{}/agents/{}".format(*parsed)) not in keep:
+            elif (norm := "projects/{}/topics/{}/agents/{}".format(*parsed)) not in kept:
+                if len(keep) >= MAX_LAYOUT_AGENTS:
+                    bad(f"At most {MAX_LAYOUT_AGENTS} agents per project")
+                    break
+                kept.add(norm)
                 keep.append(norm)
-        if len(keep) > MAX_LAYOUT_AGENTS:
-            bad(f"At most {MAX_LAYOUT_AGENTS} agents per project")
-            keep = keep[:MAX_LAYOUT_AGENTS]
         if keep:
             order[p] = keep
     return {**out, "projects": projects, "colors": colors, "agents": order}

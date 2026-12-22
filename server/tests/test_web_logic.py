@@ -101,8 +101,9 @@ def test_a_rename_field_left_without_the_focus_does_not_hold_the_list_over_the_p
 def test_the_agents_layout_never_reads_a_project_name_from_the_prototype():
     # a project named "constructor" (a valid slug) with 2 agents: lay.agents[p] was Object, and the page crashed
     src = (WEB / "features" / "agents" / "layout.tsx").read_text(encoding="utf-8")
-    assert not re.search(r"lay\.(?:agents|colors)\[", src)
-    assert "Array.isArray(list)" in src
+    order = (WEB / "features" / "agents" / "order.ts").read_text(encoding="utf-8")
+    assert not re.search(r"lay\.(?:agents|colors)\[", src + order)
+    assert "Array.isArray(list)" in order
 
 
 def test_a_group_limit_keeps_what_is_typed_until_the_field_is_left():
@@ -318,8 +319,25 @@ def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(
     out = _run_ts(run, mod, """const t = (n) => { try { m.refuseTooLong('x'.repeat(n)); return true } catch { return false } }
         return [t(0), t(50000), t(50001), m.MAX_TEXT]""")
     assert out == [True, True, False, 50000]
-    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("mermaid.parse(code)")
-    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("mermaid.parse(code)", src.index("async function exportSvg("))]
+    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("refuseImages(mermaid, code)", src.index("async function render("))
+    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("refuseImages(mermaid, code)", src.index("async function exportSvg("))]
+
+
+def test_a_diagram_is_analyzed_once_before_it_is_drawn(tmp_path):
+    """getDiagramFromText (in refuseImages) already throws on code that does not parse: no mermaid.parse() before it."""
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
+    assert "mermaid.parse(" not in src
+    mod = tmp_path / "images.ts"
+    mod.write_text("type Mermaid = any\n" + src[src.index("async function refuseImages"):src.index("/** Second net")]
+                   + "\nexport { refuseImages }", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """let calls = 0
+        const fake = (nodes) => ({ mermaidAPI: { getDiagramFromText: async (c) => {
+          calls++; if (c === 'bad') throw new Error('Parse error'); return { db: { getData: () => ({ nodes }) } } } } })
+        const t = async (code, nodes) => { try { await m.refuseImages(fake(nodes), code); return 'ok' } catch (e) { return e.message } }
+        return [await t('graph TD', [{}]), await t('bad', []), await t('graph TD', [{ img: 'x' }]), calls]""")
+    assert out == ["ok", "Parse error", "image shape", 3]
 
 
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
@@ -385,6 +403,24 @@ def test_a_project_colour_named_like_an_object_property_falls_back_to_zinc(tmp_p
                   "return ['constructor', '__proto__', 'toString', 'blue'].map((c) => m.projectColor(c))")
     zinc, blue = "oklch(0.6 0.01 286)", "oklch(0.62 0.185 258)"
     assert out == [zinc, zinc, zinc, blue]
+
+
+def test_the_navigation_list_keeps_its_identity_between_renders():
+    """useNav() is a dependency of the palette's lists: a new array on each render rebuilds them on each key typed."""
+    src = (WEB / "components" / "shell" / "nav.ts").read_text(encoding="utf-8")
+    pages = src[src.index("function usePages()"):src[src.index("function usePages()"):].index("\n}\n") + src.index("function usePages()")]
+    assert "React.useMemo(() => {" in pages and pages.rstrip().endswith("}, [s])")
+    nav = src[src.index("export function useNav()"):src.index("export function useNavEntries()")]
+    assert "React.useMemo(() => orderNav(pages, order), [pages, order])" in nav
+
+
+def test_a_voice_call_only_renders_for_the_audio_level_while_its_meter_is_shown():
+    """The component is not run here: its level callback must go through the flag set by the meter's own condition."""
+    src = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "level: (l: number) => setLevel(l)" not in src
+    assert "level: (l: number) => meterOn.current && setLevel(l)" in src
+    assert "meterOn.current = useMediaQuery('(min-width: 640px)') && (phase === 'listening' || phase === 'hearing')" in src
+    assert "<LevelMeter level={level} className=\"h-4 max-sm:hidden\" />" in src      # sm and up: the media query above
 
 
 def test_a_voice_call_failure_reads_the_message_the_server_sends(tmp_path):
@@ -2900,3 +2936,187 @@ def test_idle_model_label_tracks_selection_without_losing_the_last_answer(tmp_pa
                 m.displayedModel(next, null, false)]
     """)
     assert labels == ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-6"]
+# The graph's layout as it was before the vertical runs were built by `layout` itself (one "pass" edge per open lane
+# and row, joined afterwards by `passRuns`): the new one must give the same drawing.
+OLD_LAYOUT = r"""
+type OEdge = { from: number; to: number; lane: number; kind: 'in' | 'out' | 'pass' }
+type ORow = { commit: GitCommit; col: number; color: number; edges: OEdge[]; merge: boolean; span: number }
+
+/** Lane assignment: `lanes[i]` = the sha lane i is waiting for (the next commit of that line). */
+function oldLayout(commits: GitCommit[]): { rows: ORow[]; width: number } {
+  const lanes: (string | null)[] = []
+  const laneColor: number[] = []   // colour index of each lane, given when the lane opens
+  let nextColor = 0
+  let width = 1
+  const known = new Set(commits.map((c) => c.sha))
+  const rows: ORow[] = commits.map((c) => {
+    let col = lanes.indexOf(c.sha)
+    const continued = col !== -1 // a child above leads into this lane
+    if (col === -1) {
+      col = lanes.indexOf(null)
+      if (col === -1) col = lanes.length
+      lanes[col] = c.sha
+      laneColor[col] = nextColor++
+    }
+    const edges: OEdge[] = []
+    // lines passing by, and lines ending here (several children of this commit = a fork seen from below)
+    lanes.forEach((sha, i) => {
+      if (sha === null || i === col) return
+      if (sha === c.sha) {
+        edges.push({ from: i, to: col, lane: laneColor[i], kind: 'in' })
+        lanes[i] = null
+      }
+    })
+    const above = lanes.map((s) => s)
+    if (continued) edges.push({ from: col, to: col, lane: laneColor[col], kind: 'in' })
+    const parents = c.parents.filter((p) => known.has(p))
+    const cColor = laneColor[col]
+    lanes[col] = parents[0] ?? null
+    if (parents[0]) edges.push({ from: col, to: col, lane: cColor, kind: 'out' })
+    for (const p of parents.slice(1)) {
+      let j = lanes.indexOf(p)
+      if (j === -1) {
+        j = lanes.indexOf(null)
+        if (j === -1) j = lanes.length
+        lanes[j] = p
+        laneColor[j] = nextColor++
+      }
+      edges.push({ from: col, to: j, lane: laneColor[j], kind: 'out' })
+    }
+    above.forEach((sha, i) => {
+      if (sha !== null && i !== col && lanes[i] === sha) edges.push({ from: i, to: i, lane: laneColor[i], kind: 'pass' })
+    })
+    while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop()
+    width = Math.max(width, lanes.length, col + 1)
+    // lanes drawn on this row: its text starts right after the rightmost one (not after the widest row of the graph)
+    const span = Math.max(col, ...edges.map((e) => Math.max(e.from, e.to))) + 1
+    return { commit: c, col, color: cColor, edges, merge: parents.length > 1, span }
+  })
+  return { rows, width }
+}
+
+/** Lines passing by, joined into one vertical run per lane: one path per run instead of one per lane and row
+ * (300 open branches were 45 000 paths). `from`/`to` are row indexes, `to` included. */
+function passRuns(rows: ORow[]): { lane: number; color: number; from: number; to: number }[] {
+  const runs: { lane: number; color: number; from: number; to: number }[] = []
+  const open = new Map<number, { lane: number; color: number; from: number; to: number }>()
+  rows.forEach((row, i) => {
+    for (const e of row.edges) {
+      if (e.kind !== 'pass') continue
+      const run = open.get(e.from)
+      if (run && run.to === i - 1 && run.color === e.lane) run.to = i
+      else {
+        const next = { lane: e.from, color: e.lane, from: i, to: i }
+        open.set(e.from, next)
+        runs.push(next)
+      }
+    }
+  })
+  return runs
+}
+
+"""
+
+
+def test_the_git_graph_layout_draws_the_same_with_its_runs_built_in_one_pass(tmp_path):
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text(encoding="utf-8")
+    new = src[src.index("type Edge ="):src.index("const curve =")]
+    mod = tmp_path / "graph"
+    mod.mkdir()
+    (mod / "mod.ts").write_text("type GitCommit = { sha: string; parents: string[]; refs: unknown[] }\n" + new
+                                + "\nexport { layout }\n", encoding="utf-8")
+    (mod / "old.ts").write_text("type GitCommit = { sha: string; parents: string[]; refs: unknown[] }\n" + OLD_LAYOUT
+                                + "\nexport { oldLayout, passRuns }\n", encoding="utf-8")
+    out = _run_ts(mod, mod / "mod.ts", """
+      const old = await import('./old.ts')
+      let seed = 7
+      const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      const histories = []
+      for (let h = 0; h < 150; h++) {
+        const n = 1 + rnd(60), shas = Array.from({ length: n }, (_, i) => 'c' + h + '_' + i)
+        histories.push(shas.map((sha, i) => {
+          const parents = []
+          for (let k = rnd(4); k > 0; k--) {                      // 0 to 3 parents: later commits, or unknown ones
+            const j = i + 1 + rnd(Math.min(12, n - i + 1))
+            parents.push(j < n ? shas[j] : 'unknown' + k)
+          }
+          return { sha, parents, refs: [] }
+        }))
+      }
+      histories.push(Array.from({ length: 301 }, (_, i) => ({ sha: 's' + i, parents: i < 300 ? ['s300'] : [], refs: [] })))
+      let same = 0
+      for (const commits of histories) {
+        const a = old.oldLayout(commits), b = m.layout(commits)
+        const rowsOld = a.rows.map((r) => ({ ...r, edges: r.edges.filter((e) => e.kind !== 'pass') }))
+        if (JSON.stringify([rowsOld, a.width, old.passRuns(a.rows)]) === JSON.stringify([b.rows, b.width, b.runs])) same++
+      }
+      return [same, histories.length]
+    """)
+    assert out[0] == out[1] == 151
+
+
+AGENTS_ORDER = WEB / "features" / "agents" / "order.ts"
+
+
+def test_the_agents_order_follows_the_layout_without_searching_the_lists_again_and_again(tmp_path):
+    out = _run_ts(tmp_path, AGENTS_ORDER, """
+const mk = (project, topic, name) => ({ project, topic, display_name: name, path: `projects/${project}/topics/${topic}/agents/${name}` })
+const agents = []
+for (let i = 0; i < 2000; i++) agents.push(mk('big', 't', 'a' + String(i).padStart(4, '0')))
+agents.push(mk('zed', 't', 'x'), mk('acme', 't', 'y'), mk('ws', 't', 'z'))
+const hand = agents.filter((a) => a.project === 'big').map((a) => a.path).reverse()
+const lay = { projects: ['zed'], colors: {}, agents: { big: hand } }
+let searches = 0
+const real = Array.prototype.indexOf
+Array.prototype.indexOf = function (...a) { searches++; return real.apply(this, a) }
+const groups = m.groupAgents(lay, ['ws', 'big'], agents)
+Array.prototype.indexOf = real
+return {
+  projects: groups.map((g) => g.project),
+  first: groups.find((g) => g.project === 'big').agents.slice(0, 2).map((a) => a.display_name),
+  size: groups.reduce((n, g) => n + g.agents.length, 0),
+  searches,
+  proto: m.groupAgents({ projects: [], colors: {}, agents: {} }, [], [mk('constructor', 't', 'q')]).length,
+}""")
+    assert out["projects"] == ["zed", "ws", "big", "acme"]       # by hand, then the workspace order, then by name
+    assert out["first"] == ["a1999", "a1998"] and out["size"] == 2003 and out["proto"] == 1
+    assert out["searches"] == 0                                  # ranks come from a Map, not an indexOf per comparison
+
+
+def test_the_agents_layout_api_is_one_object_until_something_changes():
+    src = (WEB / "features" / "agents" / "layout.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function useAgentsLayout"):src.index("// ---- drag and drop")]
+    assert "return React.useMemo(() => {" in body and "}, [colorOf, group, projects, lay, all, mutate])" in body
+    assert "save.mutate" not in body                             # the whole `save` result is a new object every render
+
+
+def test_the_avatars_out_of_the_window_share_one_observer_and_are_marked_off(tmp_path):
+    (tmp_path / "offscreen.ts").write_text((WEB / "features" / "agents" / "offscreen.ts").read_text(encoding="utf-8"),
+                                           encoding="utf-8")
+    out = _run_main(tmp_path, """
+const made = [], seen = new Set()
+globalThis.IntersectionObserver = class {
+  constructor(cb) { this.cb = cb; made.push(this) }
+  observe(el) { seen.add(el) }
+  unobserve(el) { seen.delete(el) }
+}
+const face = () => { const attrs = new Set(); return { attrs, setAttribute: (k) => attrs.add(k), removeAttribute: (k) => attrs.delete(k) } }
+const { pauseOffscreen } = await import('./offscreen.ts')
+const faces = Array.from({ length: 50 }, face)
+const stops = faces.map((f) => pauseOffscreen(f))
+const watched = seen.size
+made[0].cb(faces.map((f, i) => ({ target: f, isIntersecting: i < 10 })))   // 10 in the window, 40 out
+const off = faces.filter((f) => f.attrs.has('data-off')).length
+made[0].cb([{ target: faces[20], isIntersecting: true }])                    // one scrolls into view
+const back = faces.filter((f) => f.attrs.has('data-off')).length
+stops[21]()                                                                 // an avatar leaves the page
+const out = { observers: made.length, watched, off, back, left: seen.size, cleared: !faces[21].attrs.has('data-off') }
+""")
+    assert out == {"observers": 1, "watched": 50, "off": 40, "back": 39, "left": 49, "cleared": True}
+
+
+def test_an_animated_avatar_is_watched_and_the_css_pauses_the_ones_marked_off():
+    avatar = (WEB / "features" / "agents" / "Avatar.tsx").read_text(encoding="utf-8")
+    css = (WEB / "styles" / "globals.css").read_text(encoding="utf-8")
+    assert "ref={animate ? pauseOffscreen : undefined}" in avatar          # a still face has nothing to pause
+    assert re.search(r"svg\[data-off\] \*[^{]*\{[^}]*animation-play-state: paused !important", css)

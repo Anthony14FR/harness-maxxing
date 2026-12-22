@@ -477,3 +477,15 @@ def test_a_file_extracted_from_an_archive_keeps_its_old_dates_but_is_not_old(cli
     monkeypatch.setattr(attachments.time, "time", lambda: later)
     out = attachments.run_pass()
     assert out["big"] == 1 and not Path(p).exists(), out
+
+
+def test_held_is_bounded(client, topic, monkeypatch):
+    """The drafts' files kept as held: only real files of ours, and the newest HELD_MAX of them."""
+    monkeypatch.setattr(attachments, "HELD_MAX", 2)
+    a, b, c = (_up(client, topic, f"{n}.txt", n.encode()) for n in "abc")
+    assert client.post("/api/attachments/held", json={"paths": ["/x/attachments/none.txt", "/etc/attachments/y"]}
+                       ).json()["held"] == 0
+    for p in (a, b, c):
+        time.sleep(0.02)
+        r = client.post("/api/attachments/held", json={"paths": [p]}).json()
+    assert r["held"] == 2 and set(attachments._state()["held"]) == {b, c}

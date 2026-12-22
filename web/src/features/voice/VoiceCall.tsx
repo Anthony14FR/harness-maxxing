@@ -11,6 +11,7 @@ import { api, errorMessage } from '@/lib/api'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tooltip, toast } from '@/components/ui'
 import { getLog, useLogSelect, useSessionStream } from '@/pages/sessions/log'
 import { useUI } from '@/stores/ui'
+import { useMediaQuery } from '@/stores/media'
 import { endCall, startCall, useCallStatus, type CallDevice } from './call/api'
 import { feedScreen, liveAct, useLiveDevices } from './call/screen'
 import { LocalVoice } from './call/local'
@@ -111,6 +112,9 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
   const { data: vs } = useVoice()
   const [phase, setPhase] = React.useState<CallPhase | 'off'>('off')
   const [level, setLevel] = React.useState(0)
+  // The level arrives with every audio frame: it is only kept when the meter is on screen (below, `sm` and up).
+  const meterOn = React.useRef(false)
+  meterOn.current = useMediaQuery('(min-width: 640px)') && (phase === 'listening' || phase === 'hearing')
   const [caption, setCaption] = React.useState<{ who: 'you' | 'voice'; text: string } | null>(null)
   const voice = React.useRef<Voice | null>(null)
   const callId = React.useRef<string | null>(null)
@@ -273,7 +277,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
         ended: () => {
           if (attempt.current === mine) hangUp()
         },
-        level: (l: number) => setLevel(l),
+        level: (l: number) => meterOn.current && setLevel(l),
       }
       let v: Voice
       if (c.mode === 'local') {

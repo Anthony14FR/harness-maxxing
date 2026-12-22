@@ -1006,3 +1006,17 @@ def test_turn_end_asks_git_once_per_folder(repo, monkeypatch):
     monkeypatch.setattr(codediff, "_run", lambda r, *a, **k: calls.append(a[0]) or real_run(r, *a, **k))
     pre = codediff.turn_start("dddddddd-0000", 2, [str(repo)])
     assert codediff.turn_end("dddddddd-0000", 2, pre, set(), None) is None and "diff" not in calls   # same tree
+
+
+def test_numstat_cache_is_kept_per_tree_not_per_photo(repo):
+    """Photos of an unchanged tree are new commits (the date differs): the cached file list is shared by them."""
+    codediff._numstats.clear()
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    (repo / "new.txt").write_text("n\n")
+    first = codediff.snapshot(repo, "refs/maxxing/one")
+    time.sleep(1.1)                                   # the commit date is in the photo: another second, another sha
+    second = codediff.snapshot(repo, "refs/maxxing/two")
+    assert first != second and codediff._trees[first] == codediff._trees[second]
+    one = codediff.numstat(repo, head, first)
+    assert codediff.numstat(repo, head, second) == one
+    assert len(codediff._numstats) == 1

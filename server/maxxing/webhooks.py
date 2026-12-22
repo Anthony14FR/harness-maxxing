@@ -87,6 +87,7 @@ OUTPUT_TAIL = 4096
 STDOUT_MAX = 1 * MB              # stdout kept for the reply of a "wait" hook
 SHOW_BODY = 64 * 1024            # the body shown by the page / `calls --body`
 DEFAULT_KEEP = 100_000           # rows of a store hook
+STORE_MAX_BYTES = 256 * 1024 * 1024   # what a store hook keeps on disk: the oldest rows go first, like past `keep`
 MAX_KEEP = 1_000_000
 MAX_HOPS = 3                     # feed events posted by a hook (and agents) this deep do not start hooks again
 RATE = 120                       # calls per hook per minute
@@ -890,6 +891,11 @@ def receive(token: str, method: str, headers: dict, query: dict, body: bytes,
     bad = _check_auth(h, s, headers, query, body)
     if bad:
         return {"status": bad[0], "json": bad[1]}
+    if h["action"]["kind"] == "store":     # it keeps every body: refused when that would leave too little free space
+        from . import uploads
+        if uploads.free_bytes(_dir()) - len(body) < uploads.limits()[1]:
+            return {"status": 507, "json": {"error": "disk_full", "message": "Not enough free disk space on the server"},
+                    "retry_after": 300}
     if t["source"] == "phone" and s.get("secret"):       # the access key of ?key= is not data: never stored nor passed on
         query = {k: v for k, v in query.items() if k != "key"}
     from . import feed, feedhooks
@@ -1442,6 +1448,15 @@ def _store_row(h: dict, cid: str) -> dict:
         rid = cur.lastrowid
         keep = int(h["action"].get("keep") or DEFAULT_KEEP)
         c.execute("DELETE FROM rows WHERE id <= ?", ((rid or 0) - keep,))
+        page = c.execute("PRAGMA page_size").fetchone()[0]
+        used = (c.execute("PRAGMA page_count").fetchone()[0] - c.execute("PRAGMA freelist_count").fetchone()[0]) * page
+        if used > STORE_MAX_BYTES:         # too many bytes (big bodies): the oldest rows go, never the new one
+            total = c.execute("SELECT SUM(LENGTH(data)) FROM rows").fetchone()[0]
+            room = total * 0.9 * STORE_MAX_BYTES / used       # down to 90 %: not a scan of every row at each call
+            cut = c.execute("SELECT id FROM (SELECT id, SUM(LENGTH(data)) OVER (ORDER BY id DESC) AS s FROM rows) "
+                            "WHERE s > ? ORDER BY id DESC LIMIT 1", (room,)).fetchone()
+            if cut:
+                c.execute("DELETE FROM rows WHERE id <= ?", (min(cut[0], (rid or 0) - 1),))
     _changed()
     return {"ok": True, "output": f"row {rid}"}
 

@@ -126,15 +126,18 @@ function usePinnedPages(): PinnedPage[] {
 /** The pages shown on this install (optional ones only once switched on). */
 function usePages(): { pages: NavItem[]; order: string[] | undefined; hidden: string[]; added: string[] } {
   const { data: s } = useSettings()
-  const icons = s?.app_icons || {}
-  const pages = NAV.filter((n) => !n.setting || (s ? !!s[n.setting] : !!n.defaultOn)).map((n) => (icons[n.to] ? { ...n, icon: iconComponent(icons[n.to]) } : n))
-  return { pages, order: s?.sidebar_order, hidden: s?.sidebar_hidden || [], added: s?.sidebar_added || [] }
+  // one result per settings object: the palette puts `useNav()` in the dependencies of its list, rebuilt on each key typed
+  return React.useMemo(() => {
+    const icons = s?.app_icons || {}
+    const pages = NAV.filter((n) => !n.setting || (s ? !!s[n.setting] : !!n.defaultOn)).map((n) => (icons[n.to] ? { ...n, icon: iconComponent(icons[n.to]) } : n))
+    return { pages, order: s?.sidebar_order, hidden: s?.sidebar_hidden || [], added: s?.sidebar_added || [] }
+  }, [s])
 }
 
 /** The pages shown on this install, in the user's order, Settings last (touch menu, palette, shortcuts). */
 export function useNav(): NavItem[] {
   const { pages, order } = usePages()
-  return orderNav(pages, order)
+  return React.useMemo(() => orderNav(pages, order), [pages, order])
 }
 
 /** The sidebar: the pages in the user's order, the pinned extension pages (its Extensions folder), then the `end`

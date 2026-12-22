@@ -26,17 +26,30 @@ const R = 4.5
 const LANE_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444', '#eab308', '#06b6d4', '#a3a3a3']
 const color = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length]
 
-type Edge = { from: number; to: number; lane: number; kind: 'in' | 'out' | 'pass' }
+type Edge = { from: number; to: number; lane: number; kind: 'in' | 'out' }
 type Row = { commit: GitCommit; col: number; color: number; edges: Edge[]; merge: boolean; span: number }
+/** Lines passing by, joined into one vertical run per lane: one path per run instead of one per lane and row
+ * (300 open branches were 45 000 paths). `from`/`to` are row indexes, `to` included. */
+type Run = { lane: number; color: number; from: number; to: number }
 
-/** Lane assignment: `lanes[i]` = the sha lane i is waiting for (the next commit of that line). */
-function layout(commits: GitCommit[]): { rows: Row[]; width: number } {
+/** Lane assignment: `lanes[i]` = the sha lane i is waiting for (the next commit of that line). A lane that a row
+ * leaves as it was (not its own lane, not opened or closed there) passes by: its vertical run is built here, from
+ * the row after it changed to the row before it changes again, not as one edge per lane and row. */
+function layout(commits: GitCommit[]): { rows: Row[]; width: number; runs: Run[] } {
   const lanes: (string | null)[] = []
   const laneColor: number[] = []   // colour index of each lane, given when the lane opens
+  const since: number[] = []       // first row of the run lane i is passing in (-1: none)
+  const runs: Run[] = []
   let nextColor = 0
   let width = 1
   const known = new Set(commits.map((c) => c.sha))
-  const rows: Row[] = commits.map((c) => {
+  const rows: Row[] = commits.map((c, r) => {
+    const changed: number[] = []   // lanes this row opens, closes or ends on: their run stops here
+    const stop = (i: number) => {
+      if (since[i] >= 0 && since[i] < r) runs.push({ lane: i, color: laneColor[i], from: since[i], to: r - 1 })
+      since[i] = -1
+      changed.push(i)
+    }
     let col = lanes.indexOf(c.sha)
     const continued = col !== -1 // a child above leads into this lane
     if (col === -1) {
@@ -45,16 +58,17 @@ function layout(commits: GitCommit[]): { rows: Row[]; width: number } {
       lanes[col] = c.sha
       laneColor[col] = nextColor++
     }
+    stop(col)
     const edges: Edge[] = []
-    // lines passing by, and lines ending here (several children of this commit = a fork seen from below)
+    // lines ending here (several children of this commit = a fork seen from below)
     lanes.forEach((sha, i) => {
       if (sha === null || i === col) return
       if (sha === c.sha) {
         edges.push({ from: i, to: col, lane: laneColor[i], kind: 'in' })
         lanes[i] = null
+        stop(i)
       }
     })
-    const above = lanes.map((s) => s)
     if (continued) edges.push({ from: col, to: col, lane: laneColor[col], kind: 'in' })
     const parents = c.parents.filter((p) => known.has(p))
     const cColor = laneColor[col]
@@ -67,39 +81,26 @@ function layout(commits: GitCommit[]): { rows: Row[]; width: number } {
         if (j === -1) j = lanes.length
         lanes[j] = p
         laneColor[j] = nextColor++
+        stop(j)
       }
       edges.push({ from: col, to: j, lane: laneColor[j], kind: 'out' })
     }
-    above.forEach((sha, i) => {
-      if (sha !== null && i !== col && lanes[i] === sha) edges.push({ from: i, to: i, lane: laneColor[i], kind: 'pass' })
-    })
+    // rightmost lane passing by: any open lane but the ones this row changed
+    let passing = -1
+    for (let i = lanes.length - 1; i >= 0 && passing < 0; i--) if (lanes[i] !== null && !changed.includes(i)) passing = i
+    for (const i of changed) since[i] = lanes[i] === null ? -1 : r + 1
     while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop()
     width = Math.max(width, lanes.length, col + 1)
     // lanes drawn on this row: its text starts right after the rightmost one (not after the widest row of the graph)
-    const span = Math.max(col, ...edges.map((e) => Math.max(e.from, e.to))) + 1
-    return { commit: c, col, color: cColor, edges, merge: parents.length > 1, span }
+    let span = Math.max(col, passing)
+    for (const e of edges) span = Math.max(span, e.from, e.to)
+    return { commit: c, col, color: cColor, edges, merge: parents.length > 1, span: span + 1 }
   })
-  return { rows, width }
-}
-
-/** Lines passing by, joined into one vertical run per lane: one path per run instead of one per lane and row
- * (300 open branches were 45 000 paths). `from`/`to` are row indexes, `to` included. */
-function passRuns(rows: Row[]): { lane: number; color: number; from: number; to: number }[] {
-  const runs: { lane: number; color: number; from: number; to: number }[] = []
-  const open = new Map<number, { lane: number; color: number; from: number; to: number }>()
-  rows.forEach((row, i) => {
-    for (const e of row.edges) {
-      if (e.kind !== 'pass') continue
-      const run = open.get(e.from)
-      if (run && run.to === i - 1 && run.color === e.lane) run.to = i
-      else {
-        const next = { lane: e.from, color: e.lane, from: i, to: i }
-        open.set(e.from, next)
-        runs.push(next)
-      }
-    }
-  })
-  return runs
+  for (let i = 0; i < since.length; i++) {
+    if (since[i] >= 0 && since[i] < rows.length) runs.push({ lane: i, color: laneColor[i], from: since[i], to: rows.length - 1 })
+  }
+  runs.sort((a, b) => a.from - b.from || a.lane - b.lane)   // by first row, then lane: the order they were drawn in
+  return { rows, width, runs }
 }
 
 const curve = (x1: number, y1: number, x2: number, y2: number) => {
@@ -251,8 +252,7 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
     onTouchCancel: cancelPress,
   })
   const rowH = useMediaQuery('(pointer: coarse)') ? ROW_TOUCH : ROW_MOUSE
-  const { rows, width } = React.useMemo(() => layout(commits), [commits])
-  const runs = React.useMemo(() => passRuns(rows), [rows])
+  const { rows, width, runs } = React.useMemo(() => layout(commits), [commits])
   const box = React.useRef<HTMLDivElement>(null)
   const [boxW, setBoxW] = React.useState(0)
   React.useLayoutEffect(() => {
@@ -320,7 +320,6 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
           return (
             <g key={row.commit.sha}>
               {row.edges.map((e, k) => {
-                if (e.kind === 'pass') return null
                 const d = e.kind === 'in' ? curve(x(e.from), top, x(e.to), mid) : curve(x(e.from), mid, x(e.to), bottom)
                 return <path key={k} d={d} stroke={color(e.lane)} strokeWidth={2} fill="none" strokeLinecap="round" />
               })}

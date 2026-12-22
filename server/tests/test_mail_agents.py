@@ -11,6 +11,7 @@ import contextlib
 import email
 import email.policy
 import os
+import threading
 import time
 
 import pytest
@@ -969,3 +970,20 @@ def test_turns_kept_for_busy_agents_are_never_dropped_silently(client, monkeypat
     assert len(kept) == 60 and kept[-1]["agent"] == "p/t/late" and kept[0]["agent"] == "p/t/agent1"
     [ev] = feed.list_events(source="mail")["events"]                     # said, not lost silently
     assert "dropped" in ev["title"] and "p/t/agent0" in ev["body"]
+
+
+def test_refresh_checks_the_mailboxes_together_and_keeps_their_order(client, box, monkeypatch):
+    for n in ("a", "b"):
+        mail.add_account({"address": f"{n}@example.com", "imap_host": "imap.example.net", "imap_port": 993,
+                          "imap_tls": "ssl", "smtp_host": "127.0.0.1", "smtp_port": 25, "smtp_tls": "none"}, PW,
+                         skip_test=True)
+    ids = [a["id"] for a in mail.list_accounts()]
+    meet = threading.Barrier(len(ids), timeout=5)
+
+    def check(a):
+        meet.wait()                 # every check must be running at once, else the barrier breaks
+        return {"account": a["id"], "ok": True, "new": 0, "started": 0}
+
+    monkeypatch.setattr(poll, "poll_account", check)
+    res = client.post("/api/mail/refresh", json={}).json()
+    assert [r["account"] for r in res] == ids and all(r["ok"] for r in res), res
