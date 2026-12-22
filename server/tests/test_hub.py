@@ -352,6 +352,9 @@ def test_managed_guards_settings_keys_updates(client):
     assert client.put("/api/settings", json={"accounts_feature": True}).status_code == 403
     assert client.put("/api/secrets/ACME_API_KEY", json={"value": "changed-value"}).status_code == 403
     assert client.delete("/api/secrets/ACME_API_KEY").status_code == 403
+    r = client.put("/api/secrets/ACME_API_KEY/check", json={"command": "echo $ACME_API_KEY"})
+    assert r.status_code == 403 and "ACME_API_KEY" not in vault.checks()      # never run each day with the key
+    assert client.put("/api/secrets/MINE/check", json={"command": "true"}).status_code == 200
     assert client.delete("/api/secrets/MINE").status_code == 200
     assert client.post("/api/system/update").status_code == 403
     assert client.put("/api/system/auto-update", json={"enabled": True}).status_code == 403
