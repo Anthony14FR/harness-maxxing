@@ -305,6 +305,8 @@ def validate(text: str, name: str = "app", allow_socket: bool = False) -> tuple[
             tag = last.split(":", 1)[1] if ":" in last else ""
             if not tag or tag == "latest" or _has_var(img):
                 problems.append(f"{svc}: image {img} is not pinned: give a version tag (not latest)")
+        if "extends" in s:
+            problems.append(f"{svc}: 'extends' is not supported: one self-contained file")
         for k in ("network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup"):
             if _has_var(s.get(k)):
                 problems.append(f"{svc}: {k} cannot use a variable: write the value")

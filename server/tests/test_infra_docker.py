@@ -72,6 +72,7 @@ def test_rules_rewrite_ports_and_add_limits():
     ("services:\n  a:\n    image: x/y:1\n    userns_mode: ${P:-host}\n", "userns_mode cannot use a variable"),
     ("services:\n  a:\n    image: x/y:1\n    uts: ${P:-host}\n", "uts cannot use a variable"),
     ("services:\n  a:\n    image: x/y:1\n    cgroup: ${P:-host}\n", "cgroup cannot use a variable"),
+    ("services:\n  a:\n    image: x/y:1\n    extends: {file: /tmp/evil.yml, service: x}\n", "'extends' is not supported"),
     ("services:\n  a:\n    image: x/y:1\n    privileged: ${P:-true}\n", "privileged"),
     ("services:\n  a:\n    image: x/y:1\n    cap_add: ['${C:-SYS_ADMIN}']\n", "cap_add cannot use a variable"),
     ("services:\n  a:\n    image: x/y:1\n    security_opt: ['seccomp:${S:-unconfined}']\n", "security_opt cannot use a variable"),
