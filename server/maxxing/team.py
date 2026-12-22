@@ -284,6 +284,7 @@ def _post_mine(cid: str, text: str, kind: str = "text", check: Callable[[dict], 
         if remote:
             msg["pending"] = [teampeer.pid(a) for a in addrs]
         chat["messages"].append(msg)
+        _cap_messages(chat)                     # the user's own messages too: the file is read on each save
         chat["read_at"] = msg["at"]
         _save(doc)
     if remote:
@@ -593,6 +594,19 @@ def delete_message(cid: str, mid: str) -> dict:
 
 
 MAX_CHAT_MESSAGES = 5000                       # the newest messages kept per conversation
+
+
+def _cap_messages(chat: dict) -> None:
+    """Keep the newest MAX_CHAT_MESSAGES of a conversation; the files received with the others go with them."""
+    if len(chat["messages"]) <= MAX_CHAT_MESSAGES:
+        return
+    for old in chat["messages"][:-MAX_CHAT_MESSAGES]:
+        mine = old["author"] == ME             # the user's own files stay, as when they delete a message
+        for f in _blank(old):
+            if not mine:
+                _drop_received_file(f)
+    del chat["messages"][:-MAX_CHAT_MESSAGES]
+    _drop_gone_pins(chat)
 
 
 def _drop_received_file(f: dict) -> None:
@@ -1029,12 +1043,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
                 msg["id"] = "m_" + hashlib.sha256(f"{who}\0{msg['id']}".encode()).hexdigest()[:24]
             chat["messages"].append(msg)
             chat["messages"].sort(key=lambda m: m["at"])
-            if len(chat["messages"]) > MAX_CHAT_MESSAGES:   # a member cannot grow the file (read on each save) forever
-                for old in chat["messages"][:-MAX_CHAT_MESSAGES]:
-                    for f in _blank(old):
-                        _drop_received_file(f)
-                del chat["messages"][:-MAX_CHAT_MESSAGES]
-                _drop_gone_pins(chat)
+            _cap_messages(chat)                 # a member cannot grow the file (read on each save) forever
             _typing.get(cid, {}).pop(who, None)     # the message is there: no more "is writing"
             _typing_gen.pop((cid, who), None)
             fetch = [(msg["id"], f) for f in msg.get("files") or []]

@@ -650,6 +650,14 @@ def test_sending_a_message_reads_and_writes_team_json_once(client, sent, monkeyp
     assert stored[1]["pending"] == [lea] and stored[1]["reply_to"] == first["id"]
 
 
+def test_a_conversation_keeps_only_the_newest_messages_the_user_sent_too(client, sent, monkeypatch):
+    monkeypatch.setattr(team, "MAX_CHAT_MESSAGES", 5)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    for i in range(8):
+        client.post(f"/api/team/chats/{dm}/messages", json={"text": f"m{i}"})
+    assert [m["text"] for m in team.messages(dm)["messages"]] == [f"m{i}" for i in range(3, 8)]
+
+
 def test_cli_send_by_name_list_and_files(client, sent, capsys, tmp_path):
     from maxxing import cli
     lea = teampeer.pid(LEA)
