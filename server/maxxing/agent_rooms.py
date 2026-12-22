@@ -422,6 +422,8 @@ def post(path: str, kind: str, text: str, author: str = "", **extra: Any) -> dic
     with _lock:                                         # the trim rewrites the file: never two at once
         if not exists(path):
             return msg
+        # timed under the lock: a post that waited must not land after a newer one (after= readers would miss it)
+        msg["at"] = max(time.time(), _last_at(f) + 1e-6)
         try:
             with f.open("a") as fh:
                 fh.write(json.dumps(msg, ensure_ascii=False) + "\n")
@@ -433,6 +435,21 @@ def post(path: str, kind: str, text: str, author: str = "", **extra: Any) -> dic
     from . import bus
     bus.invalidate(f"agent-groups:{path}", "agent-groups")
     return msg
+
+
+def _last_at(f: Path) -> float:
+    """The time of the newest message (0 if none; ignored if in the future, a damaged line must not shift every post)."""
+    try:
+        for ln in _tail(f):
+            try:
+                m = json.loads(ln)
+            except ValueError:
+                continue
+            at = _finite(m.get("at")) if isinstance(m, dict) else 0.0
+            return at if at <= time.time() + 60 else 0.0
+    except OSError:
+        pass
+    return 0.0
 
 
 def _trim(f: Path) -> None:
@@ -484,7 +501,7 @@ def room(path: str, limit: int = 200, before: float | None = None, after: float 
                 continue
             if not isinstance(m, dict):
                 continue
-            at = m.get("at") or 0
+            m["at"] = at = _finite(m.get("at"))          # a text time must not fail the comparisons below
             if after is not None and at <= after:
                 break
             if before is None or at < before:
@@ -513,6 +530,10 @@ def _read_state(path: str) -> dict:
     # the values read with float() / int() under the lock: a damaged one would fail every message until Stop
     if "since" in st:
         st["since"] = {k: v for k, v in st["since"].items() if _finite(v, None) is not None}
+    if "sessions" in st:                                # matched against ID_RE: a number would raise
+        st["sessions"] = {k: v for k, v in st["sessions"].items() if isinstance(v, str)}
+    if st["current"] and not isinstance(st["current"].get("session"), str):
+        st["current"]["session"] = ""
     if st["current"]:
         st["current"]["at"] = _finite(st["current"].get("at"))
         st["current"]["wave"] = _num(st["current"].get("wave"), 1, 1, 10 ** 6)

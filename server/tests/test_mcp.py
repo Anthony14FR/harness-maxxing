@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -127,6 +128,38 @@ def test_rename_moves_servers(env):
                              "old_path": "projects/acme/topics/blog"})
     d = _cfg(env)
     assert str(old) not in d["projects"] and "ads" in d["projects"][str(new)]["mcpServers"]
+
+
+@pytest.fixture
+def linked(env):
+    """The workspace reached through a symlink (a mounted volume): Claude Code keys .claude.json by the real path."""
+    from maxxing import config
+    real = env.tmp / "real"
+    (real / "projects/acme/topics/blog").mkdir(parents=True)
+    link = env.tmp / "linked"
+    link.symlink_to(real)
+    config.update_config(workspace=str(link))
+    return SimpleNamespace(tmp=env.tmp, real=real, link=link)
+
+
+def test_a_symlinked_workspace_keeps_a_topic_s_servers(linked):
+    from maxxing import mcp
+    blog = linked.real / "projects/acme/topics/blog"
+    # a secret: its real value is written in place under the CLI's (real) folder, not "not_saved"
+    mcp.add("ads", {"type": "http", "url": "https://ads.example.com/mcp",
+                    "headers": {"X-Api": "sk1234567890abcdefghij1234"}}, "projects/acme/topics/blog")
+    d = _cfg(linked)
+    assert d["projects"][str(blog)]["mcpServers"]["ads"]["headers"]["X-Api"] == "sk1234567890abcdefghij1234"
+    row = next(s for s in mcp.servers() if s["name"] == "ads")       # listed in its topic
+    assert (row["where"]["rel"], row["where"]["project"], row["where"]["topic"]) == (
+        "projects/acme/topics/blog", "acme", "blog")
+    assert [(i["name"], i["where"]) for i in mcp.export()] == [("ads", "projects/acme/topics/blog")]  # backed up
+    blog.rename(linked.real / "projects/acme/topics/news")                                  # kept by a rename
+    mcp.on_workspace_change({"action": "renamed", "kind": "topic", "path": "projects/acme/topics/news",
+                             "old_path": "projects/acme/topics/blog"})
+    projects = _cfg(linked)["projects"]
+    assert str(blog) not in projects
+    assert "ads" in projects[str(linked.real / "projects/acme/topics/news")]["mcpServers"]
 
 
 def test_remove_in_deleted_folder(env):

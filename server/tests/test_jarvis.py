@@ -220,6 +220,33 @@ def test_a_work_item_that_is_not_an_object_is_skipped(client, topic):
     assert [i["title"] for i in jarvis.work()] == ["mine"]
 
 
+def test_a_work_item_with_a_text_date_does_not_break_the_board(client, topic):
+    _on(client)
+    jarvis.register("a" * 36, topic, "mine", "x")
+    jarvis.register("b" * 36, topic, "other", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"][0]["updated"] = "2026-12-21"
+    config.write_json(jarvis._work_file(), w)
+    r = client.get("/api/jarvis")
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in jarvis.status()["work"]] == ["other", "mine"]
+
+
+def test_an_old_question_stays_on_the_board_behind_many_closed_entries(client, topic):
+    _on(client)
+    asked = jarvis.register("a" * 36, topic, "asked", "x")
+    w = config.read_json(jarvis._work_file(), {})
+    w["items"][0].update(state="replied", question=True, updated=1.0)
+    w["items"] += [{"id": n, "session": "", "path": topic, "title": f"done {n}", "state": "closed",
+                    "updated": 100.0 + n} for n in range(2, 152)]
+    w["next"] = 152
+    config.write_json(jarvis._work_file(), w)
+    st = jarvis.status()
+    assert st["asks"] == 1
+    assert asked["id"] in [i["id"] for i in st["work"]]
+    assert len(st["work"]) == 100
+
+
 def test_digest_flattens_task_titles(client, mx):
     _on(client)
     tasks = {"version": 1, "projects": [], "tasks": [

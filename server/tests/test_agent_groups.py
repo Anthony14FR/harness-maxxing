@@ -596,3 +596,38 @@ def test_a_group_failing_at_start_does_not_hold_the_next_ones(client, topic, mon
     monkeypatch.setattr(agent_rooms, "pump", pump)
     assert agent_rooms.recover() == 1
     assert sorted(pumped) == sorted(paths)
+
+
+@pytest.mark.parametrize("state", [{"sessions": {W: 5}}, {"current": {"path": W, "session": 5, "at": 1.0}},
+                                   {"current": {"path": W, "session": ["x"], "at": 1.0}}])
+def test_a_session_id_that_is_not_text_in_the_state_does_not_fail_every_message(client, topic, mx, state):
+    g = _setup(client)
+    agent_rooms._write_state(g["path"], state)
+    for text in ("@writer hi", "@writer again"):
+        assert client.post(f"{G}/messages", json={"text": text}).status_code == 200
+
+
+def test_a_message_time_that_is_not_a_number_does_not_break_the_room(client, topic, mx):
+    g = _setup(client)
+    f = agent_rooms._state_file(g["path"], "jsonl")
+    f.write_text(json.dumps({"id": "a1", "at": "soon", "kind": "message", "author": W, "text": "x"}) + "\n")
+    assert client.get(f"{G}/messages?before=5").status_code == 200
+    assert client.get(f"{G}/messages?after=5").status_code == 200
+    assert agent_rooms._answers_last_hour(g["path"]) == 0
+    assert client.post(f"{G}/messages", json={"text": "@writer hi"}).status_code == 200
+
+
+def test_a_post_that_waited_for_the_lock_still_reaches_a_reader_of_newer_messages(client, topic, mx):
+    import threading
+    import time
+    path = _setup(client)["path"]
+    done: list = []
+    with agent_rooms._lock:                             # a turn end holds the lock while stop() posts
+        t = threading.Thread(target=lambda: done.append(agent_rooms.post(path, "note", "late")))
+        t.start()
+        time.sleep(0.2)
+        agent_rooms.post(path, "note", "first")
+        read_up_to = agent_rooms.room(path)[-1]["at"]
+    t.join()
+    after = client.get(f"{G}/messages", params={"after": read_up_to}).json()["messages"]
+    assert [m["text"] for m in after] == ["late"]

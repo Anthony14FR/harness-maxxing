@@ -143,6 +143,15 @@ def test_restore_a_file_then_undo(repo):
     assert (repo / "a.txt").read_text() == "broken\n"
 
 
+def test_a_view_right_after_a_restore_shows_the_files_restored(repo):
+    # the photo taken by the restore (same HEAD and index) was reused by the next view: the file stayed listed
+    (repo / "a.txt").write_text("changed\n")
+    assert [f["path"] for f in codediff.view(repo, "uncommitted")["files"]] == ["a.txt"]
+    codediff.restore(repo, codediff.head_sha(repo), ["a.txt"])
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    assert codediff.view(repo, "uncommitted")["files"] == []
+
+
 def test_paths_are_file_names_not_patterns(repo):
     """app/[id]/page.tsx is a Next.js file, not a glob that also matches app/d/page.tsx."""
     for d in ("app/[id]", "app/d"):
@@ -248,6 +257,15 @@ def test_a_base_branch_is_never_an_option(repo, tmp_path):
             call()
         assert e.value.status == 400
     assert not list(tmp_path.glob("x*"))
+
+
+def test_a_path_too_long_for_git_is_a_400_not_a_crash(repo):
+    # over the system's argument limit, starting git raised OSError (E2BIG): an uncaught 500
+    huge = "a" * 200_000
+    for call in (lambda: codediff.commit(repo, "m", [huge]), lambda: codediff.restore(repo, "HEAD", [huge])):
+        with pytest.raises(GitError) as e:
+            call()
+        assert (e.value.status, e.value.code) == (400, "too_long")
 
 
 def test_paths_outside_the_repo_are_refused(repo):

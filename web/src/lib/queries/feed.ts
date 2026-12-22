@@ -39,20 +39,27 @@ export function useFeedPages(source: string | null = null, unread = false, pendi
   return useInfiniteQuery(feedPagesQuery(source, unread, pending))
 }
 
-/** The newest id and the newest date shown (Mark all as read): what came after, or was repeated since, stays unread. */
-export function feedReadUpto(events: FeedEvent[]): { upto?: number; upto_at?: number } {
-  return events.length ? { upto: Math.max(...events.map((e) => e.id)), upto_at: Math.max(...events.map((e) => e.at)) } : {}
+/** The newest id, date and write shown (Mark all as read): what came after, or was repeated since, stays unread
+ * (the write order, not the date: an event dated ahead by a wrong clock would read a later repeat away). */
+export function feedReadUpto(events: FeedEvent[]): { upto?: number; upto_at?: number; upto_rev?: number } {
+  if (!events.length) return {}
+  const revs = events.map((e) => e.rev)
+  return {
+    upto: Math.max(...events.map((e) => e.id)), upto_at: Math.max(...events.map((e) => e.at)),
+    ...(revs.every((r) => typeof r === 'number') ? { upto_rev: Math.max(...(revs as number[])) } : {}),
+  }
 }
 
 export function useMarkFeedRead() {
   // upto (with all / source): the newest event shown, so one that came after the click stays unread; upto_at: the
   // newest date shown, so a grouped alert repeated since (same id, newer date) stays unread too
-  return useMut((b: { ids?: number[]; source?: string; all?: boolean; upto?: number; upto_at?: number }) => api.post<{ unread: number }>('/api/feed/read', b), {
+  return useMut((b: { ids?: number[]; source?: string; all?: boolean; upto?: number; upto_at?: number; upto_rev?: number }) => api.post<{ unread: number }>('/api/feed/read', b), {
     // Shown as read at once; the refetch (invalidate) brings the server's counts.
-    optimistic: ({ ids, source, all, upto, upto_at }) => {
+    optimistic: ({ ids, source, all, upto, upto_at, upto_rev }) => {
       const hit = (e: FeedEvent) =>
         (all || (source ? e.source === source : !!ids?.includes(e.id))) &&
-        (!!ids?.length || ((upto == null || e.id <= upto) && (upto_at == null || e.at <= upto_at)))
+        (!!ids?.length || ((upto == null || e.id <= upto) && (upto_at == null || e.at <= upto_at) &&
+          (upto_rev == null || e.rev == null || e.rev <= upto_rev)))
       const mark = (l: FeedList): FeedList => {
         const n = l.events.filter((e) => !e.read && hit(e)).length
         const errs = l.events.filter((e) => !e.read && hit(e) && e.level === 'error').length

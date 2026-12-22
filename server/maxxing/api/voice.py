@@ -127,7 +127,7 @@ def _topic_folder(topic: str, at: float | None = None) -> Path:
     from .. import workspace, workspace_time
     try:
         p = workspace.normalize_path(topic)
-        if not p:                                      # "", "/", ".", " " would be the workspace root, not a topic
+        if not p or "/topics/" not in p + "/":         # the workspace root ("", "/", ".", " ") or a project is not a topic
             raise ValueError("path must be a topic")
         return workspace.topic_dir(p) / "attachments" / "voice" / workspace_time.month_key(at)
     except ValueError as e:

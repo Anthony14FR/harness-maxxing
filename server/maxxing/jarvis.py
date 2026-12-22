@@ -434,6 +434,8 @@ def _read_work() -> dict:
     for i in w["items"]:
         if not isinstance(i.get("session"), str):                    # a list or a number: not a session id
             i["session"] = ""
+        if type(i.get("updated")) not in (int, float):               # a text date: the board's sort must not fail
+            i["updated"] = 0
     ids = [i["id"] for i in w["items"] if type(i.get("id")) is int]
     nxt = w.get("next") if type(w.get("next")) is int else 1
     w["next"] = max(nxt, max(ids, default=0) + 1)                 # never an id given twice
@@ -1036,8 +1038,11 @@ def status() -> dict:
     items = work()
     if hidden():                                         # the brief's preparation is backstage
         items = [i for i in items if i.get("kind") != "brief"]
+    closed = [i for i in items if i.get("state") == "closed"]
+    shown = {id(i) for i in closed[:max(0, 100 - (len(items) - len(closed)))]}     # open work is never cut off
+    board = [i for i in items if i.get("state") != "closed" or id(i) in shown]
     return {"on": feature_on(), "path": PATH, "session": s, "settings": settings(),
             "last_brief": st.get("last_brief") or "", "last_dream": st.get("last_dream") or "",
-            "work": items[:100], "open": sum(1 for i in items if i.get("state") != "closed"),
+            "work": board, "open": sum(1 for i in items if i.get("state") != "closed"),
             "asks": sum(1 for i in items if i.get("state") == "replied" and i.get("question")),
             "conversations": conversations()}

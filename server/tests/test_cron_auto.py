@@ -290,6 +290,24 @@ def test_a_retry_is_cancelled_when_the_job_is_given_another_run(org):
     assert crons._read_retries()
 
 
+def test_a_refused_change_keeps_the_waiting_retry(org, monkeypatch):
+    """jobs.json cannot be written (disk full): the job is unchanged, so its retry still waits (update_job, update_jobs)."""
+    j = crons.create_job({"name": "Flaky", "command": "exit 1", "retries": 3, "notify": "never"})
+    crons.run_job(j["id"])
+    assert j["id"] in crons._read_retries()
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(crons, "_save_raw", full)
+    with pytest.raises(OSError):
+        crons.update_job(j["id"], {"command": "exit 0", "schedule": "*/5 * * * *"})
+    assert j["id"] in crons._read_retries()
+    with pytest.raises(OSError):
+        crons.update_jobs([(j["id"], {"command": "exit 0"})])
+    assert crons.get_job(j["id"])["command"] == "exit 1"
+    assert j["id"] in crons._read_retries()
+
+
 def test_a_job_switched_off_while_its_worker_starts_does_not_run(org):
     """cron started the worker, then the job was switched off: the scheduled run is skipped, Run now still runs."""
     j = crons.create_job({"name": "Nightly", "command": "true", "schedule": "0 3 * * *", "notify": "never"})

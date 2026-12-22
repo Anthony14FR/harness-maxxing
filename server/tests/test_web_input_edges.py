@@ -162,3 +162,34 @@ def test_a_finger_held_still_before_it_lifts_is_no_flick(tmp_path, kind):
       }}
       return [run(0), run(110)]""", prelude=GESTURE, swap=swap)
     assert out == [True, False]   # a flick closes; the same move then a still finger springs back
+
+
+# ------------------------------------------------------------------ interface preferences kept in the browser (mx-ui)
+
+UI_SWAP = {
+    "import { create } from 'zustand'": "const create: any = () => (s: any) => s",
+    "import { persist } from 'zustand/middleware'": "const persist: any = (init: any, opts: any) => ({ init, opts })",
+    "import { LANGUAGE_IDS, type Language } from '@/lib/types'":
+        "const LANGUAGE_IDS = ['en', 'fr', 'de'] as const\ntype Language = any",
+    "import { applyFavicon } from '@/lib/accent'": "const applyFavicon: any = () => {}",
+    "from '@/lib/fonts'": "from './fonts.ts'",
+    "import { applyThemeCss, isThemeFile, type InstalledTheme, type ThemeLook, themeLook, uiBuild } from '@/lib/themes'":
+        "const applyThemeCss: any = () => {}, isThemeFile = (x: any) => typeof x === 'string', themeLook: any = () => null,"
+        " uiBuild = () => 'b'\ntype InstalledTheme = any\ntype ThemeLook = any",
+}
+
+
+def test_damaged_interface_preferences_fall_back_to_the_defaults(tmp_path):
+    # mx-ui hand-edited, or written by another version: no unknown theme, density, language, font or mode kept as is
+    shutil.copy(WEB / "lib" / "fonts.ts", tmp_path / "fonts.ts")
+    out = _run(tmp_path, WEB / "stores" / "ui.ts", """const { init, opts } = m.useUI
+      const current = init(() => {}, () => ({}))
+      const bad = opts.merge({ theme: 'blue', density: 'huge', language: 'xx', font: 'constructor', monoFont: 'toString',
+        notifyDone: 'yes', feedPanel: 1, customTheme: { id: 'neon', css: '', mode: 'blue' } }, current)
+      const good = opts.merge({ theme: 'light', density: 'compact', language: 'fr', font: 'geist', notifyDone: true }, current)
+      return [bad.theme, bad.density, bad.language === current.language, bad.font, bad.monoFont, bad.notifyDone,
+              bad.feedPanel === current.feedPanel, bad.customTheme.mode,
+              good.theme, good.density, good.language, good.font, good.notifyDone]""",
+               swap=UI_SWAP)
+    assert out == ["dark", "comfortable", True, "inter", "system", False, True, None,
+                   "light", "compact", "fr", "geist", True]

@@ -650,6 +650,17 @@ def test_a_dot_or_blank_path_never_keeps_the_audio_at_the_workspace_root(client,
     assert not (workspace.root() / "attachments").exists() and not fake_engine     # refused before transcribing
 
 
+def test_a_project_path_is_not_a_topic_and_keeps_no_audio(client, topic, mx, tmp_path, fake_engine):
+    client.put("/api/voice/settings", json={"engine": "local", "model": "base"})
+    project = topic.split("/topics/")[0]
+    audio = make_audio(tmp_path / "rec.webm", 1.0, ["-c:a", "libopus"])
+    r = client.post("/api/voice/transcribe", data={"path": project},
+                    files={"audio": ("rec.webm", audio.read_bytes(), "audio/webm")})
+    assert r.status_code == 400 and r.json()["error"] == "bad_path"
+    from maxxing import workspace
+    assert not (workspace.root() / project / "attachments").exists() and not fake_engine
+
+
 def test_openrouter_picker(client, mx, monkeypatch, tmp_path):
     model = "openai/whisper-large-v3"
     catalog = [{"id": model, "name": "Whisper Large V3"}]

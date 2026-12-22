@@ -60,6 +60,18 @@ def test_ask_list_cancel_and_the_waiting_count(client, two, mx, capsys):
     assert agents.thread(A)[-1]["text"].startswith("Review cancelled")
 
 
+@pytest.mark.parametrize("what", ["agent", "topic"])
+def test_a_deleted_agent_leaves_no_review_waiting_in_the_feed(client, two, mx, capsys, what):
+    assert cli.main(["agents", "ask", "writer", "NOTOOL Is this ok?", "--json"]) == 0
+    rid = json.loads(capsys.readouterr().out)["review"]
+    assert feed.find(f"review:{rid}")
+    if what == "agent":
+        agents.delete(A)
+    else:
+        assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    assert feed.find(f"review:{rid}") is None
+
+
 def test_at_most_ten_waiting_and_they_expire(client, two, mx, monkeypatch):
     for i in range(agent_reviews.MAX_PENDING):
         agent_reviews.ask(A, f"NOTOOL draft {i}", options=["Go", "Stop"])
