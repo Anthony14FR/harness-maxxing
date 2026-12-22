@@ -520,8 +520,9 @@ def check(cid: str, code: str | None = None) -> tuple[str, Challenge | None]:
             del _ch[cid]
             return "denied", c
         if c.status == "pending" and code:
-            if len(_bad) >= BAD_MAX:                # code guessing from many addresses: the button still works
-                return "codes_paused", c
+            if len(_bad) >= BAD_MAX and not c.silent:   # code guessing from many addresses: the button still works
+                return "codes_paused", c           # (a silent challenge has no button: its app / recovery codes stay
+                                                   # bounded by the per-client limiter and CODE_TRIES)
             given = code.strip().replace(" ", "")
             via = ""
             if c.code and _CODE_RE.fullmatch(given) and hmac.compare_digest(given.encode(), c.code.encode()):

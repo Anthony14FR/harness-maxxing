@@ -77,3 +77,19 @@ def test_non_ascii_input_is_not_a_500(tg, where):  # noqa: F811
         else:
             r = c.post("/api/auth/login", json={"password": PW}, headers={**H, "cookie": "mx_device=1.2.é".encode()})
             assert r.status_code == 200, r.status_code
+
+
+def test_a_silent_challenge_still_takes_the_app_code_while_codes_are_paused(tg, monkeypatch):  # noqa: F811
+    """No Telegram message = no Allow button: the pause must not shut the owner out of the app code."""
+    _on()
+    twofactor._bad.extend([time.time()] * twofactor.BAD_MAX)
+    monkeypatch.setattr(twofactor, "totp_on", lambda: True)
+    monkeypatch.setattr(twofactor, "_telegram_ready", lambda: False)
+    monkeypatch.setattr(twofactor, "totp_verify", lambda code: code == "123456")
+    c = twofactor.start("login", "203.0.113.9", "owner")
+    assert c.silent
+    assert twofactor.check(c.id, "000000")[0] == "bad_code"            # still counted, still bounded by CODE_TRIES
+    assert twofactor.check(c.id, "123456")[0] == "approved"
+    t = twofactor.start("login", "203.0.113.10", "owner phone")        # a challenge with the button stays paused
+    t.silent, t.code = False, "654321"
+    assert twofactor.check(t.id, "123456")[0] == "codes_paused"
