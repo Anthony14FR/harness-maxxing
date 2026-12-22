@@ -88,3 +88,13 @@ def test_a_transcript_copied_into_another_folder_is_counted_once(tmp_path):
     _write(tmp_path / "topic-folder" / "s1.jsonl", rows)                  # resumed in the topic: the same transcript
     r = tokenreport.report(tmp_path)
     assert r["sessions"] == 1 and r["calls"] == 2 and r["tool_results"]["Bash"] == 700
+
+
+def test_a_byte_that_is_not_utf8_does_not_stop_the_report(tmp_path):
+    rows = [_user("hi"), _assistant("msg_1", 0, 1000, tool=("t1", "BashX"), model="opusX"),
+            _user(result=("t1", "x" * 300))]
+    data = ("\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n").encode()
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "s1.jsonl").write_bytes(data.replace(b"BashX", b"Bash\xff").replace(b"opusX", b"opus\xfe"))
+    r = tokenreport.report(tmp_path)
+    assert r["calls"] == 1 and r["tool_results"] == {"Bash\ufffd": 300}

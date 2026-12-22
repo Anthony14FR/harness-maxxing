@@ -84,7 +84,7 @@ def read_calls(path: Path, since: float = 0, seen: set | None = None) -> tuple[l
                 continue
             if b'"tool_use"' in line:
                 for tid, name in re.findall(rb'"type":"tool_use","id":"([^"]+)","name":"([^"]+)"', line):
-                    names[tid.decode()] = name.decode()
+                    names[tid.decode(errors="replace")] = name.decode(errors="replace")
             mid = MSG_ID.search(line)
             key = mid.group(1) if mid else None
             if key and key in seen:
@@ -94,7 +94,7 @@ def read_calls(path: Path, since: float = 0, seen: set | None = None) -> tuple[l
             i, cw, cr, out = map(int, m.groups())
             mm = MODEL.search(line)
             calls.append({"ctx": i + cw + cr, "write": cw, "read": cr, "out": out, "turn": new_turn,
-                          "at": _ts(line), "model": mm.group(1).decode() if mm else ""})
+                          "at": _ts(line), "model": mm.group(1).decode(errors="replace") if mm else ""})
             new_turn = False
     return calls, dict(tools)
 
