@@ -586,3 +586,16 @@ def test_the_sha_link_of_a_commit_row_is_big_enough_to_tap_where_it_shows():
     assert link and "pointer-coarse:min-h-10" in link[1]
     # a tall link must be a flex box, and only at the width where the id shows (idCls hides it below)
     assert "md:pointer-coarse:inline-flex" in link[1] and "sm:pointer-coarse:inline-flex" in link[1]
+def _read(*p: str) -> str:
+    return WEB.joinpath(*p).read_text(encoding="utf-8")
+
+
+def test_a_webhook_call_detail_cannot_widen_its_dialog():
+    # a grid with an implicit auto column grows with a long unbroken text (an URL, base64): the content then went
+    # past the dialog with no scrollbar
+    src = _read("features", "webhooks", "WebhooksSettings.tsx")
+    i = src.index("webhooks.field.summary")
+    box = re.findall(r'<div className="([^"]*\bgrid\b[^"]*)">\s*<dl ', src[:i])[-1].split()
+    assert "min-w-0" in box and "grid-cols-[minmax(0,1fr)]" in box
+    err = re.search(r'\{c\.error && <Callout[^>]*className="([^"]*)"', src)
+    assert err and "[overflow-wrap:anywhere]" in err[1].split()      # a long error breaks instead of widening

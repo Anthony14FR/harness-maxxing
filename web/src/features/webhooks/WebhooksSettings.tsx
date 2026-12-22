@@ -598,7 +598,7 @@ function CallDialog({ hook, call, onClose }: { hook: Webhook; call: string; onCl
             <Skeleton className="h-40" />
           </div>
         ) : (
-          <div className="grid min-w-0 gap-4">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
             <dl className="grid grid-cols-[minmax(88px,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px]">
               {c.summary && (
                 <>
@@ -639,7 +639,7 @@ function CallDialog({ hook, call, onClose }: { hook: Webhook; call: string; onCl
                 </>
               )}
             </dl>
-            {c.error && <Callout tone="error">{c.error}</Callout>}
+            {c.error && <Callout tone="error" className="[overflow-wrap:anywhere]">{c.error}</Callout>}
             {headers && <Block title={t('webhooks.field.headers')} code={headers} />}
             {query && <Block title={t('webhooks.field.query')} code={query} />}
             {!!req?.files?.length && (
