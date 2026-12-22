@@ -727,6 +727,9 @@ def start_local(sid: str, ui_language: str | None = None, device: str | None = N
                          else "Install the local voice in Settings -> Voice")
     _reap()
     s = st["settings"]
+    call = LocalCall(sid, s["talker_model"], None if s["local_voice"] == "auto" else s["local_voice"],
+                     s["local_speed"], ui_language)       # first: a call that cannot start hangs up no other one
+    call.device = device or ""
     with _calls_lock:
         for cid, c in list(_calls.items()):                # one call per session
             if c.sid == sid:
@@ -736,9 +739,6 @@ def start_local(sid: str, ui_language: str | None = None, device: str | None = N
             oldest = min(_calls.values(), key=lambda c: c.used)
             _calls.pop(oldest.id, None)
             threading.Thread(target=oldest.close, daemon=True).start()
-        call = LocalCall(sid, s["talker_model"], None if s["local_voice"] == "auto" else s["local_voice"],
-                         s["local_speed"], ui_language)
-        call.device = device or ""
         _calls[call.id] = call
     _arm_reaper()
     threading.Thread(target=_warm_up, args=(call,), daemon=True, name="voicecall-warmup").start()
