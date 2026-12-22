@@ -739,7 +739,8 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
             # (+at: through the unread ones of events_src, not the whole source by date through events_src_at)
             where, args = where + " AND +at<=?", [*args, float(upto_at)]
         if (everything or source) and upto_rev is not None and _id(upto_rev) is not None:
-            where, args = where + " AND +rev<=?", [*args, _id(upto_rev)]
+            # (no rev: written by an older version after a rollback; bounded by upto and upto_at only, as on the page)
+            where, args = where + " AND (+rev IS NULL OR +rev<=?)", [*args, _id(upto_rev)]
         out = []
         if everything or source or args:
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
