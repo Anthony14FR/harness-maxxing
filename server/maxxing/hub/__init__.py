@@ -194,7 +194,7 @@ def set_org(changes: dict) -> dict:
             dom = str(changes["domain"] or "").strip().lower().strip(".")
             if dom and not HOST_RE.match(dom):
                 raise HubError(f"{dom} is not a domain name (example.com)", "invalid_domain")
-            if dom and dom != raw.get("domain") and any(a["status"] != "deleted" for a in accounts()):
+            if dom != (raw.get("domain") or "") and any(a["status"] != "deleted" for a in accounts()):
                 raise HubError("the domain cannot change while accounts exist (their addresses use it)", "domain_in_use")
             raw["domain"] = dom
         if "image" in changes:

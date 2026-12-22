@@ -96,6 +96,15 @@ def test_no_account_without_a_domain(mx, monkeypatch):
     assert e.value.code == "no_domain"
 
 
+def test_domain_cannot_be_cleared_or_restored_while_accounts_exist(box):
+    make("alice")
+    with pytest.raises(hub.HubError) as e:
+        hub.set_org({"domain": ""})              # an empty domain would break every account's address
+    assert e.value.code == "domain_in_use" and hub.org()["domain"] == "example.com"
+    hub.set_org({"domain": "Example.com."})      # unchanged: still accepted
+    assert hub.org()["domain"] == "example.com"
+
+
 def test_the_dns_record_of_the_accounts_is_checked(box):
     here = {"ui.example.com": ["203.0.113.7"]}
     d = hub.dns(lambda n: here.get(n, []))                       # nothing answers under the domain
