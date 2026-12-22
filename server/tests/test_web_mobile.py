@@ -530,3 +530,10 @@ def test_the_telegram_reply_select_of_the_voice_settings_shows_its_whole_option(
     src = (WEB / "pages" / "settings" / "sections" / "Voice.tsx").read_text(encoding="utf-8")
     cls = re.search(r'id="mx-voice-tg"\s*className="([^"]*)"', src)
     assert cls and {"w-auto", "min-w-56", "max-w-full"} <= set(cls[1].split()) and "w-56" not in cls[1].split()
+
+
+def test_the_call_button_is_big_enough_to_tap_on_a_phone():
+    # under sm only its icon stays (26 px wide, next to Hang up): wide enough to tap on touch
+    src = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    cls = re.search(r'className="([^"]*pointer-coarse:h-10[^"]*)"\s*aria-label=\{phase === \'speaking\'', src)
+    assert cls and {"pointer-coarse:min-w-10", "pointer-coarse:justify-center"} <= set(cls[1].split())
