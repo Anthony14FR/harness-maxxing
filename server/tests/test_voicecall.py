@@ -493,3 +493,44 @@ def test_a_call_that_cannot_start_hangs_up_no_other_call(state, monkeypatch):
     time.sleep(0.05)
     assert sorted(voicecall._calls) == sorted(c.id for c in olds)
     assert not any(c.closed for c in olds)
+
+
+def test_openrouter_reply_preview_streams_once_without_piper(client, state, monkeypatch):
+    from maxxing import voice
+    voicecall.update_settings(reply_provider="openrouter")
+    monkeypatch.setattr(voice, "api_key", lambda provider: "test")
+    def speech(request):
+        payload = json.loads(request.content)
+        assert payload["input"].startswith("Bonjour")
+        assert payload["response_format"] == "mp3"
+        return httpx.Response(200, content=b"audio", headers={"Content-Type": "audio/mpeg"})
+    monkeypatch.setattr(voice, "http_transport", httpx.MockTransport(speech))
+    url = client.post("/api/voice/tts/preview", json={"language": "fr", "call_reply": True}).json()["url"]
+    response = client.get(url)
+    assert response.content == b"audio" and response.headers["content-type"] == "audio/mpeg"
+    assert client.get(url).status_code == 404
+
+
+def test_remote_call_only_requests_audio_when_played(call):
+    from maxxing import reply_audio
+    call.remote_reply = reply_audio.MODELS[0], reply_audio.VOICES[0]
+    call.prepare()
+    assert call.say("Bonjour.")["url"].startswith("/api/voice/reply-audio/")
+    assert call.phrase("ack")["url"].startswith("/api/voice/reply-audio/")
+    assert not call.made
+
+
+def test_remote_output_readiness_and_errors(client, state, monkeypatch):
+    from maxxing import reply_audio, tts, voice
+    monkeypatch.setattr(voice, "readiness", lambda s=None: (True, None))
+    monkeypatch.setattr(tts, "status", lambda: {"ready": False})
+    monkeypatch.setattr(voice, "api_key", lambda provider: None)
+    assert voicecall.settings()["reply_provider"] == "piper"
+    voicecall.update_settings(reply_provider="openrouter")
+    assert voicecall.status()["local"]["reason"] == "reply_key"
+    monkeypatch.setattr(voice, "api_key", lambda provider: "test")
+    assert voicecall.status()["local"]["ready"]
+    monkeypatch.setattr(voice, "http_transport", httpx.MockTransport(lambda req: httpx.Response(402)))
+    url = reply_audio.queue("Hello.", reply_audio.MODELS[0], reply_audio.VOICES[0])["url"]
+    response = client.get(url)
+    assert response.status_code == 502 and response.json()["error"] == "speech_failed"

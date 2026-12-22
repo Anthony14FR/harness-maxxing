@@ -126,7 +126,7 @@ Everything handed over appears in the session as your messages, so nothing happe
 - A short rising tone tells you the call is connected, a falling one that it ended.
 - **Hang up** with the red button.
 - In **Settings -> Voice -> Voice mode**, choose how calls work.
-  - **Standard** (default) uses the selected transcription service, the session engine and Piper.
+  - **Standard** (default) uses the selected transcription service, the session engine and your reply voice. Under **Reply voice provider**, choose Piper (default) or OpenRouter. OpenRouter uses your OpenRouter key and bills speech synthesis separately. Select a model and voice, then preview it in your interface language. The browser streams the MP3 as each sentence plays.
     Cloud transcription sends audio to that service. The conversation model receives text and can incur
     charges according to its provider. The model is selected when the call connects.
     **Automatic** follows the session engine and model, using the engine default when no model is selected.

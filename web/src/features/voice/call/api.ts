@@ -15,6 +15,9 @@ export type CallSettings = {
   openai_voice: string
   gemini_model: string
   gemini_voice: string
+  reply_provider: "piper" | "openrouter"
+  reply_model: string
+  reply_voice: string
   talker_model: string
   local_voice: string
   local_speed: number
@@ -25,11 +28,12 @@ export type CallSettings = {
 }
 export type CallStatus = {
   settings: CallSettings
+  reply_choices?: { has_key: boolean; models: string[]; voices: string[] }
   talker_options: { id: string; label: string }[]
   /** The provider used in cloud mode: chosen, else the only one with a key. */
   provider: CallProvider | null
   keys: Record<CallProvider, { found: string[]; using: string | null }>
-  local: { ready: boolean; reason: 'stt' | 'tts' | null; tts: { ready: boolean; voices: string[]; catalogue: { id: string; name: string; lang: string; license: string }[]; languages: string[]; no_voice: string[]; install: { state: string; error?: string | null } } }
+  local: { ready: boolean; reason: 'stt' | 'tts' | 'reply_key' | null; tts: { ready: boolean; voices: string[]; catalogue: { id: string; name: string; lang: string; license: string }[]; languages: string[]; no_voice: string[]; install: { state: string; error?: string | null } } }
   cloud: { ready: boolean; reason: 'choose' | 'choose_key' | 'no_key' | null }
   ready: boolean
   voices: { openai: string[]; gemini: string[]; local: string[] }

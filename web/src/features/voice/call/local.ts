@@ -60,9 +60,13 @@ export class LocalVoice implements Voice {
     private silenceMs: number,
     private brain: Brain,
     private ev: VoiceEvents,
+    private speechError: string,
   ) {
     this.audio.onended = () => this.playNext(true)
-    this.audio.onerror = () => this.playNext(true)
+    this.audio.onerror = () => {
+      if (this.playing && this.audio.src.includes('/api/voice/reply-audio/')) this.ev.error(this.speechError)
+      this.playNext(true)
+    }
   }
 
   private phase(p: CallPhase) {
@@ -248,7 +252,7 @@ export class LocalVoice implements Voice {
     this.phase('speaking')
     this.saying = next.say
     this.audio.src = next.url
-    void this.audio.play().catch(() => this.playNext(true))
+    void this.audio.play().catch(() => { if (!this.audio.error) this.playNext(true) })
   }
 
   /** The voice goes on where it was paused. */
@@ -263,7 +267,7 @@ export class LocalVoice implements Voice {
       // the cut sentence again from its start (the middle of a sentence is hard to follow)
       this.phase('speaking')
       this.audio.currentTime = 0
-      void this.audio.play().catch(() => this.playNext(true))
+      void this.audio.play().catch(() => { if (!this.audio.error) this.playNext(true) })
     } else this.playNext(false)
   }
 
