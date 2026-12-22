@@ -1038,8 +1038,11 @@ def status() -> dict:
     items = work()
     if hidden():                                         # the brief's preparation is backstage
         items = [i for i in items if i.get("kind") != "brief"]
+    closed = [i for i in items if i.get("state") == "closed"]
+    shown = {id(i) for i in closed[:max(0, 100 - (len(items) - len(closed)))]}     # open work is never cut off
+    board = [i for i in items if i.get("state") != "closed" or id(i) in shown]
     return {"on": feature_on(), "path": PATH, "session": s, "settings": settings(),
             "last_brief": st.get("last_brief") or "", "last_dream": st.get("last_dream") or "",
-            "work": items[:100], "open": sum(1 for i in items if i.get("state") != "closed"),
+            "work": board, "open": sum(1 for i in items if i.get("state") != "closed"),
             "asks": sum(1 for i in items if i.get("state") == "replied" and i.get("question")),
             "conversations": conversations()}
