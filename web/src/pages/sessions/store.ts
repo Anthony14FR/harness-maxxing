@@ -135,6 +135,11 @@ export function validCols(raw: unknown): Col[] {
   })
 }
 
+/** An object kept to its entries whose value passes `ok` (anything that is not an object: none). */
+export function onlyValues<T>(o: unknown, ok: (v: unknown) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => ok(v))) as Record<string, T>
+}
+
 export const ROW_SPLIT_MIN = 0.2
 export const ROW_SPLIT_MAX = 0.8
 
@@ -490,6 +495,8 @@ export const useSessionsUI = create<State>()(
         if (persisted && typeof (persisted as Partial<State>).tabs !== 'boolean') p.tabs = false
         if (p.listBy !== 'session') p.listBy = 'project'
         p.cols = normalizeCols(validCols(p.cols))
+        p.expanded = onlyValues<boolean>(p.expanded, (v) => typeof v === 'boolean')
+        p.widths = onlyValues<number>(p.widths, (v) => typeof v === 'number' && Number.isFinite(v))
         if (typeof p.rowSplit !== 'number' || !(p.rowSplit >= ROW_SPLIT_MIN && p.rowSplit <= ROW_SPLIT_MAX)) p.rowSplit = 0.5
         if (!FLAT_SORTS.includes(p.flatSort)) p.flatSort = 'used'
         p.flatDesc = p.flatSort !== 'name'             // no reverse button: always the natural order
