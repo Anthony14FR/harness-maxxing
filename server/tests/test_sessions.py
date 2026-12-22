@@ -1341,6 +1341,12 @@ def test_a_session_moved_into_a_sandboxed_topic_follows_its_mode(client, topic):
     assert runner.effective_mode(store.read(s["id"]), config.load_config()) == "sandbox"
 
 
+def test_archive_keep_days_ignores_true_and_infinity():
+    assert service.archive_keep_days({"archive_keep_days": True}) == 90     # not 1 day
+    assert service.archive_keep_days({"archive_keep_days": float("inf")}) == 90
+    assert service.archive_keep_days({"archive_keep_days": 30}) == 30
+
+
 def test_old_archived_sessions_go_to_the_trash(client, topic):
     """archive_keep_days: archived and untouched that long -> trash; recent, favorite or live ones stay; 0 = never."""
     ids = {}

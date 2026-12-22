@@ -1081,6 +1081,24 @@ def test_rdap_date_is_read_again_so_a_renewed_domain_is_no_longer_expired(org, m
     assert calls == ["renew.example"] * 3 and expires()["renew.example"] == 1893456000
     assert config.read_json(infra._dir() / "rdap.json", {})["renew.example"]["expires"] == "2030-01-01T00:00:00Z"
 
+def test_a_domain_expired_hours_ago_has_negative_days_left(org, monkeypatch):
+    """int() rounded -0.25 to 0 ("expires in 0 days" next to "Domain expired"): the days left are floored."""
+    from datetime import datetime, timedelta, timezone
+    from maxxing.infra import dnsinfo, platforms
+    ago = (datetime.now(timezone.utc) - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    registry.add_domain("gone.example")
+    monkeypatch.setattr(providers, "rdap_expiry", lambda name: {"expires": ago, "registrar": "R", "checked": int(time.time())})
+    monkeypatch.setattr(dnsinfo, "refresh_cache", lambda cache, names: cache)
+    monkeypatch.setattr(infra, "probe_local", lambda opts: _probes(str(org.ws))["local"])
+    monkeypatch.setattr(infra, "run_checks", lambda res: None)
+    monkeypatch.setattr(providers, "cloudflare", lambda: {"connected": False, "key": None})
+    monkeypatch.setattr(providers, "hostinger", lambda: {"connected": False, "key": None})
+    monkeypatch.setattr(platforms, "read_all", lambda: {})
+    infra.refresh()
+    r = next(r for r in infra.load_snapshot()["resources"] if r["name"] == "gone.example")
+    assert r["status_detail"] == "domain_expired" and r["details"]["days_left"] == -1
+
+
 def _raw_http(*answers: list):
     """Raw HTTP server: the n-th connection gets answers[n], a list of byte chunks (a float = a pause in seconds)."""
     import socket
@@ -1569,3 +1587,24 @@ def test_db_backups_are_named_in_the_workspace_zone_and_the_repeated_hour_gets_i
     monkeypatch.setattr(actions, "KEEP_BACKUPS", 2)
     actions._rotate("pg-app")
     assert len(list(bk.iterdir())) == 2
+
+
+def test_infra_json_resources_not_an_object_never_breaks_the_routes(org, client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(infra, "refresh_in_background", lambda: True)
+    config.update_config(infra_page=True)
+    registry.path().write_text(json.dumps({"version": 1, "resources": ["x"]}))
+    assert registry.load()["resources"] == {}
+    r = client.post("/api/infra/annotate", json={"id": "site:a", "note": "n"})
+    assert r.status_code == 200 and r.json()["note"] == "n"
+    assert client.get("/api/infra/remote", params={"path": "p/t"}).status_code == 200
+
+
+def test_annotate_snapshot_with_a_non_object_resource(org, client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(infra, "refresh_in_background", lambda: True)
+    config.update_config(infra_page=True)
+    infra.snapshot_path().parent.mkdir(parents=True, exist_ok=True)
+    infra.snapshot_path().write_text(json.dumps({"resources": [None, {"id": "site:a"}]}))
+    r = client.post("/api/infra/annotate", json={"id": "site:a", "note": "n"})
+    assert r.status_code == 200
+    assert registry.resources()["site:a"]["note"] == "n"
+    assert json.loads(infra.snapshot_path().read_text())["resources"][1]["note"] == "n"

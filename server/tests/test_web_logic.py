@@ -278,6 +278,50 @@ def test_the_project_filter_puts_stacked_sessions_and_widths_back(tmp_path):
     assert out == [["a b^ c", {"a": 400, "c": 300}, 0], ["d e^ f", {}, 0], None]
 
 
+def test_a_stored_sessions_layout_keeps_only_the_columns_and_maps_it_can_read(tmp_path):
+    store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the strip helpers)
+    mod = tmp_path / "strip.ts"
+    mod.write_text("type Col = any\n" + store[store.index("export const MAX_STACK"):store.index("export const ROW_SPLIT_MIN")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const ok = (v) => typeof v === 'boolean'
+        return [m.validCols([{kind: 'session', id: 'x'}, 'x', 5, null, {key: 'a', kind: 'session'}, {key: 'b', kind: 'new'},
+                             {key: 'c', kind: 'session', id: 's'}, {key: 'c', kind: 'session', id: 't'},
+                             {key: 'n', kind: 'new', path: 'p/q', wide: true}, {key: 'z', kind: 'other'}]).map((c) => c.key),
+                m.validCols(null), m.validCols({}),
+                m.onlyValues(null, ok), m.onlyValues('x', ok), m.onlyValues([true], ok), m.onlyValues({a: true, b: 'no', c: null, d: false}, ok),
+                m.onlyValues({a: 300, b: NaN, c: '5', d: Infinity}, (v) => typeof v === 'number' && Number.isFinite(v))]""")
+    assert out == [["c", "n"], [], [], {}, {}, {"0": True}, {"a": True, "d": False}, {"a": 300}]
+    body = store[store.index("merge: (persisted, current)"):store.index("return p\n      },")]
+    assert "validCols(p.cols)" in body and "onlyValues<boolean>(p.expanded" in body and "onlyValues<number>(p.widths" in body and "p.focused = null" in body
+
+
+def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
+    src = (WEB / "features" / "infra" / "shared.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out one helper)
+    mod = tmp_path / "days.ts"
+    mod.write_text(src[src.index("export function daysLeftShown"):src.index("export function subtitle")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return [m.daysLeftShown(-12), m.daysLeftShown(-1), m.daysLeftShown(0), m.daysLeftShown(25), m.daysLeftShown(null), m.daysLeftShown(undefined)]")
+    assert out == [None, None, 0, 25, None, None]
+    assert "daysLeftShown(d.days_left)" in src
+    assert "daysLeftShown(d.cert.days_left)" in (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text(encoding="utf-8")
+
+
+def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
+    mod = tmp_path / "size.ts"
+    mod.write_text(src[src.index("export const MAX_TEXT"):src.index("async function render(")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const t = (n) => { try { m.refuseTooLong('x'.repeat(n)); return true } catch { return false } }
+        return [t(0), t(50000), t(50001), m.MAX_TEXT]""")
+    assert out == [True, True, False, 50000]
+    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("mermaid.parse(code)")
+    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("mermaid.parse(code)", src.index("async function exportSvg("))]
+
+
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
     mod = tmp_path / "quotes.ts"
@@ -1541,16 +1585,18 @@ def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path
     assert out[1] == [False] * 5
 
 
-def test_a_symbol_shortcut_matches_when_the_layout_types_it_with_altgr_option_or_shift(tmp_path):
+def test_a_symbol_shortcut_matches_with_option_or_shift_but_not_with_the_altgr_of_windows(tmp_path):
     out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
         const ev = (key, o = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+        const gr = { getModifierState: (k) => k === 'AltGraph' }
         return [m.matchStep(ev('\\\\', { ctrlKey: true }), 'mod+\\\\'),                          // US
-                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true }), 'mod+\\\\'),            // AZERTY / QWERTZ AltGr
+                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true, ...gr }), 'mod+\\\\'),     // AZERTY / QWERTZ AltGr on Windows: text
+                m.matchStep(ev('\\\\', { ctrlKey: true, ...gr }), 'mod+\\\\'),                   // Ctrl+AltGr+8 on Linux: the shortcut
                 m.matchStep(ev('\\\\', { metaKey: true, altKey: true, shiftKey: true }), 'mod+\\\\'),  // French Mac
                 m.matchStep(ev('\\\\'), 'mod+\\\\'),                                              // no Ctrl / Cmd
                 m.matchStep(ev('k', { ctrlKey: true, altKey: true }), 'mod+k'),                 // a letter keeps its check
                 m.matchStep(ev('P', { shiftKey: true }), 'shift+p'), m.matchStep(ev('p'), 'shift+p')]""")
-    assert out == [True, True, True, False, False, True, False]
+    assert out == [True, False, True, True, False, False, True, False]
 
 
 def test_a_long_paste_into_the_live_view_is_sent_whole_in_pieces_cut_between_characters(tmp_path):

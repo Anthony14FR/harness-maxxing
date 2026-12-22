@@ -547,6 +547,18 @@ def test_a_huge_version_output_is_cut_before_it_is_kept_and_shown(tmp_path):
     assert v == "a" * 200
     assert all(len(x) <= 200 for x in helper._versions.values())
 
+def test_a_multiedit_clipped_by_claude_is_not_clipped_again_at_compaction():
+    """Only an entry of `edits` was cut: no line counts, so no input_lines either - the event still needs mx_clipped,
+    or clip_event cuts it a second time and the marker loses the real size."""
+    from maxxing.sessions import clip
+    b = {"type": "tool_use", "id": "t1", "name": "MultiEdit",
+         "input": {"file_path": "/a/b", "edits": [{"old_string": "a\n" * 15000, "new_string": "b"}]}}
+    e = claude_code._tool_use(b)
+    before = json.dumps(e["input"])
+    assert e.get("mx_clipped") is True and "30,000 characters" in e["input"]["edits"][0]["old_string"]
+    assert clip.clip_event(e) is False and json.dumps(e["input"]) == before
+
+
 def test_a_tool_use_of_any_driver_is_clipped_in_the_journal():
     """contract.tool_use put `input` in the journal as it arrived: only claude_code clipped its inputs, so
     an OpenCode (or acp, codex...) session writing a big file kept the whole file per call in the log -

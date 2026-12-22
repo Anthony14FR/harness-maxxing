@@ -158,7 +158,7 @@ def test_a_signal_never_reaches_the_servers_own_process_group(monkeypatch):
     monkeypatch.setattr(terminal.os, "getpgid", lambda pid: terminal.os.getpgrp())
     monkeypatch.setattr(terminal.os, "kill", lambda pid, sig: sent.append(("kill", pid, sig)))
     monkeypatch.setattr(terminal.os, "killpg", lambda pg, sig: sent.append(("killpg", pg, sig)))
-    t = types.SimpleNamespace(pid=424242, fd=-1)
+    t = types.SimpleNamespace(pid=424242, fd=-1, proc=None)
     terminal._signal(t, _signal.SIGTERM)
     assert sent == [("kill", 424242, _signal.SIGTERM)]
     monkeypatch.setattr(terminal.os, "getpgid", lambda pid: 777)
@@ -231,3 +231,42 @@ def test_no_token_once_the_terminal_is_off(on, term_env):
         terminal.token(tid)
     with pytest.raises(terminal.TermError):
         terminal.take_token(tid, "x")
+
+
+def test_a_closed_terminal_whose_pty_a_background_job_keeps_is_ended_and_signals_nothing_to_a_freed_pid(on, term_env,
+                                                                                                         monkeypatch):
+    import asyncio
+    monkeypatch.setattr(terminal, "KILL_AFTER_S", 0.3)
+    calls = []
+    real_getpgid, real_killpg = os.getpgid, os.killpg
+    monkeypatch.setattr(terminal.os, "getpgid", lambda p: calls.append(("getpgid", p)) or real_getpgid(p))
+    monkeypatch.setattr(terminal.os, "killpg", lambda g, s: calls.append(("killpg", g, s)) or real_killpg(g, s))
+    job = term_env["tmp"] / "job.pid"
+
+    async def go():
+        terminal._loop = asyncio.get_running_loop()
+        try:
+            t = terminal.open_term(str(term_env["files"]))
+            os.write(t.fd, f"setsid sh -c 'echo $$ > {job}; exec sleep 40' </dev/null & exit\n".encode())
+            for _ in range(100):                      # the shell is gone, the job keeps the pty
+                if t.proc.poll() is not None and job.exists() and job.read_text().strip():
+                    break
+                await asyncio.sleep(0.05)
+            assert t.proc.poll() is not None
+            terminal.close(t.id)
+            await asyncio.sleep(terminal.KILL_AFTER_S + 0.6)
+            assert t.id not in [x["id"] for x in terminal.listing()] and t.fd == -1
+            n = len(calls)
+            terminal.close(t.id)                      # the shell is reaped: its PID may be anyone's now
+            assert calls[n:] == []
+        finally:
+            terminal._loop = None
+
+    try:
+        asyncio.run(go())
+    finally:
+        if job.exists() and job.read_text().strip().isdigit():
+            try:
+                os.kill(int(job.read_text()), 9)
+            except OSError:
+                pass

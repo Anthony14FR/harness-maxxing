@@ -279,6 +279,8 @@ def write(t: Term, data: bytes) -> None:
 def _signal(t: Term, sig: int) -> None:
     """The terminal's process group - or the shell alone while `setsid` has not made that group yet: right after the
     start, the child is still in the server's own group, and killpg would stop the server (and its tests)."""
+    if t.proc is not None and t.proc.poll() is not None:     # reaped: the PID may belong to another process now
+        return
     pg = os.getpgid(t.pid)
     if pg == os.getpgrp():
         os.kill(t.pid, sig)
@@ -321,12 +323,13 @@ def _kill(t: Term) -> None:
 
 
 def _force_kill(t: Term) -> None:
-    if t.proc is not None and t.proc.poll() is not None:
-        return
-    try:
-        _signal(t, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
+    if t.proc is None or t.proc.poll() is None:
+        try:
+            _signal(t, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    # the shell is gone but a background job may keep the pty open (no EOF): end the terminal here, it frees the slot
+    _ended(t)
 
 
 def close_all() -> int:

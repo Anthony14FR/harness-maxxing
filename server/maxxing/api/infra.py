@@ -98,10 +98,10 @@ def _patch_snapshot(body: AnnotateIn, cur: dict) -> None:
     """Show the change at once, without waiting for the next refresh (never over a newer snapshot)."""
     with infra.snapshot_lock:
         snap = infra.load_snapshot()
-        if not snap:
+        if not snap or not isinstance(snap.get("resources"), list):
             return
-        for r in snap.get("resources") or []:
-            if r.get("id") == body.id:
+        for r in snap["resources"]:
+            if isinstance(r, dict) and r.get("id") == body.id:     # the note is already saved: an odd entry never fails the call
                 if body.project is not None:
                     r["project"] = cur.get("project")
                 if body.note is not None:

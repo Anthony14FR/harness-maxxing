@@ -10,6 +10,7 @@ its server, a domain and its sites, a database and its server...).
 from __future__ import annotations
 
 import ipaddress
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -419,7 +420,7 @@ def build(probes: dict[str, dict], servers: list[dict], cf: dict | None, hst: di
             r["details"]["added"] = True
         if d["expires"]:
             days = (d["expires"] - datetime.now(timezone.utc).timestamp()) / 86400
-            r["details"]["days_left"] = int(days)
+            r["details"]["days_left"] = math.floor(days)
             if days < 0:
                 r["status"], r["status_detail"] = "down", "domain_expired"
             elif days < 30 and not d.get("auto_renew"):
