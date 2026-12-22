@@ -614,3 +614,12 @@ def test_a_long_account_name_stays_inside_the_accounts_menu():
     src = _read("features", "accounts", "AccountsPage.tsx")
     ul = re.search(r'<ul className="([^"]*)">\s*\{TABS\.map', src)
     assert ul and "grid-cols-[minmax(0,1fr)]" in ul[1].split()
+
+
+def test_the_feedback_dialog_gives_the_focus_back_to_the_visible_help_button():
+    # it opens from a Help menu entry that is unmounted when the dialog closes: Radix's default left the focus on body
+    src = _read("components", "shell", "FeedbackDialog.tsx")
+    assert re.search(r"<DialogContent[^>]*onCloseAutoFocus=\{backToHelp\}", src)
+    fn = src[src.index("function backToHelp"):]
+    fn = fn[: fn.index("\n}\n")]
+    assert 'data-testid="help-menu"' in fn and "getClientRects" in fn and "preventDefault" in fn and ".focus()" in fn
