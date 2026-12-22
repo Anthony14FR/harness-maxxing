@@ -4,11 +4,12 @@
 // building one with the skill maxxing-extension). Classic: one section per project (layout.tsx: order, colours, drag and
 // drop), each agent a card with its character at a desk, its name and status, a bubble above the head only when
 // something matters; the card opens the agent, Run and the switch show on hover or focus (always on touch screens).
+// Touch: the state filter and Mark all as read of the list show above the desks too (filters.tsx).
 import * as React from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ChevronDown, LayoutGrid, Play, Plus, Rocket, UsersRound, WandSparkles } from 'lucide-react'
+import { Bot, ChevronDown, LayoutGrid, Play, Plus, Rocket, UsersRound, WandSparkles } from 'lucide-react'
 import { useLang, useT } from '@/i18n'
-import { agentRoute, newGroupRoute, useAgents, useExtensions, usePatchAgent, useWorkspace } from '@/lib/queries'
+import { agentRoute, newGroupRoute, useAgentGroups, useAgents, useExtensions, usePatchAgent, useWorkspace } from '@/lib/queries'
 import type { Agent } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { cn, store } from '@/lib/utils'
@@ -20,12 +21,13 @@ import { Page } from '@/components/shell/Page'
 import { AgentAvatarIcon, DEFAULT_AVATAR, OUTFIT } from './Avatar'
 import { statusOf, useAgentsOn, useRunNow, type Status } from './parts'
 import { WaitingBubble } from './approvals'
+import { byState, MarkAllRead, StateChips, type StateFilter } from './filters'
 import { NewAgentForm, type CreateStart } from './CreateAgent'
 import { OfficeFuture, useSpaceBackdrop } from './OfficeFuture'
 import { OfficeCustom } from './OfficeCustom'
 import { OfficeChat } from './office'
 import { AgentChatPanel } from './AgentPage'
-import { useMediaQuery } from '@/stores/media'
+import { useCompact, useMediaQuery } from '@/stores/media'
 import { draftUrl } from './EditWithClaude'
 import { DropBar, ProjectMenu, useAgentsLayout, useReorder, type AgentsLayoutApi } from './layout'
 import { SilentMark, useAgentMenu } from './AgentMenu'
@@ -101,7 +103,9 @@ function NewButtons({ onNew }: { onNew: () => void }) {
   )
 }
 
-export function AgentsOverview({ onNew, onStart }: { onNew: () => void; onStart: (s: CreateStart) => void }) {
+/** `filter`: the state filter of the page. On a computer it only narrows the list, in sight beside the Overview; on a
+ *  phone that list is behind the ☰, so its chips and Mark all as read show here too and narrow the desks. */
+export function AgentsOverview({ onNew, onStart, filter, onFilter }: { onNew: () => void; onStart: (s: CreateStart) => void; filter: StateFilter | null; onFilter: (f: StateFilter | null) => void }) {
   const t = useT()
   const on = useAgentsOn()
   const { data, isLoading, error, refetch } = useAgents(on !== false)
@@ -113,7 +117,10 @@ export function AgentsOverview({ onNew, onStart }: { onNew: () => void; onStart:
   const view: OfficeView = picked.startsWith('x:') && !ext && !custom.loading ? 'classic' : picked
   // Projects and agents in the order of the layout (picked by hand, else workspace order / topic then name).
   const layout = useAgentsLayout()
-  const groups = React.useMemo(() => layout.group(agents), [agents, layout])
+  const touch = useCompact()
+  const { data: rooms } = useAgentGroups()
+  const shown = React.useMemo(() => (touch ? byState(agents, filter) : agents), [touch, agents, filter])
+  const groups = React.useMemo(() => layout.group(shown), [shown, layout])
   // ?chat=<agent path>: its conversation next to the Office (a sheet on a narrow screen); a desk opens it, the same
   // desk again closes it. Back (the browser's) closes it too.
   const [search, setSearch] = useSearchParams()
@@ -139,6 +146,29 @@ export function AgentsOverview({ onNew, onStart }: { onNew: () => void; onStart:
   // header stays on top however far the Office scrolls.
   const backdrop = useSpaceBackdrop()
   const space = view === 'future' && !isLoading && !error && agents.length > 0
+
+  const desks =
+    shown.length === 0 ? (
+      <EmptyState compact icon={Bot} title={t('agents.side.noMatch')} />
+    ) : view === 'future' ? (
+      <OfficeFuture groups={groups} layout={layout} onStart={onStart} />
+    ) : view.startsWith('x:') ? (
+      ext ? <OfficeCustom ext={ext} groups={groups} layout={layout} /> : <Skeleton className="h-[40rem] rounded-xl" />
+    ) : (
+      <div className="grid gap-8" data-testid="agents-overview">
+        {groups.map(({ project: p, agents: list }, i) => (
+          <ProjectSection key={p} project={p} count={list.length} index={i} layout={layout}>
+            <ul className={GRID}>
+              {list.map((a, j) => (
+                <li key={a.path}>
+                  <AgentTile agent={a} index={j} layout={layout} />
+                </li>
+              ))}
+            </ul>
+          </ProjectSection>
+        ))}
+      </div>
+    )
 
   const page = (
     <Page
@@ -173,24 +203,16 @@ export function AgentsOverview({ onNew, onStart }: { onNew: () => void; onStart:
         />
       ) : agents.length === 0 ? (
         <AgentsEmpty onStart={onStart} />
-      ) : view === 'future' ? (
-        <OfficeFuture groups={groups} layout={layout} onStart={onStart} />
-      ) : view.startsWith('x:') ? (
-        ext ? <OfficeCustom ext={ext} groups={groups} layout={layout} /> : <Skeleton className="h-[40rem] rounded-xl" />
       ) : (
-        <div className="grid gap-8" data-testid="agents-overview">
-          {groups.map(({ project: p, agents: list }, i) => (
-            <ProjectSection key={p} project={p} count={list.length} index={i} layout={layout}>
-              <ul className={GRID}>
-                {list.map((a, j) => (
-                  <li key={a.path}>
-                    <AgentTile agent={a} index={j} layout={layout} />
-                  </li>
-                ))}
-              </ul>
-            </ProjectSection>
-          ))}
-        </div>
+        <>
+          {touch && (
+            <div className="mb-4 flex min-w-0 items-center gap-1" data-testid="agents-overview-filter">
+              <StateChips agents={agents} filter={filter} onFilter={onFilter} className="min-w-0 flex-1" />
+              <MarkAllRead agents={agents} groups={rooms || []} />
+            </div>
+          )}
+          {desks}
+        </>
       )}
     </Page>
   )

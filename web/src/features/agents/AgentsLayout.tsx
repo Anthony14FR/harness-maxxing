@@ -49,8 +49,8 @@ export default function AgentsLayout() {
   const detail = (
     <PreviewProvider>
       <Routes>
-        <Route index element={<AgentsOverview onNew={newAgent} onStart={openWith} />} />
-        <Route path="office" element={<AgentsOverview onNew={newAgent} onStart={openWith} />} />
+        <Route index element={<AgentsOverview onNew={newAgent} onStart={openWith} filter={filter} onFilter={setFilter} />} />
+        <Route path="office" element={<AgentsOverview onNew={newAgent} onStart={openWith} filter={filter} onFilter={setFilter} />} />
         <Route path="groups/new" element={<NewGroupPage />} />
         {/* Static "groups" ranks before the agents' :project: see GroupPageFor for a project called "groups". */}
         <Route path="groups/:project/:name" element={<GroupPageFor />} />
