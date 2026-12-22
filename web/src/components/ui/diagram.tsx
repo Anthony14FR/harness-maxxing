@@ -139,8 +139,7 @@ async function render(code: string, dark: boolean): Promise<string> {
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit', ...LABELS })
     configured = dark
   }
-  await mermaid.parse(code)
-  await refuseImages(mermaid, code)
+  await refuseImages(mermaid, code)   // (it analyses the code, and throws on one that does not parse: no parse() before)
   const svg = noRemote((await mermaid.render(`mx-diagram-${++seq}`, code)).svg)
   if (drawn.size > 50) drawn.delete(drawn.keys().next().value!)
   drawn.set(key, svg)
@@ -220,7 +219,6 @@ async function exportSvg(code: string, dark: boolean): Promise<{ svg: string; w:
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: family, htmlLabels: false, flowchart: { htmlLabels: false }, ...LABELS })
     configured = null // the next drawing on screen sets the page's settings again
     try {
-      await mermaid.parse(code)
       await refuseImages(mermaid, code)
       return { raw: (await mermaid.render(`mx-diagram-export-${++seq}`, code)).svg, family }
     } finally {

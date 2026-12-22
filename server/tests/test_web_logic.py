@@ -318,8 +318,25 @@ def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(
     out = _run_ts(run, mod, """const t = (n) => { try { m.refuseTooLong('x'.repeat(n)); return true } catch { return false } }
         return [t(0), t(50000), t(50001), m.MAX_TEXT]""")
     assert out == [True, True, False, 50000]
-    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("mermaid.parse(code)")
-    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("mermaid.parse(code)", src.index("async function exportSvg("))]
+    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("refuseImages(mermaid, code)", src.index("async function render("))
+    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("refuseImages(mermaid, code)", src.index("async function exportSvg("))]
+
+
+def test_a_diagram_is_analyzed_once_before_it_is_drawn(tmp_path):
+    """getDiagramFromText (in refuseImages) already throws on code that does not parse: no mermaid.parse() before it."""
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
+    assert "mermaid.parse(" not in src
+    mod = tmp_path / "images.ts"
+    mod.write_text("type Mermaid = any\n" + src[src.index("async function refuseImages"):src.index("/** Second net")]
+                   + "\nexport { refuseImages }", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """let calls = 0
+        const fake = (nodes) => ({ mermaidAPI: { getDiagramFromText: async (c) => {
+          calls++; if (c === 'bad') throw new Error('Parse error'); return { db: { getData: () => ({ nodes }) } } } } })
+        const t = async (code, nodes) => { try { await m.refuseImages(fake(nodes), code); return 'ok' } catch (e) { return e.message } }
+        return [await t('graph TD', [{}]), await t('bad', []), await t('graph TD', [{ img: 'x' }]), calls]""")
+    assert out == ["ok", "Parse error", "image shape", 3]
 
 
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
