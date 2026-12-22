@@ -106,7 +106,8 @@ export function translate(lang: Language, key: TKey, vars?: TVars): string {
   const pk = `${key}#one`
   const busy = (l: Language) => pending.has(`${l}:${part}`) && !loaded.has(`${l}:${part}`)
   let s = (one && d?.[pk]) || d?.[key] || (busy(lang) || busy('en') ? '' : key)
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v))
+  // one pass: a value that contains `{other}` (a title, a name) is inserted as is, never replaced again
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? String(vars[k]) : m))
   return s
 }
 

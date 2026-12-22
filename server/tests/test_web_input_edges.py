@@ -91,3 +91,25 @@ def test_a_copy_dated_in_the_future_neither_hides_the_newest_one_nor_stays(tmp_p
 @pytest.mark.parametrize("tz,zone", [("GMT", "UTC"), ("Asia/Calcutta", "Asia/Kolkata"), ("Europe/Paris", "Europe/Paris")])
 def test_the_browser_zone_is_always_a_zone_name(tmp_path, tz, zone):
     assert _run(tmp_path, WEB / "lib" / "timezones.ts", "return m.browserTimezone()", env={"TZ": tz}) == zone
+
+
+# ------------------------------------------------------------------ translations
+
+
+def test_a_value_inserted_in_a_translation_is_never_replaced_again(tmp_path):
+    shutil.copy(WEB / "i18n" / "groups.ts", tmp_path / "groups.ts")
+    swap = {
+        "import { useCallback, useSyncExternalStore } from 'react'":
+            "const useCallback = (f: any) => f, useSyncExternalStore = () => 0",
+        "import { loaders } from 'virtual:i18n-loaders'": "const loaders: any = (globalThis as any).loaders",
+        "import { useUI } from '@/stores/ui'":
+            "const useUI: any = Object.assign(() => 'en', { getState: () => ({ language: 'en' }) })",
+        "from './groups'": "from './groups.ts'",
+    }
+    prelude = """globalThis.loaders = { en: { core: async () => ({ default: {
+      'pr.title': 'Review #{n}: {title} on {base}', 'mail.title': '{name} ({count})' } }) } }"""
+    out = _run(tmp_path, WEB / "i18n" / "index.ts", """await m.loadLanguage('en')
+      return [m.translate('en', 'pr.title', { n: 12, title: 'Harden {base} parser, see {sha}', base: 'beta', sha: 'dead' }),
+              m.translate('en', 'mail.title', { name: 'Bot {count}', count: 3 }),
+              m.translate('en', 'mail.title', { name: 'toString' })]""", prelude=prelude, swap=swap)
+    assert out == ["Review #12: Harden {base} parser, see {sha} on beta", "Bot {count} (3)", "toString ({count})"]
