@@ -77,7 +77,7 @@ def _path() -> Path:
 
 def _load() -> dict:
     doc = config.read_json(_path(), None)
-    if not isinstance(doc, dict):
+    if not isinstance(doc, dict) or not isinstance(doc.get("chats", []), list):
         if doc is not None or _path().exists():      # unreadable: moved aside (never overwritten, no chat lost)
             stamp = workspace_time.stamp()
             dest, n = _path().with_name(f"team.json.damaged-{stamp}"), 1
@@ -87,7 +87,9 @@ def _load() -> dict:
                 os.replace(_path(), dest)
                 log.error("team.json is damaged: kept as %s", dest)
         doc = {"me": ME, "chats": []}
-    doc.setdefault("chats", [])
+    doc["chats"] = [c for c in doc.get("chats", []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    for c in doc["chats"]:                           # edited by hand: a chat without its messages is an empty chat
+        c["messages"] = [m for m in c.get("messages") or [] if isinstance(m, dict)] if isinstance(c.get("messages"), list) else []
     return doc
 
 

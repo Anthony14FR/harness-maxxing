@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import time
@@ -356,6 +357,18 @@ def test_a_damaged_team_file_is_kept_aside(client, sent):
     kept = list(team._path().parent.glob("team.json.damaged-*"))
     assert len(kept) == 1 and kept[0].read_text() == '{"chats": [ broken'
     assert len(team.state()["chats"]) == 1
+
+
+def test_a_team_file_of_the_wrong_shape_is_not_a_500(client, sent):
+    team._path().parent.mkdir(parents=True, exist_ok=True)
+    team._path().write_text('{"chats": null}')                     # valid JSON, edited by hand
+    r = client.get("/api/team")
+    assert r.status_code == 200 and r.json()["chats"] == []
+    assert [p.read_text() for p in team._path().parent.glob("team.json.damaged-*")] == ['{"chats": null}']
+    team._path().write_text(json.dumps({"me": "me", "chats": [{"id": "c_1", "kind": "group", "members": []}, 5]}))
+    r = client.get("/api/team")
+    assert r.status_code == 200 and [c["id"] for c in r.json()["chats"]] == ["c_1"]   # a chat without messages: empty
+    assert client.get("/api/team/chats/c_1").status_code == 200
 
 
 def test_two_damaged_team_files_in_the_same_second_are_both_kept(sent, monkeypatch):
