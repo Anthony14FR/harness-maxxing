@@ -2639,3 +2639,29 @@ def test_local_answer_links_open_the_viewer_and_preview_only_allowed_files(tmp_p
     assert out == ["[Video](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)", "[Save](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)",
                    "[Video](#mx-file=%2Fwork%2Ftopic%2Ffilm.mp4)", True, True,
                    ["/work/one.mp4", "/work/topic/my film.mp4", "/work/two.png"], [], ["/work/topic/my film.mp4"], [], True, []]
+def test_a_failed_upload_seen_by_an_open_composer_is_still_there_when_it_comes_back(tmp_path):
+    """A file that failed (507) while its box was open vanished when the box was unmounted and shown again (another
+    session and back): the message then left without it, with no trace of the failure."""
+    swap = {
+        "import { uploadAttachment } from '@/lib/queries'":
+            "const uploadAttachment = (...a: any[]) => (globalThis as any).up(...a)",
+        "import { busyEnd, busyStart } from '@/lib/busy'": "const busyEnd = () => {}, busyStart = () => {}",
+        "import { errorMessage } from '@/lib/api'": "const errorMessage = (e: any) => String(e?.message ?? e)",
+        "import { loadAtts, saveAtts } from './store'":
+            "const loadAtts = (k: string) => (globalThis as any).drafts[k] || [], "
+            "saveAtts = (k: string, v: any) => { (globalThis as any).drafts[k] = v }",
+        "import type { VoiceMeta } from '@/features/voice/meta'": "type VoiceMeta = unknown",
+    }
+    out = _run_ts_stubbed(tmp_path, WEB / "pages" / "sessions" / "uploads.ts", """
+      globalThis.up = () => Promise.reject(new Error('HTTP 507'))
+      const tick = () => new Promise((s) => setTimeout(s, 0))
+      const off = m.onUploads((e) => e.up.key === 'A')          // the open box of draft A takes the event
+      m.startUpload('A', 't', { name: 'big.zip', size: 5 }, 'l1')
+      m.startUpload('B', 't', { name: 'b.zip', size: 5 }, 'l2')   // no box open for B
+      await tick(); await tick()
+      off()
+      const shown = (k) => m.uploadsOf(k).map((u) => [u.name, u.error])
+      const before = [shown('A'), shown('B')]
+      m.cancelUpload('l1')                                        // removed from the box: gone
+      return [...before, shown('A')]""", prelude="globalThis.drafts = {}\n", swap=swap)
+    assert out == [[["big.zip", "HTTP 507"]], [["b.zip", "HTTP 507"]], []]

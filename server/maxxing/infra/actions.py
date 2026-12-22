@@ -19,6 +19,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -263,8 +264,9 @@ def declare_sqlite(path: str, project: str | None = None) -> dict:
     except (OSError, ValueError, RuntimeError):         # a NUL byte, an unknown ~user
         raise ActionError(f"no file at {path!r}", "invalid_file") from None
     try:
-        with open(p, "rb") as f:
-            if f.read(16) != b"SQLite format 3\x00":
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))   # a FIFO must not block open()
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode) or f.read(16) != b"SQLite format 3\x00":
                 raise ActionError(f"{p} is not a SQLite database", "invalid_file")
     except (OSError, ValueError):
         raise ActionError(f"no file at {p}", "invalid_file") from None

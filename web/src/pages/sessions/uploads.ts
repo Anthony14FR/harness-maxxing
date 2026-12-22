@@ -6,7 +6,7 @@ import { errorMessage } from '@/lib/api'
 import { loadAtts, saveAtts } from './store'
 import type { VoiceMeta } from '@/features/voice/meta'
 
-type Upload = { lid: string; key: string; name: string; size: number; progress: number; /** a voice message (its chip) */ voice?: VoiceMeta; /** it failed while no box of its draft was open: shown there (it blocks the send) until removed */ error?: string }
+type Upload = { lid: string; key: string; name: string; size: number; progress: number; /** a voice message (its chip) */ voice?: VoiceMeta; /** it failed: shown in its draft (it blocks the send) until removed */ error?: string }
 type Event =
   | { kind: 'progress'; up: Upload }
   | { kind: 'done'; up: Upload; path: string; name: string }
@@ -43,8 +43,10 @@ export function startUpload(key: string, topicPath: string, f: File, lid: string
     .catch((error) => {
       ups.delete(lid)
       if ((error as Error)?.name === 'AbortError') return
-      // no composer open on that draft: kept for it, a message armed to leave once its files are up waits
-      if (!emit({ kind: 'error', up, error }) && up.key) ups.set(lid, { ...up, error: errorMessage(error) })
+      // kept for its draft even when an open composer took it (it shows it in error): that box may go away and come
+      // back, the failed file must still be there (it blocks the send) until removed
+      emit({ kind: 'error', up, error })
+      if (up.key) ups.set(lid, { ...up, error: errorMessage(error) })
     })
     .finally(busyEnd)
 }

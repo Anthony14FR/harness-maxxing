@@ -75,6 +75,8 @@ class _CF:
             body = r.json()
         except ValueError:
             raise ProviderError("bad_response", f"Cloudflare answered {r.status_code}") from None
+        if not isinstance(body, dict):
+            raise ProviderError("bad_response", f"Cloudflare answered {r.status_code} with an odd body")
         if r.status_code in (401, 403) or (not body.get("success") and any(e.get("code") in (10000, 9109, 10001)
                                                                             for e in body.get("errors") or [])):
             raise ProviderError("missing_permission", "the Cloudflare token has no read access to this")
@@ -363,6 +365,7 @@ def _iso_date(v: object) -> bool:
 def cf_point(host: str, ip: str) -> dict:
     """Make `host` point to `ip` (A or AAAA record, DNS only - Caddy gets its own certificate) when its zone is on
     Cloudflare and the token may edit DNS. {"done": bool, "message": str}."""
+    host = host.strip().lower().rstrip(".")               # as caddy.add_site stores it: zone names are lower case
     _, token = _key(CF_TOKEN_KEYS)
     if not token:
         return {"done": False, "message": "no Cloudflare key in the vault"}
@@ -389,8 +392,8 @@ def cf_point(host: str, ip: str) -> dict:
         return {"done": True, "message": f"{rtype} record {host} -> {ip} created on Cloudflare"}
     except ProviderError as e:
         return {"done": False, "message": e.message}
-    except (httpx.HTTPError, ValueError) as e:
-        return {"done": False, "message": f"Cloudflare unreachable: {type(e).__name__}"}
+    except _ODD as e:                                     # unreachable, or an answer of an unexpected shape
+        return {"done": False, "message": f"Cloudflare unreachable or odd answer: {type(e).__name__}"}
     finally:
         cf.c.close()
 
@@ -404,7 +407,7 @@ def cf_zones_of(names: list[str]) -> dict[str, str]:
     cf = _CF(token)
     try:
         zones = sorted((z["name"] for z in cf.all("/zones", 50)), key=lambda z: -len(z))
-    except (ProviderError, httpx.HTTPError, ValueError):
+    except (ProviderError, *_ODD):                       # a zone without a name, a list for a body...
         return {}
     finally:
         cf.c.close()
@@ -490,8 +493,8 @@ def cf_records(records: list[dict], comment: str = "maxxing", update_own: bool =
     except ProviderError as e:
         out["message"] = e.message
         return out
-    except (httpx.HTTPError, ValueError) as e:
-        out["message"] = f"Cloudflare unreachable: {type(e).__name__}"
+    except _ODD as e:                                     # unreachable, or an answer of an unexpected shape
+        out["message"] = f"Cloudflare unreachable or odd answer: {type(e).__name__}"
         return out
     finally:
         cf.c.close()

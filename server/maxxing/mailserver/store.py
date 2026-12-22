@@ -166,12 +166,17 @@ def clean_email(a: str) -> str:
     return a.lower()
 
 
+PASSWORD_MAX = 256                                       # what `openssl passwd -stdin` reads of a line
+
+
 def hash_password(pw: str) -> str:
     """SHA512-CRYPT, the scheme Dovecot reads (openssl: the password goes through stdin, never the command line)."""
     if len(pw or "") < 10:
         raise MailServerError("invalid", "passwords have at least 10 characters")
     if "\n" in pw or "\r" in pw:
         raise MailServerError("invalid", "a password is one line")
+    if len(pw.encode()) > PASSWORD_MAX:                   # openssl reads no more: the rest would be dropped
+        raise MailServerError("invalid", f"passwords have at most {PASSWORD_MAX} bytes")
     r = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=pw + "\n", capture_output=True, text=True,
                        timeout=30)
     out = r.stdout.strip()
@@ -344,6 +349,8 @@ def add_mailbox(address: str, password: str | None = None, name: str = "") -> di
         _need_domain(c, dom)
         if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (address,)).fetchone():
             raise MailServerError("exists", f"{address} already exists", 409)
+        if local in RESERVED:                             # its alias cannot be removed: the mailbox takes its place
+            c.execute("DELETE FROM aliases WHERE source=?", (address,))
         if c.execute("SELECT 1 FROM aliases WHERE source=?", (address,)).fetchone():
             raise MailServerError("exists", f"{address} is an alias: remove the alias first", 409)
         c.execute("INSERT INTO mailboxes(address,domain,name,hash,created) VALUES(?,?,?,?,?)",

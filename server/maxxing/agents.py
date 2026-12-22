@@ -797,7 +797,7 @@ def _parse_file(f: Path) -> dict:
             return clean(data)
     except FileNotFoundError:
         return clean({})
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):          # RecursionError: nested too deep
         pass
     return {**clean({}), "enabled": False, "sandbox": True, "broken": True}
 
@@ -2160,7 +2160,8 @@ def thread(path: str, limit: int = 100, before: float | None = None) -> list[dic
 
 
 def _read_state(path: str) -> dict:
-    return config.read_json(_state_file(path, "json"), {}) or {}
+    st = config.read_json(_state_file(path, "json"), {})
+    return st if isinstance(st, dict) else {}            # a list or a number (hand edit): no state, not a 500
 
 
 def _write_state(path: str, st: dict) -> None:

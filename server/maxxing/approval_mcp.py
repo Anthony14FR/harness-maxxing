@@ -194,8 +194,18 @@ def question_form(args: dict, inp: dict) -> list[dict]:
     return form
 
 
+def valid_form(form: Any) -> bool:
+    """A stored form has the shape question_form() writes: a hand-edited or damaged file must not break the answer."""
+    return isinstance(form, list) and bool(form) and all(
+        isinstance(q, dict) and isinstance(q.get("prompt"), str) and isinstance(q.get("multi"), bool)
+        and isinstance(q.get("text"), bool) and isinstance(q.get("options"), list)
+        and all(isinstance(o, dict) and isinstance(o.get("label"), str) and isinstance(o.get("description"), str)
+                for o in q["options"])
+        for q in form)
+
+
 def valid_answers(form: list, answers: Any) -> bool:
-    if not form or not isinstance(answers, list) or len(answers) != len(form):
+    if not valid_form(form) or not isinstance(answers, list) or len(answers) != len(form):
         return False
     for q, a in zip(form, answers):
         if not isinstance(a, dict) or set(a) - {"text", "choices"}:
@@ -287,7 +297,7 @@ def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
 
 # ---- JSON-RPC over stdio ----------------------------------------------------------------------------
 def _send(msg: dict) -> None:
-    line = json.dumps(msg, ensure_ascii=False)
+    line = json.dumps(msg)                        # ASCII: a lone surrogate in an id would not encode as UTF-8
     with _out_lock:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()

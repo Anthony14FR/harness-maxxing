@@ -219,6 +219,8 @@ def _clean(d: dict) -> dict:
     for k in TEXT_FIELDS:
         if k in d and d[k] is not None and not isinstance(d[k], str):
             d[k] = ""
+    if "questions" in d and not approval_mcp.valid_form(d["questions"]):
+        d["questions"] = []
     return d
 
 
@@ -466,11 +468,11 @@ def _feed_new(d: dict) -> bool | None:
         note = CLIPPED_NOTE if d.get("clipped") else CUT_NOTE
         name, url = requester(d)
         if d.get("kind") == "question":
-            form = _redact(d["questions"])
-            q = form[0]
+            form = _redact(d.get("questions") or [])
+            q = form[0] if form else {"prompt": "", "options": [], "multi": False}
             options = q["options"]
             actions = [{"id": "open", "label": "Open", "style": "link"}]
-            if (len(form) == 1 and not q["multi"] and len(options) <= 3 and len(q["prompt"]) <= 300
+            if (form and len(form) == 1 and not q["multi"] and len(options) <= 3 and len(q["prompt"]) <= 300
                     and all(not o["description"] and len(o["label"]) <= 32 for o in options)):
                 actions = [{"id": f"pick{i}", "label": f"{i+1}. {o['label']}"} for i, o in enumerate(options)] + actions
             return feed.post(f"{name} has a question", q["prompt"][:500], "warning",

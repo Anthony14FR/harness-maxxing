@@ -876,3 +876,36 @@ def test_the_expiry_never_overwrites_an_answer_given_at_the_same_moment(tmp_path
     assert approval_mcp.expire(folder, session="s1") == 0
     t.join()
     assert approval_mcp.read(f)["status"] == "allow"
+
+
+@pytest.mark.parametrize("qs", ["abc", [{"prompt": "x"}], [1], {"a": 1},
+                                [{"prompt": "x", "options": [1], "multi": False, "text": False}]])
+def test_a_question_with_damaged_questions_is_refused_not_a_crash(client, mx, qs):
+    from maxxing import approval_mcp, approvals
+    folder = approvals.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    rid = "abababababababab"
+    now = time.time()
+    approval_mcp.write_atomic(folder / f"{rid}.json", {
+        "id": rid, "session": "s1", "tool": "AskUserQuestion", "kind": "question", "questions": qs,
+        "input": {}, "at": now, "expires": now + 60, "status": "pending"})
+    approvals.scan(force=True)
+    assert approvals.get(rid)["questions"] == []
+    assert approvals._feed_new(approvals.get(rid)) is not None              # the feed event is posted, Open only
+    with pytest.raises(approvals.ApprovalError) as e:
+        approvals.decide(rid, "answer", answers=[{"choices": [0]}])
+    assert e.value.status == 400
+
+
+def test_mcp_a_lone_surrogate_in_an_id_does_not_kill_the_server(tmp_path):
+    folder = tmp_path / "approvals"
+    srv = Server(folder, timeout=1)
+    srv.send({"jsonrpc": "2.0", "id": "\ud800", "method": "ping"})       # json.dumps escapes it, json.loads accepts it
+    assert srv.recv()["id"] == "\ud800"
+    srv.send({"jsonrpc": "2.0", "id": "\udc00", "method": "tools/call", "params": {"name": "approve", "arguments": {
+        "tool_name": "Bash", "input": {"command": "ls"}}}})
+    r = srv.recv()
+    assert r["id"] == "\udc00" and "result" in r
+    srv.send({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    assert srv.recv()["id"] == 2
+    assert srv.close() == 0

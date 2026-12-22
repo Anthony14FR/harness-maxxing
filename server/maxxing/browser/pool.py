@@ -401,7 +401,7 @@ class Pool:
                 except Exception:  # noqa: BLE001 - one profile's error never leaves the others running
                     log.exception("browser watcher: profile %s", pid)
         await self._close_sessions()
-        for t in self._tabs.values():
+        for t in list(self._tabs.values()):
             await asyncio.to_thread(t.save)
 
     async def _tidy(self, b: Browser) -> None:
@@ -1276,6 +1276,12 @@ class Pool:
         if not t:
             return
         b = self.browsers.get(pid)
+        if not t.get("target") and b and getattr(b, "create_lock", None):
+            # a tab being woken (create waits for its page): closed once its page is there, never left open
+            async with b.create_lock:
+                t = tabs.items.get(key)
+                if not t:
+                    return
         if t.get("target") and b and b.watcher:
             await b.watcher.close_tab(t["target"])
         tabs.drop(key)

@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -33,6 +34,7 @@ VIRTUAL_IF = ("docker", "br-", "veth", "lo", "virbr", "cni", "flannel", "kube")
 DB_IMAGES = {"postgres": "postgres", "postgis": "postgres", "timescale": "postgres", "pgvector": "postgres",
              "mysql": "mysql", "mariadb": "mariadb", "redis": "redis", "valkey": "redis", "mongo": "mongodb",
              "clickhouse": "clickhouse", "minio": "minio", "garage": "garage"}
+DB_TOOLS = ("exporter", "express", "commander", "insight", "postgrest")   # tools named after the base they serve
 PG_SQL = ("select datname, pg_database_size(datname), pg_get_userbyid(datdba) from pg_database "
           "where not datistemplate order by 1")
 
@@ -278,10 +280,25 @@ def listeners():
 
 def engine_of(image):
     base = image.split("@")[0].rsplit("/", 1)[-1].split(":")[0].lower()
+    if any(t in base for t in DB_TOOLS):                  # postgres-exporter, mongo-express...: not a database
+        return None
     for k, v in DB_IMAGES.items():
         if k in base:
             return v
     return None
+
+
+def _docker_ports(text, most=256):
+    """Published ports of `docker ps` ("0.0.0.0:80->80/tcp, 0.0.0.0:8000-8001->8000-8001/tcp"), ranges expanded (at
+    most `most` ports per range)."""
+    out = []
+    for m in re.finditer(r"(?:([\d.:\[\]a-f]+):)?(\d+)(?:-(\d+))?->(\d+)(?:-(\d+))?/(tcp|udp)", text or ""):
+        host, cont = int(m.group(2)), int(m.group(4))
+        count = max(1, min(int(m.group(3) or host) - host + 1, most))
+        for i in range(count):                            # 8000-8001->8000-8001: port by port, side by side
+            out.append({"host_ip": (m.group(1) or "").strip("[]"), "host": host + i,
+                        "container": cont + i if m.group(5) else cont, "proto": m.group(6)})
+    return out
 
 
 def containers():
@@ -303,9 +320,7 @@ def containers():
             c = json.loads(line)
         except ValueError:
             continue
-        ports = [{"host_ip": (m.group(1) or "").strip("[]"), "host": int(m.group(2)), "container": int(m.group(3)),
-                  "proto": m.group(4)}
-                 for m in re.finditer(r"(?:([\d.:\[\]a-f]+):)?(\d+)->(\d+)/(tcp|udp)", c.get("Ports", ""))]
+        ports = _docker_ports(c.get("Ports", ""))
         labels = dict(kv.split("=", 1) for kv in (c.get("Labels") or "").split(",") if "=" in kv)
         item = {"id": c.get("ID", "")[:12], "name": c.get("Names", ""), "image": c.get("Image", ""),
                 "status": c.get("Status", ""), "state": c.get("State", ""), "ports": ports,
@@ -605,12 +620,21 @@ def sqlite_files(opts):
     return out
 
 
+def _read_head(path, n=16):
+    """(stat, first `n` bytes) of a regular file; OSError for anything else (a FIFO would block open() forever)."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        return st, f.read(n)
+
+
 def _add_sqlite(path, files, declared=False):
     try:
-        st = os.stat(path)
-        with open(path, "rb") as f:
-            if f.read(16) != SQLITE_MAGIC:
-                return
+        st, head = _read_head(path)
+        if head != SQLITE_MAGIC:
+            return
     except OSError:
         if declared:
             files[path] = {"engine": "sqlite", "where": "file", "path": path, "size": None, "missing": True}
