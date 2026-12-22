@@ -138,11 +138,21 @@ def credentials_where() -> str | None:
     return "file" if credentials_file().is_file() else None
 
 
+class KeychainError(OSError):
+    """The macOS Keychain kept a sign-in that Harness could neither replace nor remove."""
+
+
 def write_credentials(text: str) -> None:
     """Make `text` the sign-in Claude Code uses: the Keychain on macOS (the file when the Keychain refuses, as Claude
     Code does), the file elsewhere."""
-    if _mac() and _keychain_write(text):
-        return
+    if _mac():
+        if _keychain_write(text):
+            return
+        # refused: Claude Code reads the Keychain first, an entry left there would hide the file
+        _security(["delete-generic-password", "-s", keychain_service()])
+        _keychain.clear()
+        if keychain_read():
+            raise KeychainError("The macOS Keychain refused the new Claude sign-in and still holds the previous one")
     p = credentials_file()                                # atomic, mode 0600 (engines/accounts.py write_private)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")

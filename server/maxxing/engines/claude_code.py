@@ -66,7 +66,11 @@ def account_apply(cred: dict) -> None:
     if cred.get("kind") == "token" and cred.get("token"):
         config.set_secrets({"claude_oauth_token": cred["token"], "anthropic_api_key": None})
     elif cred.get("kind") == "file" and cred.get("content"):
-        claude_auth.write_credentials(str(cred["content"]))      # where Claude Code reads it (Keychain on macOS)
+        try:
+            claude_auth.write_credentials(str(cred["content"]))  # where Claude Code reads it (Keychain on macOS)
+        except claude_auth.KeychainError as e:
+            from .accounts import AccountError
+            raise AccountError("invalid", str(e)) from None
         config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
     else:
         raise ValueError("unknown credential")
