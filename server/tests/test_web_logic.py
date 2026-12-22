@@ -387,6 +387,15 @@ def test_a_project_colour_named_like_an_object_property_falls_back_to_zinc(tmp_p
     assert out == [zinc, zinc, zinc, blue]
 
 
+def test_a_voice_call_only_renders_for_the_audio_level_while_its_meter_is_shown():
+    """The component is not run here: its level callback must go through the flag set by the meter's own condition."""
+    src = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "level: (l: number) => setLevel(l)" not in src
+    assert "level: (l: number) => meterOn.current && setLevel(l)" in src
+    assert "meterOn.current = useMediaQuery('(min-width: 640px)') && (phase === 'listening' || phase === 'hearing')" in src
+    assert "<LevelMeter level={level} className=\"h-4 max-sm:hidden\" />" in src      # sm and up: the media query above
+
+
 def test_a_voice_call_failure_reads_the_message_the_server_sends(tmp_path):
     src = (WEB / "features" / "voice" / "call" / "api.ts").read_text(encoding="utf-8")
     mod = tmp_path / "failure.ts"
