@@ -937,7 +937,7 @@ def _number_kind(fid: int, code: str) -> tuple[str, int] | None:
     if not digits or "e+" in low or "e-" in low or "/" in code:
         return None
     m = re.search(r"\.(0+)", code)
-    return ("percent" if "%" in code else "fixed", len(m[1]) if m else 0)
+    return ("percent" if "%" in code else "fixed", min(len(m[1]), 30) if m else 0)   # Excel shows 30 at most
 
 
 def _number(v: str | None, kind: tuple[str, int] | None, date1904: bool) -> str:

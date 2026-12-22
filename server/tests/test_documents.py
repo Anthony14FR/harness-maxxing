@@ -377,6 +377,16 @@ def test_a_part_of_millions_of_tiny_tags_is_cut_not_built_whole(tmp_path, monkey
     assert not r["truncated"] and "whole" in r["markdown"]
 
 
+def test_a_number_format_of_millions_of_decimals_is_capped(tmp_path):
+    """A 4 KB styles.xml with "0." and millions of zeros would make every number cell hundreds of MB."""
+    f = xlsx(tmp_path / "p.xlsx", '<row r="1"><c r="A1" s="3"><v>1.5</v></c></row>')
+    with zipfile.ZipFile(f) as z:
+        parts = {n: z.read(n).decode() for n in z.namelist()}
+    parts["xl/styles.xml"] = parts["xl/styles.xml"].replace("0.0\\ &quot;kg&quot;", "0." + "0" * 100_000)
+    cell = documents.read(pack(tmp_path / "p2.xlsx", parts))["sheets"][0]["rows"][0][0]
+    assert cell.startswith("1.5") and len(cell) <= 40, len(cell)
+
+
 def test_a_duration_format_shows_total_hours_not_a_date(tmp_path):
     f = xlsx(tmp_path / "t.xlsx", '<row r="1"><c r="A1" s="5"><v>1.5</v></c><c r="B1" s="6"><v>1.5</v></c>'
              '<c r="C1" s="7"><v>0.0625</v></c><c r="D1" s="4"><v>0.75</v></c></row>')
