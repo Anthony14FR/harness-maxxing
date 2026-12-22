@@ -52,15 +52,15 @@ export function OfficeLink({ onNew }: { onNew?: () => void }) {
   )
 }
 
-/** `empty`: shown instead of the short "No agent yet" when there is no agent at all; `nav`: entries above the filter. */
-export function AgentsList({ empty, nav, query = '', className }: { empty?: React.ReactNode; nav?: React.ReactNode; query?: string; className?: string }) {
+/** `empty`: shown instead of the short "No agent yet" when there is no agent at all; `nav`: entries above the filter;
+ *  `filter`: the state picked, kept by the page (on a phone the list goes away with the drawer). */
+export function AgentsList({ empty, nav, query = '', filter, onFilter, className }: { filter: StateFilter | null; onFilter: (f: StateFilter | null) => void; empty?: React.ReactNode; nav?: React.ReactNode; query?: string; className?: string }) {
   const t = useT()
   const mask = useMask()
   const { data, isLoading, error, refetch } = useAgents()
   const { data: ws } = useWorkspace()
   const { data: allGroups } = useAgentGroups()
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = React.useState<StateFilter | null>(null)
   // ?topic=<project>/<topic>: only the agents of that topic (the link from a topic's menu in Sessions).
   const onAgents = useLocation().pathname.startsWith('/agents')
   const topic = (onAgents && params.get('topic')) || ''
@@ -128,7 +128,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
       {nav}
       <div className="grid shrink-0 gap-2 px-3 pt-2 pb-1.5">
         <div className="flex min-w-0 items-center gap-1">
-          <StateChips agents={matching} filter={filter} onFilter={setFilter} className="min-w-0 flex-1" />
+          <StateChips agents={matching} filter={filter} onFilter={onFilter} className="min-w-0 flex-1" />
           {groups.length > 0 && !narrowing && (
             <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground max-md:size-10" onClick={() => foldAll(shownProjects, !allFolded)}
               aria-label={foldLabel} title={foldLabel} data-testid="agents-fold-all">
