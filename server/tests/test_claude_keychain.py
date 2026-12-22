@@ -147,3 +147,13 @@ def test_a_keychain_that_keeps_the_older_entry_makes_the_switch_fail(kc, monkeyp
     with pytest.raises(accounts.AccountError, match="Keychain"):
         claude_code.account_apply({"kind": "file", "content": json.dumps(B)})
     assert not claude_auth.credentials_file().exists()
+
+
+def test_a_keychain_that_refuses_the_sign_out_says_so(kc, monkeypatch):
+    from maxxing.engines import accounts
+    kc.items["Claude Code-credentials"] = json.dumps(A)
+    real = kc.__call__
+    monkeypatch.setattr(claude_auth, "_security", lambda args, stdin=None: (1, "") if args[0] == "delete-generic-password"
+                        else real(args, stdin))
+    with pytest.raises(accounts.AccountError, match="Keychain"):
+        claude_code.account_clear()

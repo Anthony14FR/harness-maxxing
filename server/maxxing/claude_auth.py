@@ -172,6 +172,8 @@ def clear_credentials() -> None:
         _security(["delete-generic-password", "-s", keychain_service()])
         _keychain.clear()
     credentials_file().unlink(missing_ok=True)
+    if keychain_read():
+        raise KeychainError("The macOS Keychain refused to remove the Claude sign-in")
 
 
 def _who(creds: dict) -> str:

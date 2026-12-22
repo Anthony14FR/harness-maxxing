@@ -103,7 +103,11 @@ def account_clear() -> None:
     """The last account was removed: sign out (token, key and the `claude login` file)."""
     from maxxing import claude_auth, config
     config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
-    claude_auth.clear_credentials()
+    try:
+        claude_auth.clear_credentials()
+    except claude_auth.KeychainError as e:
+        from .accounts import AccountError
+        raise AccountError("invalid", str(e)) from None
     claude_auth.forget()
     claude_auth.limits_file().unlink(missing_ok=True)
 
