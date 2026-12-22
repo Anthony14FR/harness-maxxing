@@ -200,12 +200,12 @@ def test_a_damaged_big_file_is_found_before_anything_is_written(client, mx, monk
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
         z.writestr("projects/newone/CLAUDE.md", "# New one\n")
-        z.writestr("projects/newone/big.bin", b"A" * 4000)
-    damaged = buf.getvalue().replace(b"A" * 4000, b"A" * 2000 + b"B" + b"A" * 1999)
+        z.writestr("projects/newone/big.bin", b"\0" * 4000)       # binary: a big text is skipped before it is read
+    damaged = buf.getvalue().replace(b"\0" * 4000, b"\0" * 2000 + b"B" + b"\0" * 1999)
     up = _upload(client, damaged)
-    assert up.status_code == 200, up.text
-    r = client.post(f"/api/import/{up.json()['id']}/apply")
-    assert r.status_code == 400 and r.json()["error"] == "bad_zip", r.text
+    if up.status_code == 200:
+        up = client.post(f"/api/import/{up.json()['id']}/apply")
+    assert up.status_code == 400 and up.json()["error"] == "bad_zip", up.text      # at upload (it reads the start) or at apply
     assert not (workspace.root() / "projects" / "newone").exists()
 
 
@@ -434,3 +434,16 @@ def test_a_zip_with_too_many_entries_is_refused_before_its_directory_is_loaded(c
     small[eocd + 10:eocd + 12] = (60000).to_bytes(2, "little")
     monkeypatch.setattr(importer, "MAX_FILES", 10)
     assert upload(bytes(small)).status_code == 200
+
+
+def test_a_big_file_without_a_known_extension_is_checked_by_its_content(client, mx, monkeypatch):
+    from maxxing import importer
+    monkeypatch.setattr(importer, "SCAN_MAX", 100)
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    r = _import(client, {"memory.md": "- ok\n", "projects/p/transcript": "x" * 500 + token + "\n",
+                         "projects/p/notes.markdown": "x" * 500 + token + "\n", "projects/p/data.db": b"\0" * 500})
+    assert r.status_code == 200, r.text
+    skipped = [s["file"] for s in r.json()["skipped"]]
+    assert any(f.endswith("projects/p/transcript") for f in skipped) and any(f.endswith("notes.markdown") for f in skipped)
+    assert not list(mx["ws"].glob("projects/p/transcript")) and not list(mx["ws"].glob("projects/p/notes*"))
+    assert not any(f.endswith("data.db") for f in skipped)           # binary data is still kept
