@@ -204,6 +204,30 @@ def test_store_keeps_rows_and_exports_csv(client):
     assert client.get("/api/webhooks").json()["hooks"][0]["data"]["today"] == 2
 
 
+def test_a_store_hook_keeps_at_most_its_byte_cap_oldest_rows_first(client, monkeypatch):
+    monkeypatch.setattr(webhooks, "STORE_MAX_BYTES", 40_000)
+    h = client.post("/api/webhooks", json={"name": "big", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store", "fields": {"n": "n"}}}).json()
+    for n in range(12):
+        _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"n": n, "pad": "x" * 8_000}).json()["call"])
+    ns = [r["fields"]["n"] for r in client.get(f"/api/webhooks/{h['id']}/data").json()["rows"]]
+    assert 0 < len(ns) < 12 and ns[-1] == 11 and ns == sorted(ns) and ns[0] > 0     # the oldest went, the newest stayed
+
+
+def test_a_hook_refuses_a_call_when_the_disk_is_nearly_full(client, monkeypatch):
+    from maxxing import uploads
+    h = client.post("/api/webhooks", json={"name": "full", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    config.update_config(upload_min_free_mb=1024)
+    monkeypatch.setattr(uploads, "free_bytes", lambda path: 10 * 1024 * 1024)       # under the reserve
+    r = client.post(f"/api/hooks/{_tok(h)}", json={"n": 1})
+    assert r.status_code == 507 and r.json()["error"] == "disk_full" and r.headers["retry-after"] == "300"
+    assert webhooks.calls(h["id"]) == []                                            # nothing saved
+    run = client.post("/api/webhooks", json={"name": "run", "trigger": {"kind": "in", "unsigned": True},
+                                             "action": {"kind": "notify", "title": "x"}}).json()
+    assert client.post(f"/api/hooks/{_tok(run)}", json={"n": 1}).status_code == 202     # a hook that stores nothing goes on
+
+
 @pytest.fixture
 def utc_server():
     """The server's own clock in UTC, so a workspace zone that differs from it shows."""
