@@ -1,0 +1,1 @@
+function e(e,t){return e===t||[`sonnet`,`opus`,`haiku`].includes(t)&&e.startsWith(`claude-${t}-`)}function t(t,n,r){return n&&(r||!t||e(n,t))?n:t}export{e as n,t};
