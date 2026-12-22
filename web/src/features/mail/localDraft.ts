@@ -23,6 +23,7 @@ const STALE_MS = 90_000
 const REPLIES = 'mx-mail-replies'
 const DB = 'mx-mail'
 const MAX_AGE = 30 * 86400_000
+const AHEAD_MS = 60_000
 const MAX_REPLIES = 200
 
 /** The message being written: a ComposeInit with what the user changed, plus what only the open dialog had. */
@@ -249,7 +250,8 @@ export function loadCompose(accounts?: string[]): LocalCompose | null {
       if (k !== KEY && !k.startsWith(`${KEY}:`)) continue
       const slot = k === KEY ? '' : k.slice(KEY.length + 1)
       const v = read(k) as LocalCompose | null
-      if (!valid(v) || Date.now() - (v.at || 0) > MAX_AGE) {
+      // a copy dated in the future (the clock went back since) would win every visit and never expire: dropped too
+      if (!valid(v) || Date.now() - (v.at || 0) > MAX_AGE || (v.at || 0) > Date.now() + AHEAD_MS) {
         if (held(slot)) continue
         drop(k)
         void saveFiles(slot, [])

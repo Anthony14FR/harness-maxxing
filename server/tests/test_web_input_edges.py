@@ -75,3 +75,11 @@ def test_the_files_of_a_message_whose_copy_is_lost_do_not_stay(tmp_path):
       m.loadCompose(['a1']); await wait()
       return [...afterFull, [...idb.keys()].sort()]""", prelude=BROWSER)
     assert out == [None, False, ["compose:kept"]]
+
+
+def test_a_copy_dated_in_the_future_neither_hides_the_newest_one_nor_stays(tmp_path):
+    out = _run(tmp_path, LOCAL_DRAFT, f"""const base = {BASE}
+      localStorage.setItem('mx-mail-compose:fut', JSON.stringify({{ ...base, text: 'old', at: Date.now() + 3600e3 }}))
+      m.saveCompose('new', {{ ...base, text: 'written now' }})
+      return [m.loadCompose(['a1'])?.text, localStorage.getItem('mx-mail-compose:fut')]""", prelude=BROWSER)
+    assert out == ["written now", None]
