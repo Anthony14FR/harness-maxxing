@@ -421,6 +421,27 @@ def test_chromium_on_arm64_is_found_and_counted_installed(st, monkeypatch):
     assert "chromium-*/chrome-linux*}/chrome" in unit.apparmor_profile(exe)
 
 
+
+def test_chromium_newest_revision_is_compared_as_a_number(st, monkeypatch, tmp_path):
+    # "999" sorts after "1000" as a string
+    base = st / "tools/browsers"
+    for r in ("999", "1000"):
+        exe = base / f"chromium-{r}/chrome-linux64/chrome"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("")
+        (base / f"chromium-{r}/INSTALLATION_COMPLETE").write_text("")
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {})
+    assert "chromium-1000" in str(deps.chromium_bin())
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {"playwright": "999", "patchright": "1000"})
+    assert "chromium-1000" in str(deps.chromium_bin())
+    monkeypatch.setattr(deps, "scrapling_python", lambda: tmp_path / "python")
+    monkeypatch.setattr(deps, "missing_libs", lambda b: [])
+    monkeypatch.setattr(deps, "fm_wrapper", lambda: None)
+    rec = {}
+    monkeypatch.setattr(deps, "write_record", lambda name, entry: rec.update({name: entry}))
+    assert deps._up_chromium({})[0] == "ok"
+    assert rec["chromium"]["version"] == "chromium-1000"
+
 def test_chromium_download_error_keeps_the_start_of_the_output():
     out = "ERROR: the real cause\n" + "|" * 2000 + " 100%"
     msg = deps._clip(out)
