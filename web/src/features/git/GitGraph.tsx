@@ -154,7 +154,7 @@ function RefBadge({ r, lane, menu }: { r: GitRef; lane: number; menu?: BadgeHand
   const c = color(lane)
   if (r.kind === 'tag')
     return (
-      <span title={r.name} className={cn(badge, 'shrink-0 border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400')}>
+      <span title={r.name} className={cn(badge, fit(r.name), 'max-sm:order-first border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400')}>
         <Tag className="size-3 shrink-0" />
         <BadgeName name={r.name} />
       </span>

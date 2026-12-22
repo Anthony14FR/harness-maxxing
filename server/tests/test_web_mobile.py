@@ -571,3 +571,11 @@ def test_a_wide_diagram_keeps_a_readable_width_and_scrolls_in_its_own_box():
     assert "overflow-x-auto" in classes and "[&_svg]:min-w-(--mx-min)" in classes
     assert "justify-center" not in classes and "[&_svg]:mx-auto" in classes
     assert "'--mx-min'" in src and "0.4" in src
+
+
+def test_the_tag_of_a_commit_stays_in_sight_beside_its_branches_on_a_phone():
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text()
+    tag = re.search(r"if \(r\.kind === 'tag'\)\s*return \(\s*<span [^>]*className=\{cn\(([^\n]*)\)\}", src)
+    # first in its box (a phone clips what does not fit, from the end), and allowed to shrink like the branches
+    assert tag and "max-sm:order-first" in tag[1] and "fit(r.name)" in tag[1] and "'shrink-0" not in tag[1]
+
