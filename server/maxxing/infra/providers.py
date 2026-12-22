@@ -363,6 +363,7 @@ def _iso_date(v: object) -> bool:
 def cf_point(host: str, ip: str) -> dict:
     """Make `host` point to `ip` (A or AAAA record, DNS only - Caddy gets its own certificate) when its zone is on
     Cloudflare and the token may edit DNS. {"done": bool, "message": str}."""
+    host = host.strip().lower().rstrip(".")               # as caddy.add_site stores it: zone names are lower case
     _, token = _key(CF_TOKEN_KEYS)
     if not token:
         return {"done": False, "message": "no Cloudflare key in the vault"}
