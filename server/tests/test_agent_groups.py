@@ -605,3 +605,13 @@ def test_a_session_id_that_is_not_text_in_the_state_does_not_fail_every_message(
     agent_rooms._write_state(g["path"], state)
     for text in ("@writer hi", "@writer again"):
         assert client.post(f"{G}/messages", json={"text": text}).status_code == 200
+
+
+def test_a_message_time_that_is_not_a_number_does_not_break_the_room(client, topic, mx):
+    g = _setup(client)
+    f = agent_rooms._state_file(g["path"], "jsonl")
+    f.write_text(json.dumps({"id": "a1", "at": "soon", "kind": "message", "author": W, "text": "x"}) + "\n")
+    assert client.get(f"{G}/messages?before=5").status_code == 200
+    assert client.get(f"{G}/messages?after=5").status_code == 200
+    assert agent_rooms._answers_last_hour(g["path"]) == 0
+    assert client.post(f"{G}/messages", json={"text": "@writer hi"}).status_code == 200

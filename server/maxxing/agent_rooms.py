@@ -484,7 +484,7 @@ def room(path: str, limit: int = 200, before: float | None = None, after: float 
                 continue
             if not isinstance(m, dict):
                 continue
-            at = m.get("at") or 0
+            m["at"] = at = _finite(m.get("at"))          # a text time must not fail the comparisons below
             if after is not None and at <= after:
                 break
             if before is None or at < before:
