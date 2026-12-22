@@ -248,6 +248,17 @@ def list_reviews(path: str, pending_only: bool = False) -> list[dict]:
     return [public(r) for r in items if not pending_only or r.get("status") == "pending"]
 
 
+def agent_gone(path: str) -> None:
+    """The agent goes to the Trash (alone or with its topic / project): its waiting requests leave Notifications."""
+    try:
+        from . import feed
+        for r in _load(path):
+            if r.get("status") == "pending" and r.get("id"):
+                feed.resolve(f"review:{r['id']}", "Agent deleted", read=True)
+    except Exception:  # noqa: BLE001 - the deletion goes on
+        log.exception("agent %s: reviews left in the feed", path)
+
+
 def pending_count(path: str) -> int:
     """Waiting requests (the agent's `waiting` count, like its approvals)."""
     try:

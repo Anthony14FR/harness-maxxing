@@ -1938,7 +1938,9 @@ def to_trash(paths: list[str], item: Path) -> None:
     box = item.with_name(item.name + TRASH_SUFFIX)
     try:
         box.mkdir(exist_ok=True)
+        from . import agent_reviews
         for path in paths:
+            agent_reviews.agent_gone(path)          # before its .reviews file leaves: no card left waiting in the feed
             for ext in ("json", "jsonl", "reviews", "roles"):
                 f = _state_file(path, ext)
                 if f.exists():
