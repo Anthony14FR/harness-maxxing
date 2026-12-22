@@ -132,10 +132,18 @@ def credentials() -> dict:
 
 
 def credentials_where() -> str | None:
-    """"keychain", "file" or None: where the sign-in Claude Code uses lives."""
+    """"keychain", "file", "damaged" (a file without a sign-in in it: empty, cut) or None: where the sign-in Claude
+    Code uses lives."""
     if keychain_read():
         return "keychain"
-    return "file" if credentials_file().is_file() else None
+    f = credentials_file()
+    if not f.is_file():
+        return None
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        d = None
+    return "file" if isinstance(d, dict) and isinstance(d.get("claudeAiOauth"), dict) else "damaged"
 
 
 class KeychainError(OSError):
@@ -206,6 +214,8 @@ def auth_method() -> tuple[str | None, str]:
     if config.get_secret("anthropic_api_key"):
         return "api_key", "API key stored in Harness Maxxing"
     where = credentials_where()
+    if where == "damaged":
+        return None, "The `claude login` file is empty or damaged"
     if where:
         sub = plan_name()
         return "credentials", ("Signed in with `claude` on this server" + (" (macOS Keychain)" if where == "keychain"

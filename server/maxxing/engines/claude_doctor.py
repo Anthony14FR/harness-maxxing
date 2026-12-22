@@ -34,6 +34,8 @@ def sign_in() -> tuple[str | None, str]:
         return "api_key", "ANTHROPIC_API_KEY in the environment"
     from maxxing import claude_auth
     where = claude_auth.credentials_where()
+    if where == "damaged":
+        return None, f"the Claude CLI sign-in file is empty or damaged ({claude_auth.credentials_file()})"
     if where:
         return "credentials", ("Claude CLI sign-in (macOS Keychain)" if where == "keychain"
                                else f"Claude CLI sign-in ({claude_auth.credentials_file()})")

@@ -461,7 +461,7 @@ def test_a_deeply_nested_credentials_file_is_an_unknown_plan(client, org, monkey
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("[" * 200_000 + "]" * 200_000)
     assert claude_auth.plan_name() is None
-    assert claude_auth.auth_method() == ("credentials", "Signed in with `claude` on this server")
+    assert claude_auth.auth_method() == (None, "The `claude login` file is empty or damaged")
     assert client.get("/api/usage").status_code == 200
     widgets.server()
     f.unlink()

@@ -275,3 +275,15 @@ def test_doctor_compares_claude_code_to_stable_when_the_automatic_update_is_on(m
     assert c["level"] == "ok" and "available" not in c["title"]
     c = _version_on_auto_update(monkeypatch, "2.1.0", {"to": "2.1.5", "ok": False, "error": "EACCES: permission denied"})
     assert c["level"] == "info" and "2.1.5 available" in c["title"] and "EACCES" in str(c)
+
+
+@pytest.mark.parametrize("content", ["", "{", '{"claudeAiOauth": "x"}'])
+def test_an_empty_or_damaged_sign_in_file_is_not_a_sign_in(mx, tmp_path, monkeypatch, content):
+    _creds(tmp_path, monkeypatch).write_text(content)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+    assert claude_auth.credentials_where() == "damaged"
+    assert claude_auth.auth_method() == (None, "The `claude login` file is empty or damaged")
+    c = claude_doctor.check_auth(False)
+    assert c["level"] == "fail" and "empty or damaged" in c["detail"]
