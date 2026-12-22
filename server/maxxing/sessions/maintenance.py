@@ -31,10 +31,12 @@ def _state_path():
 def run() -> dict:
     """One pass -> {compacted, saved (bytes), running, locks}."""
     from . import service
-    st = config.read_json(_state_path(), {}) or {}
-    since = float(st.get("at") or 0) if isinstance(st, dict) else 0.0
-    retry = set(st.get("retry") or []) if isinstance(st, dict) else set()
+    st = config.read_json(_state_path(), {})
+    st = st if isinstance(st, dict) else {}
     t0 = time.time()
+    at = st.get("at")                                   # a damaged file (hand edit) must not stop every pass
+    since = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at <= t0 else 0.0
+    retry = {x for x in st["retry"] if isinstance(x, str)} if isinstance(st.get("retry"), list) else set()
     out = {"compacted": 0, "saved": 0, "running": 0, "locks": 0}
     skipped: list[str] = []
     for sid in sorted(store.list_ids()):
