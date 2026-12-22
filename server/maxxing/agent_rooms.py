@@ -513,6 +513,10 @@ def _read_state(path: str) -> dict:
     # the values read with float() / int() under the lock: a damaged one would fail every message until Stop
     if "since" in st:
         st["since"] = {k: v for k, v in st["since"].items() if _finite(v, None) is not None}
+    if "sessions" in st:                                # matched against ID_RE: a number would raise
+        st["sessions"] = {k: v for k, v in st["sessions"].items() if isinstance(v, str)}
+    if st["current"] and not isinstance(st["current"].get("session"), str):
+        st["current"]["session"] = ""
     if st["current"]:
         st["current"]["at"] = _finite(st["current"].get("at"))
         st["current"]["wave"] = _num(st["current"].get("wave"), 1, 1, 10 ** 6)

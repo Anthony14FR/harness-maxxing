@@ -596,3 +596,12 @@ def test_a_group_failing_at_start_does_not_hold_the_next_ones(client, topic, mon
     monkeypatch.setattr(agent_rooms, "pump", pump)
     assert agent_rooms.recover() == 1
     assert sorted(pumped) == sorted(paths)
+
+
+@pytest.mark.parametrize("state", [{"sessions": {W: 5}}, {"current": {"path": W, "session": 5, "at": 1.0}},
+                                   {"current": {"path": W, "session": ["x"], "at": 1.0}}])
+def test_a_session_id_that_is_not_text_in_the_state_does_not_fail_every_message(client, topic, mx, state):
+    g = _setup(client)
+    agent_rooms._write_state(g["path"], state)
+    for text in ("@writer hi", "@writer again"):
+        assert client.post(f"{G}/messages", json={"text": text}).status_code == 200
