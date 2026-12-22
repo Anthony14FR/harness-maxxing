@@ -633,3 +633,28 @@ def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
     assert "[data-active]" in eff and "scrollTo" in eff
     assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
     assert "behavior" not in eff                                                # instant: no smooth scroll to chase
+
+
+def test_the_agents_filter_shows_above_the_desks_on_a_phone():
+    # its list is behind the menu button there: the Overview had no filter and no Mark all as read
+    src = _read("features", "agents", "AgentsPage.tsx")
+    assert "touch ? byState(agents, filter) : agents" in src       # a computer keeps every desk: the list is beside it
+    row = src[src.index("{touch && ("):]
+    row = row[: row.index("{desks}")]
+    assert "<StateChips" in row and "<MarkAllRead" in row
+
+
+def test_the_agents_filter_stays_when_the_phone_drawer_closes():
+    # the list is unmounted with its drawer: a filter kept in it was lost as soon as an agent was opened
+    assert "useState<StateFilter" not in _read("features", "agents", "AgentsList.tsx")
+    layout = _read("features", "agents", "AgentsLayout.tsx")
+    assert "useState<StateFilter | null>(null)" in layout
+    shown = [ln for ln in layout.splitlines() if "<AgentsList " in ln or "<AgentsOverview " in ln]
+    assert len(shown) == 4 and all("filter={filter} onFilter={setFilter}" in ln for ln in shown)
+
+
+def test_the_chip_picked_is_in_sight_when_its_row_comes_back():
+    src = _read("components", "shell", "PageList.tsx")
+    chips = src[src.index("export function ListChips"):]
+    chips = chips[: chips.index("\n}\n")]
+    assert 'aria-pressed="true"' in chips and "scrollLeft" in chips and "}, [value])" in chips
