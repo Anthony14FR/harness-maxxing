@@ -1,4 +1,5 @@
-"""Where the tokens of Claude sessions go - read from Claude Code's own transcripts (~/.claude/projects/*/*.jsonl).
+"""Where the tokens of Claude sessions go - read from Claude Code's own transcripts (~/.claude/projects/*/*.jsonl,
+and their subagents' */*/subagents/*.jsonl).
 
 `maxxing sessions token-report` prints it: context size per call, re-read share, cache rewrites (after an idle
 hour, a model switch...), the tools whose results fill the context, and what automatic compaction at other
@@ -36,13 +37,14 @@ def _ts(line: bytes) -> float | None:
         return None
 
 
-def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]]:
+def read_calls(path: Path, since: float = 0, seen: set | None = None) -> tuple[list[dict], dict[str, int]]:
     """One transcript -> (API calls in order, characters of tool results per tool name; `since`: only the tool
-    results of that time and later, an undated one counted)."""
+    results of that time and later, an undated one counted). `seen`: message and tool result ids already counted,
+    shared by the whole report (a transcript copied into another folder when a session is resumed there)."""
     calls: list[dict] = []
     tools: dict[str, int] = defaultdict(int)
     names: dict[str, str] = {}
-    seen: set[bytes] = set()
+    seen = set() if seen is None else seen
     new_turn = True
     try:
         fh = open(path, "rb")
@@ -60,6 +62,11 @@ def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]
                     content = (msg.get("content") if isinstance(msg, dict) else None) or []
                     for b in content if isinstance(content, list) else []:
                         if isinstance(b, dict) and b.get("type") == "tool_result":
+                            tid = b.get("tool_use_id")
+                            if isinstance(tid, str) and tid:
+                                if ("tool", tid) in seen:
+                                    continue
+                                seen.add(("tool", tid))
                             c = b.get("content")
                             parts = c if isinstance(c, list) else [{"type": "text", "text": c or ""}]
                             for part in parts:
@@ -68,7 +75,6 @@ def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]
                                 if part.get("type") == "image":
                                     tools["(images)"] += IMAGE_CHARS
                                 else:
-                                    tid = b.get("tool_use_id")
                                     tools[names.get(tid if isinstance(tid, str) else "", "?")] += len(str(part.get("text") or ""))
                 elif b'"isMeta":true' not in line:
                     new_turn = True
@@ -78,7 +84,7 @@ def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]
                 continue
             if b'"tool_use"' in line:
                 for tid, name in re.findall(rb'"type":"tool_use","id":"([^"]+)","name":"([^"]+)"', line):
-                    names[tid.decode()] = name.decode()
+                    names[tid.decode(errors="replace")] = name.decode(errors="replace")
             mid = MSG_ID.search(line)
             key = mid.group(1) if mid else None
             if key and key in seen:
@@ -88,7 +94,7 @@ def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]
             i, cw, cr, out = map(int, m.groups())
             mm = MODEL.search(line)
             calls.append({"ctx": i + cw + cr, "write": cw, "read": cr, "out": out, "turn": new_turn,
-                          "at": _ts(line), "model": mm.group(1).decode() if mm else ""})
+                          "at": _ts(line), "model": mm.group(1).decode(errors="replace") if mm else ""})
             new_turn = False
     return calls, dict(tools)
 
@@ -118,13 +124,16 @@ def report(root: Path, days: float | None = None) -> dict:
     since = time.time() - days * 86400 if days else 0
     sessions: list[list[dict]] = []
     tools: dict[str, int] = defaultdict(int)
-    for f in sorted(root.glob("*/*.jsonl")):
+    seen: set = set()
+    # a session's subagents write their own transcripts (<project>/<session>/subagents/agent-*.jsonl): each its own
+    # context, counted as a session of its own
+    for f in sorted([*root.glob("*/*.jsonl"), *root.glob("*/*/subagents/*.jsonl")]):
         try:
             if f.stat().st_mtime < since:
                 continue
         except OSError:
             continue
-        calls, t = read_calls(f, since)
+        calls, t = read_calls(f, since, seen)
         if since:
             calls = [c for c in calls if (c["at"] or since) >= since]
         if calls:

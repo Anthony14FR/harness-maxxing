@@ -68,6 +68,7 @@ class CheckIn(BaseModel):
 @router.put("/{name}/check")
 def put_check(name: str, body: CheckIn):
     """A key's health check command (keychecks.py): run with the key as $NAME, once a day by the server."""
+    _own(name)
     try:
         vault.set_check(name, body.command)
     except vault.VaultError as e:

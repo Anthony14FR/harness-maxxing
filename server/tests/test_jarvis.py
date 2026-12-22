@@ -555,3 +555,23 @@ def test_a_hand_edited_retry_count_does_not_stop_the_brief(client, bad):
     jarvis._write_state(st)
     jarvis._brief_failed("OAuth session expired")
     assert jarvis._read_state()["brief_retry"] == 1
+
+
+def test_close_by_session_id_closes_its_open_entry_not_an_older_closed_one(client, topic):
+    _on(client)
+    sid = "s" * 36
+    first = jarvis.register(sid, topic, "first", "x")
+    jarvis.close(first["id"])
+    again = jarvis.register(sid, topic, "again", "follow-up")
+    assert again["id"] != first["id"] and again["state"] == "running"
+    assert jarvis.close(sid[:8])["id"] == again["id"]
+    assert all(i["state"] == "closed" for i in jarvis.work(everyone=True) if i["session"] == sid)
+
+
+def test_damaged_session_field_in_work_file_does_not_stop_reports(client, topic):
+    _on(client)
+    jarvis.register("a" * 36, topic, "mine", "x")
+    _work_items([{"id": 99, "session": ["bad"], "state": "running"}, {"id": 98, "session": 7, "state": "running"}])
+    jarvis.on_turn_end({"id": "z" * 36, "path": "elsewhere"}, None)     # every turn end of the server comes here
+    assert jarvis._on_board("a" * 36, topic)
+    assert {i["id"] for i in jarvis.work()} >= {99, 98}

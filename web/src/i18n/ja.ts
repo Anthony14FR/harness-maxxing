@@ -5881,6 +5881,7 @@ export const ja: Record<keyof typeof en, string> = {
   "providers.keyOf": "{provider} のキー",
   "providers.use": "{name} を使用",
   "providers.lost": "キー {name} は設定 -> キーにありません。",
+  "providers.scoped": "キー {name} は 設定 -> キー で一部のトピックに限定されています。プロバイダーのキーはそれを使うすべてのセッションに渡されるため、どのセッションにも渡されません。すべてのトピックに再度許可するか、別のキーを選択してください。",
   "providers.paste": "キーを貼り付け",
   "providers.pasteHint": "設定 → キーに {name} として保存され、このプロバイダーに選択されます。",
   "providers.noKeys": "設定 -> キーにはまだキーがありません。",

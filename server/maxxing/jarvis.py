@@ -431,6 +431,9 @@ def _read_work() -> dict:
     if not isinstance(w, dict) or not isinstance(w.get("items"), list):
         w = {"next": 1, "items": []}
     w["items"] = [i for i in w["items"] if isinstance(i, dict)]     # a hand-edited or damaged file: never a 500
+    for i in w["items"]:
+        if not isinstance(i.get("session"), str):                    # a list or a number: not a session id
+            i["session"] = ""
     ids = [i["id"] for i in w["items"] if type(i.get("id")) is int]
     nxt = w.get("next") if type(w.get("next")) is int else 1
     w["next"] = max(nxt, max(ids, default=0) + 1)                 # never an id given twice
@@ -491,16 +494,19 @@ def close(ref: str | int) -> dict:
     r = str(ref).strip().lstrip("#")
     with _lock:
         w = _read_work()
-        for i in w["items"]:
-            if str(i.get("id")) == r or (len(r) >= 6 and str(i.get("session") or "").startswith(r)):
-                i.update(state="closed", updated=time.time())
-                if _archivable(i, w["items"]):
-                    from .sessions import store
-                    store.update(i["session"], archived=True, jarvis_archived=True)
-                    i["archived"] = True
-                    bus.invalidate("sessions")
-                _write_work(w)
-                return i
+        # an entry's number first; else that session's open entry before an older closed one
+        by_id = [i for i in w["items"] if str(i.get("id")) == r]
+        by_sid = [i for i in w["items"] if len(r) >= 6 and str(i.get("session") or "").startswith(r)]
+        by_sid.sort(key=lambda i: i.get("state") == "closed")
+        for i in (by_id or by_sid)[:1]:
+            i.update(state="closed", updated=time.time())
+            if _archivable(i, w["items"]):
+                from .sessions import store
+                store.update(i["session"], archived=True, jarvis_archived=True)
+                i["archived"] = True
+                bus.invalidate("sessions")
+            _write_work(w)
+            return i
     raise JarvisError(404, "not_found", f"No work {ref}")
 
 

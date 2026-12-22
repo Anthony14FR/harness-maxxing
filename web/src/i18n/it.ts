@@ -5881,6 +5881,7 @@ export const it: Record<keyof typeof en, string> = {
   "providers.keyOf": "Chiave di {provider}",
   "providers.use": "Usa {name}",
   "providers.lost": "La chiave {name} non è più in Impostazioni -> Chiavi.",
+  "providers.scoped": "La chiave {name} è limitata ad alcuni argomenti in Impostazioni -> Chiavi: la chiave di un provider va a ogni sessione che lo usa, quindi nessuna la riceve. Assegnala di nuovo a tutti gli argomenti, oppure scegli un'altra chiave.",
   "providers.paste": "Incolla una chiave",
   "providers.pasteHint": "Salvata in Impostazioni -> Chiavi come {name}, poi selezionata per questo fornitore.",
   "providers.noKeys": "Impostazioni -> Chiavi non contiene ancora nessuna chiave.",

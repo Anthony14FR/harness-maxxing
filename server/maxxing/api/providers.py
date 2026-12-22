@@ -1,7 +1,8 @@
 """Providers (maxxing/providers.py): who the models are paid to - Settings -> Providers.
 
   GET /api/providers         every provider of the registry: kind, the engines that use it, the vault entry selected
-                             for it (key providers) and whether it is still there; `keys`: the names of the vault
+                             for it (key providers), whether it is still there and `scoped` when it was limited to
+                             some topics since (then given to no session); `keys`: the names of the vault
                              entries (to pick from, never taken without being chosen); `usage` when it has one
   PUT /api/providers/{id}    {key: "<vault entry>" | ""} select (or clear) the key of a key provider
 """
@@ -29,6 +30,9 @@ def _state(with_usage: bool = False) -> dict:
         if p["kind"] == "key":
             row["key"] = providers.chosen_key(cfg, p["id"])
             row["connected"] = providers.connected(cfg, p["id"])
+            # the chosen entry limited to some topics afterwards (Settings -> Keys): no session gets it, said here
+            row["scoped"] = bool(row["key"]) and vault.get(row["key"]) is not None \
+                and vault.get_in_scope(row["key"], "") is None
             row["suggested"] = p["env"] if p["env"] in names and not row["key"] \
                 and vault.get_in_scope(p["env"], "") is not None else ""   # one limited to some topics is refused
             if with_usage and row["connected"] and p.get("quota") == "openrouter":

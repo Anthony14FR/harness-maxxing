@@ -100,6 +100,10 @@ def clean(data: Any, sid: str) -> dict:
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 40:
         raise SpecialError("name: 1-40 characters")
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:                  # a lone surrogate (\ud800): the list could not be sent at all
+        raise SpecialError("name: not valid text (a lone surrogate)") from None
     out: dict[str, Any] = {"id": sid, "name": name.strip(), "colors": dict(colors)}
     for ln in LAYERS:
         if ln in data and data[ln] is not None:
@@ -138,6 +142,11 @@ def load(path: Path) -> dict:
     return clean(data, path.stem)
 
 
+def _text(s: str) -> str:
+    """`s` that a JSON answer can carry: a file name that is not UTF-8 (surrogates) written with backslashes."""
+    return s.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def list_specials() -> tuple[list[dict], list[str]]:
     """(the valid characters sorted by name, one warning per file left out)."""
     d = avatars_dir()
@@ -148,8 +157,8 @@ def list_specials() -> tuple[list[dict], list[str]]:
             try:
                 out.append(load(f))
             except (SpecialError, OSError) as e:
-                warnings.append(f"{f.name}: {e}")
-        warnings += [f"{f.name}: too many characters (max {MAX_SPECIALS})" for f in files[MAX_SPECIALS:]]
+                warnings.append(_text(f"{f.name}: {e}"))
+        warnings += [_text(f"{f.name}: too many characters (max {MAX_SPECIALS})") for f in files[MAX_SPECIALS:]]
     return sorted(out, key=lambda s: s["name"].lower()), warnings
 
 

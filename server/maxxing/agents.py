@@ -1390,8 +1390,10 @@ def parse_delay(s: str) -> int:
 
 
 def _laters(st: dict) -> list[dict]:
-    return [x for x in st.get("later") or [] if isinstance(x, dict) and x.get("id")] \
-        if isinstance(st.get("later"), list) else []
+    """The follow-ups of a state: a damaged one (no id, a date that is not a finite number) is left out."""
+    return [x for x in st.get("later") or [] if isinstance(x, dict) and x.get("id")
+            and isinstance(x.get("at"), (int, float)) and not isinstance(x.get("at"), bool)
+            and math.isfinite(x["at"])] if isinstance(st.get("later"), list) else []
 
 
 def later_list(path: str) -> list[dict]:

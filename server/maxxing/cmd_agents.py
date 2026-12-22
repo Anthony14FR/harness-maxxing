@@ -647,7 +647,7 @@ def _later(path: str, a, turn: dict) -> int:
             if a.json:
                 print(json.dumps({"followups": items}, ensure_ascii=False))
             for x in [] if a.json else items:
-                print(f"{x['id']}  {agents._local(float(x['at']))}  {x['prompt'][:120]}")
+                print(f"{x['id']}  {cli.local_time(x.get('at'), '%Y-%m-%d %H:%M', '-')}  {str(x.get('prompt') or '')[:120]}")
             if not items and not a.json:
                 print("No follow-up.")
             return 0

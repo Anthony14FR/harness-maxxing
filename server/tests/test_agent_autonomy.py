@@ -149,3 +149,21 @@ def test_the_run_note_says_ask_once_and_go_on(client, topic, mx):
     assert "maxxing agents need" in note and "maxxing agents later" in note and "waiting for the owner" in note
     pol = agent_guard.policy(A, agents.load(A), approvals=True)
     assert "shell(maxxing agents need:*)" in pol.allow and "shell(maxxing:*)" not in pol.allow
+
+
+def test_a_damaged_follow_up_never_breaks_the_list_the_page_or_the_others(client, topic, mx, capsys):
+    _on(client)
+    _create(client)
+    good = agents.later_add(A, "1h", "NOTOOL the real one")
+    with agents._edit_state(A) as st:
+        st["later"] = st["later"] + [{"id": "a1", "at": None, "prompt": "p"}, {"id": "a2", "at": "abc", "prompt": "p"},
+                                     {"id": "a3", "at": float("nan"), "prompt": "p"}, {"id": "a4", "at": True}]
+    assert [x["id"] for x in agents.later_list(A)] == [good["id"]]
+    assert cli.main(["agents", "later", "writer", "--list"]) == 0
+    assert good["id"] in capsys.readouterr().out
+    assert [f["id"] for f in client.get("/api/agents/acme/blog/writer").json()["followups"]] == [good["id"]]
+    assert agents.fire_later(now=good["at"] - 60) == 0
+    with agents._edit_state(A) as st:                           # a prompt that is not text: listed all the same
+        st["later"] = [{**good, "prompt": None}]
+    assert cli.main(["agents", "later", "writer", "--list"]) == 0
+    assert good["id"] in capsys.readouterr().out
