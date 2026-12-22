@@ -559,6 +559,24 @@ def test_group_bump_under_a_future_dated_event_stays_unread(client, monkeypatch)
     assert not feed.get(g["id"])["read"]                                     # the repeat never seen stays unread
 
 
+def test_mark_all_as_read_reaches_the_events_written_by_an_older_version(client):
+    """After `maxxing update --rollback` the older version writes rows without `rev`: once updated again, Mark all as
+    read takes them too (their ids are past the newest rev), and still leaves what came after the page."""
+    feed.post("before the rollback", source="shop", notify=False)
+    with sqlite3.connect(feed.db_path()) as c:
+        for i in range(5):
+            c.execute("INSERT INTO events(at, source, level, title) VALUES (?,?,?,?)", (time.time(), "shop", "info", f"old {i}"))
+    c.close()
+    feed.post("updated again", source="shop", notify=False)
+    shown = client.get("/api/feed").json()["events"]                           # what the page shows
+    assert sum(e["rev"] is None for e in shown) == 5
+    body = {"upto": max(e["id"] for e in shown), "upto_at": max(e["at"] for e in shown),
+            "upto_rev": max(e["rev"] or 0 for e in shown)}
+    late = feed.post("came after", source="shop", notify=False)
+    assert client.post("/api/feed/read", json={"all": True, **body}).json()["unread"] == 1
+    assert not feed.get(late["id"])["read"]
+
+
 def test_mark_all_as_read_reaches_a_grouped_alert_repeated_before_the_page_loaded(mx):
     # the repeat keeps its old id with the newest date: the page must show it, or upto_at leaves it unread
     alert = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
