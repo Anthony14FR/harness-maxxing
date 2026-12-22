@@ -89,7 +89,6 @@ def events(full: str, n: int, st: dict, mine: set[str]) -> list[tuple[str, str]]
                                        "it cannot be merged as it is."))
     upd = p.get("updated_at") or ""
     if upd != st.get("updated"):                     # a comment or a review moves updated_at: read them only then
-        st["updated"] = upd
         found: list[tuple[int, str, str, dict]] = []      # (at, key, what, the GitHub object)
         for c in gitview._gh_repo(full, f"/repos/{full}/issues/{n}/comments", {"per_page": 100}) or []:
             found.append((gitview._ts(c.get("created_at")), f"c:{c.get('id')}", "comment", c))
@@ -101,6 +100,7 @@ def events(full: str, n: int, st: dict, mine: set[str]) -> list[tuple[str, str]]
         for c in gitview._gh_repo(full, f"/repos/{full}/pulls/{n}/comments", {"per_page": 100}) or []:
             where = f"{c.get('path')}:{c.get('line') or c.get('original_line') or '?'}"
             found.append((gitview._ts(c.get("created_at")), f"l:{c.get('id')}", f"line comment on {where}", c))
+        st["updated"] = upd                          # only once all are read: GitHub failing here is read again
         for _, key, kind, c in sorted(found, key=lambda x: x[0]):
             if key in seen:
                 continue
