@@ -72,6 +72,21 @@ def test_the_plan_window_alert_is_said_once_per_window(client, topic):
     assert len(_events("claude plan")) == 3
 
 
+def test_a_plan_alert_the_feed_could_not_take_is_said_at_the_next_reading(client, topic, monkeypatch):
+    windows = {"five_hour": {"utilization": 0.9, "resets_at": time.time() + 3600}}
+    real = feed.post
+
+    def refused(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(feed, "post", refused)
+    usage_alerts.plan_check(windows)                           # the error is logged, not raised
+    assert _events("claude plan") == []
+    monkeypatch.setattr(feed, "post", real)
+    usage_alerts.plan_check(windows)
+    assert len(_events("claude plan")) == 1
+
+
 def test_an_unusual_day_is_said_once(client, topic):
     for ago in (1, 2, 3, 5):
         _spend(topic, 4.0, ago)

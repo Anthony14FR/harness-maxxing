@@ -360,7 +360,13 @@ def decide(rid: str, decision: str, message: str = "", by: str = "web", always: 
         agents.change_decided(d)
     elif d.get("kind") == "agent_role":                 # a role proposal: written when applied (agent_role.py)
         from . import agent_role
-        agent_role.decided(d)
+        late = agent_role.decided(d)              # the role changed between problem() and its writing: nothing applied
+        if late and d.get("status") == "allow":
+            with _lock:
+                d.update(status="deny", stale=True, message=late[:MESSAGE_MAX])
+                approval_mcp.write_atomic(_file(rid), d)
+                _seen[rid] = "deny"
+            problem = late
     _note(d)
     _invalidate()
     if problem:

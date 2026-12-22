@@ -105,7 +105,7 @@ def _keychain_write(text: str) -> bool:
     q = lambda v: '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'          # noqa: E731
     code, _ = _security(["-i"], f"add-generic-password -U -a {q(user)} -s {q(svc)} -X {text.encode().hex()}\n")
     _keychain.clear()
-    return code == 0 and keychain_read() == text
+    return code == 0 and keychain_read() == text.strip()             # (read back stripped)
 
 
 def credentials_text() -> str | None:
@@ -132,17 +132,35 @@ def credentials() -> dict:
 
 
 def credentials_where() -> str | None:
-    """"keychain", "file" or None: where the sign-in Claude Code uses lives."""
+    """"keychain", "file", "damaged" (a file without a sign-in in it: empty, cut) or None: where the sign-in Claude
+    Code uses lives."""
     if keychain_read():
         return "keychain"
-    return "file" if credentials_file().is_file() else None
+    f = credentials_file()
+    if not f.is_file():
+        return None
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        d = None
+    return "file" if isinstance(d, dict) and isinstance(d.get("claudeAiOauth"), dict) else "damaged"
+
+
+class KeychainError(OSError):
+    """The macOS Keychain kept a sign-in that Harness could neither replace nor remove."""
 
 
 def write_credentials(text: str) -> None:
     """Make `text` the sign-in Claude Code uses: the Keychain on macOS (the file when the Keychain refuses, as Claude
     Code does), the file elsewhere."""
-    if _mac() and _keychain_write(text):
-        return
+    if _mac():
+        if _keychain_write(text):
+            return
+        # refused: Claude Code reads the Keychain first, an entry left there would hide the file
+        _security(["delete-generic-password", "-s", keychain_service()])
+        _keychain.clear()
+        if keychain_read():
+            raise KeychainError("The macOS Keychain refused the new Claude sign-in and still holds the previous one")
     p = credentials_file()                                # atomic, mode 0600 (engines/accounts.py write_private)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
@@ -162,6 +180,8 @@ def clear_credentials() -> None:
         _security(["delete-generic-password", "-s", keychain_service()])
         _keychain.clear()
     credentials_file().unlink(missing_ok=True)
+    if keychain_read():
+        raise KeychainError("The macOS Keychain refused to remove the Claude sign-in")
 
 
 def _who(creds: dict) -> str:
@@ -194,6 +214,8 @@ def auth_method() -> tuple[str | None, str]:
     if config.get_secret("anthropic_api_key"):
         return "api_key", "API key stored in Harness Maxxing"
     where = credentials_where()
+    if where == "damaged":
+        return None, "The `claude login` file is empty or damaged"
     if where:
         sub = plan_name()
         return "credentials", ("Signed in with `claude` on this server" + (" (macOS Keychain)" if where == "keychain"

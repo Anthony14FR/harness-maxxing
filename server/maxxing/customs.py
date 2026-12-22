@@ -273,9 +273,37 @@ def _workspace() -> Path:
     return Path(config.load_config()["workspace"])
 
 
-def export(branch: str | None = None) -> dict[str, Any]:
+def _with_id(p: Path, cid: str) -> None:
+    """A commit with no Custom-Id line (committed by hand) is known by its sha, which `git am` changes: the patch
+    carries the id, so the commit it makes keeps it (else restore / preview never see it as present)."""
+    text = p.read_text(errors="surrogateescape")
+    if re.search(r"^Custom-Id:\s*\S", text, re.M):
+        return
+    head, sep, rest = text.partition("\n---\n")
+    if not sep:
+        return
+    p.write_text(head.rstrip("\n") + f"\n\nCustom-Id: {cid}" + sep + rest, errors="surrogateescape")
+
+
+def _unapplied(pdir: Path, items: list[dict[str, Any]], forget: set[str]) -> list[Path]:
+    """Saved patches that the code does not have (memory restored on a new server, restore refused or in conflict):
+    kept by export, never erased because git does not know them. A patch whose change the code already has
+    (included upstream) or that was just dropped (`forget`) goes."""
+    known = {it["id"] for it in items} | forget
+    out = []
+    for p in sorted(pdir.glob("*.patch")) if pdir.is_dir() else []:
+        if _patch_id(p) in known - {""}:
+            continue
+        if git("apply", "--check", "-R", "--", str(p))[0] == 0:     # the code already has this change
+            continue
+        out.append(p)
+    return out
+
+
+def export(branch: str | None = None, forget: set[str] | None = None) -> dict[str, Any]:
     """Rewrite CUSTOMIZATIONS.md and customizations/*.patch from git. Returns the list. A git failure leaves the
-    files as they were (a backup in between still has the patches) and returns {error}."""
+    files as they were (a backup in between still has the patches) and returns {error}. Saved patches the code
+    does not have yet are kept (renumbered after git's); `forget`: ids just dropped, their patch goes."""
     ws = _workspace()
     try:
         items = list_customs(branch, strict=True)
@@ -284,7 +312,8 @@ def export(branch: str | None = None) -> dict[str, Any]:
     if not ws.is_dir():                                  # no workspace yet: git keeps everything anyway
         return {"customs": items, "registry": None}
     pdir = ws / PATCH_DIR
-    if items:
+    kept = _unapplied(pdir, items, forget or set())
+    if items or kept:
         pdir.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=pdir))   # made apart, then put in place of the old ones
         try:
@@ -293,6 +322,10 @@ def export(branch: str | None = None) -> dict[str, Any]:
                                 "-o", str(tmp), "-1", it["commit"])
                 if code != 0:
                     return {"customs": [], "registry": None, "error": f"git format-patch failed: {out.strip()[-300:]}"}
+                for p in tmp.glob(f"{i:04d}-*.patch"):
+                    _with_id(p, it["id"])
+            for i, p in enumerate(kept, len(items) + 1):
+                shutil.copy2(p, tmp / f"{i:04d}-{re.sub(r'^[0-9]{4}-', '', p.name)}")
             for p in pdir.glob("*.patch"):
                 p.unlink()
             for p in sorted(tmp.glob("*.patch")):
@@ -307,7 +340,7 @@ def export(branch: str | None = None) -> dict[str, Any]:
     reg = ws / REGISTRY
     if items:
         reg.write_text(render_registry(items))
-    elif reg.exists():
+    elif reg.exists() and not kept:                      # kept patches: their registry stays as it was
         reg.unlink()
     return {"customs": items, "registry": str(reg) if items else None}
 
@@ -423,7 +456,7 @@ def drop(cid: str) -> dict[str, Any]:
     if code != 0:
         git("rebase", "--abort")
         raise CustomError("a later customization depends on this one - nothing changed: " + out.strip()[-300:])
-    return {"dropped": it, **export()}
+    return {"dropped": it, **export(forget={it["id"]})}
 
 
 @_one_at_a_time

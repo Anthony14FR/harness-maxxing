@@ -322,6 +322,15 @@ def test_status_json(env, capsys):
     assert "Pages      on: Agents" in capsys.readouterr().out
 
 
+
+def test_status_survives_a_public_url_that_is_not_text(env, capsys):
+    """"public_url": true in a hand-edited config.json: status --json ended on a traceback (bool has no rstrip)."""
+    run_cli("init", "--workspace", str(env["ws"]), "--quiet")
+    config.update_config(public_url=True)
+    capsys.readouterr()
+    assert run_cli("status", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["url"].startswith("http://")
+
 # ---- uninstall -----------------------------------------------------------------------------
 def test_uninstall_removes_integrations_keeps_workspace(env, capsys):
     run_cli("init", "--workspace", str(env["ws"]), "--quiet")
@@ -1147,3 +1156,11 @@ def test_uninstall_without_root_leaves_the_system_files(env, monkeypatch):
     assert run_cli("uninstall", "--yes") == 0
     assert not cmd_core.UNIT_PATH.exists()                    # its own unit goes
     assert cmd_core.CADDY_SITE.exists() and cmd_core.JOBS_SLICE_PATH.exists() and jail.exists()
+
+
+def test_a_crashing_check_keeps_its_own_id(env, monkeypatch):
+    """The checks that read the config ran through lambdas: one that crashed was reported as id "<lambda>"."""
+    run_cli("init", "--workspace", str(env["ws"]), "--quiet")
+    config.update_config(messaging="x")                   # a hand-edited config.json: check_messaging crashes
+    ids = [c["id"] for c in cmd_core.collect_checks(fetch=False) if c["title"] == "check failed to run"]
+    assert "check_messaging" in ids and "<lambda>" not in ids

@@ -470,3 +470,26 @@ def test_call_opens_session_driver_with_session_model(state, monkeypatch):
         converse=lambda system, model, cwd: opened.append((eng, model))))
     voicecall.LocalCall("session", "auto", None)
     assert opened == [("codex", "session-gpt")]
+
+
+def test_a_call_that_cannot_start_hangs_up_no_other_call(state, monkeypatch):
+    """MAX_CALLS calls open, a new one fails to start (no key of its provider): every open call stays."""
+    class Open:
+        def __init__(self, sid, used):
+            self.sid, self.id, self.used, self.closed = sid, "c" + sid, used, False
+
+        def close(self):
+            self.closed = True
+    olds = [Open(f"s{i}", i) for i in range(voicecall.MAX_CALLS)] + [Open("new-session", 99)]
+    monkeypatch.setattr(voicecall, "_calls", {c.id: c for c in olds})
+    monkeypatch.setattr(voicecall, "status", lambda: {"local": {"ready": True}, "settings": voicecall.settings()})
+    monkeypatch.setattr(voicecall, "_reap", lambda: None)
+
+    def refused(*a, **k):
+        raise voicecall.VoiceError(409, "provider_missing", "no key")
+    monkeypatch.setattr(voicecall, "LocalCall", refused)
+    with pytest.raises(voicecall.VoiceError):
+        voicecall.start_local("new-session")
+    time.sleep(0.05)
+    assert sorted(voicecall._calls) == sorted(c.id for c in olds)
+    assert not any(c.closed for c in olds)
