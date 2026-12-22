@@ -349,6 +349,8 @@ def add_mailbox(address: str, password: str | None = None, name: str = "") -> di
         _need_domain(c, dom)
         if c.execute("SELECT 1 FROM mailboxes WHERE address=?", (address,)).fetchone():
             raise MailServerError("exists", f"{address} already exists", 409)
+        if local in RESERVED:                             # its alias cannot be removed: the mailbox takes its place
+            c.execute("DELETE FROM aliases WHERE source=?", (address,))
         if c.execute("SELECT 1 FROM aliases WHERE source=?", (address,)).fetchone():
             raise MailServerError("exists", f"{address} is an alias: remove the alias first", 409)
         c.execute("INSERT INTO mailboxes(address,domain,name,hash,created) VALUES(?,?,?,?,?)",

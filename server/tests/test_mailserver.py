@@ -137,6 +137,19 @@ def test_a_password_longer_than_what_openssl_reads_is_refused(ms):
     assert [b["address"] for b in store.list_mailboxes()] == ["ann@example.com"]
 
 
+def test_a_real_postmaster_mailbox_replaces_its_alias(ms):
+    """postmaster@ and abuse@ are aliases that cannot be removed once the domain has a mailbox: creating the mailbox
+    replaces the alias instead of being refused."""
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("postmaster@example.com", "a-long-password")
+    assert {b["address"] for b in store.list_mailboxes()} == {"ann@example.com", "postmaster@example.com"}
+    sources = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert "postmaster@example.com" not in sources and "abuse@example.com" in sources
+    assert "postmaster@example.com example.com/postmaster/" in _etc("mailboxes")
+    assert "postmaster@example.com " not in _etc("aliases")
+
+
 def test_mailboxes_aliases_and_the_maps(ms):
     mailserver.install("example.com")
     a = store.add_mailbox("Ann@Example.com", name="Ann")
