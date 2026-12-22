@@ -218,8 +218,8 @@ def _parse(f, want: int | None, n: int = 0, pos: list | None = None) -> list[dic
     detail = want is not None
     for ev in journal.events(_lines(f, want, n, pos), _TYPES, sub=True):
         kind = ev.get("type")
-        if kind == "mx_user" and ev.get("injected") is True and cur is not None:
-            if detail:
+        if kind == "mx_user" and ev.get("injected") is True and (cur is not None or n):
+            if detail and cur is not None:              # after the mx_done (inject raced the end): not a turn either
                 text = ev.get("text") if isinstance(ev.get("text"), str) else ""
                 _add_step(cur, {"kind": "note", "at": _num(ev.get("at")), "level": "info",
                                 "text": f"message added: {text}"[:TEXT_MAX]})
