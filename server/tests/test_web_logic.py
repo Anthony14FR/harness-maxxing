@@ -557,6 +557,20 @@ def test_the_browser_status_is_read_again_while_its_setup_runs(tmp_path):
     assert out == [2000, False, False, 5000]
 
 
+def test_a_connection_wait_that_is_not_whole_minutes_is_shown_in_seconds(tmp_path):
+    src = (WEB / "features" / "browser" / "BrowserFeature.tsx").read_text(encoding="utf-8")
+    m = re.search(r"pick\('exit_wait_s', (\(n\) => [^\n]*?)\)\}\n", src)
+    assert m
+    fmt = (WEB / "lib" / "format.ts").read_text(encoding="utf-8")
+    mod = tmp_path / "wait.ts"
+    mod.write_text(fmt[fmt.index("export function fmtDuration"):fmt.index("// Intl formatters")]
+                   + f"const minutes = (n: number) => n + ' min'\nexport const label = {m.group(1)}\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return [0, 20, 60, 150, 180, 200, 900].map((n) => m.label(n))")
+    assert out == ["0 min", "20s", "1 min", "2m 30s", "3 min", "3m 20s", "15 min"]
+
+
 def test_a_quick_add_made_only_of_tokens_is_refused_before_the_server(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", "return m.parseQuickAdd('#bug ^fri', [], '2026-11-25').title")
     assert out.strip() == ""                               # nothing left for a title
