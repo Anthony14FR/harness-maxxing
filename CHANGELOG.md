@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **Harness Link is built with a patched version of Go.** The security fixes of its network library come with the next release of the app.
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
 - Usage keeps older activity under its original engine when you select a date range.
 - File links in answers now open in the viewer and show media previews when the file is in your workspace. Sessions are asked to deliver files there.
