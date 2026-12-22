@@ -614,7 +614,7 @@ def say(path: str, text: str, attachments: list[str] | None = None) -> dict:
             return {"message": prev, "queued": [], "duplicate": True}   # two tabs, a double tap: posted once
         paused = [p for p in st.get("paused") or [] if p in [m["path"] for m in members]]
         stops = {m.group(1).lower() for m in STOP_RE.finditer(text)}
-        stopped = [m["path"] for m in members if (m.get("handle") or slug(m["path"])) in stops]
+        stopped = [m["path"] for m in members if stops & set(ALL_WORDS) or (m.get("handle") or slug(m["path"])) in stops]   # stop @all: everyone
         rest = STOP_RE.sub(" ", text)
         named = mentions(rest, members)
         paused = [p for p in paused if p not in named] + [p for p in stopped if p not in paused]

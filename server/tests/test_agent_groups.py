@@ -498,6 +498,13 @@ def test_a_member_writing_stop_at_a_name_does_not_hand_over_to_it(client, topic,
     assert [m["author"] for m in _answers(client)] == [W]
 
 
+def test_stop_at_all_pauses_every_member(client, topic, mx):
+    _setup(client)
+    r = client.post(f"{G}/messages", json={"text": "stop @all"})
+    assert r.status_code == 200 and r.json()["queued"] == []
+    assert [m["paused"] for m in client.get(G).json()["members"]] == [True, True]
+
+
 def test_stop_reads_like_the_web_ui():
     from maxxing import agent_rooms
     got = {t: [m.group(1) for m in agent_rooms.STOP_RE.finditer(t)]
