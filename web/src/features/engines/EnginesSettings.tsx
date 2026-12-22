@@ -460,7 +460,9 @@ export function DeviceSignIn({ e, onDone, onCancel, autoStart }: { e: Engine; on
     }
   }, [st?.state, qc, onDone])
   const waiting = st?.state === 'waiting'
-  const begin = () => start.mutate(undefined, { onSuccess: () => setAsked(true) })
+  // the answer of the start replaces the cached state at once: a "done" left by an earlier sign-in (a 2nd account)
+  // would else close the panel before the code shows
+  const begin = () => start.mutate(undefined, { onSuccess: (d) => { qc.setQueryData(['engines', 'login', e.id], d); setAsked(true) } })
   const begun = React.useRef(false)
   React.useEffect(() => {                    // asked for from Settings -> Providers: the code comes without a second click
     if (!autoStart || begun.current) return
