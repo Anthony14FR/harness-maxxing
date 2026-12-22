@@ -254,11 +254,41 @@ def _logo(dark: bool) -> Path | None:
     return None
 
 
+def _svg_is_inert(data: bytes) -> bool:
+    """An SVG logo parsed as XML: no entity declaration, no script / foreignObject, no on* attribute, no link but
+    to "#id" or "data:image/", no "javascript:" in a value. (It is served with a locked-down CSP and shown in <img>.)"""
+    from xml.parsers import expat
+
+    def refuse(*_):
+        raise ValueError("refused")
+
+    def start(tag, attrs):
+        if tag.rsplit("}", 1)[-1].lower() in ("script", "foreignobject"):
+            refuse()
+        for name, value in attrs.items():
+            local = name.rsplit("}", 1)[-1].lower()
+            v = re.sub(r"[\x00-\x20]+", "", value).lower()
+            if local.startswith("on") or "javascript:" in v:
+                refuse()
+            if local == "href" and not (v.startswith("#") or v.startswith("data:image/")):
+                refuse()
+
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.StartElementHandler = start
+    parser.EntityDeclHandler = refuse                  # no internal entity (expansion bomb), no external one
+    parser.ExternalEntityRefHandler = lambda *_: 0     # nothing is ever fetched
+    try:
+        parser.Parse(data, True)
+    except (expat.ExpatError, ValueError):
+        return False
+    return True
+
+
 def set_logo(data: bytes | None, kind: str = "png", dark: bool = False) -> None:
     if data is not None and (kind not in managed.LOGO_TYPES or not 0 < len(data) <= managed.LOGO_MAX):
         raise HubError("the logo is a PNG, SVG, WebP or JPEG image of 512 KB at most", "invalid_logo")
-    if data is not None and kind == "svg" and re.search(rb"<script|\son\w+\s*=|javascript:", data, re.I):
-        raise HubError("this SVG contains a script: export it without", "invalid_logo")
+    if data is not None and kind == "svg" and not _svg_is_inert(data):
+        raise HubError("this SVG contains a script, an entity or a link to elsewhere: export it without", "invalid_logo")
     stem = "logo_dark" if dark else "logo"
     for old in brand_dir().glob(f"{stem}.*"):
         old.unlink()

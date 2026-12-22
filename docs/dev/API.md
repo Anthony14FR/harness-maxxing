@@ -1201,7 +1201,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | GET | `/api/hub/dns` | does the wildcard record of the accounts reach this server: `{domain, record: "*.<domain>", ok: true\|false\|null, found [ip], expected [ip]}` (`ok` null: no domain, or this server's own name does not resolve); asked on demand by the page |
 | PUT | `/api/hub/org` | `{name?, domain?, brand_name?, limits?, features?, keys?, share?: bool}` (`share`: the shared folder is plugged into / taken out of every account) -> `{org, sync {<account>: "" \| error}}`; 400 `invalid_name\|invalid_domain\|domain_in_use\|invalid_limits\|invalid_feature\|unknown_key` |
 | PUT | `/api/hub/org/claude` | `{kind: api_key\|token\|null, value}` -> `{org, sync}` (the value goes to the secret `hub_org_claude`) |
-| PUT / DELETE | `/api/hub/org/logo?dark=0\|1&type=image/png` | the image bytes (PNG, SVG without script, WebP, JPEG; 512 KB) -> `{org, sync}` |
+| PUT / DELETE | `/api/hub/org/logo?dark=0\|1&type=image/png` | the image bytes (PNG, SVG without script, entity, foreignObject or outside link, WebP, JPEG; 512 KB) -> `{org, sync}` |
 | POST | `/api/hub/accounts` | `{id, name?, password, limits?, features?, claude: own\|org}` -> 202 `{account}`, built apart (`maxxing hub provision <id>`); 409 `not_ready` (+ `problems`), `exists`, `no_domain`, `no_org_claude`; 400 `invalid_id`, `weak_password` |
 | GET | `/api/hub/accounts/{id}` | `{account, log}` (the tail of what its creation or update printed) |
 | PUT | `/api/hub/accounts/{id}` | `{name?, limits?, features?, claude?}` -> `{account}` (limits and rules applied at once) |
