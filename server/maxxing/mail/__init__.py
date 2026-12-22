@@ -459,18 +459,20 @@ def relogin_microsoft(acc_id: str, rec: dict) -> tuple[dict, dict]:
     from .. import vault
     from . import oauth_ms
     cur = get_account(acc_id)
-    new = {**cur, "auth": "microsoft", "username": cur["address"],
-           "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
-           "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
-    result = test(new, imap.Bearer(rec["access_token"]))
+    changes = {"auth": "microsoft", "username": cur["address"],
+               "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
+               "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
+    result = test({**cur, **changes}, imap.Bearer(rec["access_token"]))
     if result.get("smtp") == "ok":
-        new.update(smtp_port=result["smtp_port"], smtp_tls=result["smtp_tls"], smtp_checked=time.time())
-    old_key = cur.get("password_key")
+        changes.update(smtp_port=result["smtp_port"], smtp_tls=result["smtp_tls"], smtp_checked=time.time())
     with _lock:
         rows = _load()
-        if not any(a["id"] == cur["id"] for a in rows):
+        cur2 = next((a for a in rows if a["id"] == cur["id"]), None)
+        if not cur2:
             raise MailError("no_account", f"no mailbox {acc_id}")
-        new["password_key"] = oauth_ms.secret_key(cur["id"])
+        # read again under the lock: an edit made during the test (label, interval...) is kept
+        old_key = cur2.get("password_key")
+        new = {**cur2, **changes, "password_key": oauth_ms.secret_key(cur["id"])}
         vault.put(new["password_key"], oauth_ms.record(rec),
                   note=f"E-mail page: sign-in with Microsoft of {new['address']}", expose=False)
         _save([new if a["id"] == cur["id"] else a for a in rows])

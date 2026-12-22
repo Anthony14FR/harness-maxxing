@@ -186,3 +186,20 @@ def test_api_start_then_poll_adds_then_signs_in_again(client, ms, servers):
     assert client.post(f"/api/mail/accounts/{acc_id}/test").json()["imap"] == "ok"
     assert client.post("/api/mail/microsoft/poll", json={"flow": flow}).status_code >= 400      # used up
     imap.forget(acc_id)
+
+
+def test_signing_in_again_keeps_an_edit_made_during_the_server_test(ms, servers, monkeypatch):
+    rec = _signed_in(ms)
+    acc, _ = mail.add_microsoft_account(ADDR, rec, label="Before")
+    real_test = mail.test
+
+    def slow_test(a, pw):                       # the mailbox is renamed while the servers are being tested
+        rows = mail._load()
+        mail._save([{**r, "label": "Renamed"} if r["id"] == acc["id"] else r for r in rows])
+        return real_test(a, pw)
+
+    monkeypatch.setattr(mail, "test", slow_test)
+    new, res = mail.relogin_microsoft(acc["id"], rec)
+    assert res["imap"] == "ok" and new["auth"] == "microsoft"
+    assert mail.get_account(acc["id"])["label"] == "Renamed"
+    imap.forget(acc["id"])

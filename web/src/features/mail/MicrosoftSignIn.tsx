@@ -12,6 +12,13 @@ import { useT } from '@/i18n'
 type Started = { flow: string; user_code: string; verification_uri: string; expires_in: number; interval: number }
 type Polled = { state: 'pending' } | { state: 'done'; account: MailAccount; test: MailTest }
 
+const DEVICE_LOGIN = 'https://microsoft.com/devicelogin'
+
+/** Only an https:// link is opened; anything else (missing, javascript:...) falls back to Microsoft's page. */
+function verifyUrl(uri: unknown): string {
+  return typeof uri === 'string' && /^https:\/\/[^\s]+$/i.test(uri) ? uri : DEVICE_LOGIN
+}
+
 export function MicrosoftSignIn({ address, accountId, label, onDone }: {
   address?: string
   accountId?: string
@@ -78,8 +85,8 @@ export function MicrosoftSignIn({ address, accountId, label, onDone }: {
               <Copy /> {t('mail.ms.copy')}
             </Button>
             <Button type="button" size="sm" asChild>
-              <a href={started.verification_uri} target="_blank" rel="noreferrer">
-                <ExternalLink /> {started.verification_uri.replace(/^https:\/\//, '')}
+              <a href={verifyUrl(started.verification_uri)} target="_blank" rel="noreferrer">
+                <ExternalLink /> {verifyUrl(started.verification_uri).replace(/^https:\/\//, '')}
               </a>
             </Button>
           </div>
