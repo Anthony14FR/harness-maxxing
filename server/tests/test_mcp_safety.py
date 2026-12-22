@@ -507,6 +507,14 @@ def test_docker_uid_gid_is_kept(env):  # noqa: F811
     assert m._blank_args(["docker", "run", "--user", "1000:1000"]) == ["docker", "run", "--user", "1000:1000"]
 
 
+def test_curl_numeric_password_is_masked_but_a_docker_uid_gid_is_not():
+    from maxxing.engines import claude_mcp as m
+    assert m._secret_args(["-sS", "-u", "123456:987654", "https://api.example.com/mcp"], "curl")[2]
+    assert m._secret_args(["--user=123456:987654"], "curl") == [True]
+    assert m._secret_args(["-u123456:987654"], "curl") == [True]
+    assert m._secret_args(["run", "-u", "1000:1000", "mcp/x"], "docker") == [False] * 4
+
+
 def test_url_path_parameter_is_masked():
     from maxxing.engines import claude_mcp as m
     assert "letmein42" not in m._url_masked("https://mcp.example.com/mcp;token=letmein42")

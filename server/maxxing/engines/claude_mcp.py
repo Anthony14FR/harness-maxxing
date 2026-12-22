@@ -223,11 +223,11 @@ USER_GROUP_FLAG_RE = re.compile(r"-[a-zA-Z]+u")  # curl short options grouped wi
 USER_GROUP_RE = re.compile(r"-[a-zA-Z]*u(.+)")  # same, the value glued: -sSubob:hunter2
 
 
-def _user_secret(v: str) -> bool:
+def _user_secret(v: str, curl: bool = False) -> bool:
     """`bob:hunter2` after -u / --user (or glued, -ubob:hunter2): a password written in clear (`bob` alone, `bob:${PASS}`
-    or a numeric uid:gid such as docker's `-u 1000:1000` is not)."""
+    or, except for curl, a numeric uid:gid such as docker's `-u 1000:1000` is not: for curl `123456:987654` is a login)."""
     user, colon, pw = v.partition(":")
-    if user.isdigit() and pw.isdigit():
+    if not curl and user.isdigit() and pw.isdigit():
         return False
     return bool(colon) and bool(pw) and not _only_refs(pw)
 
@@ -262,15 +262,15 @@ def _secret_args(args: Any, command: Any = "") -> list[bool]:
         elif after == "short":
             secret = not a.startswith("-") and not PLAIN_SHORT_VALUE_RE.fullmatch(a) and not _only_refs(a)
         elif after == "user":
-            secret = _user_secret(a)
+            secret = _user_secret(a, curl)
         elif name in ("-H", "--header") and eq:                       # --header=Authorization: Bearer ...
             h = HEADER_ARG_RE.match(value)
             secret = not (h and h.group(1).lower() in PLAIN_HEADERS) and not _only_refs(value)
         elif name in USER_FLAGS and eq:                               # --user=bob:hunter2
-            secret = _user_secret(value)
+            secret = _user_secret(value, curl)
         elif a[:2] == "-u" and len(a) > 2:                           # -ubob:hunter2 (curl)
-            secret = _user_secret(a[2:])
-        elif curl and (grouped := USER_GROUP_RE.fullmatch(a)) and _user_secret(grouped.group(1)):  # -sSubob:hunter2 (curl)
+            secret = _user_secret(a[2:], curl)
+        elif curl and (grouped := USER_GROUP_RE.fullmatch(a)) and _user_secret(grouped.group(1), curl):  # -sSubob:hunter2 (curl)
             secret = True
         elif a[:2] in SHORT_SECRET_FLAGS and len(a) > 2 and not eq and not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", a[2:]):
             secret = not PLAIN_SHORT_VALUE_RE.fullmatch(a[2:]) and not _only_refs(a[2:])  # -pHunter2pw (not -profile)
