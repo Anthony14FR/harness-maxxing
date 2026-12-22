@@ -2,6 +2,8 @@ module harnessmaxxing/link
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/jezek/xgb v1.3.1
