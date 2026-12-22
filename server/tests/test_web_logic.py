@@ -958,7 +958,7 @@ def test_a_quick_add_at_token_with_no_letters_names_no_project(tmp_path):
 def test_a_value_just_under_zero_keeps_the_chart_scale_at_zero(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts",
                   "return [[-0.001, 50], [-1e-17, 3], [-10, 50], [-3, -1], [0, 8]].map((v) => m.chartScale(v).ticks)")
-    assert out == [[0, 25, 50], [0, 2.5, 5], [-10, 0, 50], [-5, 0, 1], [0, 5, 10]]
+    assert out == [[0, 25, 50], [0, 2.5, 5], [-10, 0, 50], [-5, -2.5, 0], [0, 5, 10]]
 
 
 def test_a_mail_port_corrected_after_a_known_one_keeps_its_security(tmp_path):
@@ -999,6 +999,23 @@ def test_a_late_answer_to_a_widget_that_reloaded_never_reaches_the_new_document(
     assert out == [False, True, False, True]
     src = (WEB / "pages" / "dashboard" / "HtmlWidget.tsx").read_text(encoding="utf-8")
     assert "mayReply(seen.current, asked, doc)" in src and "mayReply(seen.current, r.asked, r.doc)" in src
+
+
+def test_chart_ticks_are_never_stacked_on_the_zero_line_and_small_numbers_keep_their_digits(tmp_path):
+    """All-negative values got a top of 1 (a tick 0.2 px from 0); 0.004 was labelled "0", 0.005 "0.01", -0.003 "-0"."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const H = 116
+        const px = (v) => { const s = m.chartScale(v, H); return [s, s.ticks.map((t) => (s.max - t) / (s.max - s.min) * H)] }
+        const gaps = (v) => { const [, ys] = px(v); return ys.slice(1).map((y, i) => Math.abs(y - ys[i])) }
+        return [px([-500, -20, -3])[0], px([0.001, 0.004, 0.002])[0], px([-0.6, 50])[0], px([-3, -1])[0],
+                [[-500, -20, -3], [0.001, 0.004, 0.002], [-0.6, 50], [-3, -1], [2, 400, -10]].map((v) => Math.min(...gaps(v))),
+                [0.004, 0.005, -0.003, 0, 0.5, 1.234, 12.34, -7, 25000].map((v) => m.compact(v, 'en'))]""")
+    assert out[0] == {"min": -500, "max": 0, "ticks": [-500, -250, 0]}
+    assert out[1] == {"min": 0, "max": 0.005, "ticks": [0, 0.0025, 0.005]}
+    assert out[2]["ticks"] == [0, 50]                                  # -1 would sit 2 px from 0
+    assert out[3] == {"min": -5, "max": 0, "ticks": [-5, -2.5, 0]}
+    assert all(g >= 12 for g in out[4]), out[4]
+    assert out[5] == ["0.004", "0.005", "-0.003", "0", "0.5", "1.23", "12.3", "-7", "25K"]
 
 
 def test_a_chart_is_as_wide_as_its_longest_series(tmp_path):
