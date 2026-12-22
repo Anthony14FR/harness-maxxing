@@ -543,6 +543,22 @@ def test_upto_marks_a_grouped_event_bumped_after_the_page_loaded(client):
     assert not feed.get(ida)["read"]                                         # the repeat never seen stays unread
 
 
+def test_group_bump_under_a_future_dated_event_stays_unread(client, monkeypatch):
+    """An event dated ahead by a wrong clock (fixed since) makes upto_at too large: the write order still holds."""
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() + 7200)
+    feed.post("dated ahead", source="mon", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    g = feed.post("disk", "1", level="warning", source="mon", group="g", notify=False)
+    shown = client.get("/api/feed").json()["events"]                           # what the page shows
+    upto = max(e["id"] for e in shown)
+    upto_at, upto_rev = max(e["at"] for e in shown), max(e["rev"] for e in shown)
+    assert feed.post("disk", "2 (new)", level="warning", source="mon", group="g", notify=False)["count"] == 2
+    r = client.post("/api/feed/read", json={"all": True, "upto": upto, "upto_at": upto_at, "upto_rev": upto_rev})
+    assert r.status_code == 200 and r.json()["unread"] == 1
+    assert not feed.get(g["id"])["read"]                                     # the repeat never seen stays unread
+
+
 def test_mark_all_as_read_reaches_a_grouped_alert_repeated_before_the_page_loaded(mx):
     # the repeat keeps its old id with the newest date: the page must show it, or upto_at leaves it unread
     alert = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)

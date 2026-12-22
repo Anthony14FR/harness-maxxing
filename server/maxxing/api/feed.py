@@ -43,6 +43,7 @@ class ReadIn(BaseModel):
     all: bool = False
     upto: int | None = None         # with all / source: the newest event shown (newer ones stay unread)
     upto_at: float | None = None    # ... and the newest date shown (a grouped alert repeated since stays unread)
+    upto_rev: int | None = None     # ... and the newest write shown (the same, whatever the dates)
 
 
 class SettingsIn(BaseModel):
@@ -78,7 +79,8 @@ async def post_event(body: PostIn):
 
 @router.post("/read")
 async def mark_read(body: ReadIn):
-    return {"unread": await _call(feed.mark_read, body.ids, body.source, body.all, body.upto, body.upto_at)}
+    return {"unread": await _call(feed.mark_read, body.ids, body.source, body.all, body.upto, body.upto_at,
+                                     body.upto_rev)}
 
 
 @router.post("/{event_id}/act/{action}")

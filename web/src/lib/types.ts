@@ -615,6 +615,8 @@ export type FeedEvent = {
   agent?: string | null
   resolved?: number | null
   resolution?: string
+  /** Order of the writes (a new event or a repeat): Mark all as read leaves what came after the page unread. */
+  rev?: number | null
 }
 export type FeedList = { events: FeedEvent[]; more: boolean; unread: number; unread_errors?: number; pending?: number; sources: { source: string; total: number; unread: number; unread_errors?: number }[] }
 export type FeedRule = 'auto' | 'off' | 'silent' | 'loud'

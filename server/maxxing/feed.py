@@ -164,6 +164,11 @@ def _open(path: Path, key: str) -> sqlite3.Connection:
             for col, kind in _ALERT_COLS:                 # events you can act on (an agent's request...): added later
                 if col not in have:
                     c.execute(f"ALTER TABLE events ADD COLUMN {col} {kind}")
+            if "rev" not in have:                         # the order of writes (Mark all as read), never by date
+                c.execute("ALTER TABLE events ADD COLUMN rev INTEGER")
+                c.execute("UPDATE events SET rev=id")
+                c.commit()
+            c.execute("CREATE INDEX IF NOT EXISTS events_rev ON events(rev)")
             c.execute("CREATE INDEX IF NOT EXISTS events_ref ON events(ref) WHERE ref IS NOT NULL")
             # the feed filtered by source, newest first: read in index order, never the whole source sorted
             c.execute("CREATE INDEX IF NOT EXISTS events_src_id ON events(source, id)")
@@ -200,7 +205,7 @@ def _row(r: sqlite3.Row) -> dict:
     return {"id": r["id"], "at": r["at"], "source": r["source"], "level": r["level"], "title": r["title"],
             "body": r["body"], "url": r["url"], "count": r["count"], "read": bool(r["read"]),
             "actions": _actions(r["actions"]), "ref": r["ref"], "agent": r["agent"], "resolved": r["resolved"],
-            "resolution": r["resolution"] or "", "hops": r["hops"] or 0}
+            "resolution": r["resolution"] or "", "hops": r["hops"] or 0, "rev": r["rev"]}
 
 
 def clean_source(source: str | None) -> str:
@@ -310,14 +315,15 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
                     c.execute("INSERT INTO hook_seen(hook, key, at) VALUES (?,?,?)", (_DEDUPE + source, dedupe, now))
                 except sqlite3.IntegrityError:         # the same key folded in by a concurrent request
                     return None
-            c.execute("UPDATE events SET count=count+1, at=?, title=?, body=?, url=? WHERE id=?",
-                      (now, title, body, url, row["id"]))
+            c.execute("UPDATE events SET count=count+1, at=?, title=?, body=?, url=?, "
+                      "rev=(SELECT COALESCE(MAX(rev), 0) + 1 FROM events) WHERE id=?", (now, title, body, url, row["id"]))
             ev = _row(c.execute("SELECT * FROM events WHERE id=?", (row["id"],)).fetchone())
             grouped = True
         else:
             try:
                 cur = c.execute("INSERT INTO events(at, source, level, title, body, url, dedupe, grp, actions, ref, "
-                                "agent, hops) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                                "agent, hops, rev) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,"
+                                "(SELECT COALESCE(MAX(rev), 0) + 1 FROM events))",
                                 (now, source, level, title, body, url, dedupe, group, acts, ref, agent,
                                  hops or None))
             except sqlite3.IntegrityError:             # the same dedupe key inserted by a concurrent request
@@ -711,10 +717,11 @@ def watch_id() -> int:
 
 
 def mark_read(ids: list[int] | None = None, source: str | None = None, everything: bool = False,
-              upto: int | None = None, upto_at: float | None = None) -> int:
+              upto: int | None = None, upto_at: float | None = None, upto_rev: int | None = None) -> int:
     """`upto`: with `everything` or `source`, the newest event the reader saw (Mark all as read): those that came
     after it stay unread. `upto_at`: the date of the newest one shown: a grouped alert repeated since (same id,
-    newer date) stays unread too."""
+    newer date) stays unread too. `upto_rev`: the newest write shown (`rev`, bumped by each new event and repeat):
+    unlike dates, never fooled by an event dated ahead by a wrong clock."""
     source = _utf8(source)                           # a lone surrogate: SQLite cannot take it (UnicodeEncodeError)
     with _conn() as c:
         # open alerts read now: their Telegram message loses its Seen button (update_alert)
@@ -731,6 +738,8 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
                 and math.isfinite(upto_at):
             # (+at: through the unread ones of events_src, not the whole source by date through events_src_at)
             where, args = where + " AND +at<=?", [*args, float(upto_at)]
+        if (everything or source) and upto_rev is not None and _id(upto_rev) is not None:
+            where, args = where + " AND +rev<=?", [*args, _id(upto_rev)]
         out = []
         if everything or source or args:
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
