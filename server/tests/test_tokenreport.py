@@ -79,3 +79,12 @@ def test_subagent_transcripts_are_counted(tmp_path):
            [_user("task"), _assistant("msg_2", 0, 2000, out=300), _assistant("msg_3", 2000, 500, out=400)])
     r = tokenreport.report(tmp_path)
     assert r["sessions"] == 2 and r["calls"] == 3 and r["tokens"]["output"] == 800
+
+
+def test_a_transcript_copied_into_another_folder_is_counted_once(tmp_path):
+    rows = [_user("hi"), _assistant("msg_1", 0, 1000, tool=("t1", "Bash")), _user(result=("t1", "x" * 700)),
+            _assistant("msg_2", 1000, 500)]
+    _write(tmp_path / "agent-folder" / "s1.jsonl", rows)
+    _write(tmp_path / "topic-folder" / "s1.jsonl", rows)                  # resumed in the topic: the same transcript
+    r = tokenreport.report(tmp_path)
+    assert r["sessions"] == 1 and r["calls"] == 2 and r["tool_results"]["Bash"] == 700
