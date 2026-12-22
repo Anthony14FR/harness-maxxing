@@ -143,6 +143,15 @@ def test_restore_a_file_then_undo(repo):
     assert (repo / "a.txt").read_text() == "broken\n"
 
 
+def test_a_view_right_after_a_restore_shows_the_files_restored(repo):
+    # the photo taken by the restore (same HEAD and index) was reused by the next view: the file stayed listed
+    (repo / "a.txt").write_text("changed\n")
+    assert [f["path"] for f in codediff.view(repo, "uncommitted")["files"]] == ["a.txt"]
+    codediff.restore(repo, codediff.head_sha(repo), ["a.txt"])
+    assert (repo / "a.txt").read_text() == "one\ntwo\nthree\n"
+    assert codediff.view(repo, "uncommitted")["files"] == []
+
+
 def test_paths_are_file_names_not_patterns(repo):
     """app/[id]/page.tsx is a Next.js file, not a glob that also matches app/d/page.tsx."""
     for d in ("app/[id]", "app/d"):

@@ -636,7 +636,11 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
     """Put files back as they are in `source` (a photo or commit): the given paths, or every file that differs.
     A photo of the current state is taken first, so `restore(repo, undo)` puts everything back."""
     with _restore_locks.setdefault(str(Path(repo).resolve()), threading.Lock()):
-        return _restore(repo, source, paths)
+        try:
+            return _restore(repo, source, paths)
+        finally:                                    # files rewritten, HEAD and index unchanged: the photo taken
+            with _snaps_lock:                       # before them must not be reused by the next view
+                _snaps.pop(str(repo), None)
 
 
 def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
