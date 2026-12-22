@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `telegram/format.py::_FENCE` accepts any info string after the fence (no backtick after ```` ``` ````, as CommonMark). The language is the first word when it looks like one (`_FENCE_LANG`, 30 characters at most); the rest is not shown. The HTML flavour of `messaging/format.py` follows.
+
 - Sessions: retire a warm process when launch settings change, including engine_choice. A queued message still wins under the session lock. Idle model labels follow the selection while real_model retains the last response.
 
 - Harness Link: `toolchain go1.26.12` in `link/go.mod` (GO-2026-7049, -7051, -7052 in `net/http`). `link/VERSION` is not raised: the published 0.4.0 binaries are unchanged until the next Link release.
