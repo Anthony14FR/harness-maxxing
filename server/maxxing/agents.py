@@ -1840,6 +1840,30 @@ def drop_mail(acc_id: str) -> None:
             _save(path, cur)
     if hit:
         _invalidate()
+    _drop_mail_in_trash(acc_id)
+
+
+def _drop_mail_in_trash(acc_id: str) -> None:
+    """The same for agents sitting in the Trash: restored, one must not get its rights back on a mailbox that was
+    removed (and maybe added again under the same id) meanwhile."""
+    from . import trash
+    root = trash.trash_dir()
+    for dirpath, dirs, files in os.walk(root):
+        depth = len(Path(dirpath).relative_to(root).parts)
+        dirs[:] = [] if depth > 8 else [d for d in dirs if d not in (".git", "node_modules")]
+        if AGENT_FILE not in files:
+            continue
+        f = Path(dirpath) / AGENT_FILE
+        try:
+            cur = json.loads(f.read_text("utf-8"))
+            grants = cur.get("mail")
+            if not isinstance(grants, list) or not any(isinstance(g, dict) and g.get("account") == acc_id
+                                                       for g in grants):
+                continue
+            cur["mail"] = [g for g in grants if not (isinstance(g, dict) and g.get("account") == acc_id)]
+            config.write_json(f, cur)
+        except (OSError, ValueError, AttributeError):
+            log.exception("mail rights not removed from a trashed agent (%s)", f)
 
 
 def delete(path: str) -> None:

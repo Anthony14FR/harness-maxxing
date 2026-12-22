@@ -987,3 +987,17 @@ def test_refresh_checks_the_mailboxes_together_and_keeps_their_order(client, box
     monkeypatch.setattr(poll, "poll_account", check)
     res = client.post("/api/mail/refresh", json={}).json()
     assert [r["account"] for r in res] == ids and all(r["ok"] for r in res), res
+
+
+def test_a_restored_agent_does_not_get_back_rights_on_a_removed_mailbox(client, topic):
+    from maxxing import agents
+    grant = [{"account": "box1", "rights": ["read", "send"], "approve_send": "never"},
+             {"account": "box2", "rights": ["read"], "approve_send": "always"}]
+    path = agents.create(topic, "writer", {"mail": grant})["path"]
+    agents.delete(path)
+    agents.drop_mail("box1")                      # what removing the mailbox does; added again, it has the same id
+    it = next(i for i in client.get("/api/trash").json()["items"] if "writer" in str(i))
+    r = client.post(f"/api/trash/{it['id']}/restore")
+    assert r.status_code == 200, r.text
+    back = r.json().get("restored_to") or path
+    assert [g["account"] for g in agents.load(back)["mail"]] == ["box2"]      # an untouched mailbox keeps its rights
