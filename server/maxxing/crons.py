@@ -895,9 +895,9 @@ def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict 
                     raise CronError(f"changed since {if_updated} (now {cur.get('updated')}): read it again "
                                     "(maxxing cron show)", "changed")
                 new, drop = _changed(cur, fields)
-                if drop:
-                    _drop_retry(cid)
                 _commit(jobs, jobs[:i] + [new] + jobs[i + 1:])
+                if drop:                               # only once saved: a refused change keeps its retry
+                    _drop_retry(cid)
                 break
         else:
             return None
@@ -926,9 +926,9 @@ def update_jobs(changes: list[tuple[str, dict]]) -> list[bool | Exception]:
             if gone:
                 drop.append(cid)
         if any(r is True for r in out):
-            for cid in drop:
-                _drop_retry(cid)
             _commit(jobs, new)
+            for cid in drop:                           # only once saved: a refused change keeps its retry
+                _drop_retry(cid)
     return out
 
 
