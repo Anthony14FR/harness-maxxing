@@ -368,12 +368,12 @@ export function Diagram({ code, className }: { code: string; className?: string 
       <div className={cn('relative', className)}>
         <CodeBlock code={code} language="mermaid" />
         {svg && !stale && (
-          <button type="button" onClick={() => setShowCode(false)} className="absolute top-1 right-10 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button type="button" onClick={() => setShowCode(false)} className="absolute top-1 right-12 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
             <Workflow className="size-3.5" /> {t('diagram.show')}
           </button>
         )}
-        {!svg && !failed && <span className="absolute top-1.5 right-10 text-[11px] text-muted-foreground">{t('diagram.drawing')}</span>}
-        {stale && <span className="absolute top-1.5 right-10 text-[11px] text-destructive">{t('diagram.error')}</span>}
+        {!svg && !failed && <span className="absolute top-1.5 right-12 text-[11px] text-muted-foreground">{t('diagram.drawing')}</span>}
+        {stale && <span className="absolute top-1.5 right-12 text-[11px] text-destructive">{t('diagram.error')}</span>}
       </div>
     )
 

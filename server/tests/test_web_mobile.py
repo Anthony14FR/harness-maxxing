@@ -552,3 +552,11 @@ def test_the_buttons_of_a_diagram_are_big_enough_to_tap():
     assert len(sized) >= 3
     for cls in sized:
         assert "max-md:size-10" in cls.split() and "pointer-coarse:size-10" in cls.split(), cls
+
+
+def test_the_show_diagram_button_stays_clear_of_the_copy_button_on_touch():
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text()
+    # Copy is 40 px wide (right-1.5) on a phone: whatever sits beside it starts at least 46 px from the right edge
+    rights = [int(n) for n in re.findall(r"\babsolute top-1(?:\.5)? right-(\d+)(?![\d.])", src)]
+    assert len(rights) == 3
+    assert all(n * 4 >= 46 for n in rights), rights
