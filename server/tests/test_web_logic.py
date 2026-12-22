@@ -2883,3 +2883,122 @@ def test_a_failed_upload_seen_by_an_open_composer_is_still_there_when_it_comes_b
       m.cancelUpload('l1')                                        // removed from the box: gone
       return [...before, shown('A')]""", prelude="globalThis.drafts = {}\n", swap=swap)
     assert out == [[["big.zip", "HTTP 507"]], [["b.zip", "HTTP 507"]], []]
+
+
+# The graph's layout as it was before the vertical runs were built by `layout` itself (one "pass" edge per open lane
+# and row, joined afterwards by `passRuns`): the new one must give the same drawing.
+OLD_LAYOUT = r"""
+type OEdge = { from: number; to: number; lane: number; kind: 'in' | 'out' | 'pass' }
+type ORow = { commit: GitCommit; col: number; color: number; edges: OEdge[]; merge: boolean; span: number }
+
+/** Lane assignment: `lanes[i]` = the sha lane i is waiting for (the next commit of that line). */
+function oldLayout(commits: GitCommit[]): { rows: ORow[]; width: number } {
+  const lanes: (string | null)[] = []
+  const laneColor: number[] = []   // colour index of each lane, given when the lane opens
+  let nextColor = 0
+  let width = 1
+  const known = new Set(commits.map((c) => c.sha))
+  const rows: ORow[] = commits.map((c) => {
+    let col = lanes.indexOf(c.sha)
+    const continued = col !== -1 // a child above leads into this lane
+    if (col === -1) {
+      col = lanes.indexOf(null)
+      if (col === -1) col = lanes.length
+      lanes[col] = c.sha
+      laneColor[col] = nextColor++
+    }
+    const edges: OEdge[] = []
+    // lines passing by, and lines ending here (several children of this commit = a fork seen from below)
+    lanes.forEach((sha, i) => {
+      if (sha === null || i === col) return
+      if (sha === c.sha) {
+        edges.push({ from: i, to: col, lane: laneColor[i], kind: 'in' })
+        lanes[i] = null
+      }
+    })
+    const above = lanes.map((s) => s)
+    if (continued) edges.push({ from: col, to: col, lane: laneColor[col], kind: 'in' })
+    const parents = c.parents.filter((p) => known.has(p))
+    const cColor = laneColor[col]
+    lanes[col] = parents[0] ?? null
+    if (parents[0]) edges.push({ from: col, to: col, lane: cColor, kind: 'out' })
+    for (const p of parents.slice(1)) {
+      let j = lanes.indexOf(p)
+      if (j === -1) {
+        j = lanes.indexOf(null)
+        if (j === -1) j = lanes.length
+        lanes[j] = p
+        laneColor[j] = nextColor++
+      }
+      edges.push({ from: col, to: j, lane: laneColor[j], kind: 'out' })
+    }
+    above.forEach((sha, i) => {
+      if (sha !== null && i !== col && lanes[i] === sha) edges.push({ from: i, to: i, lane: laneColor[i], kind: 'pass' })
+    })
+    while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop()
+    width = Math.max(width, lanes.length, col + 1)
+    // lanes drawn on this row: its text starts right after the rightmost one (not after the widest row of the graph)
+    const span = Math.max(col, ...edges.map((e) => Math.max(e.from, e.to))) + 1
+    return { commit: c, col, color: cColor, edges, merge: parents.length > 1, span }
+  })
+  return { rows, width }
+}
+
+/** Lines passing by, joined into one vertical run per lane: one path per run instead of one per lane and row
+ * (300 open branches were 45 000 paths). `from`/`to` are row indexes, `to` included. */
+function passRuns(rows: ORow[]): { lane: number; color: number; from: number; to: number }[] {
+  const runs: { lane: number; color: number; from: number; to: number }[] = []
+  const open = new Map<number, { lane: number; color: number; from: number; to: number }>()
+  rows.forEach((row, i) => {
+    for (const e of row.edges) {
+      if (e.kind !== 'pass') continue
+      const run = open.get(e.from)
+      if (run && run.to === i - 1 && run.color === e.lane) run.to = i
+      else {
+        const next = { lane: e.from, color: e.lane, from: i, to: i }
+        open.set(e.from, next)
+        runs.push(next)
+      }
+    }
+  })
+  return runs
+}
+
+"""
+
+
+def test_the_git_graph_layout_draws_the_same_with_its_runs_built_in_one_pass(tmp_path):
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text(encoding="utf-8")
+    new = src[src.index("type Edge ="):src.index("const curve =")]
+    mod = tmp_path / "graph"
+    mod.mkdir()
+    (mod / "mod.ts").write_text("type GitCommit = { sha: string; parents: string[]; refs: unknown[] }\n" + new
+                                + "\nexport { layout }\n", encoding="utf-8")
+    (mod / "old.ts").write_text("type GitCommit = { sha: string; parents: string[]; refs: unknown[] }\n" + OLD_LAYOUT
+                                + "\nexport { oldLayout, passRuns }\n", encoding="utf-8")
+    out = _run_ts(mod, mod / "mod.ts", """
+      const old = await import('./old.ts')
+      let seed = 7
+      const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+      const histories = []
+      for (let h = 0; h < 150; h++) {
+        const n = 1 + rnd(60), shas = Array.from({ length: n }, (_, i) => 'c' + h + '_' + i)
+        histories.push(shas.map((sha, i) => {
+          const parents = []
+          for (let k = rnd(4); k > 0; k--) {                      // 0 to 3 parents: later commits, or unknown ones
+            const j = i + 1 + rnd(Math.min(12, n - i + 1))
+            parents.push(j < n ? shas[j] : 'unknown' + k)
+          }
+          return { sha, parents, refs: [] }
+        }))
+      }
+      histories.push(Array.from({ length: 301 }, (_, i) => ({ sha: 's' + i, parents: i < 300 ? ['s300'] : [], refs: [] })))
+      let same = 0
+      for (const commits of histories) {
+        const a = old.oldLayout(commits), b = m.layout(commits)
+        const rowsOld = a.rows.map((r) => ({ ...r, edges: r.edges.filter((e) => e.kind !== 'pass') }))
+        if (JSON.stringify([rowsOld, a.width, old.passRuns(a.rows)]) === JSON.stringify([b.rows, b.width, b.runs])) same++
+      }
+      return [same, histories.length]
+    """)
+    assert out[0] == out[1] == 151
