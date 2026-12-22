@@ -287,6 +287,19 @@ def engine_of(image):
     return None
 
 
+def _docker_ports(text, most=256):
+    """Published ports of `docker ps` ("0.0.0.0:80->80/tcp, 0.0.0.0:8000-8001->8000-8001/tcp"), ranges expanded (at
+    most `most` ports per range)."""
+    out = []
+    for m in re.finditer(r"(?:([\d.:\[\]a-f]+):)?(\d+)(?:-(\d+))?->(\d+)(?:-(\d+))?/(tcp|udp)", text or ""):
+        host, cont = int(m.group(2)), int(m.group(4))
+        count = max(1, min(int(m.group(3) or host) - host + 1, most))
+        for i in range(count):                            # 8000-8001->8000-8001: port by port, side by side
+            out.append({"host_ip": (m.group(1) or "").strip("[]"), "host": host + i,
+                        "container": cont + i if m.group(5) else cont, "proto": m.group(6)})
+    return out
+
+
 def containers():
     if not shutil.which("docker"):
         return []
@@ -306,9 +319,7 @@ def containers():
             c = json.loads(line)
         except ValueError:
             continue
-        ports = [{"host_ip": (m.group(1) or "").strip("[]"), "host": int(m.group(2)), "container": int(m.group(3)),
-                  "proto": m.group(4)}
-                 for m in re.finditer(r"(?:([\d.:\[\]a-f]+):)?(\d+)->(\d+)/(tcp|udp)", c.get("Ports", ""))]
+        ports = _docker_ports(c.get("Ports", ""))
         labels = dict(kv.split("=", 1) for kv in (c.get("Labels") or "").split(",") if "=" in kv)
         item = {"id": c.get("ID", "")[:12], "name": c.get("Names", ""), "image": c.get("Image", ""),
                 "status": c.get("Status", ""), "state": c.get("State", ""), "ports": ports,
