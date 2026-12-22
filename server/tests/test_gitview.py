@@ -302,6 +302,24 @@ def test_github_graph_reads_as_far_as_the_limit(monkeypatch):
     assert len(g["commits"]) == 50 and g["truncated"] is True
 
 
+def test_github_graph_of_one_named_branch_honours_the_limit(monkeypatch):
+    """branches: dev reads dev a page at a time up to the limit, not only its last 40 commits."""
+    history = [{"sha": f"{i:040x}", "parents": [{"sha": f"{i + 1:040x}"}] if i < 249 else [],
+                "commit": {"message": f"c{i}", "author": {"name": "Ann", "date": "2026-10-01T10:00:00Z"}}} for i in range(250)]
+
+    def gh(full, path, params=None):
+        if path.endswith("/branches"):
+            return [{"name": "dev", "commit": {"sha": history[0]["sha"]}}, {"name": "main", "commit": {"sha": history[0]["sha"]}}]
+        if path.endswith("/commits"):
+            per, page = params["per_page"], params.get("page", 1)
+            return history[(page - 1) * per: page * per]
+        return {"name": "site", "default_branch": "main"}
+    monkeypatch.setattr(gitview, "_gh_repo", gh)
+    g = gitview.github_graph("acme/site", 100, ["dev"])
+    assert len(g["commits"]) == 100 and g["truncated"] is True
+    assert len(gitview.github_graph("acme/site", 500, ["dev"])["commits"]) == 250
+
+
 def test_github_odd_answers(org, monkeypatch):
     """A rate limit is not "not found", a broken answer costs one key, not the whole page."""
     import httpx

@@ -754,9 +754,9 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
     deeper = []                                           # the default branch has more history than what was read
 
     def fetch(b: str) -> list[dict]:
-        if b != default:
+        if b != default and not branches:                 # the other branches, unasked: their recent commits only
             return _gh_repo(full, f"/repos/{full}/commits", {"sha": b, "per_page": min(40, limit)})
-        per, got = min(100, limit), []                    # the main history: as far as the limit asks, a page at a time
+        per, got = min(100, limit), []                    # the main or asked history: as far as the limit asks, a page at a time
         for page in range(1, -(-limit // per) + 1):
             batch = _gh_repo(full, f"/repos/{full}/commits", {"sha": b, "per_page": per, "page": page})
             got += batch if isinstance(batch, list) else []
