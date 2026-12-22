@@ -345,11 +345,18 @@ function openDiagram(id: string, from: Element) {
   v.setList([...list.slice(0, at), id, ...list.slice(at)], at)
 }
 
+/** Narrowest a drawing is shown: 0.4 of its own width, so its text stays readable; a wider one scrolls in its box. */
+export function minWidth(svg: string): number | undefined {
+  const w = Number((/<svg\b[^>]*\bviewBox="([^"]*)"/.exec(svg)?.[1] || '').trim().split(/[\s,]+/)[2])
+  return w > 0 && Number.isFinite(w) ? Math.round(w * 0.4) : undefined
+}
+
 export function Diagram({ code, className }: { code: string; className?: string }) {
   const t = useT()
   const { svg, failed } = useDiagramSvg(code)
   const [showCode, setShowCode] = React.useState(false)
   const id = React.useMemo(() => diagramId(code), [code])
+  const min = React.useMemo(() => (svg ? minWidth(svg) : undefined), [svg])
   React.useEffect(() => {
     if (svg && !failed) remember(id, code)
   }, [svg, failed, id, code])
@@ -383,7 +390,8 @@ export function Diagram({ code, className }: { code: string; className?: string 
         type="button"
         onClick={(e) => openDiagram(id, e.currentTarget)}
         aria-label={t('diagram.enlarge')}
-        className="mx-diagram flex w-full cursor-zoom-in justify-center overflow-x-auto p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:h-auto [&_svg]:max-w-full"
+        className="mx-diagram flex w-full cursor-zoom-in overflow-x-auto p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full [&_svg]:min-w-(--mx-min)"
+        style={{ '--mx-min': min ? `${min}px` : '0px' } as React.CSSProperties}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
       <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-popover/90 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100">
