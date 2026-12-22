@@ -1354,7 +1354,8 @@ class Driver(C.Engine):
 
     def doctor(self, live: bool = False, fetch: bool = True) -> list[dict]:
         from maxxing.engines import claude_doctor as d
-        got = [d.check_cli(), d.check_version(fetch), d.check_auth(live)]
+        memo: dict = {}                      # `claude --version` once for this run, never kept between runs
+        got = [d.check_cli(memo), d.check_version(fetch, memo), d.check_auth(live)]
         return [c for c in got if c]
 
     def failure_kind(self, text: str, error: str = "") -> str | None:

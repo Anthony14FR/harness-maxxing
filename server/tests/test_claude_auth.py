@@ -287,3 +287,19 @@ def test_an_empty_or_damaged_sign_in_file_is_not_a_sign_in(mx, tmp_path, monkeyp
     assert claude_auth.auth_method() == (None, "The `claude login` file is empty or damaged")
     c = claude_doctor.check_auth(False)
     assert c["level"] == "fail" and "empty or damaged" in c["detail"]
+
+
+def test_doctor_runs_claude_version_once_per_run(mx, monkeypatch):
+    from maxxing import claude_update, depcheck
+    from maxxing.engines import claude_code
+    calls = []
+    monkeypatch.setattr(claude_doctor, "claude_bin", lambda: "/bin/claude-fake")
+    monkeypatch.setattr(claude_doctor, "run", lambda argv, timeout=0: calls.append(argv) or (0, "2.1.1 (Claude Code)\n"))
+    monkeypatch.setattr(claude_doctor, "check_auth", lambda live=False: None)
+    monkeypatch.setattr(claude_update, "enabled", lambda: False)
+    monkeypatch.setattr(depcheck, "claude_latest", lambda: "2.1.1")
+    driver = claude_code.Driver()
+    assert [c["level"] for c in driver.doctor(False, True)] == ["ok", "ok"]
+    assert len(calls) == 1
+    driver.doctor(False, True)                    # a new run asks again: an update changes the version
+    assert len(calls) == 2
