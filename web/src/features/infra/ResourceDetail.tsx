@@ -11,7 +11,7 @@ import { errorMessage } from '@/lib/api'
 import { fmtBytes, fmtDate, fmtRelative } from '@/lib/format'
 import { tDyn, useLang, useT, type TFn } from '@/i18n'
 import { Badge, Button, Card, Input, Select, Sensitive, StatusDot, Switch, Textarea, useMask, usePresentation } from '@/components/ui'
-import { KIND_ICON, STATUS_TONE, locationLabel, providerName, statusText } from './shared'
+import { KIND_ICON, STATUS_TONE, daysLeftShown, locationLabel, providerName, statusText } from './shared'
 import { PlaceName } from './TypeView'
 import { placeInfo } from './places'
 import { ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
@@ -42,7 +42,7 @@ function Details({ r, t, lang, tz }: { r: InfraResource; t: TFn; lang: string; t
           {s.cwd && <span className="block text-muted-foreground">{s.cwd}</span>}
         </span>,
       )
-    if (d.cert?.expires) add(t('infra.d.cert'), t('infra.certLeft', { count: d.cert.days_left, issuer: d.cert.issuer || '' }))
+    if (d.cert?.expires && daysLeftShown(d.cert.days_left) != null) add(t('infra.d.cert'), t('infra.certLeft', { count: d.cert.days_left, issuer: d.cert.issuer || '' }))
     if (d.dns?.length) add('DNS', d.dns.map((x: { type: string; content: string }) => `${x.type} ${x.content}`).join(', '))
   }
   if (r.kind === 'database' || r.kind === 'bucket') {

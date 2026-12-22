@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import os
 import shlex
 import socket
@@ -326,7 +327,7 @@ def run_checks(resources: list[dict]) -> None:
                 r["details"]["cert"] = c
                 if c.get("expires"):
                     days = (c["expires"] - now) / 86400
-                    r["details"]["cert"]["days_left"] = int(days)
+                    r["details"]["cert"]["days_left"] = math.floor(days)
                     if days < CERT_WARN_DAYS:
                         _worse(r, "warn" if days > 0 else "down", "cert_expiring" if days > 0 else "cert_expired")
                 elif c.get("error") == "invalid":

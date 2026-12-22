@@ -57,6 +57,11 @@ export function statusText(r: InfraResource, t: TFn): string {
   return tDyn(t, `infra.why.${d}`, d.replace(/_/g, ' '))
 }
 
+/** Days left to show for a domain or a certificate: none once it has expired (its status already says so). */
+export function daysLeftShown(n: number | null | undefined): number | null {
+  return n != null && n >= 0 ? n : null
+}
+
 /** One short line under the name: what it is and how big. */
 export function subtitle(r: InfraResource, t: TFn): string {
   const d = r.details
@@ -79,7 +84,7 @@ export function subtitle(r: InfraResource, t: TFn): string {
         d.registrar ? t('infra.registrar', { name: providerName(d.registrar, t) }) : '',
         d.dns ? `DNS ${providerName(d.dns, t)}` : '',
         d.hosted_by ? t('infra.hostedBy', { name: providerName(d.hosted_by, t) }) : '',
-        d.days_left != null ? t('infra.expiresIn', { count: d.days_left }) : '',
+        daysLeftShown(d.days_left) != null ? t('infra.expiresIn', { count: d.days_left }) : '',
       ]
         .filter(Boolean)
         .join(' · ')

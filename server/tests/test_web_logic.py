@@ -297,6 +297,18 @@ def test_a_stored_sessions_layout_keeps_only_the_columns_and_maps_it_can_read(tm
     assert "validCols(p.cols)" in body and "onlyValues<boolean>(p.expanded" in body and "onlyValues<number>(p.widths" in body and "p.focused = null" in body
 
 
+def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
+    src = (WEB / "features" / "infra" / "shared.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out one helper)
+    mod = tmp_path / "days.ts"
+    mod.write_text(src[src.index("export function daysLeftShown"):src.index("export function subtitle")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return [m.daysLeftShown(-12), m.daysLeftShown(-1), m.daysLeftShown(0), m.daysLeftShown(25), m.daysLeftShown(null), m.daysLeftShown(undefined)]")
+    assert out == [None, None, 0, 25, None, None]
+    assert "daysLeftShown(d.days_left)" in src
+    assert "daysLeftShown(d.cert.days_left)" in (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text(encoding="utf-8")
+
+
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
     mod = tmp_path / "quotes.ts"
