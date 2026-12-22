@@ -895,3 +895,17 @@ def test_a_question_with_damaged_questions_is_refused_not_a_crash(client, mx, qs
     with pytest.raises(approvals.ApprovalError) as e:
         approvals.decide(rid, "answer", answers=[{"choices": [0]}])
     assert e.value.status == 400
+
+
+def test_mcp_a_lone_surrogate_in_an_id_does_not_kill_the_server(tmp_path):
+    folder = tmp_path / "approvals"
+    srv = Server(folder, timeout=1)
+    srv.send({"jsonrpc": "2.0", "id": "\ud800", "method": "ping"})       # json.dumps escapes it, json.loads accepts it
+    assert srv.recv()["id"] == "\ud800"
+    srv.send({"jsonrpc": "2.0", "id": "\udc00", "method": "tools/call", "params": {"name": "approve", "arguments": {
+        "tool_name": "Bash", "input": {"command": "ls"}}}})
+    r = srv.recv()
+    assert r["id"] == "\udc00" and "result" in r
+    srv.send({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    assert srv.recv()["id"] == 2
+    assert srv.close() == 0

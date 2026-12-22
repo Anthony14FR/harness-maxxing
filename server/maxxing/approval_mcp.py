@@ -297,7 +297,7 @@ def ask(args: dict, poll_s: float = POLL_S, ctx: dict | None = None) -> dict:
 
 # ---- JSON-RPC over stdio ----------------------------------------------------------------------------
 def _send(msg: dict) -> None:
-    line = json.dumps(msg, ensure_ascii=False)
+    line = json.dumps(msg)                        # ASCII: a lone surrogate in an id would not encode as UTF-8
     with _out_lock:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
