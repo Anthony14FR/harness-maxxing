@@ -80,9 +80,11 @@ def read(sid: str, types: Iterable[str] | None = None, tail: int | None = None, 
         if tail is not None:
             f.seek(0, 2)
             size = f.tell()
-            f.seek(max(0, size - tail))
             if size > tail:
-                f.readline()                             # the cut line
+                f.seek(size - tail - 1)                  # one byte before: a cut that lands on a line start keeps it
+                f.readline()                             # the cut line (or just the newline before the kept one)
+            else:
+                f.seek(0)
         yield from events((raw.decode("utf-8", "replace") for raw in f), types, sub)
 
 
