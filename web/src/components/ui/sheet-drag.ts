@@ -91,9 +91,11 @@ export function useSheetDrag(onDismiss: () => void, active: () => boolean, overl
           return
         }
         state = 'idle'
-        // Speed over the last ~100 ms (px/ms): a flick counts even after a slow start.
-        const first = trail[0]
-        const speed = first && performance.now() - first.t < 200 ? (dy - first.y) / Math.max(16, performance.now() - first.t) : 0
+        // Speed over the last ~100 ms (px/ms): a flick counts even after a slow start. Only the points of these 100 ms:
+        // a finger held still before it lifts (no touchmove) is no flick.
+        const now = performance.now()
+        const recent = trail.filter((p) => now - p.t <= 100)
+        const speed = recent.length >= 2 ? (dy - recent[0].y) / Math.max(16, now - recent[0].t) : 0
         if (dy > node.offsetHeight * 0.25 || (dy > 24 && speed > 0.4)) {
           node.style.transition = 'none'
           if (overlay?.current) overlay.current.style.transition = 'none'

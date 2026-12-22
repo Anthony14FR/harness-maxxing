@@ -145,7 +145,7 @@ def refresh(now: float | None = None, force: bool = False) -> dict:
         wait = RETRY_S if d.get("error") else CHECK_EVERY_S
         checked = d.get("checked_at")
         checked = checked if isinstance(checked, (int, float)) and not isinstance(checked, bool) else 0
-        if not force and now - checked < wait:
+        if not force and 0 <= now - checked < wait:            # in the future: the clock went back, read again
             return d
         old = latest()
         try:

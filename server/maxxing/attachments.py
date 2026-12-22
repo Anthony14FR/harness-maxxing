@@ -511,6 +511,7 @@ def _trash_changed() -> None:
 def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
     """Put the files of an attachments item of the trash back where they were (trash.restore). A place taken since
     keeps its file, unless it is the lighter copy this module made of that picture. `only`: these paths only."""
+    from . import trash
     ws = config.workspace()
     if side.get("original") and Path(side["original"]) != ws:     # the workspace moved since: left in the trash
         return {"ok": False, "kind": "attachments", "restored_to": side.get("path") or "", "sessions": 0, "files": 0,
@@ -537,7 +538,8 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                 left += 1
                 continue
             try:
-                if os.path.lexists(dest):
+                over = os.path.lexists(dest)
+                if over:
                     st = os.lstat(dest)
                     mark = slim.get(str(dest))
                     if not (stat.S_ISREG(st.st_mode) and isinstance(mark, list) and mark[:2] == [st.st_size, st.st_mtime_ns]
@@ -545,12 +547,16 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                         left += 1
                         continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(src, dest) if _same_fs(src, dest.parent) else shutil.move(str(src), str(dest))
+                if not over:                       # never over a file put there since (FileExistsError: stays)
+                    trash._move_back(src, dest)
+                else:                              # the lighter copy this module made: replaced by its original
+                    os.replace(src, dest) if _same_fs(src, dest.parent) else shutil.move(str(src), str(dest))
                 done += 1
                 back.append(str(dest))
             except OSError:
-                left += 1
-    left += len(errors)                            # a folder that could not be read: the item stays
+                if os.path.lexists(src):           # gone from the trash meanwhile (restored or deleted): not left
+                    left += 1
+    left += sum(not isinstance(e, FileNotFoundError) for e in errors)   # a folder that could not be read: the item stays
     if back:                                       # put back by hand: never taken again by the age rules
         with _state_lock:
             st = _state()
@@ -560,7 +566,7 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
     if not left:
         shutil.rmtree(item, ignore_errors=True)
         item.with_name(item.name + ".json").unlink(missing_ok=True)
-    elif only is None or done:
+    elif (only is None or done) and item.exists():   # an item emptied meanwhile: no sidecar written again
         with contextlib.suppress(OSError, ValueError):     # what is left stays listed with the right count
             remaining = [os.path.relpath(Path(c) / n, item) for c, _d, ns in os.walk(item) for n in ns]
             config.write_json(item.with_name(item.name + ".json"), {**side, "files": remaining})
@@ -973,8 +979,8 @@ def _run(manual: bool) -> dict:
     # files never sent (always)
     sweep, drop = [], []
     for p, rec in list(st["uploads"].items()):
-        if not isinstance(rec, list) or len(rec) != 2:
-            drop.append(p)
+        if not isinstance(rec, list) or len(rec) != 2 or not isinstance(rec[0], (int, float)) or isinstance(rec[0], bool):
+            drop.append(p)                          # (a damaged record: forgotten, the file stays an attachment)
             continue
         if p not in files:
             if not os.path.lexists(p):              # (one saved while the folders were listed: seen next pass)

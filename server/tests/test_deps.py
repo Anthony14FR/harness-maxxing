@@ -115,6 +115,42 @@ def test_server_fetch_verified_refuses_plain_http_and_bad_checksums(tmp_path, mo
     assert out.read_bytes() == b"payload"
 
 
+
+def test_server_fetch_verified_total_timeout_holds_on_a_slow_drip(tmp_path, monkeypatch):
+    # one byte every 0.25 s: each packet beats the socket timeout, the total timeout must still stop it
+    import time
+    import urllib.request
+    payload = b"x" * 12
+
+    class Drip(SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            for b in payload:
+                self.wfile.write(bytes([b]))
+                self.wfile.flush()
+                time.sleep(0.25)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    real = urllib.request.urlopen
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=None: real(f"http://127.0.0.1:{srv.server_address[1]}/f", timeout=timeout))
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(deps.DepError, match="took more than"):
+            deps.fetch_verified("https://example.com/f", hashlib.sha256(payload).hexdigest(), tmp_path / "f", timeout=0.5)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert time.monotonic() - t0 < 2
+    assert not (tmp_path / "f").exists() and not (tmp_path / "f.part").exists()
+
 def test_work_dir_is_private_under_the_state_and_removed(st):
     with deps.work_dir() as w:
         assert w.is_relative_to(st / "tmp") and (os.stat(st / "tmp").st_mode & 0o777) == 0o700
@@ -384,6 +420,27 @@ def test_chromium_on_arm64_is_found_and_counted_installed(st, monkeypatch):
     from maxxing.browser import unit
     assert "chromium-*/chrome-linux*}/chrome" in unit.apparmor_profile(exe)
 
+
+
+def test_chromium_newest_revision_is_compared_as_a_number(st, monkeypatch, tmp_path):
+    # "999" sorts after "1000" as a string
+    base = st / "tools/browsers"
+    for r in ("999", "1000"):
+        exe = base / f"chromium-{r}/chrome-linux64/chrome"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("")
+        (base / f"chromium-{r}/INSTALLATION_COMPLETE").write_text("")
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {})
+    assert "chromium-1000" in str(deps.chromium_bin())
+    monkeypatch.setattr(deps, "playwright_revisions", lambda py=None: {"playwright": "999", "patchright": "1000"})
+    assert "chromium-1000" in str(deps.chromium_bin())
+    monkeypatch.setattr(deps, "scrapling_python", lambda: tmp_path / "python")
+    monkeypatch.setattr(deps, "missing_libs", lambda b: [])
+    monkeypatch.setattr(deps, "fm_wrapper", lambda: None)
+    rec = {}
+    monkeypatch.setattr(deps, "write_record", lambda name, entry: rec.update({name: entry}))
+    assert deps._up_chromium({})[0] == "ok"
+    assert rec["chromium"]["version"] == "chromium-1000"
 
 def test_chromium_download_error_keeps_the_start_of_the_output():
     out = "ERROR: the real cause\n" + "|" * 2000 + " 100%"

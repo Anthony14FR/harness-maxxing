@@ -22,6 +22,7 @@ Anything else (projects, renders, models, other tools' caches) is for Claude to 
 from __future__ import annotations
 
 import contextlib
+import logging
 import re
 import shutil
 import subprocess
@@ -39,6 +40,7 @@ SCAN_TTL = 60
 PARTS = ("leftovers", "caches", "journal", "apt", "previews", "trash", "attachments")
 DEFAULT_ON = {"leftovers", "caches", "journal", "apt"}
 
+log = logging.getLogger("maxxing.cleanup")
 _lock = threading.Lock()
 _last: dict[str, Any] = {"at": 0.0, "parts": None, "gen": 0}
 
@@ -192,25 +194,36 @@ def _free_part(part: str) -> None:
 
 
 def run(parts: list[str]) -> dict:
-    """Free the chosen parts -> {freed, parts: [{id, freed, error?}]} (freed = measured before minus after)."""
+    """Free the chosen parts -> {freed, parts: [{id, freed, to_trash?, error?}]} (freed = measured before minus after;
+    `to_trash`: the bytes of the attachments part moved to the Harness trash, not counted as freed)."""
     unknown = [p for p in parts if p not in PARTS]
     if unknown:
         raise ValueError(f"unknown part: {', '.join(u.encode('utf-8', 'replace').decode() for u in unknown)}")
     out = []
     with _lock:
-        # the page's scan (under a minute old) already measured each part: one walk of a big cache, not two
-        fresh = time.time() - _last["at"] < SCAN_TTL and {r["id"]: r["bytes"] for r in _last["parts"] or []} or {}
-        # the trash emptied before old attachments go to it: never the copies just kept there, whatever the order
-        order = sorted(dict.fromkeys(parts), key=lambda x: x == "attachments")
-        for p in order:
-            before = fresh[p] if p in fresh else _measure(p)[0]
-            row: dict[str, Any] = {"id": p}
-            try:
-                _free_part(p)
-            except (OSError, subprocess.SubprocessError, deps.DepError) as e:
-                row["error"] = str(e)[:300]
-            after, _ = _measure(p)
-            row["freed"] = max(0, before - after)
-            out.append(row)
-        _last.update(at=0.0, parts=None)
+        try:
+            # the page's scan (under a minute old) already measured each part: one walk of a big cache, not two
+            fresh = time.time() - _last["at"] < SCAN_TTL and {r["id"]: r["bytes"] for r in _last["parts"] or []} or {}
+            # the trash emptied before old attachments go to it: never the copies just kept there, whatever the order
+            order = sorted(dict.fromkeys(parts), key=lambda x: x == "attachments")
+            for p in order:
+                row: dict[str, Any] = {"id": p, "freed": 0}
+                out.append(row)
+                try:                               # one part that fails, whatever the error: the others still run
+                    before = fresh[p] if p in fresh else _measure(p)[0]
+                    # old attachments go to the Harness trash, on the same disk: not freed until the trash is emptied
+                    in_trash = _trash_bytes() if p == "attachments" else 0
+                    try:
+                        _free_part(p)
+                    except (OSError, subprocess.SubprocessError, deps.DepError) as e:
+                        row["error"] = str(e)[:300]
+                    after, _ = _measure(p)
+                    if p == "attachments":
+                        row["to_trash"] = max(0, _trash_bytes() - in_trash)
+                    row["freed"] = max(0, before - after - row.get("to_trash", 0))
+                except Exception as e:             # noqa: BLE001 - a bug or damaged data: said on the part, logged
+                    log.exception("cleanup of %s", p)
+                    row["error"] = (str(e) or type(e).__name__)[:300]
+        finally:
+            _last.update(at=0.0, parts=None)       # some parts may have run: the last scan is stale anyway
     return {"freed": sum(r["freed"] for r in out), "parts": out}

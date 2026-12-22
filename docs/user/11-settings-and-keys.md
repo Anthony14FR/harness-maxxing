@@ -73,7 +73,8 @@ notifications, the built-in texts of the dashboard. From a terminal: `maxxing in
   download caches (uv, npm, pip, npx: downloaded again when needed; what a running tool such as an MCP server
   uses stays), the system journal (cut down to its last 200 MB), the system packages apt already installed, the
   video previews and thumbnails of the file viewer (made again when shown), old attachments (the rules of
-  Settings -> Attachments, applied once; what they remove goes to the trash) and the Harness trash. Untick what you
+  Settings -> Attachments, applied once; what they remove goes to the trash, so its space comes back only when the
+  trash is emptied and is not counted in the space freed) and the Harness trash. Untick what you
   want to keep, then **Free**. The previews and the trash are never ticked by default: once emptied, nothing in
   the trash can be restored. While the components are being updated, old versions and caches are not cleaned
   (the part says so): run it again afterwards. Your projects and renders are never touched, nor attachments

@@ -399,3 +399,62 @@ def test_free_up_space_never_empties_the_copies_it_just_kept(client, topic, mx):
     _age(video, 8)
     cleanup.run(["attachments", "trash"])
     assert len(_items(client)) == 1
+
+
+def _files_in_trash(topic, n, sid):
+    t = Path(config.workspace()) / topic / "attachments" / "2026-12"
+    t.mkdir(parents=True, exist_ok=True)
+    fs = [t / f"f{i}.png" for i in range(n)]
+    for f in fs:
+        f.write_bytes(b"x")
+    item, _ = attachments._to_trash([str(f) for f in fs], "T", sid=sid)
+    assert item and not any(f.exists() for f in fs)
+    return fs, item
+
+
+def test_a_restore_from_the_trash_and_a_session_back_at_the_same_time_leave_no_ghost_item(client, topic, mx,
+                                                                                          monkeypatch):
+    import threading
+    fs, item = _files_in_trash(topic, 5, "sid-both")
+    real_mkdir, other = Path.mkdir, []
+
+    def mkdir(self, *a, **k):                       # the session comes back while the restore puts its first file back
+        if not other and self == fs[0].parent:
+            other.append(threading.Thread(target=attachments.restore_for, args=("sid-both",)))
+            other[0].start()
+            other[0].join(2)                       # it waits for the restore (fixed) or runs through it (bug)
+        return real_mkdir(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    r = trash.restore(item)
+    other[0].join()
+    assert r["ok"] and all(f.exists() for f in fs)
+    assert not list(trash.trash_dir().glob(item + "*"))       # neither the folder nor its sidecar left behind
+    assert not _items(client)
+
+
+def test_a_file_put_at_its_place_during_a_restore_is_never_overwritten(client, topic, mx, monkeypatch):
+    (f,), item = _files_in_trash(topic, 1, "sid-race")
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *a, **k):                       # a new upload lands there after the restore checked the place
+        if self == f.parent and not f.exists():
+            f.write_bytes(b"NEW UPLOAD")
+        return real_mkdir(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    try:
+        trash.restore(item)
+    except trash.TrashError as e:
+        assert e.status == 409
+    assert f.read_bytes() == b"NEW UPLOAD"
+    assert (trash.trash_dir() / item).exists()               # the old file stays in the trash
+
+
+def test_free_up_space_does_not_count_attachments_moved_to_the_trash_as_freed(client, topic, mx):
+    p = _up(client, topic, "clip.mp4", b"v" * 500_000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [p]}).json()
+    wait_idle(client, s["id"])
+    _age(p, 8)
+    r = cleanup.run(["attachments"])
+    assert not Path(p).exists() and len(_items(client)) == 1   # in the trash, still on the disk
+    assert r["freed"] < 500_000                                  # the disk did not get that space back
+    assert r["parts"][0]["to_trash"] >= 500_000                 # said apart

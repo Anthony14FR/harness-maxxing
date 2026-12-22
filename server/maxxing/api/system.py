@@ -113,10 +113,11 @@ async def cleanup_run(body: CleanupBody):
     from .. import cleanup
     if not body.parts:
         raise _err(400, "nothing_chosen", "Choose at least one part to clean")
-    try:
-        r = await asyncio.to_thread(cleanup.run, body.parts)
-    except ValueError as e:
-        raise _err(400, "unknown_part", str(e)) from None
+    unknown = [p for p in body.parts if p not in cleanup.PARTS]
+    if unknown:                                        # checked here: an error inside a part is never a 400
+        raise _err(400, "unknown_part",
+                   f"unknown part: {', '.join(u.encode('utf-8', 'replace').decode() for u in unknown)}")
+    r = await asyncio.to_thread(cleanup.run, body.parts)
     health.invalidate_cache()
     bus.invalidate("health")
     return {**r, "disk": health.disk()}

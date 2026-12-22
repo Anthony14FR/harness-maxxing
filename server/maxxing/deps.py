@@ -289,7 +289,7 @@ def fetch_verified(url: str, sha256: str, dest: Path, timeout: float = 600) -> P
     try:
         with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:   # noqa: S310 - https checked
             t0 = time.time()
-            for chunk in iter(lambda: r.read(1 << 20), b""):
+            for chunk in iter(lambda: r.read1(1 << 16), b""):   # read1: returns what arrived, the total timeout holds
                 h.update(chunk)
                 f.write(chunk)
                 if time.time() - t0 > timeout:
@@ -428,10 +428,10 @@ def playwright_revisions(py: Path | None = None) -> dict[str, str]:
 
 def chromium_bin(rev: str | None = None) -> Path | None:
     """Playwright's Chromium (Scrapling, Remotion renders and PDFs all use this one)."""
-    revs = [rev] if rev else sorted(set(playwright_revisions().values()), reverse=True)
+    revs = [rev] if rev else sorted(set(playwright_revisions().values()), key=vtuple, reverse=True)
     base = browsers_dir()
     if not revs and base.is_dir():
-        revs = sorted((d.name.split("-", 1)[1] for d in base.glob("chromium-*")), reverse=True)
+        revs = sorted((d.name.split("-", 1)[1] for d in base.glob("chromium-*")), key=vtuple, reverse=True)
     for r in revs:
         for p in sorted((base / f"chromium-{r}").glob("chrome-linux*/chrome")):   # chrome-linux64, chrome-linux-arm64...
             if p.is_file():
@@ -1140,7 +1140,7 @@ def _up_chromium(c: dict, explicit: bool = False) -> tuple[str, str]:
     if lost:
         raise DepError(f"Chromium {', '.join(lost)} was removed by another driver's install: "
                        "Playwright and Patchright need the same revision (Scrapling lock)")
-    b = chromium_bin(max(revs.values()))
+    b = chromium_bin(max(revs.values(), key=vtuple))
     if b and missing_libs(b):
         code, out = _run([str(py), "-m", "playwright", "install-deps", "chromium"], timeout=1800, env=env)
         if missing_libs(b):

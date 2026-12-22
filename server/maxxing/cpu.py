@@ -307,7 +307,7 @@ def label(kind: str, name: str) -> str:
 _lock = threading.Lock()
 _clock, _sleep = time.monotonic, time.sleep          # monkeypatched in tests
 _prev: dict = {"t": 0.0, "usage": {}}
-_cache: dict = {"at": 0.0, "data": None}
+_cache: dict = {"at": 0.0, "data": None}           # at: time.monotonic() (a wall clock step back froze it)
 
 
 def _sample() -> tuple[float, dict[str, tuple[int, str, str]]]:
@@ -365,11 +365,11 @@ def snapshot(force: bool = False) -> dict:
     with _lock:
         # force: a fresh sample, but one made under FORCE_S ago is fresh (parallel forced calls queue on this lock and
         # would each wait another 0.5 s sample)
-        if _cache["data"] is not None and time.time() - _cache["at"] < (FORCE_S if force else CACHE_S):
+        if _cache["data"] is not None and time.monotonic() - _cache["at"] < (FORCE_S if force else CACHE_S):
             return dict(_cache["data"])
         p = pressure()
         felt = felt_pressure()
         data = {"enabled": enabled(), "pressure": p, "waiting": bool(felt and felt["avg10"] >= WAITING_PCT),
                 "top": top(), "at": time.time()}
-        _cache.update(at=time.time(), data=data)
+        _cache.update(at=time.monotonic(), data=data)
         return dict(data)

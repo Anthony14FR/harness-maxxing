@@ -140,6 +140,27 @@ def test_a_message_added_during_a_turn_stays_in_that_turn(mx):
     assert trace.turn(m["id"], 2)["prompt"] == "next"
 
 
+
+def test_a_message_added_just_after_the_turn_ended_is_not_a_turn(mx):
+    """An injected `mx_user` written after the turn's mx_done (inject racing the end of the turn): _lines did not
+    count it as a turn but _parse did, so the list and the detail of a turn number disagreed."""
+    m = store.new_meta("", "S")
+    store.create(m)
+    log = []
+    for text, at in (("A", 10.0), ("B", 20.0), ("C", 30.0)):
+        log += [{"type": "mx_user", "text": text, "at": at},
+                _assistant(f"m{text}", at + 1, [{"type": "text", "text": "ok"}], _usage(1, 1)),
+                {"type": "mx_done", "code": 0, "at": at + 3}]
+        if text == "A":
+            log += [{"type": "mx_user", "text": "LATE", "injected": True, "at": 14.0},
+                    {"type": "mx_done", "code": 0, "at": 15.0}]
+    with open(store.log_path(m["id"]), "a") as f:
+        f.write("".join(json.dumps(ev) + "\n" for ev in log))
+    rows = trace.turns(m["id"])
+    assert [(r["n"], r["prompt"]) for r in rows] == [(1, "A"), (2, "B"), (3, "C")]
+    for r in rows:
+        assert trace.turn(m["id"], r["n"])["prompt"] == r["prompt"]
+
 def test_turns_are_cached_and_a_grown_log_is_read_from_its_last_turn(mx, monkeypatch):
     """GET /api/sessions/{sid}/turns (each opening of the panel): the same log is not read again, a log that grew is
     read from the start of its last turn only - and the answer is the one of a full read."""

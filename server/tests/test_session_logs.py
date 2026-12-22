@@ -389,6 +389,21 @@ def test_a_line_translate_gives_back_without_a_type_is_skipped():
     assert [e.get("text") for e in out] == ["still here"]
 
 
+
+def test_a_tail_landing_on_a_line_start_keeps_that_line(tmp_path, monkeypatch):
+    """read(tail=...) always dropped the first line it read as the cut one, even when the cut fell exactly on
+    a line start: the last result of a journal whose end is exactly `tail` bytes long was lost."""
+    from maxxing.sessions import journal
+    p = tmp_path / "s.log"
+    monkeypatch.setattr(store, "log_path", lambda sid: p)
+    filler = json.dumps({"type": "mx_note", "text": "x" * 100}) + "\n"
+    res = json.dumps({"type": "result", "v": 2, "final_text": "ok", "windows": {}}) + "\n"
+    p.write_text(filler + res, encoding="utf-8")
+    n = len(res.encode())
+    assert journal.last("s", "result", tail=n)["final_text"] == "ok"
+    assert journal.last("s", "result", tail=n - 1) is None                # a real cut still drops the torn line
+    assert [e["type"] for e in journal.read("s", tail=n + 1)] == ["result"]
+
 def test_the_runner_appends_through_the_logs_lock(mx, monkeypatch):
     """#309: the runner's events went through a plain `open(path, "a")` while every server append takes the
     flock (`append_log`): a line over 8 KB is written in several `write()` calls, and a note landing between

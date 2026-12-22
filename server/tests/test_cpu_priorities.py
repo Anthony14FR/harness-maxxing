@@ -229,6 +229,21 @@ def test_parallel_forced_snapshots_share_one_sample(mx, monkeypatch):
     assert len(calls) == 2
 
 
+
+def test_snapshot_cache_survives_a_wall_clock_step_back(mx, monkeypatch):
+    # its age was time.time() - at: negative after an NTP step back, so even force=True got the old one for an hour
+    import time
+    import types
+    calls = []
+    now = [2_000_000_000.0]
+    monkeypatch.setattr(cpu, "top", lambda n=cpu.TOP_N: calls.append(1) or [])
+    monkeypatch.setattr(cpu, "_cache", {"at": 0.0, "data": None})
+    monkeypatch.setattr(cpu, "time", types.SimpleNamespace(time=lambda: now[0], monotonic=time.monotonic))
+    assert cpu.snapshot()["at"] == now[0]
+    now[0] -= 3600
+    cpu._cache["at"] -= cpu.FORCE_S
+    assert cpu.snapshot(force=True)["at"] == now[0] and len(calls) == 2
+
 def test_cpu_endpoint_and_setting(client, monkeypatch):
     monkeypatch.setattr(cpu, "top", lambda n=cpu.TOP_N: [])
     r = client.get("/api/system/cpu", params={"force": 1}).json()
