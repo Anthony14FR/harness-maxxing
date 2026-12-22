@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import contextlib
+import os
 import email.message
 import socket
 import threading
@@ -332,6 +333,24 @@ def test_attachments_open_in_the_file_viewer(client, acc, srv, mx):
     assert client.get("/api/files/raw", params={"path": str(files[0])}).status_code == 200
     gone = client.post(f"/api/mail/{acc['id']}/attachments/view", json={"uid": uid, "indexes": [99]})
     assert gone.status_code == 404
+
+
+def test_attachment_copies_refuse_a_link_at_workspace_mail(client, acc, srv, mx, tmp_path):
+    """<workspace>/mail itself replaced by a link: nothing is written or pruned where it points."""
+    from maxxing import config
+    config.save_config({**config.load_config(), "files_root": str(mx["tmp"])})
+    victim = tmp_path / "elsewhere" / "attachments" / "proj" / "keep"
+    victim.mkdir(parents=True)
+    os.utime(victim, (1, 1))
+    (config.workspace() / "mail").symlink_to(tmp_path / "elsewhere")
+    uid = srv.add("INBOX", b"From: a@b.co\r\nTo: me@example.com\r\nSubject: x\r\nContent-Type: multipart/mixed; boundary=B"
+                  b"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+                  b"--B\r\nContent-Type: text/csv; name=\"a.csv\"\r\nContent-Disposition: attachment; filename=\"a.csv\"\r\n\r\n1\r\n"
+                  b"--B--\r\n")
+    m = client.get(f"/api/mail/{acc['id']}/message", params={"uid": uid}).json()
+    r = client.post(f"/api/mail/{acc['id']}/attachments/view", json={"uid": uid, "indexes": [m["attachments"][0]["index"]]})
+    assert r.status_code == 409 and victim.exists()
+    assert not any((tmp_path / "elsewhere" / "attachments").glob("*/*-*"))
 
 
 def test_a_second_view_of_an_attachment_reuses_its_copies(client, acc, srv, mx, monkeypatch):
