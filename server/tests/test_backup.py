@@ -116,6 +116,16 @@ def test_scanner_ignores_names():
         assert backup.scan_bytes(bad.encode()) == ["password"], bad
 
 
+def test_scanner_reads_labels_with_an_underscore_prefix():
+    for bad in ("DB_PASSWORD=Hunter2xyz9", "export MYSQL_ROOT_PASSWORD='Hunter2xyz9'", "client_secret: Hunter2xyz9",
+                "access_token=Hunter2xyz9", "APP_API_KEY=Hunter2xyz9", '{"db_password": "Hunter2xyz9"}'):
+        assert backup.scan_bytes(bad.encode()) == ["password"], bad
+    # still a name, a variable, a sentence or the end of another word
+    for ok in ("DB_PASSWORD: SHOP_DB_PASS2", "DB_PASSWORD=$DB_PASS_2024", "DB_PASSWORD: in the vault (Settings -> Keys)",
+               "client_secret=<CLIENT_SECRET_1>", "compass: Hunter2xyz9", "my_compass: Hunter2xyz9"):
+        assert backup.scan_bytes(ok.encode()) == [], ok
+
+
 def test_scanner_ignores_compressed_bytes_after_a_label():
     # the compressed data of a real PNG screenshot: "pW:" then random bytes is not a password (backup blocked)
     blob = bytes.fromhex("f24a94bad2a9271770573a82c134035417b63641091777948c1fa4ba2d4a77e8d4e71b68"
@@ -129,6 +139,7 @@ def test_scanner_ignores_compressed_bytes_after_a_label():
 def test_scanner_is_linear_on_a_crafted_token():
     t0 = time.monotonic()
     assert backup.scan_bytes(b"password:" * 25_000) == []          # ~220 kB, one token, no digit
+    assert backup.scan_bytes(b"_token:" * 30_000) == []
     assert time.monotonic() - t0 < 1
 
 
