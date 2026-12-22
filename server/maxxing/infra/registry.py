@@ -41,7 +41,8 @@ def load() -> dict:
     # infra.json can be written by hand or by a turn: an entry the CLI would refuse is ignored, never run through ssh
     raw = [s for s in d.get("servers") or [] if isinstance(s, dict)]
     servers = [s for s in raw if _server_ok(s)]
-    res = {k: v for k, v in (d.get("resources") or {}).items() if isinstance(v, dict)}
+    rawres = d.get("resources")          # a list or text there (hand edit) is no registry: none, never an AttributeError
+    res = {k: v for k, v in rawres.items() if isinstance(v, dict)} if isinstance(rawres, dict) else {}
     doms = [x for x in d.get("domains") or [] if isinstance(x, str) and DOMAIN_RE.match(x)]
     out = {**d, "version": 1, "servers": servers, "resources": res, "domains": doms}
     refused = [s for s in raw if s not in servers]

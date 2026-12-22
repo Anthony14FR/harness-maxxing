@@ -1569,3 +1569,14 @@ def test_db_backups_are_named_in_the_workspace_zone_and_the_repeated_hour_gets_i
     monkeypatch.setattr(actions, "KEEP_BACKUPS", 2)
     actions._rotate("pg-app")
     assert len(list(bk.iterdir())) == 2
+
+
+def test_infra_json_resources_not_an_object_never_breaks_the_routes(org, client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(infra, "refresh_in_background", lambda: True)
+    config.update_config(infra_page=True)
+    registry.path().write_text(json.dumps({"version": 1, "resources": ["x"]}))
+    assert registry.load()["resources"] == {}
+    r = client.post("/api/infra/annotate", json={"id": "site:a", "note": "n"})
+    assert r.status_code == 200 and r.json()["note"] == "n"
+    assert client.get("/api/infra/remote", params={"path": "p/t"}).status_code == 200
+
