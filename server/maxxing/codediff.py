@@ -12,6 +12,7 @@ user's repository and the user clicked, exactly as if they had typed the command
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import secrets
@@ -54,6 +55,13 @@ def _env(extra: dict | None = None) -> dict:
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_SOURCE": EMPTY_TREE, **(extra or {})}
 
 
+def _os_error(e: OSError) -> GitError:
+    """git could not be started: arguments over the system limit (a huge path) are the caller's error."""
+    if e.errno == errno.E2BIG:
+        return GitError(400, "too_long", "the git arguments are too long")
+    return GitError(500, "git_failed", f"git could not be started: {e.strerror or e}")
+
+
 def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIMEOUT, write: bool = False,
          check: bool = True, raw: bool = False, stdin: str | None = None) -> subprocess.CompletedProcess:
     """`raw`: stdout and stderr as bytes (a file name that is not UTF-8 stays itself, verify.py hashes them).
@@ -69,6 +77,8 @@ def _run(repo: Path, *args: str, env: dict | None = None, timeout: int = GIT_TIM
         raise GitError(500, "no_git", "git is not installed on this server") from None
     except ValueError:
         raise GitError(400, "bad_argument", "a git argument contains a NUL byte") from None
+    except OSError as e:
+        raise _os_error(e) from None
     except subprocess.TimeoutExpired:
         raise GitError(504, "git_timeout", f"git {args[0]} took more than {timeout} s") from None
     if check and r.returncode != 0:
@@ -96,6 +106,8 @@ def _git_capped(repo: Path, *args: str, chars: int, lines: int | None = None, en
             raise GitError(500, "no_git", "git is not installed on this server") from None
         except ValueError:
             raise GitError(400, "bad_argument", "a git argument contains a NUL byte") from None
+        except OSError as e:
+            raise _os_error(e) from None
         buf, n, cut = bytearray(), 0, False
         # read1() blocks while git writes nothing: the timer kills a silent git, then the read returns
         timer = threading.Timer(timeout, p.kill)

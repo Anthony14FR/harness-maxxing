@@ -259,6 +259,15 @@ def test_a_base_branch_is_never_an_option(repo, tmp_path):
     assert not list(tmp_path.glob("x*"))
 
 
+def test_a_path_too_long_for_git_is_a_400_not_a_crash(repo):
+    # over the system's argument limit, starting git raised OSError (E2BIG): an uncaught 500
+    huge = "a" * 200_000
+    for call in (lambda: codediff.commit(repo, "m", [huge]), lambda: codediff.restore(repo, "HEAD", [huge])):
+        with pytest.raises(GitError) as e:
+            call()
+        assert (e.value.status, e.value.code) == (400, "too_long")
+
+
 def test_paths_outside_the_repo_are_refused(repo):
     with pytest.raises(GitError):
         codediff.restore(repo, "HEAD", ["../../etc/passwd"])
