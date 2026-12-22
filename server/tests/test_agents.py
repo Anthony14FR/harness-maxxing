@@ -614,6 +614,31 @@ def test_deleting_the_topic_drops_its_agents_jobs_thread_and_place(client, topic
     assert agents.thread(A) == []                        # the Activity went to the Trash with the topic
 
 
+def test_a_huge_layout_is_refused_without_reading_it_all(monkeypatch):
+    """The project and agent lists are cut at their limit while they are read (not n² over 80 000 names)."""
+    seen = []
+
+    class Counting:
+        def match(self, s):
+            seen.append(s)
+            return agents.SLUG_RE_REAL.match(s)
+
+    monkeypatch.setattr(agents, "SLUG_RE_REAL", agents.SLUG_RE, raising=False)
+    monkeypatch.setattr(agents, "SLUG_RE", Counting())
+    with pytest.raises(agents.AgentError) as e:
+        agents.save_layout({"projects": [f"p{i}" for i in range(5000)]})
+    assert e.value.code == "bad_layout" and len(seen) <= agents.MAX_LAYOUT_PROJECTS + 1
+    seen.clear()
+    real_parse = agents.parse
+    monkeypatch.setattr(agents, "parse", lambda x: (seen.append(x), real_parse(x))[1])
+    paths = [f"projects/acme/topics/blog/agents/a{i}" for i in range(5000)]
+    with pytest.raises(agents.AgentError) as e:
+        agents.save_layout({"agents": {"acme": paths}})
+    assert e.value.code == "bad_layout" and len(seen) <= agents.MAX_LAYOUT_AGENTS + 2
+    lay = agents._clean_layout({"projects": [f"p{i}" for i in range(5000)], "agents": {"acme": paths}})
+    assert len(lay["projects"]) == agents.MAX_LAYOUT_PROJECTS and len(lay["agents"]["acme"]) == agents.MAX_LAYOUT_AGENTS
+
+
 def _results(client) -> list[dict]:
     return [m for m in client.get("/api/agents/acme/blog/writer/thread").json()["messages"] if m["kind"] == "result"]
 
