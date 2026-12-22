@@ -168,7 +168,7 @@ def _summary(chat: dict, doc: dict) -> dict:
     read_at = chat.get("read_at", 0)
     unread = sum(1 for m in msgs if m["author"] != ME and m.get("kind") != "info" and m.get("recv", m["at"]) > read_at)
     return {k: v for k, v in chat.items() if k != "messages"} | {
-        "last": ({"author": last["author"], "at": last["at"], "kind": last.get("kind", "text"),
+        "last": ({"author": last["author"], "at": last["at"], "recv": last.get("recv", last["at"]), "kind": last.get("kind", "text"),
                   "text": (last.get("poll") or {}).get("question") or last["text"][:140]
                   or ", ".join(f["name"] for f in last.get("files") or []),
                   "files": len(last.get("files") or []), "deleted": bool(last.get("deleted"))} if last else None),
@@ -249,15 +249,18 @@ def messages(cid: str) -> dict:
         return {"chat": _summary(chat, doc), "messages": chat["messages"]}
 
 
-def mark_read(cid: str) -> None:
+def mark_read(cid: str, upto: float | None = None) -> None:
+    """Read up to `upto` (the arrival - `recv` - of the last message shown): one that arrived after the page drew
+    stays unread. Without it: everything up to now."""
     now = time.time()
+    upto = now if upto is None else min(_finite(upto, now), now)
     with _lock:
         chat = _chat(_peek(), cid)
-        newest = max((m.get("recv", m["at"]) for m in chat["messages"]), default=0)
+        newest = max((m.get("recv", m["at"]) for m in chat["messages"] if m.get("recv", m["at"]) <= upto), default=0)
         if chat.get("read_at", 0) < newest:              # something new to mark: written, else nothing to write
             doc = _load()
             chat = _chat(doc, cid)
-            chat["read_at"] = now
+            chat["read_at"] = upto
             _save(doc)
         if not chat.get("remote") or chat.get("left") or now - _read_sent.get(cid, 0) < READ_EVERY:
             return

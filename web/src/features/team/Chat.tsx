@@ -240,7 +240,7 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
   const unread = chat?.unread || 0
   const loaded = !!data
   React.useEffect(() => {
-    if (loaded && unread > 0) read.mutate(chatId)
+    if (loaded && unread > 0) read.mutate({ cid: chatId, upto: Math.max(0, ...msgs.map(arrival)) })
   }, [chatId, lastAt, unread, loaded])
   // Stick to the bottom on a new message / a summary being written.
   React.useLayoutEffect(() => {

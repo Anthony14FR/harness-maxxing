@@ -14,7 +14,7 @@ const STAY_MS = 12_000
 const POPUP_LINES = 3
 const POPUP_CHATS = 3
 
-type Line = { at: number; text: string }
+type Line = { at: number; recv?: number; text: string }
 type Popup = { chat: string; lines: Line[]; open: () => void }
 
 const usePopups = create<{ list: Popup[] }>(() => ({ list: [] }))
@@ -127,7 +127,7 @@ function MessagePopup({ team, chat, popup }: { team: TeamState; chat: TeamChat; 
         // answered = read: the chat's unread mark goes with its popup
         onSuccess: () => {
           dropMessagePopup(id)
-          read(id)
+          read({ cid: id, upto: popup.lines.every((l) => l.recv) ? Math.max(...popup.lines.map((l) => l.recv!)) : undefined })
         },
       },
     )

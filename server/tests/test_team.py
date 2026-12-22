@@ -272,6 +272,23 @@ def test_read_receipts_mute_presence(client, sent, monkeypatch):
     assert _wait(lambda: len(signals) == 2) and {a for a, _ in signals} == {LEA, TOM} and signals[0][1] == {"type": "presence"}
 
 
+def test_read_covers_only_the_messages_shown(client, sent):
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    shown = client.get(f"/api/team/chats/{dm}").json()["messages"]                  # the page draws: no message yet
+    upto = max((m.get("recv", m["at"]) for m in shown), default=0)
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abcd", "at": time.time(), "text": "new", "kind": "text"}})
+    assert client.post(f"/api/team/chats/{dm}/read", json={"upto": upto}).status_code == 200
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 1                 # arrived after the page drew
+    last = client.get("/api/team").json()["chats"][0]["last"]
+    client.post(f"/api/team/chats/{dm}/read", json={"upto": last["recv"]})           # now shown (the popup sends it)
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 0
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abce", "at": time.time(), "text": "x", "kind": "text"}})
+    client.post(f"/api/team/chats/{dm}/read", json={"upto": 9e15})                  # never past now
+    assert client.get("/api/team").json()["chats"][0]["read_at"] <= time.time()
+    client.post(f"/api/team/chats/{dm}/read")                                        # no bound: everything (CLI, older pages)
+    assert client.get("/api/team").json()["chats"][0]["unread"] == 0
+
+
 def test_presence_from_a_contact_only(client, sent):
     teampeer.receive(LEA, {"type": "presence"})
     assert client.get("/api/team").json()["people"][teampeer.pid(LEA)]["status"] == "online"
