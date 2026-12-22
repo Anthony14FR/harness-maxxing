@@ -2160,7 +2160,8 @@ def thread(path: str, limit: int = 100, before: float | None = None) -> list[dic
 
 
 def _read_state(path: str) -> dict:
-    return config.read_json(_state_file(path, "json"), {}) or {}
+    st = config.read_json(_state_file(path, "json"), {})
+    return st if isinstance(st, dict) else {}            # a list or a number (hand edit): no state, not a 500
 
 
 def _write_state(path: str, st: dict) -> None:

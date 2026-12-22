@@ -887,6 +887,18 @@ def test_an_agent_json_nested_too_deep_is_broken_not_a_500(client, topic):
     assert r.status_code == 200 and [x["broken"] for x in r.json()["agents"] if x["path"] == A] == [True]
 
 
+@pytest.mark.parametrize("raw", ["[1]", "7", '"x"'])
+def test_an_agent_state_that_is_not_an_object_does_not_break_the_agents_page(client, topic, raw):
+    _on(client)
+    _create(client)
+    sf = agents._state_file(A, "json")
+    sf.parent.mkdir(parents=True, exist_ok=True)
+    sf.write_text(raw)
+    r = client.get("/api/agents")
+    assert r.status_code == 200 and [x["path"] for x in r.json()["agents"]] == [A]
+    assert client.get("/api/agents/acme/blog/writer").status_code == 200
+
+
 def test_an_unreadable_agent_json_switches_the_agent_off_and_is_never_saved_over(client, topic):
     from maxxing import feed
     _on(client)
