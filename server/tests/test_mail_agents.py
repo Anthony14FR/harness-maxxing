@@ -104,8 +104,10 @@ def test_hand_written_senders_that_are_all_invalid_do_not_open_the_mailbox():
         assert not access.sender_ok(g, "evil@attacker.com", True), senders
         assert access.recipients_ok(g, ["evil@attacker.com"]) == ["evil@attacker.com"], senders
         assert g["trigger"]["senders"] == g["senders"] == [access.NO_SENDER]
-    g = access.clean_grants([{"account": "a", "senders": ["", "  "]}])[0]
+    g = access.clean_grants([{"account": "a", "senders": []}])[0]                  # no list at all: anyone
     assert g["senders"] == [] and access.sender_ok(g, "anyone@example.com", False)
+    g = access.clean_grants([{"account": "a", "senders": ["", "  "]}])[0]          # blanks written by hand: nobody
+    assert g["senders"] == [access.NO_SENDER] and not access.sender_ok(g, "anyone@example.com", True)
     with pytest.raises(access.AccessError):
         access.clean_grants([{"account": "a", "senders": "client@example.com"}], strict=True)
 
@@ -987,3 +989,30 @@ def test_refresh_checks_the_mailboxes_together_and_keeps_their_order(client, box
     monkeypatch.setattr(poll, "poll_account", check)
     res = client.post("/api/mail/refresh", json={}).json()
     assert [r["account"] for r in res] == ids and all(r["ok"] for r in res), res
+
+
+def test_a_restored_agent_does_not_get_back_rights_on_a_removed_mailbox(client, topic):
+    from maxxing import agents
+    grant = [{"account": "box1", "rights": ["read", "send"], "approve_send": "never"},
+             {"account": "box2", "rights": ["read"], "approve_send": "always"}]
+    path = agents.create(topic, "writer", {"mail": grant})["path"]
+    agents.delete(path)
+    agents.drop_mail("box1")                      # what removing the mailbox does; added again, it has the same id
+    it = next(i for i in client.get("/api/trash").json()["items"] if "writer" in str(i))
+    r = client.post(f"/api/trash/{it['id']}/restore")
+    assert r.status_code == 200, r.text
+    back = r.json().get("restored_to") or path
+    assert [g["account"] for g in agents.load(back)["mail"]] == ["box2"]      # an untouched mailbox keeps its rights
+
+
+@pytest.mark.parametrize("pat", ["*@*.eu.org", "*.uk.com", "*@*.us.kg", "*@*.ddns.net", "*@*.us.com", "*@*.co.com"])
+def test_sender_wildcard_over_a_registrable_suffix_is_refused(pat):
+    with pytest.raises(access.AccessError):
+        access.clean_grants([{"account": "box", "senders": [pat]}], strict=True)
+    assert access.clean_grants([{"account": "box", "senders": [pat, "a@ok.com"]}])[0]["senders"] == ["a@ok.com"]
+    assert access.clean_grants([{"account": "box", "senders": ["*@*.stripe.com"]}], strict=True)
+
+
+@pytest.mark.parametrize("bad", [[""], ["  "], [None], ["", ""]])
+def test_blank_hand_written_senders_never_mean_anyone(bad):
+    assert access.clean_grants([{"account": "box", "senders": bad}])[0]["senders"] == [access.NO_SENDER]

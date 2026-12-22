@@ -321,27 +321,28 @@ def create(project: str, name: str, fields: dict | None = None) -> dict:
         raise GroupError(400, "invalid_name",
                          "Use 1-48 lowercase letters, digits or dashes (starting with a letter or digit)")
     path = group_path(project, name)
-    if folder(path).exists():
-        raise GroupError(409, "exists", f"Group {name!r} already exists in {project}")
-    if len(names(project)) >= MAX_PER_PROJECT:
-        raise GroupError(409, "too_many", f"At most {MAX_PER_PROJECT} groups per project")
     f = dict(fields or {})
     text = _text(f.pop("goal", ""), GOAL_MAX)
     data = clean({**f, "created": time.time()}, project, strict=True)
-    try:
-        folder(path).mkdir(parents=True)
-    except FileExistsError:
-        raise GroupError(409, "exists", f"Group {name!r} already exists in {project}") from None
-    try:
-        _write_goal(path, data["name"] or name, text)
-        if data["shared_files"]:
-            files_dir(path).mkdir(exist_ok=True)
-        for ext in ("json", "jsonl"):                   # left by a project deleted before they went to the Trash
-            _state_file(path, ext).unlink(missing_ok=True)
-        _save(path, data)
-    except BaseException:                               # a half-made folder would keep the name taken (409) for ever
-        shutil.rmtree(folder(path), ignore_errors=True)
-        raise
+    with _lock:                                         # count, mkdir and save together: parallel POSTs must not pass the limit
+        if folder(path).exists():
+            raise GroupError(409, "exists", f"Group {name!r} already exists in {project}")
+        if len(names(project)) >= MAX_PER_PROJECT:
+            raise GroupError(409, "too_many", f"At most {MAX_PER_PROJECT} groups per project")
+        try:
+            folder(path).mkdir(parents=True)
+        except FileExistsError:
+            raise GroupError(409, "exists", f"Group {name!r} already exists in {project}") from None
+        try:
+            _write_goal(path, data["name"] or name, text)
+            if data["shared_files"]:
+                files_dir(path).mkdir(exist_ok=True)
+            for ext in ("json", "jsonl"):                   # left by a project deleted before they went to the Trash
+                _state_file(path, ext).unlink(missing_ok=True)
+            _save(path, data)
+        except BaseException:                               # a half-made folder would keep the name taken (409) for ever
+            shutil.rmtree(folder(path), ignore_errors=True)
+            raise
     agents._git_exclude(folder(path).parent.parent, GROUPS_DIR)
     post(path, "note", "Group created")
     _invalidate(path, tree=True)

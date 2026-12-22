@@ -7,7 +7,7 @@ the permission. Its scope:
   .csv, .pdf, .yaml, .py, .env...): a page's scripts can read whatever its link serves, and anyone the page hands its
   own link to can too. From a topic's `attachments/` folder, pictures and media only;
 - the HTML file alone when that folder is too broad - the files root, the home directory, `/`, a folder that is itself
-  under a dot folder, the workspace root, `projects/`, a project or its `topics/` folder, a topic's uploads;
+  under a dot folder, the workspace root or a folder above it, `projects/`, a project or its `topics/` folder, a topic's uploads;
 - never a dotfile or anything under a dot folder (.ssh, .claude, .env...), never outside files_root.
 A token carries its issue time and the id of the session that asked for it: it dies when that session signs out,
 when every session is signed out (`sessions_not_before`, also set when the revocation list overflows) and when the
@@ -76,7 +76,10 @@ def _single_file(folder: Path) -> bool:
     f = folder.resolve()
     if f in (_root(), Path.home().resolve(), Path("/")) or f in _workspace_roots():
         return True
-    if "attachments" in f.parts and config.workspace().resolve() in f.parents:
+    ws = config.workspace().resolve()
+    if f in ws.parents:
+        return True                                       # a folder holding the whole workspace is as broad as the workspace
+    if "attachments" in f.parts and ws in f.parents:
         return True                                       # a page among a topic's uploads: one file, no neighbours
     return _hidden(f)
 
@@ -178,7 +181,8 @@ async def site(token: str, rel: str, request: Request):
             raise _err(403, "forbidden", "Only pages and their static assets (styles, scripts, pictures, fonts, "
                                          "media) are served in a preview")
         ws = config.workspace().resolve()
-        if "attachments" in p.relative_to(base).parts and (base == ws or ws in base.parents) and ext not in MEDIA:
+        # the file's own place decides, not the page folder's: a folder above the workspace reaches the same uploads
+        if ws in p.parents and "attachments" in p.relative_to(ws).parts and ext not in MEDIA:
             # a page in a topic folder may show the pictures and videos sent in its chats, not the other files
             raise _err(403, "forbidden", "A topic's attachments are served to a page as pictures and media only")
     try:

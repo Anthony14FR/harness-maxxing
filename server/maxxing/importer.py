@@ -310,7 +310,7 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
         else:
             dest = PurePosixPath("imports", stamp, *parts)       # tasks.md, crons.md, SECRETS.md, the rest
             data_kind = "aside"
-        if info.file_size > SCAN_MAX and p.suffix.lower() in TEXT_EXT:
+        if info.file_size > SCAN_MAX and (p.suffix.lower() in TEXT_EXT or _looks_like_text(zf, info)):
             skipped.append({"file": info.filename,
                             "reason": f"text file over {SCAN_MAX // 1024 // 1024} MB (cannot be checked for secrets)"})
             continue
@@ -481,8 +481,21 @@ def _check_dest(dest: Path, root: Path) -> None:
 _APPLY_LOCK = threading.Lock()
 
 
+def _looks_like_text(zf, info) -> bool:
+    """A big file without a known extension (a log, `.conf`, `.markdown`) is text when its first MB has no NUL byte."""
+    try:
+        with zf.open(info) as f:
+            return b"\0" not in f.read(1024 * 1024)
+    except (RuntimeError, NotImplementedError):                 # encrypted or unsupported; a damaged entry still raises BadZipFile
+        return True                                            # unreadable: never kept unchecked
+
+
 # Claude Code reads `@path` up to the first space that is not escaped (`@a\ b/../x` is one path): same grammar here
-_IMPORT_REF_RE = re.compile(r"(?<!\S)@(?!memory\.md(?![^\s\\]|\\ ))(?=(?:[^\s\\]|\\ )*[~/.])(?:[^\s\\]|\\ )+")
+# JavaScript's `\s` (what Claude Code splits on) counts U+FEFF and more than Python's does: spell it out
+_JS_SPACE = "\\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_IMPORT_REF_RE = re.compile(
+    r"(?<![^" + _JS_SPACE + r"])@(?!memory\.md(?![^" + _JS_SPACE + r"\\]|\\ ))"
+    r"(?=(?:[^" + _JS_SPACE + r"\\]|\\ )*[~/.])(?:[^" + _JS_SPACE + r"\\]|\\ )+")
 
 
 def _defang_imports(text: str) -> str:

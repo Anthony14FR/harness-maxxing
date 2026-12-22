@@ -1,1 +1,0 @@
-import{ht as e}from"./index-6dYUTc4Z.js";var t=e=>e.mobile||e.pathname===`/sessions`?null:`/sessions`,n=t=>n=>{n.mobile&&e.getState().setPanel(t)};export{t as n,n as t};

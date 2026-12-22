@@ -347,7 +347,9 @@ def test_vault_reserved_names(mx):
 DANGEROUS_NAMES = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_ASKPASS", "SHELLOPTS", "PS4",
                    "PYTHONBREAKPOINT", "PYTHONUSERBASE", "CLAUDE_CONFIG_DIR", "ANTHROPIC_AUTH_TOKEN",
                    "HTTPS_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "LD_DEBUG",
-                   "DYLD_INSERT_LIBRARIES", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK", "BASH_FUNC_X")
+                   "DYLD_INSERT_LIBRARIES", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK", "BASH_FUNC_X",
+                   "OPENSSL_CONF", "OPENSSL_ENGINES", "OPENSSL_MODULES", "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH",
+                   "HOSTALIASES", "RES_OPTIONS", "CDPATH", "NPM_CONFIG_USERCONFIG", "MALLOC_CONF")
 
 
 def test_names_that_redirect_git_python_node_or_tls_are_never_exported(mx):

@@ -29,9 +29,11 @@ RESERVED = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "TERM", "LANG", "
             "CLAUDE_CODE_SHELL_PREFIX", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SUDO_ASKPASS", "PERL5OPT", "PERL5LIB",
             "PERL5DB", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "PAGER", "MANPAGER", "EDITOR",
             "VISUAL", "BROWSER", "LESSOPEN", "LESSCLOSE", "IFS", "ZDOTDIR", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL",
-            "PIP_CONFIG_FILE", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "NPM_CONFIG_REGISTRY"}
-# Whole families: git config/dirs/askpass, loader and interpreter hooks, TLS trust stores, config dirs.
-RESERVED_PREFIXES = ("MAXXING_", "GIT_", "LD_", "DYLD_", "PYTHON", "NODE_", "BASH_", "XDG_", "SSL_")
+            "PIP_CONFIG_FILE", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "NPM_CONFIG_REGISTRY",
+            "OPENSSL_CONF", "OPENSSL_ENGINES", "OPENSSL_MODULES", "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH",
+            "HOSTALIASES", "RES_OPTIONS", "CDPATH"}
+# Whole families: git config/dirs/askpass, loader and interpreter hooks, TLS trust stores, config dirs, npm config, malloc tunables.
+RESERVED_PREFIXES = ("MAXXING_", "GIT_", "LD_", "DYLD_", "PYTHON", "NODE_", "BASH_", "XDG_", "SSL_", "NPM_CONFIG_", "MALLOC_")
 
 
 def is_reserved(name: str) -> bool:

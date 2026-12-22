@@ -163,3 +163,15 @@ def test_a_sign_in_ending_with_a_newline_stays_in_the_keychain_only(kc):
     claude_auth.write_credentials(json.dumps(B) + "\n")
     assert json.loads(kc.items["Claude Code-credentials"]) == B
     assert not claude_auth.credentials_file().exists()
+
+
+def test_the_credentials_temp_file_never_follows_a_link(tmp_path, monkeypatch):
+    import os
+    monkeypatch.setattr(claude_auth, "_mac", lambda: False)
+    monkeypatch.setattr(claude_auth, "credentials_file", lambda: tmp_path / ".credentials.json")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("orig")
+    (tmp_path / f"..credentials.json.{os.getpid()}.tmp").symlink_to(victim)
+    claude_auth.write_credentials(json.dumps(B))
+    assert victim.read_text() == "orig"
+    assert json.loads((tmp_path / ".credentials.json").read_text()) == B

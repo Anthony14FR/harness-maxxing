@@ -139,7 +139,15 @@ def _keep(tmp: Path, topic: str, ext: str) -> str:
     from .. import workspace_time
     at = time.time()                                   # one instant for the month folder and the name
     folder = _topic_folder(topic, at)
-    folder.mkdir(parents=True, exist_ok=True)
+    from ..sessions import service
+    att = folder.parent.parent
+    try:                                               # like the uploads: never through a link out of the workspace
+        if att.is_symlink():
+            raise service.SessionError(400, "bad_path", "attachments is a symbolic link")
+        att.mkdir(exist_ok=True)
+        folder = service.month_dir(att / "voice")
+    except service.SessionError as e:
+        raise VoiceError(400, "bad_path", str(e)) from None
     base = f"voice-{workspace_time.stamp(at)}"
     dest, n = folder / f"{base}{ext}", 1
     while True:                                        # exclusive create: two recordings in the same second never share a file

@@ -465,7 +465,7 @@ _MOVED = re.compile(
     r"|(?:transform|translate|rotate|scale|offset(?:-[a-z-]+)?|z-index|grid-(?:area|row|column)(?:-start|-end)?|box-reflect)\s*:"
     r"(?!\s*(?:none|auto)\s*(?:!important\s*)?(?:;|$))"
     r"|all\s*:(?!\s*(?:initial|unset|revert(?:-layer)?)\s*(?:!important\s*)?(?:;|$))"
-    r"|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:\d*\.?\d+[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
+    r"|margin(?:-[a-z-]+)?\s*:(?!(?:\s*(?:(?:\d+(?:\.\d+)?|\.\d+)[a-z%]*|auto)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
     # the app already positions some pseudo-elements (fixed or absolute): an offset stretches one over the app, a text
     # writes a fake message on it (strings reach here as "" when empty, "x" otherwise)
     r"|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))"
@@ -477,7 +477,7 @@ _MOVED = re.compile(
     # ...and a border, an outline or a box-shadow spread paints past the box: same cap (px under 100, no other unit,
     # no var() or calc()); border-radius only rounds it
     r"|(?:border(?![a-z-]*radius)(?:-[a-z-]+)?|outline(?:-[a-z-]+)?|box-shadow)\s*:[^;]*?"
-    r"(?:(?<![\w#.-])\d*\.?\d+(?![\d.]|px|%|deg|g?rad|turn)[a-z]|(?<![\w#.-])\d{3,}(?:\.\d+)?px"
+    r"(?:(?<![\w#.-])(?:\d+(?:\.\d+)?|\.\d+)(?![\d.]|px|%|deg|g?rad|turn)[a-z]|(?<![\w#.-])\d{3,}(?:\.\d+)?px"
     r"|(?<![\w-])(?:var|calc|min|max|clamp|env|attr)\s*\()"
     r"|border-image(?:-outset)?\s*:(?!\s*(?:none|0)\s*(?:!important\s*)?(?:;|$)))", re.I)
 

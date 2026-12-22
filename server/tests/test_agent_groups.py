@@ -648,3 +648,23 @@ def test_a_post_that_waited_for_the_lock_still_reaches_a_reader_of_newer_message
     t.join()
     after = client.get(f"{G}/messages", params={"after": read_up_to}).json()["messages"]
     assert [m["text"] for m in after] == ["late"]
+
+
+def test_parallel_creations_stay_under_the_limit_per_project(client, topic, mx):
+    import threading
+    _setup(client)
+    for i in range(agent_rooms.MAX_PER_PROJECT - 4):
+        agent_rooms.create("acme", f"g{i}", {"members": [{"path": W}, {"path": R}]})
+    errs, barrier = [], threading.Barrier(6)
+
+    def go(i):
+        barrier.wait()
+        try:
+            agent_rooms.create("acme", f"r{i}", {"members": [{"path": W}, {"path": R}]})
+        except agent_rooms.GroupError as e:
+            errs.append(e.code)
+    ts = [threading.Thread(target=go, args=(i,)) for i in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(agent_rooms.names("acme")) == agent_rooms.MAX_PER_PROJECT
+    assert errs == ["too_many"] * 3

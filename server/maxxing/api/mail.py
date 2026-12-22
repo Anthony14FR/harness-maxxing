@@ -355,9 +355,9 @@ def _save_for_view_locked(acc_id: str, folder: str, uid: int, parts: list[tuple[
     root = _view_root()
     now = time.time()
     base = _view_base(acc_id, folder, uid)
-    # the copies live in the workspace, where a turn can write: a link in place of a folder (the root, an account,
-    # a message) would send the cleaning below and the copies somewhere else
-    for d in (root, base.parent, base):
+    # the copies live in the workspace, where a turn can write: a link in place of a folder (mail, the root, an
+    # account, a message) would send the cleaning below and the copies somewhere else
+    for d in (root.parent, root, base.parent, base):
         if d.is_symlink():
             raise HTTPException(409, detail={"error": "outside", "message": f"{d} is a link: remove it"})
     if root.is_dir():

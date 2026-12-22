@@ -285,3 +285,25 @@ def test_utf16_site_page_is_served_as_it_is_without_the_quote_bridge(client, tre
     client.cookies.clear()
     r = client.get(url + "?quote=1")
     assert r.status_code == 200 and r.content == page                     # no ASCII script read as UTF-16 garbage
+
+
+def test_attachments_are_media_only_when_the_page_folder_holds_the_workspace(client, mx):
+    """A page in a folder above the workspace reached every uploaded html/js through the workspace rule, which
+    looked at the page folder, not at the file."""
+    root, data = mx["files"], mx["files"] / "data"
+    ws = data / "ws"
+    att = ws / "projects" / "p" / "topics" / "t" / "attachments" / "2026-12"
+    att.mkdir(parents=True)
+    (att / "sent.html").write_text("<p>upload</p>")
+    (att / "notes.js").write_text("var s=1")
+    (att / "pic.png").write_bytes(b"\x89PNG")
+    config.save_config({**config.load_config(), "workspace": str(ws), "files_root": str(root)})
+    (data / "page.html").write_text("<p>hi</p>")
+    rel = "ws/projects/p/topics/t/attachments/2026-12"
+    # a folder token (as a page in the folder would get before the fix): the file rule alone holds
+    base = f"/api/files/site/{filesite.make_token(data)}"
+    got = {n: client.get(f"{base}/{rel}/{n}").status_code for n in ("pic.png", "sent.html", "notes.js")}
+    assert got == {"pic.png": 200, "sent.html": 403, "notes.js": 403}, got
+    # the link of such a page is a single-file one
+    url = client.get("/api/files/site-url", params={"path": str(data / "page.html")}).json()["url"]
+    assert client.get(url.rsplit("/", 1)[0] + f"/{rel}/sent.html").status_code == 403
