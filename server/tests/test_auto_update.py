@@ -289,3 +289,10 @@ def test_a_try_dated_in_the_future_does_not_block_the_passes(fake):
                    "unsaved": [], "customs": []}
     config.write_json(au.state_file(), {"tried": {"at": 1000.0 + year, "target": "abc123"}})
     assert au.tick(fake["spawn"], now=1000.0 + 5 * 24 * 3600) == "started"       # same target, 5 days later
+
+
+def test_a_text_false_does_not_switch_the_automatic_update_on(mx):
+    assert au.enabled({"auto_update": "false"}) is False and au.enabled({"auto_update": 1}) is False
+    assert au.enabled({"auto_update": True}) is True
+    assert au.adapt_enabled({}) is True and au.adapt_enabled({"auto_update_adapt": False}) is False
+    assert au.adapt_enabled({"auto_update_adapt": "false"}) is False

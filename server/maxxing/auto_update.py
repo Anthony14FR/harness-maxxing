@@ -45,7 +45,7 @@ _task: asyncio.Task | None = None
 
 def enabled(cfg: dict | None = None) -> bool:
     from . import managed
-    return bool((cfg or config.load_config()).get("auto_update", False)) and not managed.active()   # a Hub updates its accounts
+    return (cfg or config.load_config()).get("auto_update") is True and not managed.active()   # "false" (text) is off   # a Hub updates its accounts
 
 
 def state_file():
@@ -144,7 +144,7 @@ def _simple(rep: dict) -> bool:
 def adapt_enabled(cfg: dict | None = None) -> bool:
     """`auto_update_adapt` (on by default): when the new version needs this server's changes adapted, the automatic
     update opens the "Update with Harness" session itself instead of waiting for somebody to click."""
-    return bool((cfg or config.load_config()).get("auto_update_adapt", True))
+    return (cfg or config.load_config()).get("auto_update_adapt", True) is True      # only a real true (or unset) is on
 
 
 def start_assist(rep: dict) -> dict:
