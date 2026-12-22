@@ -633,3 +633,10 @@ def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
     assert "[data-active]" in eff and "scrollTo" in eff
     assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
     assert "behavior" not in eff                                                # instant: no smooth scroll to chase
+
+
+def test_infra_can_be_filtered_by_project_on_a_phone():
+    # the header has no room for the project filter there, and nothing replaced it
+    src = _read("features", "infra", "InfraPage.tsx")
+    assert "projectFilter('h-8 w-auto min-w-32 max-sm:hidden')" in src
+    assert "{!open && tab !== 'mail' && projectFilter('sm:hidden')}" in src
