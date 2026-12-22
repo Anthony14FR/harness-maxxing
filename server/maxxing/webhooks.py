@@ -613,6 +613,8 @@ def _calls_file(hid: str) -> Path:
 
 
 def call_dir(hid: str, cid: str) -> Path:
+    if not CID_RE.match(cid or ""):
+        raise WebhookError(404, "not_found", "That call is no longer kept")
     return _dir("calls", hid) / cid
 
 
@@ -1618,6 +1620,8 @@ _SAMPLES: dict[str, tuple[dict, dict]] = {
 
 
 def _prepare_copy(hid: str, src: str) -> str:
+    if not CID_RE.match(src or ""):
+        raise WebhookError(404, "not_found", "That call is no longer kept")
     h = get(hid)
     s = call_dir(hid, src)
     if not s.is_dir():
