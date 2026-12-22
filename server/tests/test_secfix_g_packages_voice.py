@@ -146,3 +146,21 @@ def test_a_complete_report_does_not_say_partial(mx, tmp_path):
     src = _pkg(tmp_path, {"manifest.json": json.dumps(MANIFEST), "api.py": DANGER_API})
     r = community.report(src)
     assert "partial" not in r and "Partial list" not in r["summary"]
+
+
+@pytest.mark.parametrize("which", ["attachments", "voice"])
+def test_a_kept_recording_never_goes_through_a_link(mx, tmp_path, which):
+    t = mx["ws"] / "projects" / "p" / "topics" / "t"
+    t.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if which == "attachments":
+        (t / "attachments").symlink_to(outside)
+    else:
+        (t / "attachments").mkdir()
+        (t / "attachments" / "voice").symlink_to(outside)
+    src = tmp_path / "a.webm"
+    src.write_bytes(b"audio")
+    with pytest.raises(api_voice.VoiceError) as e:
+        api_voice._keep(src, "projects/p/topics/t", ".webm")
+    assert e.value.status == 400 and not list(outside.rglob("*"))
