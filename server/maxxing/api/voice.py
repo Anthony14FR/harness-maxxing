@@ -420,6 +420,7 @@ async def call_turn(cid: str, audio: Optional[UploadFile] = File(None), text: Op
     """One exchange of a local call, streamed as NDJSON lines: {heard, kind, language}, {action}, {say, url,
     seconds}, {error, code}, {language}, {done, empty?}."""
     from fastapi.responses import StreamingResponse
+    from starlette.background import BackgroundTask
     from .. import voicecall
     _cid(cid)
     if outcome not in ("answer", "failed", "done", "progress"):
@@ -449,8 +450,10 @@ async def call_turn(cid: str, audio: Optional[UploadFile] = File(None), text: Op
             if tmp is not None:
                 tmp.unlink(missing_ok=True)
 
+    # a hang-up before the stream starts never runs the generator's finally: the response's own task does
     return StreamingResponse(lines(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+                             background=BackgroundTask(lambda: tmp.unlink(missing_ok=True)) if tmp else None)
 
 
 @router.post("/call/{cid}/end")

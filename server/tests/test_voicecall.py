@@ -493,3 +493,24 @@ def test_a_call_that_cannot_start_hangs_up_no_other_call(state, monkeypatch):
     time.sleep(0.05)
     assert sorted(voicecall._calls) == sorted(c.id for c in olds)
     assert not any(c.closed for c in olds)
+
+
+def test_a_hang_up_before_the_stream_starts_leaves_no_recording(mx):
+    """The generator's finally never runs when the client leaves first: the response's own task deletes the file."""
+    import asyncio
+    import io
+    from fastapi import UploadFile
+    from maxxing import config
+    from maxxing.api import voice as api
+    cid = "0123456789ab"
+
+    async def go():
+        up = UploadFile(file=io.BytesIO(b"\x1aE\xdf\xa3" + b"x" * 100), filename="a.webm")
+        res = await api.call_turn(cid, audio=up, text=None, event=None, outcome="answer", note=None, tool=None,
+                                  context=None, busy=False, saying=None)
+        tmp_dir = config.state_dir("voice", "tmp")
+        assert list(tmp_dir.iterdir())                  # saved, the stream never read
+        await res.background()                           # what Starlette runs after the response, or a cancel
+        return list(tmp_dir.iterdir())
+
+    assert asyncio.run(go()) == []
