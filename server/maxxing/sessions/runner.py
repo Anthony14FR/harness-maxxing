@@ -594,12 +594,18 @@ class Runner:
         message without starting a runner and this loop takes it from the meta (no signal, so no stale pid). Ends
         at the deadline, when Claude is gone, the session deleted or archived, or the server short of memory."""
         end = time.monotonic() + WARM_IDLE_S
+        checked = None
         while True:
             self.stop_flag.wait(WARM_POLL_S)
             m = store.read_cached(self.sid)            # unchanged meta: not parsed again (the edit below re-reads)
             pr = self.proc
             done = m is None or m.get("archived") or not m.get("warm_until") or pr is None or not pr.alive() \
                 or self.stop_flag.is_set() or time.monotonic() >= end or _low_memory()
+            # Release an idle process as soon as its settings change. A message racing the
+            # change still wins under the lock below and goes through the normal launch check.
+            if m is not None and m is not checked and not done:
+                checked = m                         # read_cached keeps the same object until the file changes
+                done = not self._same_settings(m)
             if m is not None and not m.get("queue") and not done:
                 continue
             try:
@@ -1966,7 +1972,7 @@ def _head(m: dict | None) -> dict | None:
 def _settings_key(m: dict) -> str:
     """What of a session's meta a running process was started with (model, effort, plan mode, permissions, engine,
     environment): an added message never goes to a process whose settings changed since."""
-    return json.dumps([m.get(k) for k in ("model", "effort", "plan_mode", "permission_mode", "engine", "env",
+    return json.dumps([m.get(k) for k in ("model", "effort", "plan_mode", "permission_mode", "engine_choice", "env",
                                            "path")], sort_keys=True, default=str)
 
 

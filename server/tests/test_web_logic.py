@@ -2682,3 +2682,13 @@ def test_a_failed_upload_seen_by_an_open_composer_is_still_there_when_it_comes_b
       m.cancelUpload('l1')                                        // removed from the box: gone
       return [...before, shown('A')]""", prelude="globalThis.drafts = {}\n", swap=swap)
     assert out == [[["big.zip", "HTTP 507"]], [["b.zip", "HTTP 507"]], []]
+
+
+def test_idle_model_label_tracks_selection_without_losing_the_last_answer(tmp_path):
+    labels = _run_ts(tmp_path, WEB / "pages/sessions/modelDisplay.ts", """
+        const old = 'claude-opus-5-5', next = 'claude-opus-5-6'
+        return [m.displayedModel(next, old, false), m.displayedModel(next, old, true),
+                m.displayedModel('opus', old, false), m.displayedModel('', old, false),
+                m.displayedModel(next, null, false)]
+    """)
+    assert labels == ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-6"]

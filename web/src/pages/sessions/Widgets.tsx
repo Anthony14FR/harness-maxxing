@@ -6,16 +6,12 @@ import { useChatModels, useClaudeStatus, useEngines, useSessionEngine } from '@/
 import { EngineLogo } from '@/engines/EngineLogo'
 import { Badge, confirm, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, StatusDot, Tooltip } from '@/components/ui'
 import { EFFORTS, type Effort, type Session } from '@/lib/types'
+import { displayedModel, matchesModel } from './modelDisplay'
 import { windowOf, fmtTokens, modelLabel } from './util'
 
 /** `openrouter/z-ai/glm-4.6` -> `glm-4.6`; a Claude id stays (modelLabel names it). */
 function shortModel(id: string): string {
   return id.includes('/') ? id.split('/').pop() || id : id
-}
-
-/** Family aliases follow resolved versions; pinned model ids still compare exactly. */
-function matchesModel(real: string, chosen: string): boolean {
-  return real === chosen || (['sonnet', 'opus', 'haiku'].includes(chosen) && real.startsWith(`claude-${chosen}-`))
 }
 
 /** Context size from which switching the model asks first: each model has its own prompt cache, so the new one
@@ -73,10 +69,12 @@ export function ModelPicker({
   engine,
   onEngine,
   lastEngine,
+  running = false,
 }: {
   /** The engine that answered the last turn (Session.engine): when the next turns run on another one, the button
    *  shows what comes next, not the model of an engine that is no longer the session's. */
   lastEngine?: string
+  running?: boolean
   /** The session's own engine ("" = the engine of the whole of Harness): its models are the ones listed. */
   engine?: string
   /** Shown with it: the engines that are ready, to run the next turns on another one (the model goes back to that
@@ -134,7 +132,7 @@ export function ModelPicker({
   const def = defaultModel || data?.default || ''
   const next = chosen || def
   const moved = !!real && !!lastEngine && !!eng.id && lastEngine !== eng.id   // the next turn changes engine
-  const shown = moved ? next : real || next
+  const shown = moved ? next : displayedModel(next, real, running)
   const differs = !moved && !!real && !!next && !matchesModel(real, next)
   const label = shown ? modelLabel(shown, models) : moved || eng.own ? caps?.label || eng.id : t('sessions.model.default')   // no model named: the engine's name says more than "Default"
   const canEffort = !!onEffort && !!caps?.effort.length
@@ -189,7 +187,7 @@ export function ModelPicker({
             {/* narrow composer (the gauge's ring look): the icon only, the tooltip and the menu name the model */}
             <span className="truncate @max-md:hidden">{label}</span>
             {canEffort && effort && caps?.effort.includes(effort) && <span className="shrink-0 text-[10px] text-muted-foreground/80 @max-md:hidden">· {t(`effort.${effort}`)}</span>}
-            {differs && (
+            {differs && running && (
               <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] whitespace-nowrap text-warning">
                 → {modelLabel(next, models)}
               </span>

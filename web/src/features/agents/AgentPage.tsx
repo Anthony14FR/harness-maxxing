@@ -1140,7 +1140,7 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
       toolbar={
         showModel ? (
           <>
-            <ModelPicker chosen={model} defaultModel={setting || undefined} real={chat?.real_model} contextTokens={chat?.context_tokens} onChange={onModel} effort={effort} onEffort={onEffort} />
+            <ModelPicker chosen={model} defaultModel={setting || undefined} real={chat?.real_model} running={chat?.state === 'running'} contextTokens={chat?.context_tokens} onChange={onModel} effort={effort} onEffort={onEffort} />
             <CompactGauge tokens={chat?.context_tokens} window={chat?.context_window} model={model || chat?.model} realModel={chat?.real_model} />
           </>
         ) : null

@@ -455,3 +455,19 @@ def test_runner_dies_between_enqueue_and_take(client, topic, mx, monkeypatch):
     s = wait_idle(client, sid, 20)
     assert s["error"] is None and s["queue"] == 0
     assert user_texts(client, sid) == ["first NOTOOL", "lost? NOTOOL"]
+
+
+def test_idle_model_change_releases_the_old_process_before_the_next_message(client, topic, mx, monkeypatch):
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "30")
+    sid = client.post("/api/sessions", json={"path": topic, "message": "first NOTOOL",
+                                             "model": "claude-opus-5-5"}).json()["id"]
+    wait_for(lambda: warm(sid), 15)
+    thread = store.read(sid)["csid"]
+    assert client.patch(f"/api/sessions/{sid}", json={"model": "claude-opus-5-6"}).is_success
+    wait_for(lambda: cold(sid), 6)
+    assert store.read(sid)["csid"] == thread and len(calls(mx)) == 1
+    send(client, sid, "second NOTOOL")
+    s = wait_idle(client, sid, 15)
+    assert s["state"] == "idle" and s["turns"] == 2
+    assert "claude-opus-5-6" in calls(mx)[-1]["argv"] and thread in calls(mx)[-1]["argv"]
+    assert user_texts(client, sid) == ["first NOTOOL", "second NOTOOL"]

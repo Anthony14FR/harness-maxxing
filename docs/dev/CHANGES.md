@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Sessions: retire a warm process when launch settings change, including engine_choice. A queued message still wins under the session lock. Idle model labels follow the selection while real_model retains the last response.
+
 - Codex uses the shared instruction loader, forwards max effort and subtracts the starting counters from cumulative turn.completed usage when rollout writes lag.
 
 - Stats subtract all dated engine counters from lifetime totals before attributing legacy usage to a single remaining engine. Mixed residuals stay unknown.

@@ -116,6 +116,7 @@ import { clearSelection, pickAll, pickedSet, pickRange, setAnchor, useSessionSel
 const BrowserPanel = React.lazy(() => import('@/features/browser/BrowserPanel').then((m) => ({ default: m.BrowserPanel })))
 const RemotePanel = React.lazy(() => import('@/features/infra/RemotePanel').then((m) => ({ default: m.RemotePanel })))
 import { saveDraft, saveQuotes, useSessionsUI, type FlatSort, type SessionShow } from './store'
+import { displayedModel } from './modelDisplay'
 import { absTopicDir, modelLabel, topicLabel } from './util'
 
 const SESSIONS_SHOWN = 8
@@ -1293,7 +1294,7 @@ const SessionRow = React.memo(function SessionRow({
   const del = useDeleteSession()
   const closeSession = useSessionsUI((x) => x.closeSession)
   const mask = useMask()
-  const model = s.real_model || s.model
+  const model = displayedModel(s.model, s.real_model, s.state === 'running')
   const drop = useSessionDrop(s.path)
   const pcStyle = useProjectColorOf(depth === 0 ? s.path : '')
   const sort = useSessionSort(s, onPlace)
