@@ -88,14 +88,31 @@ function cssNoRemote(css: string): string | null {
 const LABELS = {
   dompurifyConfig: { FORBID_TAGS: ['style', ...LOADS.split(',')], FORBID_ATTR: ['style', 'src', 'srcset', 'background', 'poster'] },
   // themeCSS: raw CSS put in the page with the drawing
-  secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'dompurifyConfig', 'themeCSS'],
+  // fontFamily / altFontFamily (any depth, themeVariables included): mermaid copies them as they are into the <style>
+  // of the drawing, which the page loads before noRemote runs.
+  secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'dompurifyConfig', 'themeCSS', 'fontFamily', 'altFontFamily'],
 }
 
 /** An image shape (`@{ img: … }`) is downloaded by mermaid to be measured: such a diagram is not drawn (its code shows). */
 async function refuseImages(mermaid: Mermaid, code: string) {
+  // (analyzed twice, only for a code with a directive or a frontmatter: the only places where a diagram sets its own config)
+  if (/%%\{|^[^\S\n\r]*-{3}/m.test(code)) refuseRemoteConfig((await mermaid.parse(code)).config)
   const diagram = await mermaid.mermaidAPI.getDiagramFromText(code)
   const nodes = (diagram.db as { getData?: () => { nodes?: { img?: unknown }[] } }).getData?.().nodes
   if (Array.isArray(nodes) && nodes.some((n) => n?.img)) throw new Error('image shape')
+}
+
+/** The configuration written in the diagram itself (`%%{init}%%` directives, frontmatter), as mermaid reads it: a value
+ *  that would load something (`url(`, `@import`, `image-set`, also written with CSS escapes) refuses the diagram.
+ *  Other font keys (`sequence.actorFontFamily`, c4, journey...) end up in the drawing's <style> too. */
+function refuseRemoteConfig(config: unknown, depth = 0) {
+  if (typeof config === 'string') {
+    const css = config.includes('\\') ? unescapeCss(config) : config
+    if (/@import|url\(|image-set\(/i.test(css)) throw new Error('remote config')
+  } else if (config && typeof config === 'object') {
+    if (depth > 8) throw new Error('remote config')
+    for (const v of Object.values(config)) refuseRemoteConfig(v, depth + 1)
+  }
 }
 
 /** Second net, on what mermaid drew: nothing in it loads from elsewhere (a request would carry what its URL says

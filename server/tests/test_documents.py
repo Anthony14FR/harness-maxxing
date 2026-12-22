@@ -347,6 +347,29 @@ def test_the_time_limit_is_checked_while_nothing_is_written(tmp_path, monkeypatc
     assert r["truncated"]
 
 
+def test_the_time_limit_stops_the_slides_that_write_nothing(tmp_path, monkeypatch):
+    """Slides whose parts are big but write no text must not all be decompressed after the deadline."""
+    n = 40
+    ids = "".join(f'<p:sldId id="{256 + i}" r:id="rId{i}"/>' for i in range(1, n + 1))
+    parts = {
+        "_rels/.rels": rels(("rId1", "officeDocument", "ppt/presentation.xml", False)),
+        "ppt/presentation.xml": f"<p:presentation {P}><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>",
+        "ppt/_rels/presentation.xml.rels": rels(*[(f"rId{i}", "slide", "slides/big.xml", False) for i in range(1, n + 1)]),
+        "ppt/slides/big.xml": f"<p:sld {P}><!--{'x' * 2_000_000}--></p:sld>",
+    }
+    f = pack(tmp_path / "big.pptx", parts)
+    reads = []
+    real = documents._Pack.data
+
+    def counting(self, name, cap=None):
+        reads.append(name)
+        return real(self, name, cap)
+    monkeypatch.setattr(documents._Pack, "data", counting)
+    monkeypatch.setattr(documents, "TIME_S", -1.0)
+    r = documents.read(f)
+    assert r["truncated"] and reads.count("ppt/slides/big.xml") <= 1
+
+
 def test_a_far_date_of_a_1904_workbook_stays_a_number(tmp_path):
     f = xlsx(tmp_path / "d.xlsx", '<row r="1"><c r="A1" s="1"><v>2958000</v></c></row>')
     with zipfile.ZipFile(f) as z:

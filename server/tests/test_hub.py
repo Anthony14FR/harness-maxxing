@@ -644,3 +644,36 @@ def test_status_asks_incus_for_its_state_once_not_at_each_refresh(box, monkeypat
     hub.setup(run=lambda *a, **k: R())
     hub.status()
     assert calls.count("version") == 3
+
+
+SVG_NS = 'xmlns="http://www.w3.org/2000/svg"'
+SVG_BAD = [
+    f'<svg {SVG_NS} xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></svg>',
+    f'<svg {SVG_NS}><a href="&#106;avascript:alert(1)"><text>x</text></a></svg>',
+    f'<svg {SVG_NS}><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="//evil"/></foreignObject></svg>',
+    f'<svg {SVG_NS}><image href="https://evil.example/x.png"/></svg>',
+    f'<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]><svg {SVG_NS}><text>&b;</text></svg>',
+    f'<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg {SVG_NS}><text>&x;</text></svg>',
+    f'<svg {SVG_NS} onload="x()"/>', f'<svg {SVG_NS}><g', "not xml at all",
+]
+SVG_GOOD = [
+    '<?xml version="1.0" encoding="UTF-8"?><!-- Generator: Inkscape --><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+    '"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" '
+    'xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+    'xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Logo</dc:title></metadata>'
+    '<defs><linearGradient id="g"/></defs><rect fill="url(#g)" width="9" height="9"/>'
+    '<use xlink:href="#g"/><image xlink:href="data:image/png;base64,iVBORw0KGgo=" width="1" height="1"/>'
+    '<image href="data:image/png;base64,iVBORw0KGgo="/></svg>',
+]
+
+
+@pytest.mark.parametrize("svg", SVG_BAD)
+def test_svg_logo_filter_refuses_scripts_entities_and_outside_links(box, svg):
+    with pytest.raises(hub.HubError):
+        hub.set_logo(svg.encode(), "svg")
+
+
+@pytest.mark.parametrize("svg", SVG_GOOD)
+def test_svg_logo_filter_accepts_an_ordinary_export(box, svg):
+    hub.set_logo(svg.encode(), "svg")
+    assert hub.logo_file()[1] == "image/svg+xml"

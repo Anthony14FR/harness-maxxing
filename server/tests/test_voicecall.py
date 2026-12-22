@@ -534,3 +534,24 @@ def test_remote_output_readiness_and_errors(client, state, monkeypatch):
     url = reply_audio.queue("Hello.", reply_audio.MODELS[0], reply_audio.VOICES[0])["url"]
     response = client.get(url)
     assert response.status_code == 502 and response.json()["error"] == "speech_failed"
+
+
+def test_a_hang_up_before_the_stream_starts_leaves_no_recording(mx):
+    """The generator's finally never runs when the client leaves first: the response's own task deletes the file."""
+    import asyncio
+    import io
+    from fastapi import UploadFile
+    from maxxing import config
+    from maxxing.api import voice as api
+    cid = "0123456789ab"
+
+    async def go():
+        up = UploadFile(file=io.BytesIO(b"\x1aE\xdf\xa3" + b"x" * 100), filename="a.webm")
+        res = await api.call_turn(cid, audio=up, text=None, event=None, outcome="answer", note=None, tool=None,
+                                  context=None, busy=False, saying=None)
+        tmp_dir = config.state_dir("voice", "tmp")
+        assert list(tmp_dir.iterdir())                  # saved, the stream never read
+        await res.background()                           # what Starlette runs after the response, or a cancel
+        return list(tmp_dir.iterdir())
+
+    assert asyncio.run(go()) == []

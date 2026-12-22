@@ -215,9 +215,10 @@ async def set_auth(body: AuthIn):
 
 @router.delete("/auth")
 async def delete_auth():
-    for name in SECRET_FOR.values():
-        config.set_secret(name, None)
-    claude_auth.forget()
+    async with _auth_lock:                              # after a running test, which would put the old credential back
+        for name in SECRET_FOR.values():
+            config.set_secret(name, None)
+        claude_auth.forget()
     return {"ok": True}
 
 

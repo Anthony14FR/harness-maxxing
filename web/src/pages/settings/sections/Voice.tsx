@@ -56,7 +56,7 @@ export function VoiceSection() {
           <SettingRow label={t('listen.tg')} description={t('listen.tgDesc')} htmlFor="mx-voice-tg">
             <Select
               id="mx-voice-tg"
-              className="w-56"
+              className="w-auto min-w-56 max-w-full"
               value={s.settings.telegram_reply ?? 'off'}
               onValueChange={(v) => save.mutate({ telegram_reply: v as 'off' | 'voice' | 'all' })}
               options={[

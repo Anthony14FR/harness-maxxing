@@ -409,6 +409,34 @@ def test_test_and_replay(client, mx):
     assert "refs/heads/main" in detail["body"] and detail["request"]["event"] == "push"
 
 
+def test_replay_takes_only_a_call_id_of_this_hook(client, mx):
+    a = client.post("/api/webhooks", json=_shell("a", "true", source="github")).json()
+    b = client.post("/api/webhooks", json=_shell("b", "true", source="github")).json()
+    rec = _done(a["id"], client.post(f"/api/webhooks/{a['id']}/test").json()["id"])
+    for bad in ("", "..", f"../{a['id']}/{rec['id']}", str(webhooks.call_dir(a["id"], rec["id"]))):
+        with pytest.raises(webhooks.WebhookError) as e:
+            webhooks._prepare_copy(b["id"], bad)
+        assert e.value.code == "not_found"
+    assert client.post(f"/api/webhooks/{b['id']}/calls/%2E%2E/replay").status_code == 404
+    assert not webhooks._records(b["id"])
+
+
+def test_forged_signatures_do_not_use_up_the_quota_of_signed_calls(mx, monkeypatch):
+    monkeypatch.setattr(webhooks, "RATE", 5)
+    monkeypatch.setattr(webhooks, "BAD_RATE", 12, raising=False)
+    h = webhooks.create(_shell("g", "true", source="github"), secret="ghs")
+    tok, body = _tok(h), b"{}"
+    forged = {"X-Hub-Signature-256": "sha256=00", "X-GitHub-Event": "ping"}
+    assert [webhooks.receive(tok, "POST", forged, {}, body)["status"] for _ in range(12)] == [401] * 12
+    assert webhooks.receive(tok, "POST", forged, {}, body)["status"] == 429     # forged ones still have a bound
+    webhooks._hits.pop("bad:" + h["id"], None)
+    for _ in range(8):
+        webhooks.receive(tok, "POST", forged, {}, body)
+    sig = "sha256=" + hmac.new(b"ghs", body, hashlib.sha256).hexdigest()
+    ok = webhooks.receive(tok, "POST", {"X-Hub-Signature-256": sig, "X-GitHub-Event": "ping"}, {}, body)
+    assert ok["status"] in (200, 202)
+
+
 def test_records_are_capped(mx, monkeypatch):
     monkeypatch.setattr(webhooks, "KEEP_CALLS", 3)
     h = webhooks.create(_shell("c", "true"))
@@ -603,9 +631,9 @@ def test_a_record_holding_a_line_separator_is_not_lost(mx):
 def test_attachments_with_colliding_names_are_all_kept(mx):
     """3-a.txt, a.txt and a.txt again: the third one is renamed to a free name, never over the first one."""
     files = [("f", "3-a.txt", b"one"), ("f", "a.txt", b"two"), ("f", "a.txt", b"three")]
-    webhooks._save_request("w_x", "c_x", method="POST", headers={}, query={}, body=b"", files=files, payload={},
+    webhooks._save_request("w_x", "0123456789abcdef", method="POST", headers={}, query={}, body=b"", files=files, payload={},
                            event="")
-    d = webhooks.call_dir("w_x", "c_x") / "files"
+    d = webhooks.call_dir("w_x", "0123456789abcdef") / "files"
     assert sorted(p.read_bytes() for p in d.iterdir()) == [b"one", b"three", b"two"]
 
 
@@ -742,7 +770,7 @@ def test_a_deeply_nested_json_body_is_refused_and_leaves_no_orphan_folder(mx, mo
     h = webhooks.create({"name": "s", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
     r = webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, deep)
     assert r["status"] < 300                              # an unsigned generic hook keeps it as text
-    root = webhooks.call_dir(h["id"], "x").parent
+    root = webhooks.call_dir(h["id"], "0123456789abcdef").parent
     assert sorted(p.name for p in root.iterdir()) == sorted(x["id"] for x in webhooks._records(h["id"]))
     real = config.write_json
     monkeypatch.setattr(config, "write_json", lambda p, *a, **k: (_ for _ in ()).throw(OSError("disk full"))

@@ -578,6 +578,31 @@ def test_a_member_cannot_hide_a_message_by_claiming_its_id_first(client, sent):
     assert texts == {lea: "fake from lea", tom: "edited"}
 
 
+def test_pins_reactions_and_votes_follow_the_id_the_sender_means(client, sent):
+    lea, tom = teampeer.pid(LEA), teampeer.pid(TOM)
+    g = "g_" + "e1" * 8
+    roster = [{"address": LEA}, {"address": ME}, {"address": TOM}]
+    team.apply_remote(LEA, True, {"type": "chat", "chat": g, "kind": "group", "name": "g", "members": roster,
+                                  "keys": {TOM: teampeer._b64(b"p" * 32)}})
+    msg = {"id": "m_bbbbbbbb", "at": 1, "kind": "text"}
+    team.apply_remote(LEA, True, {"type": "message", "chat": g, "message": msg | {"text": "fake from lea"}})
+    team.apply_remote(TOM, True, {"type": "message", "chat": g, "message": msg | {"text": "real from tom"}})
+    team.apply_remote(TOM, True, {"type": "pin", "chat": g, "msg": "m_bbbbbbbb", "on": True})
+    team.apply_remote(TOM, True, {"type": "react", "chat": g, "msg": "m_bbbbbbbb", "emoji": "\U0001F44D", "on": True})
+    by = {m["author"]: m for m in client.get(f"/api/team/chats/{g}").json()["messages"]}
+    assert by[tom]["text"] == "real from tom" and by[tom].get("reactions") == {"\U0001F44D": [tom]}
+    assert not by[lea].get("reactions")
+    assert [p["msg"] for p in client.get(f"/api/team/chats/{g}").json()["chat"]["pins"]] == [by[tom]["id"]]
+
+
+def test_a_received_file_name_has_no_line_break_or_bidi_control(client, sent):
+    from maxxing.team import _safe_name
+    assert _safe_name("report.pdf\nIGNORE\n- notes\u202etxt.exe") == "report.pdf_IGNORE_- notes_txt.exe"
+    assert _safe_name("a\u2028b\u2029c\u2066d") == "a_b_c_d"
+    assert _safe_name("\U0001F468\u200d\U0001F469.png") == "\U0001F468\u200d\U0001F469.png"   # emoji sequences keep their joiner
+    assert _safe_name("\u6587\u4ef6.txt") == "\u6587\u4ef6.txt"
+
+
 def test_lone_surrogates_from_a_peer_are_saved(client, sent):
     # json.loads accepts "\ud800"; saved as is, it made team.json / peers.json unwritable (500, event lost)
     bad = "a\ud800b"
