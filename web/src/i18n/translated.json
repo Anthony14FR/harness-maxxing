@@ -4771,6 +4771,7 @@
 "providers.notConnected": "0303e18246",
 "providers.paste": "3a96ef6ba7",
 "providers.pasteHint": "440b0b301c",
+"providers.scoped": "3a7dfa16cb",
 "providers.setUp": "1a5cbad22b",
 "providers.signIn": "bfd402b2f6",
 "providers.spent": "ba2df5e9f5",

@@ -2220,6 +2220,8 @@ export type Provider = {
   /** The vault entry selected for it ("" = none: never taken without being chosen). */
   key?: string
   connected?: boolean
+  /** The selected entry was limited to some topics since (Settings -> Keys): no session gets it. */
+  scoped?: boolean
   /** The entry named like its usual variable, offered (not selected). */
   suggested?: string
   usage?: { used: number; limit: number | null; remaining: number | null; free_tier: boolean } | null

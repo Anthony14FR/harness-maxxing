@@ -5881,6 +5881,7 @@ export const pt: Record<keyof typeof en, string> = {
   "providers.keyOf": "Chave de {provider}",
   "providers.use": "Usar {name}",
   "providers.lost": "A chave {name} não está mais em Configurações -> Chaves.",
+  "providers.scoped": "A chave {name} está limitada a alguns tópicos em Configurações -> Chaves: a chave de um provedor vai para todas as sessões que a usam, então nenhuma a recebe. Libere-a para todos os tópicos novamente ou escolha outra chave.",
   "providers.paste": "Colar uma chave",
   "providers.pasteHint": "Salva em Configurações -> Chaves como {name} e depois selecionada para este provedor.",
   "providers.noKeys": "Configurações -> Chaves ainda não tem nenhuma chave.",

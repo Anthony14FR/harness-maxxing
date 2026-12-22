@@ -123,6 +123,7 @@ function KeyRow({ p, names, engines }: { p: Provider; names: string[]; engines: 
         <span className="grid gap-0.5">
           <span>{t('providers.usedBy', { engines })}</span>
           {lost && <span className="text-destructive">{t('providers.lost', { name: p.key! })}</span>}
+          {p.scoped && <span className="text-destructive">{t('providers.scoped', { name: p.key! })}</span>}
           {p.balances?.length ? <Sensitive>{p.balances.filter((b) => !b.stale).map((b) =>
             <span key={b.currency}>{t('providers.left', { left: fmtCredit(b.amount, lang) + ' ' + b.currency })}</span>)}</Sensitive> : p.usage && (
             <Sensitive>

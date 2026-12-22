@@ -5881,6 +5881,7 @@ export const es: Record<keyof typeof en, string> = {
   "providers.keyOf": "Clave de {provider}",
   "providers.use": "Usar {name}",
   "providers.lost": "La clave {name} ya no está en Ajustes -> Claves.",
+  "providers.scoped": "La clave {name} está limitada a algunos temas en Ajustes -> Claves: la clave de un proveedor llega a todas las sesiones que lo usan, así que ninguna la recibe. Vuelve a darla a todos los temas o elige otra clave.",
   "providers.paste": "Pegar una clave",
   "providers.pasteHint": "Se guarda en Ajustes -> Claves como {name} y después se selecciona para este proveedor.",
   "providers.noKeys": "Ajustes -> Claves aún no tiene ninguna clave.",

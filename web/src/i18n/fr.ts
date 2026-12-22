@@ -5885,6 +5885,7 @@ export const fr: Record<keyof typeof en, string> = {
   "providers.pasteHint": "Enregistrée dans Réglages → Clés sous le nom {name}, puis sélectionnée pour ce fournisseur.",
   'providers.noKeys': "Réglages -> Clés n'a encore aucune clé.",
   'providers.keysLink': "Ouvrir Clés",
+  'providers.scoped': "La clé {name} est limitée à certains sujets dans Réglages -> Clés : la clé d'un fournisseur va à chaque session qui l'utilise, donc aucune ne la reçoit. Rendez-la à tous les sujets, ou choisissez une autre clé.",
   'providers.credits': "{left} restants sur {limit}",
   'providers.used': "{used} dépensés",
   'devices.feature.title': "Appareils",

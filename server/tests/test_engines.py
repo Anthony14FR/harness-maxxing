@@ -1774,3 +1774,16 @@ def test_a_plan_estimate_stays_in_usage_but_does_not_spend_the_agent_api_budget(
     store.add_usage(meta, {}, 0.75, now)
     assert meta["days"][store.day_of(now)]["cost"] == 3.25
     assert agents.day_cost("unused", now, metas=[meta]) == 0.75
+
+
+def test_a_chosen_key_limited_to_some_topics_afterwards_is_said_on_the_page(client):
+    # limited in Settings -> Keys after it was chosen: every turn ran without it while the page still showed it chosen
+    vault.put("OPENROUTER_API_KEY", "sk-or-1")
+    assert client.put("/api/providers/openrouter", json={"key": "OPENROUTER_API_KEY"}).status_code == 200
+    o = next(p for p in client.get("/api/providers").json()["providers"] if p["id"] == "openrouter")
+    assert o["connected"] and not o["scoped"]
+    vault.put("OPENROUTER_API_KEY", "sk-or-1", topics=["projects/acme"])
+    o = next(p for p in client.get("/api/providers").json()["providers"] if p["id"] == "openrouter")
+    assert o["key"] == "OPENROUTER_API_KEY" and not o["connected"] and o["scoped"]
+    src = (Path(__file__).resolve().parents[2] / "web/src/features/engines/ProvidersSettings.tsx").read_text(encoding="utf-8")
+    assert "p.scoped && " in src and "t('providers.scoped'" in src

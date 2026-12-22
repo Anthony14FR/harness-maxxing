@@ -5881,6 +5881,7 @@ export const de: Record<keyof typeof en, string> = {
   "providers.keyOf": "Schlüssel von {provider}",
   "providers.use": "{name} verwenden",
   "providers.lost": "Der Schlüssel {name} ist nicht mehr unter Einstellungen -> Schlüssel.",
+  "providers.scoped": "Der Schlüssel {name} ist in Einstellungen -> Schlüssel auf einige Themen beschränkt: Der Schlüssel eines Anbieters geht an jede Sitzung, die ihn nutzt, daher bekommt ihn keine. Gib ihn wieder an alle Themen frei oder wähle einen anderen Schlüssel.",
   "providers.paste": "Schlüssel einfügen",
   "providers.pasteHint": "Gespeichert unter Einstellungen -> Schlüssel als {name} und danach für diesen Anbieter ausgewählt.",
   "providers.noKeys": "Unter Einstellungen -> Schlüssel gibt es noch keinen Schlüssel.",

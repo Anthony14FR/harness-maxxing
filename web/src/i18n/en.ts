@@ -5935,6 +5935,7 @@ export const en = {
   'providers.keyOf': "Key of {provider}",
   'providers.use': "Use {name}",
   'providers.lost': "The key {name} is no longer in Settings -> Keys.",
+  'providers.scoped': "The key {name} is limited to some topics in Settings -> Keys: a provider's key goes to every session using it, so none gets it. Give it to every topic again, or choose another key.",
   "providers.paste": "Paste a key",
   "providers.pasteHint": "Stored in Settings -> Keys as {name}, then selected for this provider.",
   'providers.noKeys': "Settings -> Keys has no key yet.",
