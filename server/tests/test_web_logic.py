@@ -387,6 +387,15 @@ def test_a_project_colour_named_like_an_object_property_falls_back_to_zinc(tmp_p
     assert out == [zinc, zinc, zinc, blue]
 
 
+def test_the_navigation_list_keeps_its_identity_between_renders():
+    """useNav() is a dependency of the palette's lists: a new array on each render rebuilds them on each key typed."""
+    src = (WEB / "components" / "shell" / "nav.ts").read_text(encoding="utf-8")
+    pages = src[src.index("function usePages()"):src[src.index("function usePages()"):].index("\n}\n") + src.index("function usePages()")]
+    assert "React.useMemo(() => {" in pages and pages.rstrip().endswith("}, [s])")
+    nav = src[src.index("export function useNav()"):src.index("export function useNavEntries()")]
+    assert "React.useMemo(() => orderNav(pages, order), [pages, order])" in nav
+
+
 def test_a_voice_call_only_renders_for_the_audio_level_while_its_meter_is_shown():
     """The component is not run here: its level callback must go through the flag set by the meter's own condition."""
     src = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
