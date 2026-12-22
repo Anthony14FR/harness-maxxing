@@ -346,7 +346,8 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
 def _open(path: Path) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError, ValueError):       # ValueError: an entry name that is not valid UTF-8
+    except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError):   # ValueError: an entry name that is not
+        # valid UTF-8; NotImplementedError: a zip version or a compression this Python cannot read
         raise ImportFailed(400, "bad_zip", "This file is not a valid zip archive") from None
 
 
@@ -371,7 +372,8 @@ def _scans(path: Path) -> dict[str, list[str] | None]:
 
 # zf.read() of an encrypted (RuntimeError, NotImplementedError) or damaged (BadZipFile: bad CRC, zlib.error,
 # EOFError) entry
-_UNREADABLE = (zipfile.BadZipFile, RuntimeError, zlib.error, EOFError, OSError, lzma.LZMAError, NotImplementedError)
+_UNREADABLE = (zipfile.BadZipFile, RuntimeError, zlib.error, EOFError, OSError, lzma.LZMAError, NotImplementedError,
+               ValueError)                              # ValueError: a local name flagged UTF-8 that is not
 
 
 def _unreadable() -> ImportFailed:

@@ -41,6 +41,9 @@ async def upload(file: UploadFile = File(...)):
     except importer.ImportFailed as e:
         dest.unlink(missing_ok=True)
         raise _err(e) from None
+    except BaseException:                                # any other failure: the zip is not kept for 24 h either
+        dest.unlink(missing_ok=True)
+        raise
     return {"id": uid, "name": file.filename or "export.zip", **plan}
 
 
