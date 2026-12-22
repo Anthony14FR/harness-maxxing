@@ -330,7 +330,7 @@ def test_a_helper_never_reads_an_import_swapped_for_a_link_after_the_check(mx, t
     """An import is checked, then read: a file swapped for a link to a file out of the workspace in between is not
     read through the link (Codex gets nothing of it), and a name that breaks the check is skipped, not raised."""
     from maxxing import config
-    from maxxing.engines import codex, helper
+    from maxxing.engines import codex, helper, skills
     ws = Path(config.workspace())
     topic = ws / "projects" / "acme" / "topics" / "blog"
     topic.mkdir(parents=True)
@@ -338,23 +338,23 @@ def test_a_helper_never_reads_an_import_swapped_for_a_link_after_the_check(mx, t
     (topic / "CLAUDE.md").write_text("# Blog\n@memory.md\n")
     secret = tmp_path / "secret.md"
     secret.write_text("TOP-SECRET")
-    real = helper.imported_files
+    real = helper._imports_of
 
-    def check_then_swap(cwd, policy=None):
-        got = real(cwd, policy)
+    def check_then_swap(text, md, cwd, policy):
+        got = real(text, md, cwd, policy)
         assert got == [str(topic / "memory.md")]
         (topic / "memory.md").unlink()
         (topic / "memory.md").symlink_to(secret)
         return got
-    monkeypatch.setattr(helper, "imported_files", check_then_swap)
+    monkeypatch.setattr(helper, "_imports_of", check_then_swap)
     monkeypatch.setattr(helper, "servers_of", lambda run: {})
-    monkeypatch.setattr(codex.skills, "catalogue", lambda cwd: "")
+    monkeypatch.setattr(skills, "catalogue", lambda cwd: "")
     run = helper.Run(eng=codex, spec=C.TurnSpec(session="s", cwd=str(topic), thread="t"), cwd=str(topic), tid="t",
                      model="")
     text = codex.instructions(run)
     assert "# Blog" in text and "TOP-SECRET" not in text
     assert helper.read_import(str(topic / "memory.md")) is None
-    monkeypatch.setattr(helper, "imported_files", real)
+    monkeypatch.setattr(helper, "_imports_of", real)
     (topic / "loop.md").symlink_to(topic / "loop.md")
     (topic / "CLAUDE.md").write_text("# Blog\n@loop.md\n@bad\x00name.md\n")
     assert helper.imported_files(str(topic)) == []

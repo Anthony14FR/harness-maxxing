@@ -37,7 +37,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from maxxing.engines import contract, helper, mcp_bridge, pricelist, skills
+from maxxing.engines import contract, helper, pricelist
 
 ID, LABEL = "codex", "Codex"
 SUBSCRIPTION = {"id": "chatgpt", "label": "ChatGPT subscription", "quota": "chatgpt", "url": "https://chatgpt.com"}
@@ -48,7 +48,7 @@ CAPS: dict = {
     "vendor": "OpenAI", "status": "beta", "rules": "sandbox", "auth": ["subscription", "api_key"], "resume": True, "steer": True,
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
     "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "estimated", "quotas":
-    True, "effort": ["low", "medium", "high", "xhigh"], "models": "default", "images": False, "thinking": True,
+    True, "effort": ["low", "medium", "high", "xhigh", "max"], "models": "default", "images": False, "thinking": True,
     "agents": True, "oneshot": True, "via": ["openrouter"],
     "subagents": False, "ask_user": False, "voice": True,
 }
@@ -192,25 +192,7 @@ def env_for(base: dict[str, str]) -> dict[str, str]:
 
 # -- the profile of a process ----------------------------------------------------------------------------------
 
-def instructions(run: "helper.Run") -> str:
-    """What Claude Code would load and Codex does not: the folder's CLAUDE.md, its imports, the turn's instructions
-    (an ephemeral turn: only those, no memory, no skills)."""
-    spec, cwd = run.spec, run.cwd
-    parts: list[str] = []
-    if not spec.ephemeral:
-        own = helper.own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)   # (not a file the turn may not read)
-        if own is not None:
-            parts.append(own)
-        for f in helper.imported_files(cwd, spec.policy):
-            text = helper.read_import(f)                        # never through a link put there since the check
-            if text is not None:
-                parts.append(f"<!-- {f} -->\n" + text)
-    parts += [x for x in (spec.instructions, spec.system) if x]
-    if not spec.ephemeral:
-        parts.append(skills.catalogue(cwd))                    # Harness's skills, read when a task matches
-        helper.servers_of(run)
-        parts.append(mcp_bridge.note(run.stale, LABEL))
-    return "\n\n".join(p.strip() for p in parts if p and p.strip())
+instructions = helper.instructions
 
 
 def _toml(v) -> str:
@@ -236,7 +218,7 @@ def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
     text = instructions(run)
     if text:
         lines.append(f"developer_instructions = {_toml(text)}")
-    if spec.effort in ("low", "medium", "high", "xhigh"):
+    if spec.effort in CAPS["effort"]:
         lines.append(f"model_reasoning_effort = {_toml(spec.effort)}")
     if model.startswith("openrouter/"):                     # through OpenRouter's Responses API, its key selected
         lines += ['model_provider = "openrouter"', 'model_providers.openrouter.name = "OpenRouter"',
@@ -331,6 +313,13 @@ def _tokens(u) -> dict:
         except (TypeError, ValueError, OverflowError):    # a damaged figure in the rollout: counted as 0
             out[k] = 0
     return out
+
+
+def _turn_usage(total: dict, before: dict) -> dict:
+    """Both the rollout and turn.completed give thread totals. A reset starts a new counter."""
+    if any(total[k] < before[k] for k in total):
+        return dict(total)
+    return {k: total[k] - before[k] for k in total}
 
 
 def token_usage(u: dict) -> dict:
@@ -631,15 +620,14 @@ class Turn(helper.Turn):
                 self.window = r.window or self.window
             # (a record that has not gone past this turn's start yet when Codex reports: its report counts)
             if r is not None and r.total is not None and not (self.reported is not None and r.calls == self.start_calls):
-                tot, b = r.total, self.before
-                turn = ({k: tot[k] - b[k] for k in tot} if all(tot[k] >= b[k] for k in tot) else dict(tot))
+                turn = _turn_usage(r.total, self.before)
                 if r.last:
                     self.ctx = token_usage(r.last)
                 self.ncalls = r.calls
             elif self.reported is not None:
-                turn = self.reported
+                turn = _turn_usage(self.reported, self.before)
                 self.ctx = token_usage(turn)
-                self.ncalls = max(self.ncalls, self.said_calls + 1)
+                self.ncalls = max(self.ncalls, self.start_calls + 1)
             else:
                 return
             self.usage = token_usage(turn)

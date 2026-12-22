@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Codex uses the shared instruction loader, forwards max effort and subtracts the starting counters from cumulative turn.completed usage when rollout writes lag.
+
 - Stats subtract all dated engine counters from lifetime totals before attributing legacy usage to a single remaining engine. Mixed residuals stay unknown.
 - Sessions: resolve local Markdown destinations (including sandbox: paths and raw file URLs) inside the configured files root or agent scope. Ask engines to return verified workspace paths.
 

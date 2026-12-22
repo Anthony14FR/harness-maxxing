@@ -753,6 +753,46 @@ def test_a_resumed_codex_turn_reported_before_its_record_moved_is_not_free(cx_ro
     assert t.usage["input"] == 400, t.usage
 
 
+def test_codex_max_effort_survives_resume(client, topic, cx, mx):
+    _openai()
+    s = client.post("/api/sessions", json={"path": topic, "model": "gpt-6.3-astra",
+                                            "message": "first", "effort": "max"}).json()
+    assert wait_idle(client, s["id"])["state"] == "idle"
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "again"})
+    _turns(client, s["id"], 2)
+    calls = _calls(cx)
+    assert "resume" in calls[1]["argv"]
+    assert [c["profile"].get("model_reasoning_effort") for c in calls] == ["max", "max"]
+
+
+def test_codex_late_rollout_does_not_charge_the_thread_twice(cx_rollout, monkeypatch):
+    from maxxing.engines import codex, helper
+    monkeypatch.setattr(codex, "catalogue", lambda: [])
+    monkeypatch.setattr(codex, "prices", lambda: {})
+    spec = contract.TurnSpec(session="s", cwd=str(cx_rollout.parent), thread=CX_THREAD)
+    run = helper.Run(eng=codex, spec=spec, cwd=spec.cwd, tid="t", model="gpt-6.3-astra")
+    turn = codex.Turn(run, CX_THREAD, "again")
+
+    def record(n, cached, out):
+        return {"input_tokens": n, "cached_input_tokens": cached, "output_tokens": out}
+
+    old = record(410, 200, 40)
+    new = record(515, 250, 50)
+
+    def line(total):
+        info = {"total_token_usage": total, "last_token_usage": record(105, 50, 10)}
+        return json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": info}}) + "\n"
+
+    cx_rollout.write_text(line(old))
+    turn._watch(CX_THREAD)
+    turn.on({"type": "turn.completed", "usage": new})
+    assert turn.usage == contract.usage(55, 10, 50)
+    with cx_rollout.open("a") as f:
+        f.write(line(new))
+    turn.account()
+    assert turn.usage == contract.usage(55, 10, 50)
+
+
 def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, monkeypatch):
     from maxxing.engines import codex
     seen = []

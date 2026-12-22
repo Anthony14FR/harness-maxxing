@@ -294,7 +294,7 @@ a promise.
 | `mcp` | yes | yes | yes | enforced: `limits` (a note when the engine takes no MCP server: Harness Browser, devices, Settings -> MCP) |
 | `cost` | reported | reported | estimated | enforced: `unsupported` (a budget is refused when it is `none`); `reported` = dollars said by the engine, `estimated` = priced from tokens (7.4), `tokens` / `none` = no dollars |
 | `quotas` | yes | no | no | shown (the plan's 5-hour / weekly usage in the sidebar; else the provider's credits, or nothing) |
-| `effort` | low, medium, high, xhigh, max | none | low, medium, high, xhigh | enforced: `api/engines` (only these levels are offered) and the runner (a level not listed is dropped) |
+| `effort` | low, medium, high, xhigh, max | none | low, medium, high, xhigh, max | enforced: `api/engines` (only these levels are offered) and the runner (a level not listed is dropped) |
 | `models` | default | provider | default | enforced: `model_fits`, `thread_key`, `providers.cli_model` (a model of another engine is never passed: the engine's default runs) |
 | `via` | openrouter | none | openrouter | enforced: `model_fits` (the providers a model may go through) |
 | `images` | yes | no | no | enforced: `limits` (a note: pictures are given as files) |
