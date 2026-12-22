@@ -241,6 +241,17 @@ def test_oauth_login(env):
     assert e.value.code == "login_expired"
 
 
+def test_removing_a_server_already_gone_is_404(env, client):  # noqa: F811
+    from maxxing import mcp
+    blog = str(env.ws / "projects/acme/topics/blog")
+    for sid in ("user||nope", f"local|{blog}|nope"):
+        with pytest.raises(mcp.McpError) as e:
+            mcp.remove(sid)
+        assert (e.value.status, e.value.code) == (404, "not_found")
+    r = client.delete("/api/mcp", params={"id": "user||nope"})
+    assert r.status_code == 404 and r.json()["error"] == "not_found", r.text
+
+
 def test_api(env, client):  # noqa: F811
     r = client.post("/api/mcp", json={"name": "ads", "where": "projects/acme/topics/blog",
                                       "type": "http", "url": "https://ads.example.com/mcp"})

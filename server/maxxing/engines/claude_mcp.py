@@ -805,7 +805,12 @@ def remove(sid: str) -> None:
             return _dict(p.get("mcpServers")).pop(name, None) is not None
         _write_cfg(drop)
     else:
-        _cli(["remove", "-s", scope, "--", name], folder)
+        try:
+            _cli(["remove", "-s", scope, "--", name], folder)
+        except McpError as e:                            # already gone (a second click, a stale list)
+            if e.code == "cli_failed" and "No MCP server found" in e.message:
+                raise McpError(404, "not_found", f"no {name} there") from None
+            raise
     _status.pop(sid, None)
 
 
