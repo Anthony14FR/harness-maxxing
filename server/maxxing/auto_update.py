@@ -57,8 +57,12 @@ def load() -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def _entry(v) -> dict | None:
-    """One record of the state (`tried`, `last_check`, `last`), or None when the file was damaged by hand."""
+CLOCK_MARGIN_S = 3600
+
+
+def _entry(v, now: float | None = None) -> dict | None:
+    """One record of the state (`tried`, `last_check`, `last`), or None when the file was damaged by hand or dated
+    in the future (a clock corrected after a drift: `now - at < delay` would hold until the clock caught up)."""
     if not isinstance(v, dict):
         return None
     at = v.get("at")
@@ -68,6 +72,8 @@ def _entry(v) -> dict | None:
         if not math.isfinite(at):
             return None
     except OverflowError:                               # an integer of hundreds of digits is no date either
+        return None
+    if at > (time.time() if now is None else now) + CLOCK_MARGIN_S:
         return None
     out: dict = {"at": at}
     for k in ("verdict", "target", "version", "result", "why", "kind"):   # only the known fields, as text JSON can carry
@@ -228,7 +234,7 @@ def tick(spawn, now: float | None = None, assist=None) -> str:
     if not enabled():
         return "off"
     raw = load()
-    d = {k: e for k in ("tried", "last_check", "last") if (e := _entry(raw.get(k))) is not None}
+    d = {k: e for k in ("tried", "last_check", "last") if (e := _entry(raw.get(k), now)) is not None}
     before = d.get("last") or {}                        # rewritten from the cleaned records only: a lone surrogate
     result, why = _decide(spawn, now, d, assist or start_assist)                # left as is would fail the UTF-8 write on every pass
     d["last"] = {"at": now, "result": result, **({"why": WHY.get(why, "work")} if why else {})}

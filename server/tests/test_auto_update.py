@@ -278,3 +278,14 @@ def test_update_with_harness_command(mx, monkeypatch, capsys):
     assert opened == [True] and "s9" in capsys.readouterr().out
     rep["verdict"] = "up_to_date"
     assert cmd_core.cmd_update(p.parse_args(["--with-harness"])) == 0 and opened == [True]
+
+
+def test_a_try_dated_in_the_future_does_not_block_the_passes(fake):
+    fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
+    year = 365 * 24 * 3600
+    config.write_json(au.state_file(), {"tried": {"at": 1000.0 + year, "kind": "adapt", "target": "old"}})
+    assert au.tick(fake["spawn"], now=1000.0 + 30 * 24 * 3600) == "adapting"      # a new target, a month later
+    fake["rep"] = {"ok": True, "verdict": "simple", "target": "abc123", "latest": "2.0.0a99", "notes": [],
+                   "unsaved": [], "customs": []}
+    config.write_json(au.state_file(), {"tried": {"at": 1000.0 + year, "target": "abc123"}})
+    assert au.tick(fake["spawn"], now=1000.0 + 5 * 24 * 3600) == "started"       # same target, 5 days later
