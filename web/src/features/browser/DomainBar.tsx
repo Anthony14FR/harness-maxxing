@@ -6,10 +6,15 @@ import { useT } from '@/i18n'
 import { useAddAgentDomain, useBrowserOwner } from '@/lib/queries'
 import { Button } from '@/components/ui'
 
+// Only a name the server accepts as a site (rules.clean_site): not an address, a bare word or a local name, at most 253 characters
 function hostOf(url: string): string {
+  const site = /^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z0-9-]{2,63}$/
+  const local = /\.(localhost|local|lan|home|internal|intranet|home\.arpa|corp)$/
   try {
     const u = new URL(url)
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/\.$/, '') : ''
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    const h = u.hostname.toLowerCase().replace(/\.$/, '')
+    return h.length <= 253 && site.test(h) && !local.test(h) && !/^\d+(\.\d+){3}$/.test(h) ? h : ''
   } catch {
     return ''
   }

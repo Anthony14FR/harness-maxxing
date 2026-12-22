@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { ChevronDown, MonitorPlay, Wrench } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useBrowserSetup, useBrowserStatus, useSaveBrowserSettings, useSaveSettings, useSettings } from '@/lib/queries'
+import { fmtDuration } from '@/lib/format'
 import type { BrowserSettings } from '@/lib/types'
 import { Button, Select, Switch } from '@/components/ui'
 import { Callout, SettingRow } from '@/features/common'
@@ -93,7 +94,7 @@ export function BrowserSettingsForm() {
           <Switch id="br-ask" checked={s.ask} onCheckedChange={(v) => set({ ask: v })} />
         </SettingRow>
         <SettingRow label={t('browser.feature.exit_wait_s')} description={t('browser.feature.exitWaitDesc')}>
-          {pick('exit_wait_s', (n) => minutes(Math.round(n / 60)))}
+          {pick('exit_wait_s', (n) => (n % 60 ? fmtDuration(n) : minutes(n / 60)))}
         </SettingRow>
       </div>
       <div>

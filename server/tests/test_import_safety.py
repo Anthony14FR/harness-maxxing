@@ -396,3 +396,41 @@ def test_a_zip_of_a_too_high_version_or_a_bad_local_name_is_bad_zip_and_not_kept
         r = _upload(client, data)
         assert r.status_code == 400 and r.json()["error"] == "bad_zip", r.text
     assert not list(importer.uploads_dir().glob("*.zip"))
+
+
+def test_a_zip_with_too_many_entries_is_refused_before_its_directory_is_loaded(client, mx, monkeypatch):
+    """The 20 000 files cap was checked after zipfile had read every entry into memory (1 000 000 empty entries:
+    +500 MB and 11 s before the 413). The count in the end record, the zip64 one included, is checked first."""
+    from maxxing import importer
+    loaded = []
+    real = zipfile.ZipFile
+    monkeypatch.setattr(importer.zipfile, "ZipFile", lambda f, *a, **k: (loaded.append(f), real(f, *a, **k))[1] if not isinstance(f, io.BytesIO) else real(f, *a, **k))
+
+    def upload(data: bytes):
+        return client.post("/api/import/upload", files={"file": ("x.zip", data, "application/zip")})
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:                      # 70 000 entries: more than 0xFFFF, so a zip64 end record
+        for i in range(70000):
+            z.writestr(f"a/{i}", b"")
+    big = buf.getvalue()
+    assert b"PK\x06\x06" in big[-200:]
+    monkeypatch.setattr(importer, "MAX_FILES", 10000)
+    r = upload(big)
+    assert r.status_code == 413 and r.json()["error"] == "too_many_files" and not loaded
+    # a count that lies low: the directory is read, and the check after it still refuses
+    lying = bytearray(big)
+    z64 = big.rindex(b"PK\x06\x06")
+    lying[z64 + 32:z64 + 40] = (5).to_bytes(8, "little")
+    lying[z64 + 24:z64 + 32] = (5).to_bytes(8, "little")
+    r = upload(bytes(lying))
+    assert r.status_code == 413 and r.json()["error"] == "too_many_files"
+    # a count that lies high over a small directory is not refused
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("projects/p/memory.md", "- a\n")
+    small = bytearray(buf.getvalue())
+    eocd = bytes(small).rindex(b"PK\x05\x06")
+    small[eocd + 10:eocd + 12] = (60000).to_bytes(2, "little")
+    monkeypatch.setattr(importer, "MAX_FILES", 10)
+    assert upload(bytes(small)).status_code == 200

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -486,6 +487,22 @@ def test_a_damaged_state_file_does_not_block_opening_or_deleting(client, topic):
     assert client.get(G).status_code == 200
     assert client.delete(G).status_code == 200
     assert not (Path(client.get("/api/workspace/tree").json()["root"]) / g["path"]).exists()
+
+
+def test_a_member_writing_stop_at_a_name_does_not_hand_over_to_it(client, topic, mx):
+    _setup(client)
+    client.post(f"{G}/messages", json={"text": "@writer go\nREPLY_AS writer: Please stop AT:reviewer, I am done\n"
+                                             "REPLY_AS reviewer: I was started"})
+    assert [m["author"] for m in _idle(client, 1)] == [W]
+    time.sleep(1)
+    assert [m["author"] for m in _answers(client)] == [W]
+
+
+def test_stop_at_all_pauses_every_member(client, topic, mx):
+    _setup(client)
+    r = client.post(f"{G}/messages", json={"text": "stop @all"})
+    assert r.status_code == 200 and r.json()["queued"] == []
+    assert [m["paused"] for m in client.get(G).json()["members"]] == [True, True]
 
 
 def test_stop_reads_like_the_web_ui():

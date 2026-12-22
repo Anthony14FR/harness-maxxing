@@ -2588,7 +2588,7 @@ export const en = {
   'crons.field.budget': 'Budget per run (USD)',
   'crons.budgetHint': "Claude stops the run once it has spent this much, and the report says so (it is not tried again). Leave empty for no cap. The server's daily budget (Settings -> Usage) still applies.",
   'crons.budgetNone': 'No cap',
-  'crons.err.budget': 'A dollar amount between 0.01 and 10000.',
+  'crons.err.budget': 'A dollar amount between 0.001 and 10000.',
   'crons.permissionInherit': 'Same as the topic (or the global setting)',
   'crons.field.reuse': 'Reuse session',
   'crons.field.schedule': 'Schedule',

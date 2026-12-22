@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-BLXQ4ufn.js";import{i as t}from"./vendor-react-3TXWmzc3.js";var n=e(t(),1);function r(e,t){n.useEffect(()=>{if(!e)return;let n=setTimeout(t,3e4),r=()=>document.hidden&&t();return document.addEventListener(`visibilitychange`,r),()=>{clearTimeout(n),document.removeEventListener(`visibilitychange`,r)}},[e,t])}export{r as t};

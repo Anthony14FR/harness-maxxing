@@ -602,11 +602,16 @@ def last_answer(session: dict) -> str:
         return session.get("last_text") or ""
 
 
+ASKS_TAIL = 1000
+
+
 def _asks(text: str) -> bool:
     """The answer ends on a question to the owner (it waits for them): a "?" in its last two lines of prose - links,
     code and inline code left out (`page?id=3` asks nothing)."""
     import re
     prose = re.sub(r"```.*?(```|$)", " ", text or "", flags=re.S)
+    if len(prose) > ASKS_TAIL:                       # only the end is read: a huge unbroken answer would cost seconds
+        prose = prose[-ASKS_TAIL:]
     prose = re.sub(r"`[^`\n]*`|https?://\S+|\S+\?\S*=\S*", " ", prose)
     lines = [ln.strip() for ln in prose.splitlines() if ln.strip()]
     return "?" in " ".join(lines[-2:])[-300:]

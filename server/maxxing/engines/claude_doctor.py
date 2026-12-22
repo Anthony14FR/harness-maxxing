@@ -42,25 +42,34 @@ def sign_in() -> tuple[str | None, str]:
     return None, "no token, API key or CLI sign-in found"
 
 
-def check_cli() -> Check:
+def _version(b: str, memo: dict | None) -> tuple[int, str]:
+    """`claude --version`, run once per doctor run when the caller gives the same `memo` to every check."""
+    if memo is None:
+        return run([b, "--version"], timeout=20)
+    if "version" not in memo:
+        memo["version"] = run([b, "--version"], timeout=20)
+    return memo["version"]
+
+
+def check_cli(memo: dict | None = None) -> Check:
     b = claude_bin()
     if not b:
         return _c("claude_cli", FAIL, "Claude Code CLI not installed", "",
                   "maxxing deps update claude  (the pinned build, checked by its sha256)")
-    code, out = run([b, "--version"], timeout=20)
+    code, out = _version(b, memo)
     if code != 0:
         return _c("claude_cli", FAIL, "Claude Code CLI does not start", out.strip()[:200], f"run `{b} --version`")
     return _c("claude_cli", OK, f"Claude Code {out.strip().splitlines()[0] if out.strip() else ''}".strip(), b)
 
 
-def check_version(fetch: bool = True) -> Check | None:
+def check_version(fetch: bool = True, memo: dict | None = None) -> Check | None:
     """Claude Code behind its latest release, or behind the `stable` release the automatic update installs when it is
     on: updates carry security fixes."""
     b = claude_bin()
     if not b or not fetch:
         return None
     from maxxing import depcheck
-    code, out = run([b, "--version"], timeout=20)
+    code, out = _version(b, memo)
     installed = (re.findall(r"\d+\.\d+\.\d+", out) or [""])[0] if code == 0 else ""
     from maxxing import claude_update
     auto = claude_update.enabled()

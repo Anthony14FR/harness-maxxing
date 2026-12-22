@@ -23,6 +23,7 @@ import lzma
 import re
 import secrets as _secrets
 import stat
+import struct
 import threading
 import time
 import unicodedata
@@ -343,7 +344,44 @@ def _plan(zf: zipfile.ZipFile, scans: dict[str, list[str] | None]) -> dict[str, 
     }
 
 
+_PRECHECK = 4          # x MAX_FILES entries declared (folders count there, `_entries` counts files only)
+
+
+def _declared_entries(path: Path) -> int:
+    """How many entries the end of the zip says it has (the zip64 record when the plain one is full), 0 when it
+    cannot be told. The count is capped by what the central directory could hold (46 bytes an entry): a lying
+    count never makes this refuse a small directory, and never saves a big one: `_entries` counts again."""
+    try:
+        with path.open("rb") as f:
+            size = f.seek(0, 2)
+            n = min(size, 22 + 0xFFFF)
+            f.seek(size - n)
+            tail = f.read(n)
+            at = tail.rfind(b"PK\x05\x06")
+            if at < 0 or len(tail) - at < 22:
+                return 0
+            count, cd_size = struct.unpack_from("<HI", tail, at + 10)
+            if count == 0xFFFF or cd_size == 0xFFFFFFFF:
+                loc = size - n + at - 20                               # the zip64 locator sits before the end record
+                if loc < 0:
+                    return 0
+                f.seek(loc)
+                head = f.read(20)
+                if len(head) < 20 or head[:4] != b"PK\x06\x07":
+                    return 0
+                f.seek(struct.unpack_from("<Q", head, 8)[0])
+                rec = f.read(56)
+                if len(rec) < 56 or rec[:4] != b"PK\x06\x06":
+                    return 0
+                count, cd_size = struct.unpack_from("<QQ", rec, 32)
+            return min(count, cd_size // 46)
+    except (OSError, struct.error, OverflowError):
+        return 0
+
+
 def _open(path: Path) -> zipfile.ZipFile:
+    if _declared_entries(path) > MAX_FILES * _PRECHECK:           # before ZipFile reads every entry into memory
+        raise ImportFailed(413, "too_many_files", f"More than {MAX_FILES} files in the zip")
     try:
         return zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError):   # ValueError: an entry name that is not

@@ -23,14 +23,22 @@ export function useMentionMap(members: AgentGroupMember[]): MentionMap {
   }, [members])
 }
 
-/** The members named in a text, in order (@all = every member), without repeats; not those it stops ("stop @bob"). */
+/** The members named in a text, in order (@all = every member), without repeats; not those it stops ("stop @bob",
+ *  "stop @all"), even when they are named elsewhere or covered by @all: the server (say) does the same. */
 export function namedIn(text: string, map: MentionMap, members: AgentGroupMember[]): AgentGroupMember[] {
+  const stopped = new Set<AgentGroupMember>()
+  for (const m of text.matchAll(STOP_RE)) {
+    const h = m[1].toLowerCase()
+    if (!map.has(h)) continue
+    const who = map.get(h)
+    for (const x of who ? [who] : members) stopped.add(x)
+  }
   const out: AgentGroupMember[] = []
   for (const m of text.replace(STOP_RE, ' ').matchAll(MENTION_RE)) {
     const h = m[1].toLowerCase()
     if (!map.has(h)) continue
     const who = map.get(h)
-    for (const x of who ? [who] : members) if (!out.includes(x)) out.push(x)
+    for (const x of who ? [who] : members) if (!out.includes(x) && !stopped.has(x)) out.push(x)
   }
   return out
 }

@@ -122,3 +122,101 @@ def test_mixed_legacy_engines_are_not_guessed(mx):
     _session("", "Mixed", {}, {"input": 50}, 3, 2,
              engine_usage={"claude-code": {"tokens": 42, "cost": 1}, "codex": {"tokens": 8, "cost": 2}})
     assert stats.compute(filters={"engine": "unknown"})["totals"]["total"] == 50
+def _cold(**kw):
+    """The payload as if the process had just started: no parsed rows, no kept slice."""
+    from maxxing.sessions import store as st
+    stats._records_kept.clear(), stats._slices_kept.clear()
+    stats._records_rows[0] = 0
+    st._cache.clear()
+    return stats.compute(**kw)
+
+
+def _same(**kw):
+    warm, cold = stats.compute(**kw), None
+    cold = _cold(**kw)
+    assert {**warm, "at": 0} == {**cold, "at": 0}, kw
+    stats.compute(**kw)                                  # and the kept state is not changed by being used
+    return warm
+
+
+def test_what_is_kept_per_session_gives_the_numbers_of_a_cold_computation(mx):
+    """Usage never rescans a session that did not change (a turn end, another filter or period): the payloads are
+    those of a cold computation after every edit, a deletion, an archive, a filter, a period, a day boundary."""
+    import time
+    ids = []
+    for i, (model, via) in enumerate([("opus", "claude"), ("gpt", "chatgpt"), ("qwen", "openrouter")]):
+        m = store.new_meta(f"projects/p{i % 2}/topics/t{i}", f"S{i}")
+        store.create(m)
+        with store.edit(m["id"]) as cur:
+            for j, when in enumerate((1_766_361_599.0, 1_766_361_601.0, 1_766_400_000.0)):   # around a midnight
+                store.add_usage(cur, {"input": 100 + j, "output": 7 * j, "cache_read": 3}, 0.1234567 * (i + 1), when,
+                                engine="claude-code", via=via,
+                                dimensions={"model": model, "key": "k" if i == 2 else "", "funding": "subscription",
+                                            "pricing": "plan"})
+                cur["turns"] = cur.get("turns", 0) + 1
+        ids.append(m["id"])
+    ids.append(_session("projects/p0/topics/old", "legacy", {"2026-12-21": {"tokens": 50, "cost": 0.5}},
+                        {"input": 25, "output": 25, "cache_read": 0, "cache_write": 0}, 0.5, 2))
+    asks = [{}, {"filters": {"model": "opus"}}, {"filters": {"funding": "subscription", "key": "k"}},
+            {"since": "2026-12-22", "until": "2026-12-23"}, {"since": "2026-12-21", "until": "2026-12-21"},
+            {"since": "2026-12-22", "until": "2026-12-23", "filters": {"model": "gpt"}}, {"full": True}]
+    for step in range(5):
+        for kw in asks:
+            _same(**kw)
+        if step == 0:
+            with store.edit(ids[0]) as cur:                # a turn ends in one session
+                store.add_usage(cur, {"input": 9, "output": 9}, 0.01, time.time(), engine="claude-code", via="claude",
+                                dimensions={"model": "opus", "key": "", "funding": "subscription", "pricing": "plan"})
+        elif step == 1:
+            with store.edit(ids[1]) as cur:                # a meta edited by hand
+                cur["archived"], cur["title"] = True, "moved"
+        elif step == 2:
+            store.remove(ids[2])                           # a deleted session leaves no trace in the next payloads
+            assert all(r["id"] != ids[2] for r in stats.compute(full=True)["sessions"])
+        elif step == 3:
+            with store.edit(ids[3]) as cur:
+                cur["days"]["2026-12-21"]["tokens"] = 80
+    assert all(k[0] != ids[2] for k in stats._slices_kept) and ids[2] not in stats._records_kept
+
+
+def test_what_is_kept_per_session_is_bounded(mx, monkeypatch):
+    monkeypatch.setattr(stats, "_SLICES_MAX", 3)
+    monkeypatch.setattr(stats, "_RECORDS_MAX", 4)
+    for i in range(6):
+        m = store.new_meta(f"projects/p/topics/t{i}", f"S{i}")
+        store.create(m)
+        with store.edit(m["id"]) as cur:
+            for j in range(3):
+                store.add_usage(cur, {"input": 1}, 0.1, 1_766_361_599.0 + j * 86400, engine="claude-code", via="claude",
+                                dimensions={"model": "m", "key": "", "funding": "subscription", "pricing": "plan"})
+    _same()
+    _same(filters={"model": "m"})
+    assert len(stats._slices_kept) <= 3 and stats._records_rows[0] <= 4 and sum(v[2] for v in stats._records_kept.values()) == stats._records_rows[0]
+
+
+def test_a_turn_end_rescans_only_the_session_that_ran_and_a_filter_does_not_parse_again(mx, monkeypatch):
+    ids = []
+    for i in range(4):
+        m = store.new_meta(f"projects/p/topics/t{i}", f"S{i}")
+        store.create(m)
+        with store.edit(m["id"]) as cur:
+            store.add_usage(cur, {"input": 5}, 0.1, 1_766_361_599.0, engine="claude-code", via="claude",
+                            dimensions={"model": f"m{i % 2}", "key": "", "funding": "subscription", "pricing": "plan"})
+        ids.append(m["id"])
+    sliced, parsed = [], []
+    real_slice, real_loads = stats._slice_of, stats.json.loads
+    monkeypatch.setattr(stats, "_slice_of", lambda m, *a: sliced.append(m["id"]) or real_slice(m, *a))
+    monkeypatch.setattr(stats.json, "loads", lambda raw, *a, **k: (parsed.append(raw) if str(raw).startswith('{"engine"') else None) or real_loads(raw, *a, **k))
+    stats.compute()
+    assert len(sliced) == 4
+    sliced.clear(), parsed.clear()
+    stats.compute()
+    assert not sliced and not parsed                           # nothing changed: nothing read again
+    with store.edit(ids[1]) as cur:                            # a turn ends in one session
+        store.add_usage(cur, {"input": 1}, 0.1, 1_766_361_600.0, engine="claude-code", via="claude",
+                        dimensions={"model": "m1", "key": "", "funding": "subscription", "pricing": "plan"})
+    stats.compute()
+    assert sliced == [ids[1]] and len(parsed) == 1
+    sliced.clear(), parsed.clear()
+    stats.compute(filters={"model": "m0"})                     # another filter: sliced again, never parsed again
+    assert len(sliced) == 4 and not parsed

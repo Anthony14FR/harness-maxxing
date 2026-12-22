@@ -2543,7 +2543,7 @@ export const it: Record<keyof typeof en, string> = {
   "crons.field.budget": "Budget per esecuzione (USD)",
   "crons.budgetHint": "Claude interrompe l'esecuzione appena ha speso questa somma, e il rapporto lo indica (non viene rilanciata). Lascia vuoto per nessun limite. Il budget giornaliero del server (Impostazioni -> Utilizzo) resta sempre valido.",
   "crons.budgetNone": "Nessun limite",
-  "crons.err.budget": "Un importo in dollari tra 0,01 e 10000.",
+  "crons.err.budget": "Un importo in dollari tra 0,001 e 10000.",
   "crons.permissionInherit": "Come l'argomento (o l'impostazione globale)",
   "crons.field.reuse": "Riutilizza la sessione",
   "crons.field.schedule": "Pianificazione",

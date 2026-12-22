@@ -523,8 +523,65 @@ def test_a_member_stopped_in_a_group_message_is_not_shown_as_a_recipient(tmp_pat
     run.mkdir()
     out = _run_ts(run, mod, """const bob = { handle: 'bob' }, ann = { handle: 'ann' }
         const map = new Map([['all', null], ['bob', bob], ['ann', ann]])
-        return ['stop @Bob', 'stop @bob and @ann, go', '@bob please', 'nonstop @bob'].map((t) => m.namedIn(t, map, [bob, ann]).map((x) => x.handle))""")
-    assert out == [[], ["ann"], ["bob"], ["bob"]]
+        return ['stop @Bob', 'stop @bob and @ann, go', '@bob please', 'nonstop @bob',
+          '@all stop @bob', '@bob stop @bob', 'stop @all', '@all stop @all', '@bob @ann stop @all'].map((t) => m.namedIn(t, map, [bob, ann]).map((x) => x.handle))""")
+    assert out == [[], ["ann"], ["bob"], ["bob"], ["ann"], [], [], [], []]
+
+
+def test_the_domain_bar_is_only_offered_for_hosts_the_server_accepts_as_a_site(tmp_path):
+    src = (WEB / "features" / "browser" / "DomainBar.tsx").read_text(encoding="utf-8")
+    mod = tmp_path / "host.ts"
+    mod.write_text(src[src.index("function hostOf"):src.index("export function DomainBar")].replace("function hostOf", "export function hostOf"),
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    urls = ["http://127.0.0.1:8080/", "http://10.0.0.5/", "http://[::1]/", "http://localhost/", "https://com/", "http://127.1/", "http://nas.local/", "http://box.home.arpa/",
+            "https://" + "a" * 60 + "." + "b" * 60 + "." + "c" * 60 + "." + "d" * 60 + "." + "e" * 20 + ".com/",
+            "https://Shop.Example.com./x", "file:///etc/passwd"]
+    out = _run_ts(run, mod, f"return {json.dumps(urls)}.map((u) => m.hostOf(u))")
+    assert out == [""] * 9 + ["shop.example.com", ""]
+
+
+def test_the_browser_status_is_read_again_while_its_setup_runs(tmp_path):
+    src = (WEB / "lib" / "queries" / "browser.ts").read_text(encoding="utf-8")
+    hook = src[src.index("export function useBrowserStatus"):]
+    hook = hook[:hook.index("\n}\n")]
+    m = re.search(r"refetchInterval: (\(q\) => [^\n]*?) \}\)", hook)
+    assert m, hook                                         # the interval looks at the status it holds
+    mod = tmp_path / "poll.ts"
+    mod.write_text(f"export const interval = (every?: number): any => {m.group(1)}\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const q = (running) => ({ state: { data: running === null ? undefined : { setup: { running } } } })
+        return [m.interval()(q(true)), m.interval()(q(false)), m.interval()(q(null)), m.interval(5000)(q(false))]""")
+    assert out == [2000, False, False, 5000]
+
+
+def test_a_connection_wait_that_is_not_whole_minutes_is_shown_in_seconds(tmp_path):
+    src = (WEB / "features" / "browser" / "BrowserFeature.tsx").read_text(encoding="utf-8")
+    m = re.search(r"pick\('exit_wait_s', (\(n\) => [^\n]*?)\)\}\n", src)
+    assert m
+    fmt = (WEB / "lib" / "format.ts").read_text(encoding="utf-8")
+    mod = tmp_path / "wait.ts"
+    mod.write_text(fmt[fmt.index("export function fmtDuration"):fmt.index("// Intl formatters")]
+                   + f"const minutes = (n: number) => n + ' min'\nexport const label = {m.group(1)}\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return [0, 20, 60, 150, 180, 200, 900].map((n) => m.label(n))")
+    assert out == ["0 min", "20s", "1 min", "2m 30s", "3 min", "3m 20s", "15 min"]
+
+
+def test_the_cron_editor_accepts_the_budgets_the_server_accepts(tmp_path):
+    src = (WEB / "features" / "crons" / "CronEditor.tsx").read_text(encoding="utf-8")
+    m = re.search(r"f\.budget\.trim\(\) && !\((Number\(f\.budget\) >= [\d.]+ && Number\(f\.budget\) <= \d+)\)", src)
+    assert m
+    mod = tmp_path / "budget.ts"
+    mod.write_text(f"export const ok = (b: string) => !(!({m.group(1).replace('f.budget', 'b')}))\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return ['0.001', '0.005', '0.01', '10000', '0.0005', '10001', 'x'].map((b) => m.ok(b))")
+    assert out == [True, True, True, True, False, False, False]     # crons.py: 0.001 <= budget <= 10000 (or none)
+    assert "min={0.001}" in src                            # the field's own bound agrees
 
 
 def test_a_quick_add_made_only_of_tokens_is_refused_before_the_server(tmp_path):
