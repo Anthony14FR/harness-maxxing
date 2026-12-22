@@ -1386,6 +1386,25 @@ def test_a_session_unarchived_during_the_purge_stays(mx, monkeypatch):
     assert store.read(meta["id"]) is not None
 
 
+def test_a_message_sent_during_the_purge_keeps_its_turn(mx, monkeypatch):
+    """The purge judged an archived session old, then a message put it in running before delete_session read it
+    again: the purge is decided on that fresh state, before stop(), so the turn is not stopped nor the message lost."""
+    now = time.time()
+    meta = store.new_meta("", "busy")
+    meta.update(archived=True, archived_at=now - 100 * 86400, updated=now - 100 * 86400, created=now - 100 * 86400,
+                state="idle")
+    store.create(meta)
+    stopped = []
+    monkeypatch.setattr(service, "stop", lambda sid, *a, **k: stopped.append(sid))
+
+    def due(m):
+        return bool(m.get("archived")) and m.get("state") != "running" and m.get("updated", 0) < now - 90 * 86400
+    store.update(meta["id"], state="running", updated=now)            # after the purge's own read
+    with pytest.raises(KeyError):
+        service.delete_session(meta["id"], due)
+    assert stopped == [] and store.read(meta["id"])["state"] == "running"
+
+
 @pytest.mark.parametrize("bad", ["nan", float("nan")])
 def test_a_nan_archive_date_does_not_send_a_fresh_archive_to_the_trash(mx, bad):
     """archived_at read as nan (damaged or hand-edited file) next to a recent update: the session waits for the delay
