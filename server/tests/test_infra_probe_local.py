@@ -1,9 +1,12 @@
 """Infra probe (maxxing/infra/probe.py): reading docker containers and declared SQLite files, without docker."""
+import contextlib
 import json
+import os
+import threading
 
 import pytest
 
-from maxxing.infra import probe
+from maxxing.infra import actions, probe
 
 
 @pytest.mark.parametrize("image", ["prometheuscommunity/postgres-exporter:v0.15", "postgrest/postgrest:v12",
@@ -35,3 +38,39 @@ def test_published_port_ranges_of_a_container_are_kept(monkeypatch):
 
 def test_a_huge_port_range_is_capped():
     assert len(probe._docker_ports("0.0.0.0:10000-60000->10000-60000/udp")) == 256
+
+
+def _in_thread(fn, fifo):
+    """fn() in a thread: (finished within 5 s, its result or exception); unblocks a reader stuck on the FIFO."""
+    res = {}
+
+    def go():
+        try:
+            res["r"] = fn()
+        except Exception as e:  # noqa: BLE001
+            res["r"] = e
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(5)
+    done = not t.is_alive()
+    if not done:
+        with contextlib.suppress(OSError):
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        t.join(5)
+    return done, res.get("r")
+
+
+def test_a_declared_sqlite_file_that_became_a_fifo_does_not_block_the_probe(tmp_path):
+    fifo = tmp_path / "app.db"
+    os.mkfifo(fifo)
+    done, r = _in_thread(lambda: probe.sqlite_files({"sqlite_files": [str(fifo)], "sqlite_budget_s": 1}), fifo)
+    assert done
+    assert r == [{"engine": "sqlite", "where": "file", "path": str(fifo), "size": None, "missing": True}]
+
+
+def test_declaring_a_fifo_as_sqlite_is_refused_without_blocking(tmp_path):
+    fifo = tmp_path / "app.db"
+    os.mkfifo(fifo)
+    done, r = _in_thread(lambda: actions.declare_sqlite(str(fifo)), fifo)
+    assert done
+    assert isinstance(r, actions.ActionError) and r.code == "invalid_file"

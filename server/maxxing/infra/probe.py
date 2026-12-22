@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -619,12 +620,21 @@ def sqlite_files(opts):
     return out
 
 
+def _read_head(path, n=16):
+    """(stat, first `n` bytes) of a regular file; OSError for anything else (a FIFO would block open() forever)."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        return st, f.read(n)
+
+
 def _add_sqlite(path, files, declared=False):
     try:
-        st = os.stat(path)
-        with open(path, "rb") as f:
-            if f.read(16) != SQLITE_MAGIC:
-                return
+        st, head = _read_head(path)
+        if head != SQLITE_MAGIC:
+            return
     except OSError:
         if declared:
             files[path] = {"engine": "sqlite", "where": "file", "path": path, "size": None, "missing": True}
