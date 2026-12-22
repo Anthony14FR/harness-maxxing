@@ -71,3 +71,11 @@ def test_days_also_limits_the_tool_results(tmp_path):
 def test_the_median_of_an_even_count_is_the_middle_of_its_two_middle_values():
     assert tokenreport._median([100, 900]) == 500 and tokenreport._median([5, 1, 9]) == 5
     assert tokenreport._median([]) == 0
+
+
+def test_subagent_transcripts_are_counted(tmp_path):
+    _write(tmp_path / "proj" / "s1.jsonl", [_user("hi"), _assistant("msg_1", 0, 1000, out=100)])
+    _write(tmp_path / "proj" / "s1" / "subagents" / "agent-a1.jsonl",
+           [_user("task"), _assistant("msg_2", 0, 2000, out=300), _assistant("msg_3", 2000, 500, out=400)])
+    r = tokenreport.report(tmp_path)
+    assert r["sessions"] == 2 and r["calls"] == 3 and r["tokens"]["output"] == 800

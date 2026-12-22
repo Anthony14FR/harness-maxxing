@@ -1,4 +1,5 @@
-"""Where the tokens of Claude sessions go - read from Claude Code's own transcripts (~/.claude/projects/*/*.jsonl).
+"""Where the tokens of Claude sessions go - read from Claude Code's own transcripts (~/.claude/projects/*/*.jsonl,
+and their subagents' */*/subagents/*.jsonl).
 
 `maxxing sessions token-report` prints it: context size per call, re-read share, cache rewrites (after an idle
 hour, a model switch...), the tools whose results fill the context, and what automatic compaction at other
@@ -118,7 +119,9 @@ def report(root: Path, days: float | None = None) -> dict:
     since = time.time() - days * 86400 if days else 0
     sessions: list[list[dict]] = []
     tools: dict[str, int] = defaultdict(int)
-    for f in sorted(root.glob("*/*.jsonl")):
+    # a session's subagents write their own transcripts (<project>/<session>/subagents/agent-*.jsonl): each its own
+    # context, counted as a session of its own
+    for f in sorted([*root.glob("*/*.jsonl"), *root.glob("*/*/subagents/*.jsonl")]):
         try:
             if f.stat().st_mtime < since:
                 continue
