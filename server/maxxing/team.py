@@ -867,8 +867,12 @@ def send_to(to: str, text: str, files: list[str] | None = None) -> dict:
 
 
 # ---- events from the other servers ---------------------------------------------------------------------------
+_NAME_BAD = set("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u2028\u2029\u061c\ufeff")
+
+
 def _safe_name(name: str) -> str:
-    name = Path(str(name or "file")).name.strip().replace("\x00", "")
+    name = Path(str(name or "file")).name
+    name = "".join("_" if unicodedata.category(c) == "Cc" or c in _NAME_BAD else c for c in name).strip()
     if len(name) > 120 or len(name.encode("utf-8", "replace")) > 200:   # a file name holds 255 bytes (CJK: 3 each)
         stem, dot, ext = name.rpartition(".")
         ext = dot + ext if stem and len((dot + ext).encode("utf-8", "replace")) <= 20 else ""
