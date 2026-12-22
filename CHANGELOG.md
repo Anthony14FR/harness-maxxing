@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **See a key from the conversation.** When an answer names a key of your vault (`OPENAI_API_KEY`), click the name to see and copy its value, without opening Settings.
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:

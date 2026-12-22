@@ -277,6 +277,10 @@ into another app, the content arrives as plain text (a file as its path).
 - Answers stream live (markdown, code, images). A picture from another website shows as a **Load image from …**
   button and loads only when you click it (a page Claude read cannot make the answer send data to its server);
   links to other websites open in a new tab.
+- **The name of a key** of [your vault](11-settings-and-keys.md#keys-secrets-vault) written as code in an answer
+  (`OPENAI_API_KEY`, `$OPENAI_API_KEY`) has a small key in front of it: click it to see and copy its value there,
+  without going to Settings. The value hides again after 30 seconds or when you leave the tab, and is never part of
+  the conversation.
 - **Messages you did not type** are folded into a small card instead of a bubble, so only your own words look like
   yours: who sent it (**Message from <session>** or from Jarvis, **Message from the agent <name>**, **Scheduled job
   · <name>**, **Group <name>**, **Event**, **E-mail**, **Started by <name>**, **Command line**, **Harness**; the

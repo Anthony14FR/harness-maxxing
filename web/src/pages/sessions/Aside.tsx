@@ -10,6 +10,7 @@ import { cn, copyText } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { ASIDE_FORGET_EVENT } from '@/lib/drafts'
 import { Markdown } from '@/components/ui/markdown'
+import { KEY_PARTS } from '@/features/keys/KeyName'
 import { Spinner, Tooltip, toast } from '@/components/ui'
 
 type Aside = { id: number; question: string; answer?: string; error?: string; ms?: number; leaving?: boolean }
@@ -146,7 +147,7 @@ export function AsidePanel({ aside, onClose }: { aside: Aside; onClose: () => vo
               {aside.error}
             </p>
           ) : (
-            <Markdown className="mx-assistant text-[14px]">{aside.answer!}</Markdown>
+            <Markdown components={KEY_PARTS} className="mx-assistant text-[14px]">{aside.answer!}</Markdown>
           )}
         </div>
         {aside.ms !== undefined && <footer className="shrink-0 border-t px-3 py-1 text-[11px] text-muted-foreground tabular-nums">{t('aside.meta', { s: Math.max(1, Math.round(aside.ms / 1000)) })}</footer>}
