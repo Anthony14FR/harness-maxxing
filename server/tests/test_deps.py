@@ -115,6 +115,42 @@ def test_server_fetch_verified_refuses_plain_http_and_bad_checksums(tmp_path, mo
     assert out.read_bytes() == b"payload"
 
 
+
+def test_server_fetch_verified_total_timeout_holds_on_a_slow_drip(tmp_path, monkeypatch):
+    # one byte every 0.25 s: each packet beats the socket timeout, the total timeout must still stop it
+    import time
+    import urllib.request
+    payload = b"x" * 12
+
+    class Drip(SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            for b in payload:
+                self.wfile.write(bytes([b]))
+                self.wfile.flush()
+                time.sleep(0.25)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    real = urllib.request.urlopen
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=None: real(f"http://127.0.0.1:{srv.server_address[1]}/f", timeout=timeout))
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(deps.DepError, match="took more than"):
+            deps.fetch_verified("https://example.com/f", hashlib.sha256(payload).hexdigest(), tmp_path / "f", timeout=0.5)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert time.monotonic() - t0 < 2
+    assert not (tmp_path / "f").exists() and not (tmp_path / "f.part").exists()
+
 def test_work_dir_is_private_under_the_state_and_removed(st):
     with deps.work_dir() as w:
         assert w.is_relative_to(st / "tmp") and (os.stat(st / "tmp").st_mode & 0o777) == 0o700

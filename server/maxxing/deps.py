@@ -289,7 +289,7 @@ def fetch_verified(url: str, sha256: str, dest: Path, timeout: float = 600) -> P
     try:
         with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:   # noqa: S310 - https checked
             t0 = time.time()
-            for chunk in iter(lambda: r.read(1 << 20), b""):
+            for chunk in iter(lambda: r.read1(1 << 16), b""):   # read1: returns what arrived, the total timeout holds
                 h.update(chunk)
                 f.write(chunk)
                 if time.time() - t0 > timeout:
