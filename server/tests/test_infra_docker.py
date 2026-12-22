@@ -197,6 +197,15 @@ def test_app_add_cleans_up_when_docker_fails(fake_docker, fake_caddy, tmp_path):
     assert not (docker.apps_dir() / "kuma").exists() and vault.get("APP_KUMA_KEY") is None
 
 
+@pytest.mark.parametrize("line", ["null", "42", '["x"]', '"s"', '[null, {"Service":"web","State":"running"}]'])
+def test_app_status_ignores_a_ps_line_that_is_not_a_container(fake_docker, fake_caddy, tmp_path, line):
+    docker.app_add("kuma", GOOD)
+    b = tmp_path / "docker"
+    b.write_text(b.read_text().replace("*' ps -a --format json') echo '", "*' ps -a --format json') echo '" + line + "';echo '"))
+    conts = docker.app_status("kuma")["containers"]
+    assert {c["service"] for c in conts} <= {"web"} and all(isinstance(c, dict) for c in conts)
+
+
 def test_containers_become_docker_resources():
     probes = {"local": {"server": {}, "containers": [
         {"id": "a1", "name": "kuma-web-1", "image": "louislam/uptime-kuma:1.23.16", "state": "running", "status": "Up 2 hours",

@@ -519,6 +519,8 @@ def app_status(name: str) -> dict:
         except ValueError:
             continue
         for c in x if isinstance(x, list) else [x]:
+            if not isinstance(c, dict):
+                continue                                   # null, 42, "x": not a container
             conts.append({"service": c.get("Service"), "name": c.get("Name"), "image": c.get("Image"),
                           "state": c.get("State"), "status": c.get("Status"), "health": c.get("Health")})
     return {**meta, "dir": str(apps_dir() / name), "containers": conts,
