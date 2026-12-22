@@ -657,6 +657,7 @@ class _Pptx:
         if len(slides) > SLIDES_MAX:
             slides, self.pack.truncated = slides[:SLIDES_MAX], True
         for n, name in enumerate(slides, 1):
+            self.pack.tick()               # a slide that writes nothing still costs its whole part to decompress
             self.slide(n, name)
 
     def slide(self, n: int, name: str) -> None:
