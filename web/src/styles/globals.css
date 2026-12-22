@@ -1005,3 +1005,17 @@ html[data-material='glass'] .mx-glass.mx-launchpad { background: color-mix(in ok
 .mx-tab:hover + .mx-tab::before {
   opacity: 0;
 }
+
+/* A focus change keeps the arcs in place. Only the new caption and mark enter. */
+.mx-quota .mx-arc { stroke-linecap: round; }
+.mx-quota .mx-arc[stroke-dasharray="0 100"] { stroke-linecap: butt; }
+.mx-quota-inner .stroke-primary { stroke: color-mix(in oklch, var(--primary) 55%, var(--foreground)); }
+.mx-quota[aria-busy='true'] { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) {
+  .mx-quota { transition: background-color 150ms, opacity 160ms ease-out; }
+  .mx-quota .mx-arc { transition: stroke 400ms ease-out; }
+  .mx-quota-enter { animation: mx-quota-in 260ms ease-out; }
+  .mx-quota :is(.mx-claude-mark, .mx-quota-logo) { animation: mx-quota-mark 320ms ease-out; }
+  @keyframes mx-quota-in { from { opacity: 0; transform: translateY(3px); } }
+  @keyframes mx-quota-mark { from { opacity: 0; transform: scale(.85); } }
+}

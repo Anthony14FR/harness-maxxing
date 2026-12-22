@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useMatch } from 'react-router'
 import { useSessionsUI } from '@/pages/sessions/store'
 import { useSessionSeeded, useUsage } from '@/lib/queries'
@@ -9,15 +9,15 @@ import { useLang, useT } from '@/i18n'
 import type { UsagePayload, UsageWindow } from '@/lib/types'
 import { usePresentation } from '@/components/ui/sensitive'
 import { Sensitive, Tooltip } from '@/components/ui'
-import { usePulseOnChange, useTween } from '@/lib/useTween'
+import { useTween } from '@/lib/useTween'
 import { MeterValue, RingArc, toneText, type MeterTone } from './Meter'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
-function useFocusedUsage() {
+function useFocusedUsage(retain = false) {
   const sessions = useMatch('/sessions/*')
   const col = useSessionsUI((s) => s.cols.find((c) => c.key === s.focused))
   const { data: session } = useSessionSeeded(sessions && col?.kind === 'session' ? col.id : null)
-  return useUsage(true, true, session?.engine_choice, session?.model)
+  return useUsage(true, true, session?.engine_choice, session?.model, retain)
 }
 
 type PlanRow = { key: string; label: string; m: number; w: { pct: number; resets_at: number | null } }
@@ -93,14 +93,14 @@ function creditPercent(q?: NonNullable<UsagePayload['engine']>['quota']) {
   return q && q.limit != null && q.limit > 0 && Number.isFinite(q.used) ? used({ pct: 100 * q.used / q.limit }) : null
 }
 
-/** Plan usage as a ring: the main window's arc with its percentage counting in the centre, an optional thin
- *  inner arc (the week). Arcs glide (500 ms) and change colour smoothly (70 % warning, 90 % critical), the ring pops
- *  once when the main level changes; all instant under reduced motion. Presentational: see `useFocusedRing`. */
+/** Plan usage as a ring: the main percentage counts in the centre when folded, an optional thin
+ *  inner arc (the week). Arcs glide (500 ms) and change colour smoothly (70 % warning, 90 % critical), instant under reduced motion. Presentational: see `useFocusedRing`. */
 function PlanRing({
   mark,
   pct,
   tone: mainTone,
   second,
+  compact,
   size = 40,
   label,
   className,
@@ -111,35 +111,38 @@ function PlanRing({
   tone: MeterTone
   /** a thin inner ring (the week) */
   second?: { pct: number; tone: MeterTone } | null
+  compact?: boolean
   size?: number
   label?: string
   className?: string
 }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  usePulseOnChange(mainTone ?? 'ok', ref)
-  const n = Math.round(useTween(pct))
+  // Share the displayed value with the arc, even if a click reverses the animation mid-flight.
+  const n = useTween(pct)
+  const inner = useTween(second?.pct ?? 0)
   const w = Math.max(3, Math.round(size / 10)) // main arc: 4 px on a 40 px ring
   const r = size / 2 - w / 2
-  const w2 = Math.max(1.5, w / 2)
-  const r2 = r - w / 2 - 1.5 - w2 / 2
+  const w2 = Math.max(2, w * 0.75)
+  const r2 = r - w / 2 - 2 - w2 / 2
   return (
-    <span ref={ref} role="img" aria-label={label} className={cn('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
+    <span role="img" aria-label={label} className={cn('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="absolute inset-0">
-        <RingArc r={r} width={w} pct={pct} tone={mainTone} size={size} />
-        {second && <RingArc r={r2} width={w2} pct={second.pct} tone={second.tone} size={size} />}
+        <RingArc r={r} width={w} pct={n} tone={mainTone} size={size} />
+        <g className="mx-quota-inner transition-opacity duration-300 motion-reduce:transition-none" opacity={second ? 1 : 0}>
+          <RingArc r={r2} width={w2} pct={inner} tone={second?.tone} size={size} />
+        </g>
       </svg>
-      {/* the provider's logo (Claude, ChatGPT...) as a faint watermark behind the figure */}
-      {mark && <ProviderMark {...mark} className="mx-claude-mark absolute" style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }} />}
-      <span
+      {/* The expanded label already shows the percentage. Keep the centre clear for the provider. */}
+      {mark && <ProviderMark key={mark.id} {...mark} className={cn('absolute', compact ? 'mx-claude-mark' : 'mx-quota-logo text-foreground')} style={{ width: size * 0.43, height: size * 0.43 }} />}
+      {(compact || !mark) && <span
         aria-hidden
         className={cn('relative font-semibold tabular-nums leading-none transition-colors duration-[400ms] ease-out motion-reduce:transition-none', mainTone ? toneText(mainTone) : 'text-foreground')}
         style={{ fontSize: Math.round(size * 0.28) }}
       >
         <Sensitive length={2}>
-          {n}
+          {Math.round(n)}
           <span className="text-[0.65em] font-medium">%</span>
         </Sensitive>
-      </span>
+      </span>}
     </span>
   )
 }
@@ -184,96 +187,60 @@ function ProviderMark({ id, name, className, style }: { id: string; name: string
  *  tooltip; a link to Settings -> Usage. The ring keeps its size and place in both states (only the text around it
  *  changes), and it is the same link, so the keyboard focus survives folding. Nothing without plan usage. */
 export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
-  const { data } = useFocusedUsage()
-  const ring = usePlanRing(data)
-  if (ring) return <PlanStatus key={data?.engine?.provider} c={ring} collapsed={collapsed} />
-  const e = data?.engine
-  return e && e.provider !== 'claude' ? <EngineQuota e={e} collapsed={collapsed} /> : null
-}
-
-/** The sidebar's entry (a link to Settings -> Usage, as the Claude plan's) when the active engine is not paid by the Claude plan: "OpenCode · OpenRouter" and what is left
- *  of the key's credits (a ring when the key has a limit). Nothing to read (another provider): the engine's name only. */
-function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
+  // Keep the same link and SVG while the focused session's reading loads, including on a cold cache.
+  const { data, isPlaceholderData } = useFocusedUsage(true)
+  const c = usePlanRing(data)
   const lang = useLang()
   const t = useT()
   const masked = usePresentation()
-  const balances = e.balances?.filter((b) => !b.stale) || []
-  const level = Math.max(0, ...balances.map((b) => b.level))
-  const q = e.quota
-  const pct = creditPercent(q)
-  const usd = (n: number) => '$' + n.toFixed(2)
-  // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
-  const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
-  const detail = masked ? '' : balances.length ? balances.map((b) => fmtCredit(b.amount, lang) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
-  const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
-  const mark = { id: e.provider || e.id, name: e.provider_label || e.label } // OpenRouter's logo in its credits ring...
-  return (
-    <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
-      <Link
-        to={balances.length ? `/settings/usage#credits-${e.provider}` : "/settings/usage"}
-        aria-label={`${heading}: ${detail}`}
-        data-testid="status-engine"
-        className={cn(
-          'flex h-[50px] min-w-0 items-center gap-2.5 rounded-md px-0.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
-          collapsed && 'w-11 justify-center px-0',
-        )}
-      >
-        {pct != null ? <PlanRing mark={mark} pct={pct} tone={balances.length ? (level === 2 ? 'error' : level === 1 ? 'warn' : undefined) : tone({ pct })} /> : (
-          <span className="relative inline-flex size-10 shrink-0 items-center justify-center">
-            <svg viewBox="0 0 40 40" className="absolute inset-0 size-10 -rotate-90" aria-hidden>
-              <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className={level === 2 ? 'stroke-destructive' : level === 1 ? 'stroke-warning' : 'stroke-muted'} />
-            </svg>
-            <ProviderMark {...mark} className="mx-claude-mark absolute" style={{ width: 21, height: 21 }} />
-          </span>
-        )}
-        {!collapsed && (
-          <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
-            <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
-            <span className={cn('truncate font-mono text-[11.5px] whitespace-nowrap', toneText(level === 2 ? 'error' : level === 1 ? 'warn' : undefined))}><Sensitive length={8}>{detail}</Sensitive></span>
-          </span>
-        )}
-      </Link>
-    </Tooltip>
-  )
-}
-
-function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlanRing>>; collapsed?: boolean }) {
-  const t = useT()
-  const lang = useLang()
+  const e = data?.engine
   const pctText = (n: number) => (lang === 'en' ? `${n}%` : `${n} %`)
-  const title = c.other ? t('shell.planQuota', { name: c.other }) : t('shell.claudeQuota')
-  const heading = c.plan ? `${title} · ${c.plan}` : title
-  const summary = c.rows.map((r, i) => `${i ? r.label.toLowerCase() : r.label} ${pctText(used(r.w))}`).join(' · ')
-  const label = lang === 'en' ? `${heading}: ${summary}` : `${heading} : ${summary}`
+  const account = !c && e && e.provider !== 'claude' ? engineCredit(e, lang, t, masked) : null
+  const title = account?.heading ?? (c?.other ? t('shell.planQuota', { name: c.other }) : t('shell.claudeQuota'))
+  const heading = c?.plan ? `${title} · ${c.plan}` : title
+  const summary = c ? c.rows.map((r, i) => `${i ? r.label.toLowerCase() : r.label} ${pctText(used(r.w))}`).join(' · ') : account?.detail ?? ''
+  const mark = c?.mark ?? account?.mark
+  const main = c?.main ?? account
+  if (!main || !mark) return null
   const tip = (
     <div className="grid gap-1.5 text-xs">
       <span className="font-medium">{heading}</span>
-      {c.lines}
+      {c ? c.lines : summary && <span>{summary}</span>}
     </div>
   )
   return (
-    <Tooltip content={tip} side="right">
+    <Tooltip content={isPlaceholderData ? '…' : tip} side="right">
       <Link
-        to="/settings/usage"
-        aria-label={label}
-        data-testid={c.other ? 'status-plan' : 'status-claude'}
+        to={isPlaceholderData ? '/settings/usage' : account?.to ?? '/settings/usage'}
+        aria-busy={isPlaceholderData}
+        aria-label={lang === 'en' ? `${heading}: ${summary}` : `${heading} : ${summary}`}
+        data-testid={c ? (c.other ? 'status-plan' : 'status-claude') : 'status-engine'}
         className={cn(
-          'flex h-[50px] min-w-0 items-center gap-2.5 rounded-md px-0.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          'mx-quota flex h-[50px] min-w-0 items-center gap-2.5 rounded-md px-0.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        <PlanRing mark={c.mark} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
+        {main.pct != null ? (
+          <PlanRing compact={collapsed || !c} mark={mark} pct={main.pct} tone={main.tone} second={c?.second} />
+        ) : (
+          <span className="mx-quota-enter relative inline-flex size-10 shrink-0 items-center justify-center">
+            <svg viewBox="0 0 40 40" className="absolute inset-0 size-10 -rotate-90" aria-hidden>
+              <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className={main.tone === 'error' ? 'stroke-destructive' : main.tone === 'warn' ? 'stroke-warning' : 'stroke-muted'} />
+            </svg>
+            <ProviderMark key={mark.id} {...mark} className="mx-claude-mark absolute" style={{ width: 21, height: 21 }} />
+          </span>
+        )}
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
-            <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
-            <span className="truncate text-[11.5px] whitespace-nowrap text-muted-foreground">
+            <span key={heading} className="mx-quota-enter truncate text-[13px] font-medium text-foreground">{heading}</span>
+            <span className={cn('truncate text-[11.5px] whitespace-nowrap', c ? 'text-muted-foreground' : ['font-mono', toneText(main.tone)])}>
               <Sensitive length={8}>
-              {c.rows.map((r, i) => (
-                <span key={r.key}>
-                  {i > 0 && ' · '}
-                  {r.label} <TweenPct pct={used(r.w)} tone={tone(r.w)} render={pctText} />
-                </span>
-              ))}
+                {c ? c.rows.map((r, i) => (
+                  <span key={r.key} className="mx-quota-enter inline-block">
+                    {i > 0 && '\u00a0· '}
+                    {r.label} <MeterValue pct={used(r.w)} tone={tone(r.w)} render={pctText} className="font-medium" />
+                  </span>
+                )) : <span key={summary} className="mx-quota-enter inline-block">{summary}</span>}
               </Sensitive>
             </span>
           </span>
@@ -283,6 +250,21 @@ function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlan
   )
 }
 
-function TweenPct({ pct, tone: tn, render }: { pct: number; tone: MeterTone; render: (n: number) => string }) {
-  return <MeterValue pct={pct} tone={tn} render={render} className="font-medium" />
+function engineCredit(e: NonNullable<UsagePayload['engine']>, lang: ReturnType<typeof useLang>, t: ReturnType<typeof useT>, masked: boolean) {
+  const balances = e.balances?.filter((b) => !b.stale) || []
+  const level = Math.max(0, ...balances.map((b) => b.level))
+  const q = e.quota
+  const pct = creditPercent(q)
+  const usd = (n: number) => '$' + n.toFixed(2)
+  // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
+  const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
+  const detail = masked ? '' : balances.length ? balances.map((b) => fmtCredit(b.amount, lang) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
+  const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
+  const mark = { id: e.provider || e.id, name: e.provider_label || e.label }
+  const creditTone: MeterTone = level === 2 ? 'error' : level === 1 ? 'warn' : undefined
+  return {
+    heading, mark, detail, pct,
+    tone: balances.length || pct == null ? creditTone : tone({ pct }),
+    to: balances.length ? `/settings/usage#credits-${e.provider}` : '/settings/usage',
+  }
 }

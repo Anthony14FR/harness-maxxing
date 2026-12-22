@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type { AttachmentsInfo, Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, SubscriptionPlan, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
@@ -103,13 +103,14 @@ export function useMemoryReviewAction() {
 export function useCompactMemory() {
   return useMut(() => api.post<{ session: Session }>('/api/memory/compact'), { invalidate: [qk.sessions.all, qk.workspace] })
 }
-export function useUsage(enabled = true, poll = false, engine = '', model = '') {
+export function useUsage(enabled = true, poll = false, engine = '', model = '', retain = false) {
   const params = new URLSearchParams()
   if (engine) params.set('engine', engine)
   if (model) params.set('model', model)
   return useQuery({
     queryKey: engine || model ? [...qk.system.usage, engine, model] : qk.system.usage,
     queryFn: () => api.get<UsagePayload>(engine || model ? `/api/usage?${params}` : '/api/usage'),
+    placeholderData: retain ? keepPreviousData : undefined,
     enabled, staleTime: 60_000, refetchInterval: poll ? 60_000 : false,
   })
 }
