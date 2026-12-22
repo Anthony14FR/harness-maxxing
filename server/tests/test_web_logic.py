@@ -1541,16 +1541,18 @@ def test_forced_or_deleting_pushes_and_find_delete_get_the_danger_badge(tmp_path
     assert out[1] == [False] * 5
 
 
-def test_a_symbol_shortcut_matches_when_the_layout_types_it_with_altgr_option_or_shift(tmp_path):
+def test_a_symbol_shortcut_matches_with_option_or_shift_but_not_with_the_altgr_of_windows(tmp_path):
     out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
         const ev = (key, o = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+        const gr = { getModifierState: (k) => k === 'AltGraph' }
         return [m.matchStep(ev('\\\\', { ctrlKey: true }), 'mod+\\\\'),                          // US
-                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true }), 'mod+\\\\'),            // AZERTY / QWERTZ AltGr
+                m.matchStep(ev('\\\\', { ctrlKey: true, altKey: true, ...gr }), 'mod+\\\\'),     // AZERTY / QWERTZ AltGr on Windows: text
+                m.matchStep(ev('\\\\', { ctrlKey: true, ...gr }), 'mod+\\\\'),                   // Ctrl+AltGr+8 on Linux: the shortcut
                 m.matchStep(ev('\\\\', { metaKey: true, altKey: true, shiftKey: true }), 'mod+\\\\'),  // French Mac
                 m.matchStep(ev('\\\\'), 'mod+\\\\'),                                              // no Ctrl / Cmd
                 m.matchStep(ev('k', { ctrlKey: true, altKey: true }), 'mod+k'),                 // a letter keeps its check
                 m.matchStep(ev('P', { shiftKey: true }), 'shift+p'), m.matchStep(ev('p'), 'shift+p')]""")
-    assert out == [True, True, True, False, False, True, False]
+    assert out == [True, False, True, True, False, False, True, False]
 
 
 def test_a_long_paste_into_the_live_view_is_sent_whole_in_pieces_cut_between_characters(tmp_path):
