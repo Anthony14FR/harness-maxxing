@@ -278,7 +278,7 @@ def problem(d: dict) -> str:
     if not isinstance(d.get("role"), str):
         return "This proposal has no role to apply: nothing applied."
     if d.get("base") != _hash(read(path)):
-        return "The role changed since this proposal: nothing applied. Ask the agent to propose again."
+        return STALE
     return ""
 
 
@@ -289,12 +289,17 @@ def _note(path: str, note: str) -> None:
             st[k] = ([*st.get(k, [])] if isinstance(st.get(k), list) else [])[-9:] + [note]
 
 
-def decided(d: dict) -> None:
-    """The owner answered a proposal: written when applied; the agent hears of it at its next turn."""
+STALE = "The role changed since this proposal: nothing applied. Ask the agent to propose again."
+
+
+def decided(d: dict) -> str:
+    """The owner answered a proposal: written when applied; the agent hears of it at its next turn. Returns why an
+    Allow was not applied after all ("" = applied, or not an Allow): the role changed between problem() and here."""
     from . import agents
     path = str(d.get("agent_path") or "")
     if not agents.exists(path) or d.get("replaced"):
-        return
+        return ""
+    stale = False
     why = str(d.get("why") or "")
     if d.get("status") == "allow":
         try:
@@ -315,6 +320,7 @@ def decided(d: dict) -> None:
     else:
         note = f"The owner refused your role proposal ({why})" + (f": {d['message']}" if d.get("message") else ".")
     _note(path, note)
+    return STALE if stale else ""
 
 
 def take_run_notes(path: str) -> str:
