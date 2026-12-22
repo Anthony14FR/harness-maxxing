@@ -10,6 +10,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **Infra can be filtered by project on a phone.** The filter was only shown on a wider screen.
 - The sidebar quota rings now animate together when you switch sessions. The two time windows use distinct shades of your chosen accent.
 - **Telegram: a code block with a title or options after its language is shown as code.** The rest of the message was shown as code instead.
 - **A comment on a watched pull request is no longer missed when GitHub fails for a moment.** Claude reads it at the next check.
