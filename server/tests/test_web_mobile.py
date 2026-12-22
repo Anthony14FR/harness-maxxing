@@ -579,3 +579,10 @@ def test_the_tag_of_a_commit_stays_in_sight_beside_its_branches_on_a_phone():
     # first in its box (a phone clips what does not fit, from the end), and allowed to shrink like the branches
     assert tag and "max-sm:order-first" in tag[1] and "fit(r.name)" in tag[1] and "'shrink-0" not in tag[1]
 
+
+def test_the_sha_link_of_a_commit_row_is_big_enough_to_tap_where_it_shows():
+    src = (WEB / "features" / "git" / "GitGraph.tsx").read_text()
+    link = re.search(r"className=\{cn\(idCls, ([^\n]*)\)\}\s*data-testid=\"git-sha-link\"", src)
+    assert link and "pointer-coarse:min-h-10" in link[1]
+    # a tall link must be a flex box, and only at the width where the id shows (idCls hides it below)
+    assert "md:pointer-coarse:inline-flex" in link[1] and "sm:pointer-coarse:inline-flex" in link[1]

@@ -387,7 +387,7 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
                 title={t('git.commit.openGithub')}
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}
-                className={cn(idCls, 'rounded underline decoration-dotted underline-offset-2 outline-none hover:text-primary hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring')}
+                className={cn(idCls, compact ? 'sm:pointer-coarse:inline-flex' : 'md:pointer-coarse:inline-flex', 'pointer-coarse:min-h-10 pointer-coarse:items-center rounded underline decoration-dotted underline-offset-2 outline-none hover:text-primary hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring')}
                 data-testid="git-sha-link"
               >
                 {c.sha.slice(0, 7)}
