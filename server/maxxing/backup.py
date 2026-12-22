@@ -43,7 +43,7 @@ from typing import Any, Iterator
 
 import httpx
 
-from . import bus, config, workspace_time
+from . import bus, config, secretrules, workspace_time
 
 log = logging.getLogger("maxxing.backup")
 
@@ -74,7 +74,8 @@ LEAKS: list[tuple[str, re.Pattern[bytes]]] = [(k, re.compile(p.encode())) for k,
     ("GitHub token", r"github_pat_[A-Za-z0-9_]{20,}"),
     ("GitHub token", r"(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{30,}"),
     ("Slack token", r"(?<![A-Za-z0-9_])xox[abprs]-[A-Za-z0-9-]{10,}"),
-    ("AWS access key", r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])"),
+    ("Slack token", r"(?<![A-Za-z0-9_])xapp-[A-Za-z0-9-]{10,}"),
+    ("AWS access key", r"(?<![A-Za-z0-9])A(?:KIA|SIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
     ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
     ("Telegram bot token", r"(?:(?<![A-Za-z0-9_:])|(?<=bot))\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
     ("API key (sk-)", r"(?<![A-Za-z0-9_-])sk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}"),
@@ -84,28 +85,20 @@ LEAKS: list[tuple[str, re.Pattern[bytes]]] = [(k, re.compile(p.encode())) for k,
     ("Google API key", r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])"),
     ("npm token", r"(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])"),
     ("Hugging Face token", r"(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{30,}"),
+    ("xAI key", r"(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}"),
+    ("Groq key", r"(?<![A-Za-z0-9])gsk_[A-Za-z0-9]{20,}"),
+    ("Cerebras key", r"(?<![A-Za-z0-9])csk-[A-Za-z0-9]{20,}"),
+    ("GitLab token", r"(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}"),
     ("SendGrid key", r"(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}"),
     # a login in an address (postgres://user:password@host): a password of 6+ characters mixing letters and digits,
     # not a placeholder (${PASS}, <password>)
     ("password in a URL", r"[A-Za-z][A-Za-z0-9+.-]{0,20}://[^\s/:@]{1,100}:(?![$<{])(?=[^\s/@]{0,200}\d)"
                           r"(?=[^\s/@]{0,200}[A-Za-z])[^\s/@'\"<>]{6,200}@"),
     ("JSON web token", r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
-    # a password written next to its label (accounts.md is backed up): a value of 8+ characters mixing letters and
-    # digits, not a sentence ("password: in the vault"), a placeholder (<...>, `...`), a variable ($DB_PASS), a link
-    # nor a password manager's name ("Password: 1Password") nor the name of the key that holds it ("mdp: SHOP_DB_PASS2",
-    # upper case words joined by underscores, each ending with at most two digits, the last one may be a number:
-    # how a password is meant to be noted next to an account; "S3CR3T_P4SS_9X" is not a key name; the name ends the
-    # value, with at most one punctuation mark after it: "ADMIN_PASS1:xK9f..." is a password)
-    # The lookaheads are bounded: unbounded, a long token such as "password:password:..." rescans the rest of the
-    # line at every label and the scan turns quadratic (minutes for a few hundred kB). Quotes around the label and
-    # the value are allowed so JSON passwords ("password": "...") are caught too.
-    # An underscore before the label is a separator, like a hyphen: DB_PASSWORD=..., client_secret: ...
-    # The value is printable ASCII (no space, quote, bracket nor backtick): compressed bytes of an image or an
-    # archive ("pW:" followed by random bytes) are not a password.
-    ("password", r"(?i)(?:(?<![A-Za-z0-9])(?:password|passwd|pw|pass|mot de passe|mdp|secret|token|api[_-]?key)[\"']?[ \t]*(?:[:=|]|\xef\xbc\x9a)|(?<![A-Za-z0-9_])bearer[ \t]+)[ \t]*[\"']?(?!\$)(?![^\s]{0,256}://)"
-                 r"(?!(?:1password|bitwarden|keepass\w*|lastpass|dashlane|protonpass|keychain)\b)"
-                 r"(?!(?-i:[A-Z]+[0-9]{0,2}(?:_[A-Z]+[0-9]{0,2})*_(?:[A-Z]+[0-9]{0,2}|[0-9]+))[,.;:)\]|]?(?=[\s`'\"]|$))"
-                 r"(?=[!#-&*-;=?-_a-~]{0,128}\d)(?=[!#-&*-;=?-_a-~]{0,128}[A-Za-z])[!#-&*-;=?-_a-~]{8,}"),
+    ("Basic sign-in", r"(?i)(?<![A-Za-z0-9])authorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+"
+                      r"(?=[A-Za-z0-9+/]{0,128}(?:[0-9+/=]|(?-i:[a-z][A-Z])))[A-Za-z0-9+/]{16,}"),
+    # a password written next to its label (accounts.md is backed up): the rule shared with the journal
+    ("password", secretrules.PASSWORD),
 ]]
 
 # Config keys restored from a backup (paths, network and Telegram ids are server-specific).

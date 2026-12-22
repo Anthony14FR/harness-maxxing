@@ -137,6 +137,19 @@ MAX_RULES = 20
 RULE_KINDS = ("shell", "write", "edit", "fetch", "*")     # `rules`: the kind of tool a rule watches (* = any tool)
 RULE_OLD_NAMES = {"Bash": "shell", "Write": "write", "Edit": "edit", "WebFetch": "fetch"}   # written before kinds: still read
 DOMAIN_RE = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}\Z")
+# second-level labels that registries sell under a country code (co.uk, com.au, ac.jp...): "*.co.uk" would be public
+PUBLIC_SLD = frozenset("co com net org gov edu ac ne or go gob gouv ltd plc sch mil nic nom info biz".split())
+# Registrable suffixes of the Public Suffix List that the rule above and the lists below miss: names a
+# registry, a company or a free DNS service hands to anyone ("evil.eu.org" is not eu.org's owner), and where a sender
+# verified by DKIM/DMARC proves nothing about the person behind the rest. A fixed set of the common ones (no PSL
+# download): add the ones that turn up.
+PUBLIC_REGISTRABLE = frozenset("""
+eu.org us.org ae.org za.org uk.com us.com co.com eu.com de.com gb.com cn.com jpn.com kr.com ru.com sa.com za.com br.com
+ar.com hu.com no.com qc.com uy.com africa.com gr.com gb.net uk.net se.net jp.net hu.net in.net ae.net
+ddns.net dyndns.org dyndns.info dyndns.biz no-ip.org no-ip.com no-ip.biz no-ip.info hopto.org zapto.org
+serveftp.com servegame.com myftp.org myftp.biz mooo.com chickenkiller.com strangled.net freeddns.org
+us.kg eu.kg nyc.mn dpdns.org qzz.io xx.kg js.org
+""".split())
 # a wildcard covers a site, never a whole extension: "*.com" or "*.co.uk" (or a host where anyone gets a name) would
 # open most of the internet to the agent's sandbox
 WILDCARD_TOO_WIDE = {"co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp",
@@ -146,14 +159,17 @@ WILDCARD_TOO_WIDE = {"co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "com.au", "n
                      "wordpress.com", "appspot.com", "azurewebsites.net", "cloudapp.net", "onrender.com", "fly.dev",
                      "railway.app", "deno.dev", "glitch.me", "replit.dev", "repl.co", "surge.sh", "r2.dev",
                      "trycloudflare.com", "loca.lt", "ondigitalocean.app", "azurestaticapps.net", "duckdns.org",
-                     "web.core.windows.net", "blob.core.windows.net"}
+                     "web.core.windows.net", "blob.core.windows.net", "nip.io", "sslip.io", "ngrok.app", "ngrok.dev",
+                     "supabase.co", "pythonanywhere.com"}
 # shared clouds with regional names under them (*.s3.eu-west-3.amazonaws.com): every name below is refused too
 WILDCARD_TOO_WIDE_UNDER = ("amazonaws.com", "cloudfront.net", "googleapis.com", "googleusercontent.com",
                            "core.windows.net", "azureedge.net")
 
 
 def _wildcard_too_wide(base: str) -> bool:
-    return ("." not in base or base in WILDCARD_TOO_WIDE
+    labels = base.split(".")
+    return ("." not in base or base in WILDCARD_TOO_WIDE or base in PUBLIC_REGISTRABLE
+            or (len(labels) == 2 and len(labels[1]) == 2 and labels[0] in PUBLIC_SLD)
             or any(base == s or base.endswith("." + s) for s in WILDCARD_TOO_WIDE_UNDER))
 
 
@@ -2127,7 +2143,8 @@ _trimmed: dict[str, int] = {}   # thread file -> its size after the last trim
 def _kept_lines(lines: list[str]) -> list[str]:
     """What a trimmed thread keeps: the last THREAD_KEEP messages of the automations and, apart, the last CHAT_KEEP
     of the owner's conversation (its messages, the answers and notes of the sessions they went on in), so a busy
-    schedule never pushes the conversation off the page."""
+    schedule never pushes the conversation off the page. The runs of the last hour stay whatever the number of refused
+    starts after them: the runs-per-hour limit counts them here."""
     msgs = _parsed(lines)
     own = {m.get("session") for _, m in msgs if m.get("kind") == "run" and m.get("owner") and m.get("session")}
     def chat(m: dict) -> bool:
@@ -2137,7 +2154,16 @@ def _kept_lines(lines: list[str]) -> list[str]:
     for want in (True, False):
         idx = [i for i, (_, m) in enumerate(msgs) if chat(m) == want]
         keep.update(idx[-(CHAT_KEEP if want else THREAD_KEEP):])
+    hour = time.time() - 3600
+    keep.update(i for i, (_, m) in enumerate(msgs) if _counts_since(m, hour))
     return [ln for i, (ln, _) in enumerate(msgs) if i in keep]
+
+
+def _counts_since(m: dict, cutoff: float) -> bool:
+    """A run that the runs-per-hour limit counts: started by itself (a group's turns have the group's limits)."""
+    at = m.get("at")
+    return (m.get("kind") == "run" and not m.get("group") and not m.get("owner") and not m.get("waiting")
+            and isinstance(at, (int, float)) and at > cutoff)
 
 
 def _parsed(lines: list[str]) -> list[tuple[str, dict]]:
@@ -2462,9 +2488,7 @@ def day_cost(path: str, when: float | None = None, metas: list[dict] | None = No
 
 def _runs_last_hour(path: str, msgs: list[dict] | None = None) -> int:
     cutoff = time.time() - 3600
-    return sum(1 for m in (thread(path, 500) if msgs is None else msgs)    # a group's turns: the group's limits
-               if m.get("kind") == "run" and not m.get("group") and not m.get("owner") and not m.get("waiting")
-               and (m.get("at") or 0) > cutoff)
+    return sum(1 for m in (_thread_all(path) if msgs is None else msgs) if _counts_since(m, cutoff))
 
 
 def status(path: str, metas: list[dict] | None = None, ctx: dict | None = None, conf: dict | None = None) -> dict:
@@ -2498,7 +2522,7 @@ def status(path: str, metas: list[dict] | None = None, ctx: dict | None = None, 
         except Exception:  # noqa: BLE001 - a status never fails on it (not silenced, no open conversation)
             conf = {}
     quiet = _silent_of(conf)
-    return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path, msgs),
+    return {"cost_today": day_cost(path, metas=metas), "runs_last_hour": _runs_last_hour(path),
             "last_run": last, "failed_seen": failed_seen, "running_now": len(running),
             "running_sessions": [{"id": m.get("id"), "title": m.get("title") or "",
                                   "started": m.get("spawned_at") or m.get("updated")} for m in running],

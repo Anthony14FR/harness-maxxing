@@ -18,6 +18,13 @@ Fixed:
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
 - Usage keeps older activity under its original engine when you select a date range.
 - File links in answers now open in the viewer and show media previews when the file is in your workspace. Sessions are asked to deliver files there.
+- **Backup: more ways of writing a password are recognized**: a label in bold, italics or code (`**Password:** ...`), with a note in parentheses or a non-breaking space before the colon, `SECRET_KEY=`, `DB_PWD=`, `dbPassword`, `passphrase`, `--password ...`; keys of xAI, Groq, Cerebras, GitLab and Slack apps, temporary AWS keys and Basic sign-ins too. If a file of yours holds one, the next backup stops and names the file: move the value to Settings -> Keys. A table cell that says "pass" no longer stops a backup.
+- **Logs hide the same passwords as the backup**, and private keys, Shopify, Stripe webhook and SendGrid keys.
+- MCP servers: a password in a variable or an option named `..._PWD` is left out of the backup.
+- Agents: the card of a proposed role says when a line is shortened, and shows invisible characters.
+- Agents: starts refused by a limit no longer make the runs-per-hour limit forget earlier runs.
+- Agents: allowed domains refuse wildcards over more public endings (`*.co.id`, `*.eu.org`, `*.nip.io`, `*.supabase.co`...). An agent that had one loses it: name the site instead.
+- Settings -> Attachments: making pictures lighter only ever opens the picture itself.
 
 ## 2.4.0 - 2026-12-21
 

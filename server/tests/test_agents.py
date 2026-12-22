@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -1468,3 +1469,17 @@ def test_thread_cache_keeps_the_others(monkeypatch, tmp_path):
     assert len(agents._thread_all("a")) == 2 and set(agents._threads) == {str(files["a"]), str(files["b"])}
     agents._thread_all("c")                                  # b is the least recently read
     assert set(agents._threads) == {str(files["a"]), str(files["c"])}
+
+
+def test_refused_starts_never_push_the_runs_out_of_the_hour(client, topic):
+    from maxxing import agents
+    _on(client)
+    _create(client)
+    now = time.time()
+    agents.post(A, "run", "started")
+    f = agents._state_file(A, "jsonl")
+    with f.open("a") as fh:                         # enough refusals for the thread to be trimmed
+        fh.write((json.dumps({"kind": "skip", "at": now, "text": "x" * 400}) + "\n") * 3000)
+    agents.post(A, "skip", "refused")
+    assert len(agents._thread_all(A)) < 600
+    assert agents._runs_last_hour(A) == 1 and agents.status(A)["runs_last_hour"] == 1

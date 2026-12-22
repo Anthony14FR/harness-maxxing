@@ -46,28 +46,11 @@ def _domain_forms(s: str) -> list[str]:
     return [s]
 
 
-# second-level labels that registries sell under a country code (co.uk, com.au, ac.jp...): "*.co.uk" would be public
-PUBLIC_SLD = frozenset("co com net org gov edu ac ne or go gob gouv ltd plc sch mil nic nom info biz".split())
-# Registrable suffixes of the Public Suffix List that the rule above and the agents' sandbox list miss: names a
-# registry, a company or a free DNS service hands to anyone ("evil.eu.org" is not eu.org's owner), and where a sender
-# verified by DKIM/DMARC proves nothing about the person behind the rest. A fixed set of the common ones (no PSL
-# download): add the ones that turn up.
-PUBLIC_REGISTRABLE = frozenset("""
-eu.org us.org ae.org za.org uk.com us.com co.com eu.com de.com gb.com cn.com jpn.com kr.com ru.com sa.com za.com br.com
-ar.com hu.com no.com qc.com uy.com africa.com gr.com gb.net uk.net se.net jp.net hu.net in.net ae.net
-ddns.net dyndns.org dyndns.info dyndns.biz no-ip.org no-ip.com no-ip.biz no-ip.info hopto.org zapto.org
-serveftp.com servegame.com myftp.org myftp.biz mooo.com chickenkiller.com strangled.net freeddns.org
-us.kg eu.kg nyc.mn dpdns.org qzz.io xx.kg js.org
-""".split())
-
-
 def _public_suffix(rest: str) -> bool:
     """A top-level domain ("com"), a country's public second level ("co.uk"), a registrable suffix ("eu.org") or a host
     where anyone gets a name ("github.io", the agents' sandbox list): names anyone can register under."""
     from ..agents import _wildcard_too_wide
-    labels = rest.split(".")
-    return (_wildcard_too_wide(rest) or rest in PUBLIC_REGISTRABLE
-            or (len(labels) == 2 and len(labels[1]) == 2 and labels[0] in PUBLIC_SLD))
+    return _wildcard_too_wide(rest)
 
 
 def _domain_ok(dom: str) -> bool:

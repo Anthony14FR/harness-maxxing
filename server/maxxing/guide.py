@@ -143,7 +143,8 @@ def _redact(text: str) -> str:
 
 def _head(p: Path, n: int) -> str:
     try:
-        return _redact(p.read_text(encoding="utf-8", errors="replace")[:n])
+        with p.open(encoding="utf-8", errors="replace") as f:      # masked, then cut: a value on the cut would lose its
+            return _redact(f.read(n + 4096))[:n]                   # end, too short to be known, and its start would stay
     except OSError:
         return ""
 

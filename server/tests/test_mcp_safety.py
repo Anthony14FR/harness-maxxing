@@ -561,3 +561,11 @@ def test_two_project_servers_removed_at_once_both_stay_removed(env, monkeypatch)
     for t in ts:
         t.join(10)
     assert json.loads(f.read_text())["mcpServers"] == {}
+
+
+def test_pwd_names_are_blanked_in_the_backup_export():
+    from maxxing.engines import claude_mcp as m
+    env = m._blank_secrets({"MYSQL_PWD": "summer", "DB_PW": "summer", "PWD": "/srv", "OLDPWD": "/srv", "PW_DEBUG": "1", "prompt_pwd_length": "3", "LOG_LEVEL": "debug"})
+    assert env["MYSQL_PWD"] != "summer" and env["DB_PW"] != "summer" and env["PWD"] == env["OLDPWD"] == "/srv"
+    assert env["PW_DEBUG"] == "1" and env["prompt_pwd_length"] == "3" and env["LOG_LEVEL"] == "debug"
+    assert "summer" not in str(m._blank_args(["--db-pwd", "summer", "--db-pw=summer"]))

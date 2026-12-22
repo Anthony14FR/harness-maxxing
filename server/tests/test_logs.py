@@ -211,3 +211,14 @@ def test_generic_key_names_and_more_token_prefixes_are_redacted():
     for plain in ("the token expired", "api key: missing", "token: short", '{"token_count": 1234567890123456789}',
                   "mytoken=a8f3c9d1e2b4f6a7c8d9", "secret: none"):
         assert logs.redact(plain) == plain, plain
+
+
+def test_private_keys_and_service_keys_are_redacted():
+    begin, end = "-----BEGIN " + "PRIVATE KEY-----", "-----END " + "PRIVATE KEY-----"
+    body = "MIIEvQIBADANBg" * 3
+    for raw in (f"{begin}\n{body}\n{end}", begin.replace("PRIVATE", "RSA PRIVATE") + f"\n{body}"):
+        assert body not in logs.redact(f"before {raw}") and logs.redact(f"before {raw}").startswith("before ")
+    after = logs.redact(f"{begin}\n{body}\n{end}\nnext line")
+    assert after.endswith("\nnext line")
+    for head, rest in (("shpat_", "a1b2" * 8), ("whsec_", "a1B2" * 8), ("SG.", "a" * 22 + "." + "b" * 43), ("csk-", "a1b2" * 8)):
+        assert rest not in logs.redact(f"key {head}{rest} end"), head
