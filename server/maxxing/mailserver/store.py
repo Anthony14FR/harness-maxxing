@@ -166,12 +166,17 @@ def clean_email(a: str) -> str:
     return a.lower()
 
 
+PASSWORD_MAX = 256                                       # what `openssl passwd -stdin` reads of a line
+
+
 def hash_password(pw: str) -> str:
     """SHA512-CRYPT, the scheme Dovecot reads (openssl: the password goes through stdin, never the command line)."""
     if len(pw or "") < 10:
         raise MailServerError("invalid", "passwords have at least 10 characters")
     if "\n" in pw or "\r" in pw:
         raise MailServerError("invalid", "a password is one line")
+    if len(pw.encode()) > PASSWORD_MAX:                   # openssl reads no more: the rest would be dropped
+        raise MailServerError("invalid", f"passwords have at most {PASSWORD_MAX} bytes")
     r = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=pw + "\n", capture_output=True, text=True,
                        timeout=30)
     out = r.stdout.strip()

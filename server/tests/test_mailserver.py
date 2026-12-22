@@ -124,6 +124,19 @@ def test_a_control_character_in_an_address_is_refused(bad):
         store.clean_email(bad)
     assert e.value.code == "invalid"
 
+def test_a_password_longer_than_what_openssl_reads_is_refused(ms):
+    """openssl passwd -stdin hashes 256 bytes of the line: Dovecot would then refuse the whole password."""
+    mailserver.install("example.com")
+    assert store.add_mailbox("ann@example.com", "p" * 256)["address"] == "ann@example.com"
+    for pw in ("p" * 257, "é" * 129):
+        with pytest.raises(store.MailServerError) as e:
+            store.add_mailbox("bob@example.com", pw)
+        assert e.value.code == "invalid"
+        with pytest.raises(store.MailServerError):
+            store.set_password("ann@example.com", pw)
+    assert [b["address"] for b in store.list_mailboxes()] == ["ann@example.com"]
+
+
 def test_mailboxes_aliases_and_the_maps(ms):
     mailserver.install("example.com")
     a = store.add_mailbox("Ann@Example.com", name="Ann")
