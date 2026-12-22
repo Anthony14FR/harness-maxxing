@@ -310,16 +310,7 @@ An agent that runs on a schedule has nobody to tell it a key is missing. Its **r
 When a session other than the agent's own (or a hand edit of jobs.json) changes or removes one of its schedules, the
 feed says what changed and by whom, with an **Undo** button.
 - **Its last 7 days**: runs ok and failed, those stopped by the time limit, change requests waiting for you, and the
-  share that ended ok. The calculation includes scheduled starts blocked by a budget, a budget reservation
-  or the hourly limit in the denominator. The report uses up to 500 recent thread entries. It measures execution.
-  Check the actual result separately to see whether the agent reached its goal.
-
-An agent can begin a free-form report with `[BLOCKED]` when an obstacle prevents the main task. The report
-counts separately from successful runs and engine errors. This signal does not trigger a retry or change which
-agents run next. A routine check that found nothing to do still counts as a completed check.
-
-A fresh scheduled run gets a short reminder if the previous run of that job failed, reported a blocker or missed a start.
-It sees counts and reasons only. It checks for partial work before acting. No missed job is replayed automatically.
+  share of runs that ended ok.
 
 Each problem comes with its fix (a command or the setting to change). The exit code of `agents check` is 0 when the
 agent is ready, 1 otherwise.
