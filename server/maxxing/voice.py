@@ -444,7 +444,7 @@ def transcription_models() -> list[dict]:
     rows = body.get("data") if isinstance(body, dict) else None
     if not isinstance(rows, list):
         return []
-    return [{"id": row["id"], "name": row["name"][:100]} for row in rows
+    return [{"id": row["id"], "name": _clean(row["name"])[:100]} for row in rows
             if isinstance(row, dict) and isinstance(row.get("id"), str) and ROUTER_MODEL.fullmatch(row["id"])
             and isinstance(row.get("name"), str) and row["name"]]
 

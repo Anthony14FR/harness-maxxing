@@ -690,6 +690,14 @@ def test_openrouter_picker(client, mx, monkeypatch, tmp_path):
     assert len(requests) == 2
 
 
+def test_openrouter_picker_cleans_a_badly_encoded_name(client, mx, monkeypatch):
+    vault.put("OPENROUTER_API_KEY", "fake-test-value")
+    body = {"data": [{"id": "a/b", "name": "X\ud800Y"}]}
+    monkeypatch.setattr(voice, "http_transport", httpx.MockTransport(lambda req: httpx.Response(200, content=json.dumps(body))))
+    r = client.get("/api/voice/transcription-models")
+    assert r.status_code == 200 and r.json() == [{"id": "a/b", "name": "X?Y"}]
+
+
 def test_recording_delivery_modes(client):
     for direct, instant in [(True, True), (False, False), (True, False)]:
         choice = {"direct": direct, "send_recording": instant, "auto_send": False}
