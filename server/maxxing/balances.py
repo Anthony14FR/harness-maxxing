@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import threading
 import time
 import urllib.request
 
 from . import config, providers, vault
+
+log = logging.getLogger("maxxing.balances")
 
 SOURCES = ("deepseek", "openrouter")
 _locks = {source: threading.Lock() for source in SOURCES}
@@ -112,6 +115,7 @@ def _notify(pid: str, row: dict) -> None:
         if not isinstance(state, dict):
             state = {}
         old = state.get(ident, 0)
+        old = old if isinstance(old, int) and not isinstance(old, bool) else 0     # a damaged state: never said
         level = row["level"]
         if level > old:
             label = (providers.get(pid) or {})["label"]
@@ -137,4 +141,7 @@ def check() -> None:
             continue
         for row in readings(cfg, pid):
             if vault.connection_ref(providers.chosen_key(config.load_config(), pid)) == row["ref"]:
-                _notify(pid, row)
+                try:
+                    _notify(pid, row)
+                except Exception:  # noqa: BLE001 - one alert that fails never stops the others
+                    log.exception("balances: alert of %s", pid)

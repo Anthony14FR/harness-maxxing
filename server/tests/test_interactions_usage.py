@@ -103,6 +103,19 @@ def test_alerts_rotation_backoff_and_settings(client, mx, monkeypatch):
     assert client.put("/api/providers/deepseek/alerts", json=payload).status_code == 409
 
 
+def test_a_damaged_alert_state_does_not_stop_the_credit_alerts(mx, monkeypatch):
+    vault.put("MY_TEST_KEY", "fixture")
+    cfg = config.update_config(providers={"deepseek": {"key": "MY_TEST_KEY"}})
+    monkeypatch.setattr(balances, "_read", lambda pid, key: [{"amount": 0.5, "currency": "USD", "scope": "account"}])
+    monkeypatch.setattr(balances, "_cache", {})
+    posts = []
+    monkeypatch.setattr(feed, "post", lambda *a, **kw: posts.append(a))
+    row, = balances.readings(cfg, "deepseek")
+    (config.STATE / "balance-alerts.json").write_text(json.dumps({f"deepseek:{row['ref']}:USD": "1"}))
+    balances.check()
+    assert [a[2] for a in posts] == ["error"]
+
+
 def test_joint_filters_and_exports(client, mx):
     m = store.new_meta("projects/acme/topics/blog", "Changing models")
     at = time.time() - 3 * 86400
