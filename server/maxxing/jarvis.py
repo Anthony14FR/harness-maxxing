@@ -434,6 +434,8 @@ def _read_work() -> dict:
     for i in w["items"]:
         if not isinstance(i.get("session"), str):                    # a list or a number: not a session id
             i["session"] = ""
+        if type(i.get("updated")) not in (int, float):               # a text date: the board's sort must not fail
+            i["updated"] = 0
     ids = [i["id"] for i in w["items"] if type(i.get("id")) is int]
     nxt = w.get("next") if type(w.get("next")) is int else 1
     w["next"] = max(nxt, max(ids, default=0) + 1)                 # never an id given twice
