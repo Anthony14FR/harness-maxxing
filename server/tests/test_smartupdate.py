@@ -206,3 +206,24 @@ def test_a_deeply_nested_update_file_is_ignored():
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("[" * 200000)
     assert smartupdate.last_report() is None and smartupdate.after_info() is None
+
+
+def test_automatic_update_ignores_a_rebuilt_web_ui_when_nothing_is_behind(code, monkeypatch):
+    from maxxing import auto_update
+    clone, work = code["clone"], code["work"]
+    (work / "web" / "dist").mkdir(parents=True)
+    (work / "web/dist/index.html").write_text("ui = 1\n")
+    _git("add", "-A", cwd=work)
+    _git("commit", "-q", "-m", "web", cwd=work)
+    _git("push", "-q", "origin", "main", cwd=work)
+    _git("pull", "-q", "origin", "main", cwd=clone)
+    (clone / "web/dist/index.html").write_text("ui = 2  # rebuilt\n")
+    rep = smartupdate.preflight()
+    assert rep["behind"] == 0 and rep["verdict"] == "adapt"                 # the preflight itself is unchanged
+    config.update_config(auto_update=True)
+    started = []
+    monkeypatch.setattr(auto_update, "busy_reason", lambda now=None: None)
+    monkeypatch.setattr(auto_update, "on_branch", lambda: True)
+    monkeypatch.setattr(auto_update, "pending_update", lambda: False)
+    monkeypatch.setattr(auto_update, "start_assist", lambda rep: started.append(rep) or {"id": "s1"})
+    assert auto_update.tick(lambda: started.append("spawn"), now=1000.0) == "up_to_date" and started == []

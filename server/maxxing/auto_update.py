@@ -198,6 +198,8 @@ def _decide(spawn, now: float, d: dict, assist=None) -> tuple[str, str | None]:
         return "unavailable", None
     if rep.get("verdict") == "up_to_date":
         return "up_to_date", None
+    if rep.get("behind") == 0:                          # nothing to update (a rebuilt web/dist alone is not an update)
+        return "up_to_date", None
     target, version = rep.get("target"), rep.get("latest")
     tried = _entry(d.get("tried")) or {}
     if not _simple(rep):
