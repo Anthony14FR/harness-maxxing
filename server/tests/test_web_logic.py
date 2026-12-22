@@ -309,6 +309,19 @@ def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     assert "daysLeftShown(d.cert.days_left)" in (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text(encoding="utf-8")
 
 
+def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
+    mod = tmp_path / "size.ts"
+    mod.write_text(src[src.index("export const MAX_TEXT"):src.index("async function render(")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const t = (n) => { try { m.refuseTooLong('x'.repeat(n)); return true } catch { return false } }
+        return [t(0), t(50000), t(50001), m.MAX_TEXT]""")
+    assert out == [True, True, False, 50000]
+    assert src.index("refuseTooLong(code)", src.index("async function render(")) < src.index("mermaid.parse(code)")
+    assert "refuseTooLong(code)" in src[src.index("async function exportSvg("):src.index("mermaid.parse(code)", src.index("async function exportSvg("))]
+
+
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
     mod = tmp_path / "quotes.ts"

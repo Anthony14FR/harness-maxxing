@@ -122,7 +122,14 @@ export function noRemote(svg: string, xml = false): string {
   return xml ? new XMLSerializer().serializeToString(top) : doc.body.innerHTML
 }
 
+/** Mermaid's maxTextSize: past it render() draws its own red error graph (cached, downloadable) after parsing it all. */
+export const MAX_TEXT = 50_000
+export function refuseTooLong(code: string) {
+  if (code.length > MAX_TEXT) throw new Error('too long')
+}
+
 async function render(code: string, dark: boolean): Promise<string> {
+  refuseTooLong(code)
   const key = `${dark ? 1 : 0}${code}`
   const hit = drawn.get(key)
   if (hit) return hit
@@ -207,6 +214,7 @@ async function embeddedFont(family: string): Promise<string> {
 /** The diagram as a standalone SVG file: its size in pixels, the page's font and background. */
 async function exportSvg(code: string, dark: boolean): Promise<{ svg: string; w: number; h: number }> {
   const run = queue.then(async () => {
+    refuseTooLong(code)
     const mermaid = await load()
     const family = getComputedStyle(document.body).fontFamily || 'sans-serif'
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: family, htmlLabels: false, flowchart: { htmlLabels: false }, ...LABELS })
