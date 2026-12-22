@@ -247,8 +247,95 @@ def _share(tk: dict, tok: int) -> dict:
 DIMENSIONS = ("engine", "provider", "model", "key", "funding", "pricing")
 
 
+_RECORDS_MAX = 150_000                      # parsed day rows kept in memory, all sessions together
+_records_kept: dict[str, tuple[dict, list, int]] = {}     # session id -> (its usage_dimensions, parsed, rows)
+_records_rows = [0]
+
+
+def _records(m: dict, records: dict) -> list:
+    """`usage_dimensions` of a meta parsed once: [(dim, [(day, counts, cost, turns)])]. What a filter or a period
+    reads is the same for every one of them, and a session that did not change (the very dict `store.read_cached`
+    gives again) is not parsed again after each turn of another one. Shared and read-only; the memory is bounded
+    (`_RECORDS_MAX` rows, the oldest sessions go first)."""
+    sid = m.get("id") if isinstance(m.get("id"), str) else ""
+    hit = _records_kept.get(sid) if sid else None
+    if hit and hit[0] is records:
+        return hit[1]
+    out = []
+    n = 0
+    for raw, series in records.items():
+        try:
+            values = json.loads(raw)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(values, dict) or not isinstance(series, dict):
+            continue
+        dim = {k: _text(values.get(k)) or "unknown" for k in DIMENSIONS}
+        rows = []
+        for day, row in series.items():
+            if not isinstance(row, dict) or (day and not _DAY.fullmatch(day)):
+                continue
+            rows.append((day, {k: _int(row.get(k)) for k in store.empty_tokens()}, _float(row.get("cost")), _int(row.get("turns"))))
+        out.append((dim, rows))
+        n += len(rows)
+    if sid and n <= _RECORDS_MAX:
+        with _lock:
+            old = _records_kept.pop(sid, None)
+            _records_rows[0] += n - (old[2] if old else 0)
+            _records_kept[sid] = (records, out, n)
+            while _records_rows[0] > _RECORDS_MAX:
+                _records_rows[0] -= _records_kept.pop(next(iter(_records_kept)))[2]
+    return out
+
+
+def _forget_records(keep: set[str]) -> None:
+    """Drops the parsed rows of sessions that are gone."""
+    with _lock:
+        for sid in [k for k in _records_kept if k not in keep]:
+            _records_rows[0] -= _records_kept.pop(sid)[2]
+
+
+_SLICES_MAX = 8_000                         # session x (filters, period) results kept (about 9 kB each), oldest first out
+_slices_kept: dict[tuple, tuple] = {}
+
+
 def _slice(m, tk, filters, facets, since, until, models):
-    """Project joint counters before grouping. Legacy counters are never attributed to a current key."""
+    """`_slice_of` for one session, kept while its meta is the very dict `store.read_cached` gives (the file did
+    not change) and its counters are the same: a turn that ends rescans the session that ran, not every one. The
+    result is shared and read-only; what it added to `facets` and `models` is replayed in the same order, so the
+    numbers are those of a cold computation."""
+    sid = m.get("id") if isinstance(m.get("id"), str) else ""
+    key = (sid, tuple(sorted(filters.items())), since, until)
+    tkey = tuple(tk.values())
+    hit = _slices_kept.get(key) if sid else None
+    if hit is None or hit[0] is not m or hit[1] != tkey:
+        seen: set = set()
+        ops: list = []
+        out = _slice_of(m, tk, filters, since, until, seen, ops)
+        hit = (m, tkey, out, seen, ops)
+        if sid:
+            with _lock:
+                _slices_kept.pop(key, None)
+                while len(_slices_kept) >= _SLICES_MAX:
+                    _slices_kept.pop(next(iter(_slices_kept)))
+                _slices_kept[key] = hit
+    for dim in hit[3]:
+        for k, v in dim:
+            facets[k].add(v)
+    for model, counts, usd, count in hit[4]:
+        _add(models.setdefault(model, {"model": model}), counts, usd, count)
+    return hit[2]
+
+
+def _forget_slices(keep: set[str]) -> None:
+    with _lock:
+        for key in [k for k in _slices_kept if k[0] not in keep]:
+            _slices_kept.pop(key, None)
+
+
+def _slice_of(m, tk, filters, since, until, seen, ops):
+    """Project joint counters before grouping. Legacy counters are never attributed to a current key.
+    `seen`: every joint dimension met (the facets); `ops`: what went to each model, in order."""
     records = m.get("usage_dimensions")
     records = records if isinstance(records, dict) else {}
     selected = store.empty_tokens()
@@ -261,8 +348,7 @@ def _slice(m, tk, filters, facets, since, until, models):
     refs: dict[str, set] = {}
 
     def matches(dim):
-        for k, v in dim.items():
-            facets[k].add(v)
+        seen.add(tuple(dim.items()))
         return all(dim[k] == v for k, v in filters.items())
 
     def add(day, counts, usd, count, dim):
@@ -278,27 +364,16 @@ def _slice(m, tk, filters, facets, since, until, models):
             selected[k] += v
         cost += usd
         turns += count
-        _add(models.setdefault(dim["model"], {"model": dim["model"]}), counts, usd, count)
+        ops.append((dim["model"], counts, usd, count))
         refs.setdefault(dim["provider"], set()).add(dim["key"])
         for group, field in ((engines, "engine"), (billing, "provider")):
             part = group.setdefault(dim[field], {"tokens": 0, "cost": 0.0})
             part["tokens"] += n
             part["cost"] += usd
 
-    for raw, series in records.items():
-        try:
-            values = json.loads(raw)
-        except (ValueError, TypeError, RecursionError):
-            continue
-        if not isinstance(values, dict) or not isinstance(series, dict):
-            continue
-        dim = {k: _text(values.get(k)) or "unknown" for k in DIMENSIONS}
+    for dim, rows in _records(m, records):
         include = matches(dim)
-        for day, row in series.items():
-            if not isinstance(row, dict) or (day and not _DAY.fullmatch(day)):
-                continue
-            counts = {k: _int(row.get(k)) for k in known}
-            usd, count = _float(row.get("cost")), _int(row.get("turns"))
+        for day, counts, usd, count in rows:
             for k, v in counts.items():
                 known[k] += v
             known_cost += usd
@@ -369,7 +444,8 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
                 _add(dst, counts, 0, requests)
                 dst["sessions"] = 0
     refs: dict[str, set] = {}
-    for sid in (() if local else store.list_ids()):
+    listed = [] if local else store.list_ids()
+    for sid in listed:
         m = store.read_cached(sid)          # shared, never mutated here: unchanged metas are not parsed again
         if m is None:
             continue
@@ -424,6 +500,9 @@ def compute(full: bool = False, since: str | None = None, until: str | None = No
         sessions.append({"id": sid, "title": title or "Untitled", "path": path,
                          "archived": bool(m.get("archived")), "updated": _when(m.get("updated")) or _when(m.get("created")),
                          **tk, "total": sum(tk.values()), "cost_usd": round(cost, 6), "turns": turns})
+    if not local:
+        _forget_records(set(listed))
+        _forget_slices(set(listed))
     for row in topics.values():
         row.update(_where_label(row["path"]))
     # one row per agent folder: what `topics` counts for it, with its own days (the agent page draws them)
