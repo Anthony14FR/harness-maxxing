@@ -223,6 +223,20 @@ USER_GROUP_FLAG_RE = re.compile(r"-[a-zA-Z]+u")  # curl short options grouped wi
 USER_GROUP_RE = re.compile(r"-[a-zA-Z]*u(.+)")  # same, the value glued: -sSubob:hunter2
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ash", "ksh", "fish"}
+SHELL_C_RE = re.compile(r"-[a-zA-Z]*c\Z")   # sh -c / bash -lc: the next argument is a script
+
+
+def _shell_words(script: str) -> list[str]:
+    """The words of a shell script argument (`curl -u bob:pw https://x | jq .`), operators apart."""
+    try:
+        lex = shlex.shlex(script, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        return list(lex)
+    except ValueError:                      # an unbalanced quote: judged on the plain words
+        return script.split()
+
+
 def _user_secret(v: str, curl: bool = False) -> bool:
     """`bob:hunter2` after -u / --user (or glued, -ubob:hunter2): a password written in clear (`bob` alone, `bob:${PASS}`
     or, except for curl, a numeric uid:gid such as docker's `-u 1000:1000` is not: for curl `123456:987654` is a login)."""
@@ -250,6 +264,7 @@ def _secret_args(args: Any, command: Any = "") -> list[bool]:
     the curl way only for a curl command: elsewhere -output:json or -menu are options of their own."""
     out, after = [], ""
     curl = any("curl" in str(x).lower() for x in [command, *_list(args)])
+    shell = os.path.basename(str(command)) in SHELLS
     for a in map(str, _list(args)):
         name, eq, value = a.partition("=")
         header = HEADER_ARG_RE.match(a)
@@ -261,6 +276,8 @@ def _secret_args(args: Any, command: Any = "") -> list[bool]:
             secret = not _only_refs(a)
         elif after == "short":
             secret = not a.startswith("-") and not PLAIN_SHORT_VALUE_RE.fullmatch(a) and not _only_refs(a)
+        elif after == "script":                 # sh -c "curl -u bob:pw ...": a secret in any word hides the whole script
+            secret = any(_secret_args(_shell_words(a)))
         elif after == "user":
             secret = _user_secret(a, curl)
         elif name in ("-H", "--header") and eq:                       # --header=Authorization: Bearer ...
@@ -287,10 +304,12 @@ def _secret_args(args: Any, command: Any = "") -> list[bool]:
             secret = False
         out.append(secret)
         flag = a.startswith("-") and not eq
+        shell = shell or os.path.basename(a) in SHELLS
         value_flag = flag and not a.lower().startswith("--no-") and (SECRET_FLAG_RE.search(a)
                                                                      or SECRET_FLAG_FULL_RE.match(a))
         after = ("header" if a in ("-H", "--header") else "env" if a in ("-e", "--env")
                  else "value" if value_flag else "short" if a in SHORT_SECRET_FLAGS
+                 else "script" if shell and SHELL_C_RE.fullmatch(a)
                  else "user" if a in USER_FLAGS or (curl and USER_GROUP_FLAG_RE.fullmatch(a)) else "")
     return out
 

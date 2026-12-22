@@ -515,6 +515,23 @@ def test_curl_numeric_password_is_masked_but_a_docker_uid_gid_is_not():
     assert m._secret_args(["run", "-u", "1000:1000", "mcp/x"], "docker") == [False] * 4
 
 
+def test_a_secret_inside_a_sh_c_script_is_masked():
+    from maxxing.engines import claude_mcp as m
+    for shell, script in (("sh", "curl -sS -u bob:hunter2 https://api.example.com/mcp"),
+                          ("bash", "curl -H 'Authorization: Bearer hunter2pw' https://api.example.com/mcp | jq ."),
+                          ("/bin/sh", "TOKEN=hunter2pw curl https://api.example.com/mcp"),
+                          ("bash", "curl -u 123456:987654 'https://api.example.com/mcp'; echo done")):
+        cfg = {"type": "stdio", "command": shell, "args": ["-lc" if shell == "bash" else "-c", script]}
+        assert "hunter2" not in str(m._redacted(cfg)) and "987654" not in str(m._redacted(cfg)), script
+        assert "hunter2" not in str(m._public(cfg)) and "987654" not in str(m._public(cfg)), script
+        assert "hunter2" not in str(m._blank_args(cfg["args"], shell)) and "987654" not in str(m._blank_args(cfg["args"], shell))
+    # ordinary scripts and arguments stay readable
+    for cfg in ({"command": "sh", "args": ["-c", "cd /srv/app && exec node server.js --port 8080"]},
+                {"command": "docker", "args": ["run", "-i", "-u", "1000:1000", "-v", "/srv:/srv", "mcp/x"]},
+                {"command": "bash", "args": ["-c", "curl -sS -u bob:${PASS} https://api.example.com/mcp"]}):
+        assert m._redacted({"type": "stdio", **cfg})["args"] == cfg["args"], cfg
+
+
 def test_url_path_parameter_is_masked():
     from maxxing.engines import claude_mcp as m
     assert "letmein42" not in m._url_masked("https://mcp.example.com/mcp;token=letmein42")

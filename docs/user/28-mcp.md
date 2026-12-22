@@ -42,7 +42,7 @@ Simplest: ask Claude in the topic that needs it - "connect the MCP of `<service>
   the key itself: store it in **Settings -> Keys** and write `${KEY_NAME}` (the key button inserts it). Keys used
   this way are given to sessions automatically. A value written in clear (a token, a password) shows a **token in
   clear** warning and is hidden as `•••` in the list, as are a password and the query values of an address
-  (`?key=•••`); only `${KEY_NAME}` references and harmless headers such as `Content-Type` stay readable.
+  (`?key=•••`), also when written inside a `sh -c` / `bash -c` script; only `${KEY_NAME}` references and harmless headers such as `Content-Type` stay readable.
 
 The server is available from the next message of a session.
 
