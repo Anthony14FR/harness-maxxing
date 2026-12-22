@@ -99,3 +99,10 @@ def test_a_damaged_checked_at_does_not_raise(mx, monkeypatch):
     for bad in ("yesterday", ["x"], {"a": 1}):
         claude_models.state_file().write_text(json.dumps({"checked_at": bad}))
         assert claude_models.refresh(now=T)["checked_at"] == T                # read again and rewritten
+
+
+def test_a_checked_at_in_the_future_does_not_block_the_refresh(mx, monkeypatch):
+    # the clock went back (or a copied state): the list must still be read again
+    monkeypatch.setattr(claude_models, "fetch_ids", lambda: IDS)
+    claude_models.state_file().write_text(json.dumps({"checked_at": T + 30 * 86400, "latest": [], "error": None}))
+    assert claude_models.refresh(now=T)["checked_at"] == T
