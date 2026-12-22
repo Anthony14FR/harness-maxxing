@@ -112,8 +112,9 @@ class Layout:
         f = self.fronts()
         return f[0] if f else None
 
-    async def join(self, vid: int, nav: str) -> int:
-        """The viewer `vid` opens `nav`: its tile (the one it has, a free one, one nobody watches, else the oldest)."""
+    async def join(self, vid: int, nav: str) -> int | None:
+        """The viewer `vid` opens `nav`: its tile (the one it has, a free one, one nobody watches, else the oldest).
+        None: another viewer took that tile while it was being shown (its kick is set)."""
         n = self._count()
         if len(self.tiles) < n:
             self.tiles += [None] * (n - len(self.tiles))
@@ -142,7 +143,7 @@ class Layout:
             with contextlib.suppress(Exception):
                 await self.w.cdp.call("Target.activateTarget", {"targetId": front}, timeout=5)
         await self.arrange()
-        return self.tiles.index(nav)
+        return self.tile_of(nav)                     # another join may have taken the tile meanwhile
 
     def size_of(self, nav: str | None) -> tuple[int, int]:
         """The size of the windows of a navigator: the whole tile unless its viewer asked for its own shape."""

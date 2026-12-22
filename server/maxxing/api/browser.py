@@ -1051,6 +1051,8 @@ async def vnc_ws(ws: WebSocket, pid: str):
             return await ws.close(code=4500, reason="The screen of this browser did not start")
         lay = b.watcher.vnc
         tile = await lay.join(vid, nav)              # its tile of the screen, and the x11vnc of that tile
+        if tile is None:                             # another viewer took it meanwhile: closed as for a kick
+            return
         sock = await vnc.wait_sock(b.run, tile=tile) if tile else sock
         if sock is None:
             return await ws.close(code=4500, reason="The screen of this browser did not start")
