@@ -904,3 +904,21 @@ def test_a_damaged_state_file_opens_no_place_and_the_message_still_arrives(env):
     assert ch.new_calls == 0 and ch.places == {}
     assert len(svc.messages) == 2
     assert store._path(CID).read_text(encoding="utf-8") == "{broken"
+
+
+def test_removing_an_app_during_a_sync_pass_leaves_no_state(env, monkeypatch):
+    """DELETE /api/messaging/{cid} while a sync pass is opening a place: the pass ends first, its file goes after."""
+    import maxxing.api.messaging as api
+    c, ch, svc = env
+    svc.create_session(title="Plan")
+    ch.delay = 0.2
+    monkeypatch.setattr(api, "core", lambda: c)
+
+    async def go():
+        t = asyncio.create_task(c.sync.sync_app(CID))
+        await asyncio.sleep(0.05)                     # new_thread in flight on the platform
+        assert await api.forget(CID) == {"ok": True}
+        await t
+    run(c, go)
+    assert not store._path(CID).exists()
+    assert store.settings(CID)["owners"] == []

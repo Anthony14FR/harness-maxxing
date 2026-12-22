@@ -229,7 +229,8 @@ async def forget(cid: str):
         log.exception("messaging %s: forget failed", cid)
     if store.settings(cid)["two_factor"]:
         await asyncio.to_thread(twofactor.app_removed, cid)
-    await asyncio.to_thread(store.forget, cid)
+    async with core().sync._lock(cid):                 # noqa: SLF001 - a sync pass in flight writes no place after
+        await asyncio.to_thread(store.forget, cid)     # this (its file would come back with the old bot's places)
     bus.invalidate("messaging")
     return {"ok": True}
 
