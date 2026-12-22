@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { useTouchZoom } from '@/lib/touch-zoom'
 import { MarkdownView } from './viewers'
 import { isDiagramFile } from './kinds'
-import { fromHeading, getReadPos, headingAt, setReadPos, useTextZoom, type ReadPos } from './readPos'
+import { fromHeading, getReadPos, headingAt, setReadPos, useTextZoom, whenRendered, type ReadPos } from './readPos'
 
 /** Ctrl/⌘ + wheel (a trackpad pinch sends the same) or a two-finger pinch on a touch screen over `ref` zooms the
  *  text instead of the whole page. One finger still scrolls natively. */
@@ -149,19 +149,17 @@ export function MarkdownReader({ content, path, className, testId, image }: { co
   // The text is rendered by a lazy chunk: restore once it is in the page.
   React.useEffect(() => {
     if (restored.current) return
-    let raf = 0
-    let tries = 0
-    const tick = () => {
-      if (root()?.children.length || tries++ > 120) {
-        restored.current = true
+    return whenRendered(
+      () => {
+        const r = root()
+        return !r ? 'none' : r.children.length ? 'rendered' : 'empty'
+      },
+      () => {
+        restored.current = true // only once the page is there: a scroll before that never overwrites the saved position
         const pos = getReadPos(path)
         if (pos) apply(pos)
-        return
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+      },
+    )
   }, [path, content, apply])
 
   // Remember the position while reading.

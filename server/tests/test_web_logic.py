@@ -511,6 +511,34 @@ def test_the_source_headings_are_the_ones_the_preview_draws(tmp_path):
     assert out == [[1, 4, 7], [1, 5], [5], [6], [5], [4], [3]]
 
 
+def test_the_reading_position_waits_for_a_slow_page_whatever_the_screen_rate(tmp_path):
+    src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
+    (tmp_path / "w.ts").write_text(src[src.index("export function whenRendered"):], encoding="utf-8")
+    out = _run_main(tmp_path, """
+const { whenRendered } = await import('./w.ts')
+// a screen of `hz` frames a second, a page that shows up `at` ms after the start (state(t) -> what is in the page)
+function run(hz, state, stopAt = 30000) {
+  let t = 0, queue = null, done = null, id = 0
+  const env = { raf: (f) => ((queue = f), ++id), cancel: () => (queue = null), now: () => t }
+  const cancel = whenRendered(() => state(t), () => (done ??= t), env)
+  while (queue && t < stopAt && done === null) { const f = queue; queue = null; t += 1000 / hz; f() }
+  return done === null ? null : Math.round(done)
+}
+const out = {
+  slow120: run(120, (t) => (t >= 1500 ? 'rendered' : 'none')),
+  slow60: run(60, (t) => (t >= 1500 ? 'rendered' : 'none')),
+  veryLate: run(120, (t) => (t >= 12000 ? 'rendered' : 'none')),
+  empty: run(120, () => 'empty'),
+  emptyThenText: run(120, (t) => (t >= 1500 ? 'rendered' : 'empty')),
+  never: run(60, () => 'none', 20000),
+}
+""")
+    assert 1500 <= out["slow120"] < 1520 and 1500 <= out["slow60"] < 1520 and out["emptyThenText"] == out["slow120"]
+    assert 12000 <= out["veryLate"] < 12600                    # past the patience it still looks, a little less often
+    assert 10000 <= out["empty"] < 10020                       # a document with nothing in it: restored after the patience
+    assert out["never"] is None                                # nothing was drawn: never "restored", never saved over
+
+
 def test_the_team_chat_name_keeps_its_room_next_to_the_header_buttons():
     chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
     head = chat[chat.index("function ChatHeader"):]

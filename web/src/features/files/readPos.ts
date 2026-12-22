@@ -163,3 +163,33 @@ export function fromHeading(starts: number[], h: NonNullable<ReadPos['h']>, end:
   const to = h.i + 1 < starts.length ? starts[h.i + 1] : end
   return from + h.within * (to - from)
 }
+
+/** Calls `done` once the page is drawn: when `state` says `rendered`, or `empty` (a document with nothing in it, nothing
+ *  to wait for) for as long as `patienceMs`. The lazy chunk of the renderer can take seconds on a slow phone, and a
+ *  count of frames is shorter at 120 Hz: the wait is measured in time. With no page at all after `patienceMs` it goes
+ *  on, one look every 30 frames, so a late chunk is still restored and the position is never saved before it.
+ *  Returns the function that stops it. */
+export function whenRendered(
+  state: () => 'rendered' | 'empty' | 'none',
+  done: () => void,
+  env: { raf: (f: () => void) => number; cancel: (id: number) => void; now: () => number } = {
+    raf: (f) => requestAnimationFrame(f),
+    cancel: (id) => cancelAnimationFrame(id),
+    now: () => performance.now(),
+  },
+  patienceMs = 10_000,
+): () => void {
+  const start = env.now()
+  let id = 0
+  let frames = 0
+  const tick = () => {
+    const late = env.now() - start >= patienceMs
+    if (!late || frames++ % 30 === 0) {
+      const s = state()
+      if (s === 'rendered' || (s === 'empty' && late)) return void done()
+    }
+    id = env.raf(tick)
+  }
+  id = env.raf(tick)
+  return () => env.cancel(id)
+}
