@@ -372,8 +372,20 @@ export function ListChips<K extends string>({ items, value, onChange, label, cla
   className?: string
 }) {
   const touch = useCompact()
+  // The chip picked is in sight: a row that comes back (a drawer opened again) starts at its beginning.
+  const row = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    const el = row.current
+    const on = el?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!el || !on) return
+    const a = el.getBoundingClientRect()
+    const b = on.getBoundingClientRect()
+    if (b.left < a.left) el.scrollLeft += b.left - a.left - 4
+    else if (b.right > a.right) el.scrollLeft += b.right - a.right + 4
+  }, [value])
   return (
     <div
+      ref={row}
       className={cn('shrink-0', touch ? 'flex gap-1 overflow-x-auto rounded-xl bg-muted p-1' : '-my-1 flex gap-1.5 overflow-x-auto py-1', className)}
       role="group"
       aria-label={label}
