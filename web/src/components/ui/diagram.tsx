@@ -315,7 +315,7 @@ export function DiagramSave({ code, className }: { code: string; className?: str
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={t('diagram.save')} title={t('diagram.save')} data-testid="diagram-save" className={cn('inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground', className)}>
+        <button type="button" aria-label={t('diagram.save')} title={t('diagram.save')} data-testid="diagram-save" className={cn('inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-10 pointer-coarse:size-10', className)}>
           <Download className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
@@ -387,10 +387,10 @@ export function Diagram({ code, className }: { code: string; className?: string 
         dangerouslySetInnerHTML={{ __html: svg }}
       />
       <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-popover/90 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100">
-        <button type="button" onClick={(e) => openDiagram(id, e.currentTarget)} aria-label={t('diagram.enlarge')} title={t('diagram.enlarge')} className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+        <button type="button" onClick={(e) => openDiagram(id, e.currentTarget)} aria-label={t('diagram.enlarge')} title={t('diagram.enlarge')} className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-10 pointer-coarse:size-10">
           <Maximize2 className="size-3.5" />
         </button>
-        <button type="button" onClick={() => setShowCode(true)} aria-label={t('diagram.code')} title={t('diagram.code')} className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+        <button type="button" onClick={() => setShowCode(true)} aria-label={t('diagram.code')} title={t('diagram.code')} className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-10 pointer-coarse:size-10">
           <Code2 className="size-3.5" />
         </button>
         <DiagramSave code={code} />

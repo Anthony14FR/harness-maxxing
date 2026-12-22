@@ -544,3 +544,11 @@ def test_the_embedded_artifact_buttons_are_big_enough_to_tap():
     src = (WEB / "pages" / "sessions" / "ArtifactEmbed.tsx").read_text(encoding="utf-8")
     cls = re.findall(r"(?:className=|cn\()[\"']([^\"']*px-1\.5 py-0\.5[^\"']*)", src)
     assert len(cls) == 2 and all({"pointer-coarse:h-9", "pointer-coarse:px-2.5"} <= set(c.split()) for c in cls)
+
+
+def test_the_buttons_of_a_diagram_are_big_enough_to_tap():
+    src = (WEB / "components" / "ui" / "diagram.tsx").read_text()
+    sized = re.findall(r"'?\"?[^'\"\n]*\bsize-7\b[^'\"\n]*", src)
+    assert len(sized) >= 3
+    for cls in sized:
+        assert "max-md:size-10" in cls.split() and "pointer-coarse:size-10" in cls.split(), cls
