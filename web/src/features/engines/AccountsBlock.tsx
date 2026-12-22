@@ -94,7 +94,10 @@ export function AccountsBlock({ e }: { e: Engine }) {
                   </span>
                 )}
                 {a.added > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.since', { date: wt.format(a.added, { dateStyle: 'medium' }) })}</span>}
-                {a.limited_until > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.limited', { time: wt.format(a.limited_until, { hour: '2-digit', minute: '2-digit' }) })}</span>}
+                {a.limited_until > 0 && <span className="text-xs text-muted-foreground">{t('providers.accounts.limited', { time: wt.format(a.limited_until, {
+                  // a weekly limit comes back days later: the day too, else it reads as today
+                  ...(wt.dayKey(a.limited_until) === wt.today ? {} : { weekday: 'short', day: 'numeric', month: 'short' }),
+                  hour: '2-digit', minute: '2-digit' }) })}</span>}
               </div>
               </div>
               <div className="flex flex-wrap gap-1">

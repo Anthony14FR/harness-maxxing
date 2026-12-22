@@ -17,3 +17,12 @@ def test_a_second_device_sign_in_shows_its_code_instead_of_the_done_of_the_first
     body = begin.group(1)
     assert "qc.setQueryData(['engines', 'login', e.id], d)" in body
     assert body.index("setQueryData") < body.index("setAsked(true)")
+
+
+def test_an_account_limited_for_days_shows_the_day_it_comes_back():
+    # a weekly limit (seven_day) ends days later: "back at 19:01" alone reads as today
+    src = (ENGINES / "AccountsBlock.tsx").read_text(encoding="utf-8")
+    line = src[src.index("'providers.accounts.limited'"):]
+    line = line[:line.index("</span>")]
+    assert "wt.dayKey(a.limited_until) === wt.today" in line
+    assert "day: 'numeric'" in line and "month: 'short'" in line
