@@ -3560,6 +3560,7 @@ export const de: Record<keyof typeof en, string> = {
   "team.empty": "Noch kein Chat",
   "team.emptyDesc": "Verbinde dich mit Leuten, die ihr eigenes Harness haben: chatten, Gruppen bilden, Umfragen starten, Dateien senden, eine Unterhaltung von Claude zusammenfassen lassen und jede Nachricht an eine deiner Sitzungen schicken.",
   "team.notDelivered": "Noch nicht zugestellt an {names} (der Server antwortet nicht: wird erneut gesendet)",
+  "team.undelivered": "Nicht zugestellt an {names}: Es wird nicht erneut gesendet",
   "team.fileLoading": "wird heruntergeladen…",
   "team.fileFailed": "konnte nicht heruntergeladen werden",
   "team.msg.reply": "Antworten",

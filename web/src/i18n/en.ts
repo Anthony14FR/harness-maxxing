@@ -3607,6 +3607,7 @@ export const en = {
   'team.empty': "No chat yet",
   'team.emptyDesc': "Connect with people who have their own Harness: chat, make groups, run polls, send files, let Claude summarize a discussion and send any message to one of your sessions.",
   'team.notDelivered': "Not delivered yet to {names} (their server does not answer: it will be sent again)",
+  'team.undelivered': "Not delivered to {names}: it will not be sent again",
   'team.fileLoading': "downloading…",
   'team.fileFailed': "could not be downloaded",
   'team.msg.reply': "Reply",

@@ -10,7 +10,7 @@ emoji, members: [ids], created, read_at, remote, admin, pins?: [{msg, by, at}] (
 last, at most PINS_MAX), messages: [Message]}]}; Message = {id, author, at, text,
 kind: text|summary|poll, reply_to?, files?: [{path, name, size, mime, fid?, pending?, failed?}], poll?: {question,
 multi, options: [{id, label, votes: [ids]}]}, sent?: [{session, title, at}], reactions?: {emoji: [ids]}, pending?:
-[ids not delivered yet], recv?: when it reached this server (messages of others: unread counts on it, not
+[ids not delivered yet], undelivered?: [ids it was given up for: never sent again], recv?: when it reached this server (messages of others: unread counts on it, not
 on the sender's clock)}. People's ids are `teampeer.pid(address)` (the contacts: `teampeer.people()`).
 """
 from __future__ import annotations
@@ -469,7 +469,8 @@ def _broadcast(cid: str, chat: dict, event: dict) -> None:
         teampeer.send(_addresses(chat), event | {"chat": cid}, None)
 
 
-def delivered(cid: str, mid: str, who: str) -> None:
+def delivered(cid: str, mid: str, who: str, failed: bool = False) -> None:
+    """`who` no longer has to receive the message: it arrived, or (`failed`) it never will (kept in `undelivered`)."""
     with _lock:
         try:                                      # nothing to change (a late or repeated receipt): never parsed again
             if who not in (_message(_chat(_peek(), cid), mid).get("pending") or []):
@@ -482,6 +483,8 @@ def delivered(cid: str, mid: str, who: str) -> None:
             m["pending"].remove(who)
             if not m["pending"]:
                 m.pop("pending")
+            if failed and who not in (m.get("undelivered") or []):
+                m.setdefault("undelivered", []).append(who)
             _save(doc)
 
 
@@ -615,7 +618,7 @@ def edit_message(cid: str, mid: str, text: str) -> dict:
 def _blank(msg: dict) -> list[dict]:
     """A message becomes "deleted": its text, files, poll and reactions go. -> the files it had."""
     files = msg.get("files") or []
-    for k in ("files", "poll", "reactions", "summary", "reply_to", "edited", "pending"):
+    for k in ("files", "poll", "reactions", "summary", "reply_to", "edited", "pending", "undelivered"):
         msg.pop(k, None)
     msg |= {"text": "", "deleted": True}
     return files

@@ -3560,6 +3560,7 @@ export const pt: Record<keyof typeof en, string> = {
   "team.empty": "Nenhuma conversa ainda",
   "team.emptyDesc": "Conecte-se com pessoas que têm o próprio Harness: converse, crie grupos, faça enquetes, envie arquivos, peça ao Claude para resumir uma conversa e envie qualquer mensagem para uma das suas sessões.",
   "team.notDelivered": "Ainda não entregue a {names} (o servidor não responde: será reenviada)",
+  "team.undelivered": "Não entregue a {names}: não será enviado novamente",
   "team.fileLoading": "baixando…",
   "team.fileFailed": "não foi possível baixar",
   "team.msg.reply": "Responder",

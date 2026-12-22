@@ -543,11 +543,11 @@ def _drop_link(doc: dict, address: str, dropped: list[dict] | None = None) -> di
 
 
 def _given_up(entries: list[dict]) -> None:
-    """Outbox entries that will never go: their messages stop waiting for those people (no clock forever)."""
+    """Outbox entries that will never go: their messages stop waiting for those people (no clock forever) and say so."""
     from . import team
     for o in entries:
         if o.get("msg") and o.get("chat"):
-            team.delivered(o["chat"], o["msg"], pid(o["to"]))
+            team.delivered(o["chat"], o["msg"], pid(o["to"]), failed=True)
 
 
 # ---- signing --------------------------------------------------------------------------------------------------
@@ -940,6 +940,7 @@ def _outbox_round() -> None:
             if cur is None:
                 continue
             gone = ok is not False or now - cur["created"] > OUTBOX_DAYS * 86400
+            lost = gone and ok is not True
             if gone:
                 doc["outbox"].remove(cur)      # delivered, never deliverable (None) or too old
             else:
@@ -947,7 +948,7 @@ def _outbox_round() -> None:
                 cur["next"] = now + RETRY[min(cur["tries"] - 1, len(RETRY) - 1)]
             config.write_json(_path(), doc, mode=0o600)
         if gone and o.get("msg"):          # delivered, or given up: the message no longer waits for that person
-            team.delivered(o["chat"], o["msg"], pid(o["to"]))
+            team.delivered(o["chat"], o["msg"], pid(o["to"]), failed=lost)
 
 
 def start() -> None:

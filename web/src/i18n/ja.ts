@@ -3560,6 +3560,7 @@ export const ja: Record<keyof typeof en, string> = {
   "team.empty": "チャットはまだありません",
   "team.emptyDesc": "自分の Harness を持つ人とつながって、チャット、グループ作成、投票、ファイル送信ができます。Claude にディスカッションを要約させたり、任意のメッセージを自分のセッションに送ることもできます。",
   "team.notDelivered": "{names} にまだ届いていません（相手のサーバーが応答していません。再送されます）",
+  "team.undelivered": "{names} に配信されませんでした：再送されません",
   "team.fileLoading": "ダウンロード中…",
   "team.fileFailed": "ダウンロードできませんでした",
   "team.msg.reply": "返信",

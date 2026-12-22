@@ -3577,6 +3577,7 @@ export const fr: Record<keyof typeof en, string> = {
   'team.empty': "Aucune discussion",
   'team.emptyDesc': "Connectez-vous avec des personnes qui ont leur propre Harness : discutez, faites des groupes et des sondages, envoyez des fichiers, faites résumer une discussion par Claude et envoyez n’importe quel message à une de vos sessions.",
   'team.notDelivered': "Pas encore remis à {names} (son serveur ne répond pas : il sera renvoyé)",
+  'team.undelivered': "Non remis à {names} : il ne sera pas renvoyé",
   'team.fileLoading': "téléchargement…",
   'team.fileFailed': "n’a pas pu être téléchargé",
   'team.msg.reply': "Répondre",

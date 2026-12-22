@@ -631,7 +631,7 @@ topic `team`. `state()`, `messages(cid)`, `create_chat`, `send`, `react`, `creat
 `mark_sent` (a "to a session" click), `edit_message` / `delete_message`, `update_group` / `leave_group` / `set_muted`,
 `typing` and the read receipt (signals through `teampeer.signal_all`, never queued), `summarize(cid, ids, since)` (one `claude -p` without tools, Sonnet,
 prompt `SUMMARY_PROMPT`, titles in the chat's language). Every local change goes to the other members (`_post_mine`: a new message, stored with its `pending` list in one save; `_broadcast`: the other events)
-through `teampeer.send` (message `pending` = ids not reached yet, cleared by `delivered()`); remote events come in
+through `teampeer.send` (message `pending` = ids not reached yet, cleared by `delivered()`; given up for good: moved to `undelivered`); remote events come in
 through `apply_remote(frm, contact, event)` which checks membership and authorship; their messages keep `recv`
 (arrival time here, unread counts on it) and an `at` never in the future. People ids = `teampeer.pid(address)`;
 the user is `ME`. Numbers from peers go through `_finite`; a group roster is stored only if we are in it.
