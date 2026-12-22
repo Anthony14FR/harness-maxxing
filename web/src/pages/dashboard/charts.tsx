@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/i18n'
-import { chartScale, chartValue, tipValue } from './chartScale'
+import { chartAxis, chartScale, chartValue, tipValue } from './chartScale'
 import { formatCivil, formatIn } from '@/lib/workspaceTime'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
@@ -47,7 +47,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = React.useState<number | null>(null)
   const id = React.useId().replace(/:/g, '')
-  const xs = series.find((s) => s.points.length)?.points.map((p) => p[0]) || [] // the first series with points
+  const xs = chartAxis(series) // the longest series: no point is drawn past the plot
   const n = xs.length
   const values = series.flatMap((s) => s.points.map((p) => p[1]))
   const { min, max, ticks } = chartScale(values)

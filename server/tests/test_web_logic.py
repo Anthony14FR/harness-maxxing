@@ -1001,6 +1001,17 @@ def test_a_late_answer_to_a_widget_that_reloaded_never_reaches_the_new_document(
     assert "mayReply(seen.current, asked, doc)" in src and "mayReply(seen.current, r.asked, r.doc)" in src
 
 
+def test_a_chart_is_as_wide_as_its_longest_series(tmp_path):
+    """The abscissas came from the first series: a longer second one was drawn past the chart, out of the tooltip."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const pts = (n) => Array.from({ length: n }, (_, i) => [i, i])
+        return [m.chartAxis([{ points: pts(3) }, { points: pts(10) }]).length, m.chartAxis([{ points: pts(10) }, { points: pts(3) }]).length,
+                m.chartAxis([{ points: [] }, { points: pts(2) }]).length, m.chartAxis([{ points: [] }]).length, m.chartAxis([])]""")
+    assert out == [10, 10, 2, 0, []]
+    src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
+    assert "chartAxis(series)" in src
+
+
 def test_a_chart_value_that_is_not_a_number_leaves_the_scale_of_the_others(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts",
                   "return [[3, undefined], [1, NaN, 3], [8, 'n/a', -2], [null]].map((v) => m.chartScale(v).ticks)")

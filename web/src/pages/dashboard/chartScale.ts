@@ -22,6 +22,14 @@ export function tipValue(v: unknown, fmt: (n: number) => string): string {
   return Number.isFinite(n) ? fmt(n) : '–'
 }
 
+/** The abscissas of a chart: those of its longest series, so that no point is drawn past the plot (the first series
+ * with points when several are as long). */
+export function chartAxis<X>(series: { points: [X, unknown][] }[]): X[] {
+  let best: { points: [X, unknown][] } | undefined
+  for (const s of series) if (s.points.length > (best?.points.length ?? 0)) best = s
+  return best ? best.points.map((p) => p[0]) : []
+}
+
 export function chartScale(values: unknown[]): { min: number; max: number; ticks: number[] } {
   // a missing or text value is not drawn; a loop, not Math.max(...values): a long series overflows the call stack
   let hi = 0
