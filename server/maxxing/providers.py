@@ -361,13 +361,19 @@ def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
         return _openrouter_read(key)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A request carrying a key follows no redirect: urllib would resend the Authorization header to the new host."""
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _openrouter_read(key: str) -> dict | None:
     """GET /api/v1/key of OpenRouter, its reading cached (None too: offline, revoked key)."""
     out = None
     try:
         req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            d = (json.loads(r.read()) or {}).get("data") or {}
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=8) as r:
+            d = (json.loads(r.read(65536)) or {}).get("data") or {}
         out = {"used": _finite(d.get("usage")) or 0.0, "limit": _finite(d.get("limit")),
                "remaining": _finite(d.get("limit_remaining")), "free_tier": bool(d.get("is_free_tier"))}
     except Exception:  # noqa: BLE001 - offline, revoked key: nothing shown

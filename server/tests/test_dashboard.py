@@ -233,12 +233,54 @@ def _openrouter_says(monkeypatch, body: str) -> list:
     from maxxing import providers
     calls = []
 
-    def urlopen(req, timeout=None):
+    def opener_open(self, req, data=None, timeout=None):
         calls.append(req.full_url)
         return io.BytesIO(body.encode())
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", opener_open)
     monkeypatch.setattr(providers, "_cache", {})
     return calls
+
+
+def test_openrouter_key_is_not_sent_to_a_redirect_target(monkeypatch):
+    """A 302 from the usage endpoint is not followed: urllib would resend the Authorization header to the other host."""
+    import http.server
+    import urllib.request
+    import threading
+    from maxxing import providers
+    seen = {}
+
+    class Target(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen["auth"] = self.headers.get("Authorization")
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"data": {}}')
+
+        def log_message(self, *a):
+            pass
+    target = http.server.HTTPServer(("127.0.0.1", 0), Target)
+
+    class Hop(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/x")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    hop = http.server.HTTPServer(("127.0.0.1", 0), Hop)
+    for srv in (target, hop):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    orig = urllib.request.Request
+    monkeypatch.setattr(urllib.request, "Request", lambda url, *a, **k: orig(
+        url.replace("https://openrouter.ai", f"http://127.0.0.1:{hop.server_port}"), *a, **k))
+    monkeypatch.setattr(providers, "_cache", {})
+    try:
+        assert providers.openrouter_usage("sk-or-secret") is None
+        assert "auth" not in seen
+    finally:
+        target.shutdown()
+        hop.shutdown()
 
 
 @pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400"])
