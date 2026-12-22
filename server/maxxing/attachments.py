@@ -979,8 +979,8 @@ def _run(manual: bool) -> dict:
     # files never sent (always)
     sweep, drop = [], []
     for p, rec in list(st["uploads"].items()):
-        if not isinstance(rec, list) or len(rec) != 2:
-            drop.append(p)
+        if not isinstance(rec, list) or len(rec) != 2 or not isinstance(rec[0], (int, float)) or isinstance(rec[0], bool):
+            drop.append(p)                          # (a damaged record: forgotten, the file stays an attachment)
             continue
         if p not in files:
             if not os.path.lexists(p):              # (one saved while the folders were listed: seen next pass)

@@ -1,6 +1,7 @@
 """Settings -> System -> Disk space: measure, then free only the chosen parts (maxxing/cleanup.py)."""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from maxxing import cleanup, config, deps
@@ -240,3 +241,33 @@ def test_a_scan_under_way_while_the_trash_is_emptied_does_not_cache_its_old_size
     parts = {p["id"]: p["bytes"] for p in client.get("/api/system/cleanup").json()["parts"]}
     assert parts["trash"] == 0
     assert client.post("/api/system/cleanup", json={"parts": ["trash"]}).json()["freed"] == 0
+
+
+def test_an_unexpected_error_in_a_part_is_said_on_that_part_and_the_others_still_run(client, monkeypatch):
+    ran: list[str] = []
+
+    def free(part):
+        ran.append(part)
+        if part == "previews":
+            raise ValueError("boom")
+    monkeypatch.setattr(cleanup, "_free_part", free)
+    monkeypatch.setattr(cleanup, "_measure", lambda part: (0, []))
+    cleanup._last.update(at=time.time(), parts=[])
+    r = client.post("/api/system/cleanup", json={"parts": ["previews", "apt"]})
+    assert r.status_code == 200, r.text                         # never "unknown part"
+    rows = {p["id"]: p for p in r.json()["parts"]}
+    assert rows["previews"]["error"] == "boom" and "error" not in rows["apt"]
+    assert ran == ["previews", "apt"] and cleanup._last["at"] == 0.0
+
+
+def test_an_upload_record_with_a_damaged_date_does_not_break_free_up_space(client, topic):
+    from maxxing import attachments
+    r = client.post("/api/uploads", params={"path": topic}, files=[("file", ("a.bin", b"x" * 10, "application/octet-stream"))])
+    p = r.json()["files"][0]["path"]
+    st = attachments._state()
+    st["uploads"][p] = ["abc", 1]
+    attachments._write("state.json", st)
+    r = client.post("/api/system/cleanup", json={"parts": ["previews", "attachments"]})
+    assert r.status_code == 200, r.text
+    assert all("error" not in x for x in r.json()["parts"])
+    assert Path(p).exists() and p not in attachments._state()["uploads"]
