@@ -421,6 +421,22 @@ def test_replay_takes_only_a_call_id_of_this_hook(client, mx):
     assert not webhooks._records(b["id"])
 
 
+def test_forged_signatures_do_not_use_up_the_quota_of_signed_calls(mx, monkeypatch):
+    monkeypatch.setattr(webhooks, "RATE", 5)
+    monkeypatch.setattr(webhooks, "BAD_RATE", 12, raising=False)
+    h = webhooks.create(_shell("g", "true", source="github"), secret="ghs")
+    tok, body = _tok(h), b"{}"
+    forged = {"X-Hub-Signature-256": "sha256=00", "X-GitHub-Event": "ping"}
+    assert [webhooks.receive(tok, "POST", forged, {}, body)["status"] for _ in range(12)] == [401] * 12
+    assert webhooks.receive(tok, "POST", forged, {}, body)["status"] == 429     # forged ones still have a bound
+    webhooks._hits.pop("bad:" + h["id"], None)
+    for _ in range(8):
+        webhooks.receive(tok, "POST", forged, {}, body)
+    sig = "sha256=" + hmac.new(b"ghs", body, hashlib.sha256).hexdigest()
+    ok = webhooks.receive(tok, "POST", {"X-Hub-Signature-256": sig, "X-GitHub-Event": "ping"}, {}, body)
+    assert ok["status"] in (200, 202)
+
+
 def test_records_are_capped(mx, monkeypatch):
     monkeypatch.setattr(webhooks, "KEEP_CALLS", 3)
     h = webhooks.create(_shell("c", "true"))

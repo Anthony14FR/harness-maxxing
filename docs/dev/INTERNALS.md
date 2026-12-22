@@ -255,7 +255,7 @@ events"; CLI `cmd_webhooks.py`; public endpoint `api/hooks.py`; management + loo
   RLock + `flock` on `webhooks/.lock` (the CLI writes too).
 - **Incoming** `receive(token, method, headers, query, body, fields, files)`: token lookup (`feedhooks._same`,
   constant time), enabled (503), method (405), `max_mb` (413; `bodylimit` already caps the stream with
-  `cap_for_token`), rate `RATE` = 120/min per hook (429; counted before the auth, so wrong keys and signatures count too), auth
+  `cap_for_token`), rate `RATE` = 120/min per hook (429; counted before the auth, so wrong phone keys count too; a forged signature counts apart, `BAD_RATE` = 600/min, so it cannot use up the quota of signed calls), auth
   (`_check_auth`: signed sources need a secret, `feedhooks.verify` for Stripe / Shopify / GitHub / generic
   `X-Signature`, phone = Bearer / `X-Harness-Key` / `?key=`), replay guard (`feed.claim_delivery("wh:<id>", ...)` with
   `feedhooks._replay_key`), `parse_payload`, `event_name` + `filter` (fnmatch; no match = record `ignored`, 200), queue

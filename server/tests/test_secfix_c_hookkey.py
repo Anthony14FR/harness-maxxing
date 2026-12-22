@@ -94,6 +94,7 @@ def test_wrong_phone_keys_and_signatures_are_rate_limited(client, monkeypatch):
     """The rate limit was checked only after a good key or signature: wrong keys (a short phone key) could be tried
     without any limit, every one answered 401."""
     monkeypatch.setattr(webhooks, "RATE", 5)
+    monkeypatch.setattr(webhooks, "BAD_RATE", 6)          # refused signatures: a bound of their own
     h = client.post("/api/webhooks", json={**_shell("phone", source="phone"), "secret": KEY}).json()
     codes = [client.get(f"/api/hooks/{_tok(h)}?key=guess{i}").status_code for i in range(8)]
     assert codes[:5] == [401] * 5 and set(codes[5:]) == {429}
@@ -101,4 +102,4 @@ def test_wrong_phone_keys_and_signatures_are_rate_limited(client, monkeypatch):
     g = client.post("/api/webhooks", json={**_shell("gh", source="github"), "secret": "s3cret"}).json()
     codes = [client.post(f"/api/hooks/{_tok(g)}", content=b"{}", headers={"X-Hub-Signature-256": "sha256=00"}).status_code
              for _ in range(8)]
-    assert 429 in codes and codes[0] == 401
+    assert codes == [401] * 6 + [429] * 2

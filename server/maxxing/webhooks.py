@@ -91,6 +91,7 @@ STORE_MAX_BYTES = 256 * 1024 * 1024   # what a store hook keeps on disk: the old
 MAX_KEEP = 1_000_000
 MAX_HOPS = 3                     # feed events posted by a hook (and agents) this deep do not start hooks again
 RATE = 120                       # calls per hook per minute
+BAD_RATE = 600                   # refused signatures per hook per minute (they cost a read of the body, not the quota)
 NAME_MAX, DESC_MAX = 60, 200
 FILES_MAX = 20
 SPOOL_MAX = 1000                 # events waiting in the spool (a stopped server): older ones dropped
@@ -850,14 +851,15 @@ def _check_auth(h: dict, s: dict, headers: dict, query: dict, body: bytes) -> tu
 _hits: dict[str, deque] = {}
 
 
-def _limited(hid: str) -> bool:
-    q = _hits.setdefault(hid, deque())
+def _limited(key: str, rate: int | None = None, add: bool = True) -> bool:
+    q = _hits.setdefault(key, deque())
     now = _now()
     while q and q[0] < now - 60:
         q.popleft()
-    if len(q) >= RATE:
+    if len(q) >= (RATE if rate is None else rate):
         return True
-    q.append(now)
+    if add:
+        q.append(now)
     return False
 
 
@@ -888,11 +890,19 @@ def receive(token: str, method: str, headers: dict, query: dict, body: bytes,
         return {"status": 405, "json": {"error": "method_not_allowed", "allowed": t["methods"]}}
     if len(body) > t["max_mb"] * MB:
         return {"status": 413, "json": {"error": "too_big"}}
-    if _limited(h["id"]):              # before the key / signature check: wrong keys count too (no guessing)
+    signed = bool(s.get("secret")) and t["source"] != "phone"    # a signature has nothing to guess: it may be forged
+    if signed:                         # only to be read, so its refusals have a bound of their own, not the quota
+        if _limited("bad:" + h["id"], BAD_RATE, add=False):
+            return {"status": 429, "json": {"error": "rate_limited"}, "retry_after": 60}
+    elif _limited(h["id"]):            # before the key / signature check: wrong keys count too (no guessing)
         return {"status": 429, "json": {"error": "rate_limited"}, "retry_after": 60}
     bad = _check_auth(h, s, headers, query, body)
     if bad:
+        if signed:
+            _limited("bad:" + h["id"], BAD_RATE)
         return {"status": bad[0], "json": bad[1]}
+    if signed and _limited(h["id"]):
+        return {"status": 429, "json": {"error": "rate_limited"}, "retry_after": 60}
     if h["action"]["kind"] == "store":     # it keeps every body: refused when that would leave too little free space
         from . import uploads
         if uploads.free_bytes(_dir()) - len(body) < uploads.limits()[1]:
