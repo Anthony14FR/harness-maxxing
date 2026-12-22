@@ -223,9 +223,34 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
       if (r !== '/' && p !== r && !p.startsWith(r + '/')) continue
       if (r === '/' && p.split('/').length < 3) continue
     }
+    if (isCutPath(text, m.index! + p.length, p)) continue
     out.push([m.index!, m.index! + p.length, p])
   }
   return out
+}
+
+/** A name with a space or parentheses stops PATH_CHARS at the first one ("/root/Screenshot 2026-12-21 at 10.00.png",
+ *  "/root/a (1).png"): linking the cut path would open another file, so it is left alone. Only the two shapes of a
+ *  file name that is visibly longer are refused: the path has no extension of its own and the same line goes on with
+ *  words that end in one ("... 10.00.png"; the words hold a digit or a capital, so "see /root/dir and run build.sh"
+ *  still links /root/dir), or "(n).ext" follows. A path with an extension ("/root/a.md (12 KB)", "/root/a.md and b.txt")
+ *  is complete. `end` is where the path ends in `text`. */
+const EXT_END = /^[^\s]*\.([A-Za-z0-9]{1,5})$/
+function isCutPath(text: string, end: number, p: string): boolean {
+  if (text[end] !== ' ' || /\.[A-Za-z0-9]{1,6}$/.test(p.slice(p.lastIndexOf('/')))) return false
+  if (/^ \(\d+\)\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/.test(text.slice(end, end + 16))) return true
+  const words = text.slice(end + 1, end + 256).split('\n', 1)[0].split(' ', 6) // a window: a long line stays linear
+  let marked = false
+  for (let i = 0; i < Math.min(words.length, 5); i++) {
+    const w = words[i]
+    if (!w || /[\/`(]/.test(w)) return false
+    const core = w.replace(/[.,;:!?)\]]+$/, '')
+    marked ||= /[\dA-Z]/.test(core)
+    const m = EXT_END.exec(core)
+    if (m && /[A-Za-z]/.test(m[1]) && marked) return true
+    if (/[,;:]$/.test(w)) return false
+  }
+  return false
 }
 
 /** Markdown cut into text (even indexes) and code (odd indexes): fenced blocks (``` or ~~~, closed by the same
@@ -310,14 +335,31 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
       let out = ''
       let last = 0
       for (const [s, e, p] of hits) {
-        // Skip paths that are already a markdown link target or text.
+        // Skip paths that are already a markdown link target or text, or the target of a reference definition.
         if (part[s - 1] === '(' && part[s - 2] === ']') continue
+        if (isLinkLabelOrDefinition(part, s, e)) continue
         out += part.slice(last, s) + `[\`${p}\`](${FILE_HREF}${encodeURIComponent(p)})`
         last = e
       }
       return out + part.slice(last)
     })
     .join('')
+}
+
+/** `[ref]: /root/a.md` (a reference definition), or a path inside `[label](…)` / `[label][ref]` (a nested link). */
+function isLinkLabelOrDefinition(all: string, s0: number, e0: number): boolean {
+  const from = Math.max(0, s0 - 512) // a window around the path: a long line stays linear
+  const text = all.slice(from, e0 + 512)
+  const s = s0 - from
+  const e = e0 - from
+  const ls = s ? text.lastIndexOf('\n', s - 1) + 1 : 0
+  if (/^ {0,3}\[[^\]\n]+\]:[ \t]*<?$/.test(text.slice(ls, s))) return true
+  let i = s - 1
+  while (i >= ls && text[i] !== '[' && text[i] !== ']') i--
+  if (i < ls || text[i] !== '[') return false
+  let j = e
+  while (j < text.length && text[j] !== ']' && text[j] !== '[' && text[j] !== '\n') j++
+  return text[j] === ']' && (text[j + 1] === '(' || text[j + 1] === '[')
 }
 
 /** Media paths mentioned in a text: images and videos (inline thumbnails), audio (inline players). */

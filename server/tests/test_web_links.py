@@ -102,3 +102,22 @@ def test_a_path_outside_code_is_still_linked_around_code_blocks(tmp_path):
     out = _links(tmp_path, f"return {json.dumps(cases)}.map((c) => m.linkifyMarkdown(c, '/root'))")
     assert [c != o for c, o in zip(cases, out)] == [True] * len(cases)
     assert out[0].endswith("[`/root/a.md`](#mx-file=%2Froot%2Fa.md)") and out[6] == "[`/root/a.md`](#mx-file=%2Froot%2Fa.md)"
+
+
+def test_a_path_whose_name_is_cut_by_a_space_or_a_parenthesis_is_not_linked(tmp_path):
+    cut = ["/root/Screenshot 2026-12-21 at 10.00.png", "see /root/a (1).png now", "/root/My Report.pdf", "Saved /root/Screenshot 2026 at 10.00.png."]
+    prose = ["see /root/a.md and b.txt", "/root/a.md (12 KB)", "open /root/dir and run build.sh", "in /root/dir, then 10.5.txt",
+             "/root/dir (see below)", "/root/a.md. Then B.txt", "/root/dir for the report.md"]
+    out = _links(tmp_path, f"""const f = (c) => m.linkifyMarkdown(c, '/root')
+return [{json.dumps(cut)}.map((c) => [f(c) === c, m.mediaPaths(c, '/root'), m.artifactPaths(c, '/root')]),
+        {json.dumps(prose)}.map((c) => m.findPaths(c, '/root').map((h) => h[2]))]""")
+    assert out[0] == [[True, [], []]] * len(cut)
+    assert out[1] == [["/root/a.md"], ["/root/a.md"], ["/root/dir"], ["/root/dir"], ["/root/dir"], ["/root/a.md"], ["/root/dir"]]
+
+
+def test_a_reference_definition_and_the_text_of_a_link_keep_their_path(tmp_path):
+    cases = ["[ref]: /root/a.md", "see [x][ref]\n\n[ref]: /root/a.md \"t\"", "[see /root/a.md](https://x.dev)", "[/root/a.md][ref]",
+             "[a] /root/b.md", "[a](x) /root/b.md"]
+    out = _links(tmp_path, f"return {json.dumps(cases)}.map((c) => m.linkifyMarkdown(c, '/root'))")
+    assert out[:4] == [cases[0], cases[1], cases[2], cases[3]]
+    assert all("#mx-file=%2Froot%2Fb.md" in o for o in out[4:])
