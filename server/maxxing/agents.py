@@ -797,7 +797,7 @@ def _parse_file(f: Path) -> dict:
             return clean(data)
     except FileNotFoundError:
         return clean({})
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):          # RecursionError: nested too deep
         pass
     return {**clean({}), "enabled": False, "sandbox": True, "broken": True}
 
