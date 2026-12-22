@@ -1017,3 +1017,41 @@ def test_the_seen_receipt_stops_at_the_last_message_shown(client, sent, monkeypa
     assert team.state()["chats"][0]["unread"] == 1
     # compared with the date each message has at its sender: the first one is seen, not the second
     assert _wait(lambda: signals) and signals[0]["type"] == "read" and now - 20 <= signals[0]["at"] < now - 10
+
+
+def test_the_last_seen_receipt_is_not_lost_when_two_messages_come_close(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    monkeypatch.setattr(team, "READ_EVERY", 0.3)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+
+    def arrives(mid: str) -> float:
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": time.time(), "text": mid, "kind": "text"}})
+        team.mark_read(dm, time.time())
+        return team.messages(dm)["messages"][-1]["recv"]
+    arrives("m_0123abcd")
+    second = arrives("m_0123abce")
+    team.mark_read(dm)                                               # nothing new: no second timer, no older receipt
+    assert len(signals) == 1 and len(team._read_later) == 1
+    assert _wait(lambda: len(signals) == 2, 100)
+    # the other server ignores a receipt that moves by 1 s or less: this one is a whole READ_EVERY later (2 s for real)
+    assert signals[1]["at"] >= second and signals[1]["at"] >= signals[0]["at"] + 0.29
+    time.sleep(0.5)
+    assert len(signals) == 2 and not team._read_later
+
+
+def test_a_held_back_receipt_is_dropped_when_the_chat_is_gone(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    monkeypatch.setattr(team, "READ_EVERY", 0.2)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    for mid in ("m_0123abcd", "m_0123abce"):
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": time.time(), "text": mid, "kind": "text"}})
+        team.mark_read(dm)
+        time.sleep(0.01)
+    assert len(signals) == 1 and dm in team._read_later
+    doc = team._load()
+    doc["chats"] = []
+    team._save(doc)
+    time.sleep(0.5)
+    assert len(signals) == 1 and dm not in team._read_later

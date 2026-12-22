@@ -63,6 +63,8 @@ _typing_sent: dict[str, float] = {}             # chat -> when the user's last s
 _typing_gen: dict[tuple[str, str], int] = {}   # the live expiry timer of (chat, person); older ones stop
 READ_EVERY = 2                  # the user's "read up to" goes out at most this often per chat
 _read_sent: dict[str, float] = {}
+_read_at: dict[str, float] = {}                 # chat -> the "read up to" of the last receipt sent (never goes back)
+_read_later: dict[str, threading.Timer] = {}    # chat -> the one delayed receipt waiting for READ_EVERY to pass
 
 
 class TeamError(Exception):
@@ -262,11 +264,35 @@ def mark_read(cid: str, upto: float | None = None) -> None:
             chat = _chat(doc, cid)
             chat["read_at"] = upto
             _save(doc)
-        if not chat.get("remote") or chat.get("left") or now - _read_sent.get(cid, 0) < READ_EVERY:
+        if not chat.get("remote") or chat.get("left"):
             return
-        _read_sent[cid] = now
-        at, addrs = _receipt_at(chat, now), _addresses(chat)
+        if (wait := READ_EVERY - (now - _read_sent.get(cid, 0))) > 0:
+            if chat.get("read_at", 0) > _read_at.get(cid, 0) and cid not in _read_later:   # one at the end of the delay
+                _read_later[cid] = t = threading.Timer(min(wait, READ_EVERY), _send_read_later, (cid,))
+                t.daemon = True
+                t.start()
+            return
+        at, addrs = _receipt(chat, now)
     teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": at})   # "Seen" at the others (best effort)
+
+
+def _receipt(chat: dict, now: float) -> tuple[float, list[str]]:
+    """Under the lock: the receipt to send now -> its date (never before the last one's), the addresses."""
+    cid = chat["id"]
+    _read_sent[cid] = now
+    _read_at[cid] = max(_receipt_at(chat, now), _read_at.get(cid, 0))
+    return _read_at[cid], _addresses(chat)
+
+
+def _send_read_later(cid: str) -> None:
+    """The receipt held back by READ_EVERY goes out, with what is read by now (the chat may be gone)."""
+    with _lock:
+        _read_later.pop(cid, None)
+        chat = next((c for c in _peek()["chats"] if c["id"] == cid), None)
+        if not chat or not chat.get("remote") or chat.get("left") or chat.get("read_at", 0) <= _read_at.get(cid, 0):
+            return
+        at, addrs = _receipt(chat, time.time())
+    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": at})
 
 
 def _receipt_at(chat: dict, now: float) -> float:
