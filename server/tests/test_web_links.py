@@ -1,6 +1,7 @@
 """Addresses written by Claude in an answer: the patterns of the interface that decide what loads or becomes a link."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -74,3 +75,30 @@ def test_a_dragged_text_is_never_cut_in_the_middle_of_an_emoji():
     # cut at 20 000 between the two halves of an emoji: the message was refused (422)
     src = (WEB / "pages" / "sessions" / "contentDrag.ts").read_text()
     assert "/[\\ud800-\\udbff]/.test(t[MAX_TEXT - 1]) ? MAX_TEXT - 1 : MAX_TEXT" in src
+
+
+def _links(tmp_path: Path, script: str):
+    """Run `script` (`m` = the path helpers of the Sessions page, cut out of util.ts: it has runtime imports)."""
+    from test_web_logic import _run_ts
+    src = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")
+    mod = tmp_path / "links.ts"
+    mod.write_text("const FILE_HREF = '#mx-file='\nconst fileThumbUrl = (): string => ''\n" + src[src.index("const IMG ="):src.index("export { useCompact")].replace("export { FILE_HREF, fileHrefPath }", ""), encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    return _run_ts(run, mod, script)
+
+
+def test_a_path_in_any_kind_of_code_block_is_never_linked(tmp_path):
+    cases = ["~~~\n/root/a.md\n~~~", "````\n```\n/root/a.md\n```\n````", "```\n/root/a.md", "~~~\n/root/a.md\n```\n/root/b.md\n~~~",
+             "text\n\n    /root/a.md\n\nmore", "text\n\n\t/root/a.md", "``a ` /root/a.md``", "- item\n  ```\n  /root/a.md\n  ```"]
+    out = _links(tmp_path, f"return {json.dumps(cases)}.map((c) => m.linkifyMarkdown(c, '/root'))")
+    assert out == cases
+
+
+def test_a_path_outside_code_is_still_linked_around_code_blocks(tmp_path):
+    cases = ["~~~\nx\n~~~\n/root/a.md", "```\nx\n```\n\n/root/a.md", "- /root/a.md", "- item\n\n      /root/a.md", "- a\n    /root/a.md",
+             "para\n    /root/a.md", "`/root/a.md`", "1. x\n   - /root/a.md", "```\nx\n```\n    /root/a.md",
+             "```\nx\n```\n`/root/a.md`"]
+    out = _links(tmp_path, f"return {json.dumps(cases)}.map((c) => m.linkifyMarkdown(c, '/root'))")
+    assert [c != o for c, o in zip(cases, out)] == [True] * len(cases)
+    assert out[0].endswith("[`/root/a.md`](#mx-file=%2Froot%2Fa.md)") and out[6] == "[`/root/a.md`](#mx-file=%2Froot%2Fa.md)"

@@ -228,14 +228,78 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
   return out
 }
 
+/** Markdown cut into text (even indexes) and code (odd indexes): fenced blocks (``` or ~~~, closed by the same
+ *  character at least as long, or open to the end: a streaming answer), indented blocks (outside lists and paragraphs)
+ *  and inline code of any number of backticks. Joined back, the parts are the markdown itself. */
+export function splitCode(md: string): string[] {
+  const parts: string[] = ['']
+  const push = (code: boolean, s: string) => {
+    if (!s) return
+    if (code === (parts.length % 2 === 0)) parts[parts.length - 1] += s // the last part is of that kind
+    else parts.push(s)
+  }
+  const lines = md.split(/(?<=\n)/)
+  let fence: { c: string; n: number } | null = null
+  let prevBlank = true
+  let inList = false
+  let indented = false // the previous line was indented code
+  let text = ''
+  const flush = () => {
+    // inline code never crosses a blank line (the end of its paragraph)
+    let last = 0
+    for (const m of text.matchAll(/(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\1(?!`)/g)) {
+      push(false, text.slice(last, m.index))
+      if (parts.length % 2 === 0) parts.push('') // right after a block: a part of its own, still linked when it is a path
+      push(true, m[0])
+      last = m.index! + m[0].length
+    }
+    push(false, text.slice(last))
+    text = ''
+  }
+  for (const line of lines) {
+    const body = line.replace(/\r?\n$/, '')
+    if (fence) {
+      const close = /^\s*(`{3,}|~{3,})[ \t]*$/.exec(body)
+      push(true, line)
+      if (close && close[1][0] === fence.c && close[1].length >= fence.n) fence = null
+      continue
+    }
+    const blank = !body.trim()
+    const indent = /^[ \t]*/.exec(body)![0].replace(/\t/g, '    ').length
+    const open = /^\s*(`{3,}|~{3,})(.*)$/.exec(body)
+    if (open && (indent < 4 || inList) && !(open[1][0] === '`' && open[2].includes('`'))) {
+      flush()
+      fence = { c: open[1][0], n: open[1].length }
+      push(true, line)
+      prevBlank = false
+      indented = false
+      continue
+    }
+    if (!blank && indent >= 4 && !inList && (prevBlank || indented)) {
+      flush()
+      push(true, line)
+      indented = true
+      prevBlank = false
+      continue
+    }
+    if (!blank && /^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)/.test(body)) inList = true
+    else if (!blank && indent === 0 && prevBlank) inList = false
+    indented = indented && blank // blank lines inside an indented block do not end it
+    prevBlank = blank
+    text += line
+  }
+  flush()
+  return parts
+}
+
 /** Markdown with absolute file paths turned into preview links (`#mx-file=…`), code blocks untouched. */
 export function linkifyMarkdown(md: string, root: PathRoots): string {
   if (!root || !md.includes('/')) return md
-  const parts = md.split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/g)
+  const parts = splitCode(md)
   return parts
     .map((part, i) => {
       if (i % 2 === 1) {
-        if (part.startsWith('```')) return part
+        if (!/^`[^`\n]+`$/.test(part)) return part // a fence, an indented block, a multi-backtick span
         const inner = part.slice(1, -1)
         const hits = findPaths(inner, root)
         if (hits.length === 1 && hits[0][0] === 0 && hits[0][1] === inner.length) return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
