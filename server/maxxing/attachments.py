@@ -511,6 +511,7 @@ def _trash_changed() -> None:
 def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
     """Put the files of an attachments item of the trash back where they were (trash.restore). A place taken since
     keeps its file, unless it is the lighter copy this module made of that picture. `only`: these paths only."""
+    from . import trash
     ws = config.workspace()
     if side.get("original") and Path(side["original"]) != ws:     # the workspace moved since: left in the trash
         return {"ok": False, "kind": "attachments", "restored_to": side.get("path") or "", "sessions": 0, "files": 0,
@@ -537,7 +538,8 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                 left += 1
                 continue
             try:
-                if os.path.lexists(dest):
+                over = os.path.lexists(dest)
+                if over:
                     st = os.lstat(dest)
                     mark = slim.get(str(dest))
                     if not (stat.S_ISREG(st.st_mode) and isinstance(mark, list) and mark[:2] == [st.st_size, st.st_mtime_ns]
@@ -545,7 +547,10 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                         left += 1
                         continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(src, dest) if _same_fs(src, dest.parent) else shutil.move(str(src), str(dest))
+                if not over:                       # never over a file put there since (FileExistsError: stays)
+                    trash._move_back(src, dest)
+                else:                              # the lighter copy this module made: replaced by its original
+                    os.replace(src, dest) if _same_fs(src, dest.parent) else shutil.move(str(src), str(dest))
                 done += 1
                 back.append(str(dest))
             except OSError:

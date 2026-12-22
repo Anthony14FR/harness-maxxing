@@ -430,3 +430,20 @@ def test_a_restore_from_the_trash_and_a_session_back_at_the_same_time_leave_no_g
     assert r["ok"] and all(f.exists() for f in fs)
     assert not list(trash.trash_dir().glob(item + "*"))       # neither the folder nor its sidecar left behind
     assert not _items(client)
+
+
+def test_a_file_put_at_its_place_during_a_restore_is_never_overwritten(client, topic, mx, monkeypatch):
+    (f,), item = _files_in_trash(topic, 1, "sid-race")
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *a, **k):                       # a new upload lands there after the restore checked the place
+        if self == f.parent and not f.exists():
+            f.write_bytes(b"NEW UPLOAD")
+        return real_mkdir(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    try:
+        trash.restore(item)
+    except trash.TrashError as e:
+        assert e.status == 409
+    assert f.read_bytes() == b"NEW UPLOAD"
+    assert (trash.trash_dir() / item).exists()               # the old file stays in the trash
