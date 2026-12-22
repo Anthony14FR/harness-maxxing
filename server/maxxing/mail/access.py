@@ -48,14 +48,26 @@ def _domain_forms(s: str) -> list[str]:
 
 # second-level labels that registries sell under a country code (co.uk, com.au, ac.jp...): "*.co.uk" would be public
 PUBLIC_SLD = frozenset("co com net org gov edu ac ne or go gob gouv ltd plc sch mil nic nom info biz".split())
+# Registrable suffixes of the Public Suffix List that the rule above and the agents' sandbox list miss: names a
+# registry, a company or a free DNS service hands to anyone ("evil.eu.org" is not eu.org's owner), and where a sender
+# verified by DKIM/DMARC proves nothing about the person behind the rest. A fixed set of the common ones (no PSL
+# download): add the ones that turn up.
+PUBLIC_REGISTRABLE = frozenset("""
+eu.org us.org ae.org za.org uk.com us.com co.com eu.com de.com gb.com cn.com jpn.com kr.com ru.com sa.com za.com br.com
+ar.com hu.com no.com qc.com uy.com africa.com gr.com gb.net uk.net se.net jp.net hu.net in.net ae.net
+ddns.net dyndns.org dyndns.info dyndns.biz no-ip.org no-ip.com no-ip.biz no-ip.info hopto.org zapto.org
+serveftp.com servegame.com myftp.org myftp.biz mooo.com chickenkiller.com strangled.net freeddns.org
+us.kg eu.kg nyc.mn dpdns.org qzz.io xx.kg js.org
+""".split())
 
 
 def _public_suffix(rest: str) -> bool:
-    """A top-level domain ("com"), a country's public second level ("co.uk") or a host where anyone gets a name
-    ("github.io", the agents' sandbox list): names anyone can register under."""
+    """A top-level domain ("com"), a country's public second level ("co.uk"), a registrable suffix ("eu.org") or a host
+    where anyone gets a name ("github.io", the agents' sandbox list): names anyone can register under."""
     from ..agents import _wildcard_too_wide
     labels = rest.split(".")
-    return _wildcard_too_wide(rest) or (len(labels) == 2 and len(labels[1]) == 2 and labels[0] in PUBLIC_SLD)
+    return (_wildcard_too_wide(rest) or rest in PUBLIC_REGISTRABLE
+            or (len(labels) == 2 and len(labels[1]) == 2 and labels[0] in PUBLIC_SLD))
 
 
 def _domain_ok(dom: str) -> bool:
@@ -72,7 +84,7 @@ def _clean_senders(v: Any, strict: bool) -> list[str]:
         return [NO_SENDER]                                # a list written wrong by hand restricts, never opens
     out: list[str] = []
     for s in v or []:
-        s = str(s).strip().lower()
+        s = "" if s is None else str(s).strip().lower()
         if s and "@" not in s:
             s = "*@" + s                                  # "stripe.com": the whole domain
         if s.startswith("@"):
@@ -85,8 +97,11 @@ def _clean_senders(v: Any, strict: bool) -> list[str]:
                 continue
             if p not in out:
                 out.append(p)
-    if not out and any(str(s).strip() for s in v or []):
+    if not out and any(s is not None and str(s).strip() for s in v or []):
         return [NO_SENDER]                                # every entry invalid: no sender at all, not "anyone"
+    if not out and v and not strict:
+        return [NO_SENDER]                                # only blanks ([""]) in a file: a save refuses them and
+                                                          # stores [] for "anyone", so this was written by hand
     if strict and len(out) > MAX_SENDERS:                 # a save: say it, never drop senders 51+ in silence
         raise AccessError(f"At most {MAX_SENDERS} senders per list")
     return out[:MAX_SENDERS]
