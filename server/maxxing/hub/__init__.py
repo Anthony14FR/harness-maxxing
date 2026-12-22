@@ -50,6 +50,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}\Z")
 RESERVED = {"www", "mail", "hub", "admin", "api", "app", "root", "host", "default", "template", "smtp", "imap", "ns",
             "update"}                       # `update`: the unit maxxing-hub-update is the update of every account
 MODES = ("all", "account", "free")
+STATUSES = ("creating", "running", "stopped", "error", "deleted")
 PORTS = range(18800, 19000)
 INNER_PORT = 8787
 DEFAULT_IMAGE = "images:ubuntu/24.04"
@@ -166,11 +167,13 @@ def org() -> dict:
         r = r if isinstance(r, dict) else {}
         feats[k] = {"mode": r.get("mode") if r.get("mode") in MODES else "free", "value": bool(r.get("value", True))}
     brand = d.get("brand") if isinstance(d.get("brand"), dict) else {}
+    limits = d.get("limits") if isinstance(d.get("limits"), dict) else {}
+    keys = d.get("keys") if isinstance(d.get("keys"), list) else []
     cl = d.get("claude") if d.get("claude") in ("api_key", "token") else None
     return {"name": str(d.get("name") or ""), "domain": str(d.get("domain") or ""),
             "image": str(d.get("image") or DEFAULT_IMAGE),
-            "limits": {**DEFAULT_LIMITS, **{k: v for k, v in (d.get("limits") or {}).items() if k in DEFAULT_LIMITS}},
-            "features": feats, "keys": [k for k in (d.get("keys") or []) if isinstance(k, str)],
+            "limits": {**DEFAULT_LIMITS, **{k: v for k, v in limits.items() if k in DEFAULT_LIMITS}},
+            "features": feats, "keys": [k for k in keys if isinstance(k, str)],
             "claude": cl if cl and config.get_secret("hub_org_claude") else None, "share": bool(d.get("share")),
             "brand": {"name": str(brand.get("name") or ""), "logo": bool(_logo(False)), "logo_dark": bool(_logo(True))}}
 
@@ -275,7 +278,11 @@ def logo_file(dark: bool = False) -> tuple[Path, str] | None:
 def _raw_accounts() -> list[dict]:
     d = config.read_json(root() / "accounts.json", {})
     rows = d.get("accounts") if isinstance(d, dict) else None
-    return [a for a in rows if isinstance(a, dict) and ID_RE.match(str(a.get("id") or ""))] if isinstance(rows, list) else []
+    rows = [a for a in rows if isinstance(a, dict) and ID_RE.match(str(a.get("id") or ""))] if isinstance(rows, list) else []
+    for a in rows:              # a row damaged by hand is shown as failed (rebuild or delete it), not a page that breaks
+        if a.get("status") not in STATUSES:
+            a["status"] = "error"
+    return rows
 
 
 def _save(rows: list[dict]) -> None:

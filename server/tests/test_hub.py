@@ -309,6 +309,22 @@ def test_suspend_and_resume_wait_for_an_update_running(box, monkeypatch):
             assert e.value.code == "busy"
 
 
+def test_a_damaged_accounts_or_org_file_does_not_break_the_page(box):
+    make("alice")
+    d = json.loads((hub.root() / "accounts.json").read_text())
+    del d["accounts"][0]["status"]
+    (hub.root() / "accounts.json").write_text(json.dumps(d))
+    assert [a["status"] for a in hub.status()["accounts"]] == ["error"]          # shown as failed, not a 500
+    assert hub.resume_creations() == [] and hub.share_all() == {}
+    assert hub.update_all() == [{"account": "alice", "ok": False, "skipped": True, "message": "not running"}]
+    raw = json.loads((hub.root() / "org.json").read_text())
+    for bad in ({"limits": ["x"]}, {"keys": 5}, {"limits": "x", "keys": {"a": 1}}):
+        (hub.root() / "org.json").write_text(json.dumps({**raw, **bad}))
+        o = hub.org()
+        assert o["limits"] == hub.DEFAULT_LIMITS and o["keys"] == [] and o["name"] == "Acme"
+        assert hub.status()["org"]["limits"] == hub.DEFAULT_LIMITS
+
+
 def test_resume_says_when_the_container_does_not_start(box):
     make("alice")
     hub.suspend("alice")
