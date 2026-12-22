@@ -602,3 +602,13 @@ def test_damaged_session_field_in_work_file_does_not_stop_reports(client, topic)
     jarvis.on_turn_end({"id": "z" * 36, "path": "elsewhere"}, None)     # every turn end of the server comes here
     assert jarvis._on_board("a" * 36, topic)
     assert {i["id"] for i in jarvis.work()} >= {99, 98}
+
+
+def test_asks_reads_the_end_of_a_long_answer_in_bounded_time():
+    import time
+    assert jarvis._asks("Done.\nShall I go on?") and not jarvis._asks("Done.\nSee `page?id=3` and https://x.io/a?b=c")
+    assert jarvis._asks("x" * 5000 + "\nWhich one?") and not jarvis._asks("Which one?\n" + "y" * 5000 + "\nDone.\nOK.")
+    blob = "a" * 40_000 + "?"                   # 40 kB without a space (base64, JSON): the "?x=" pattern took 5 s on it
+    t = time.perf_counter()
+    assert jarvis._asks(blob)
+    assert time.perf_counter() - t < 2
