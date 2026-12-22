@@ -301,6 +301,17 @@ export default function InfraPage() {
       </Page>
     )
 
+  // The project filter: in the header, which has no room for it on a phone; there it is the first line of the page.
+  const projectFilter = (className: string) => (
+    <Select
+      value={project}
+      onValueChange={setProject}
+      options={[{ value: '_all', label: t('infra.allProjects') }, ...projects.map((p) => ({ value: p, label: mask(p) }))]}
+      className={className}
+      aria-label={t('infra.project')}
+    />
+  )
+
   return (
     <Page
       title={kindTab && v ? `${heading} · ${tabItems.length}` : heading}
@@ -310,13 +321,7 @@ export default function InfraPage() {
         <>
           {tab !== 'mail' && (
             <>
-              <Select
-                value={project}
-                onValueChange={setProject}
-                options={[{ value: '_all', label: t('infra.allProjects') }, ...projects.map((p) => ({ value: p, label: mask(p) }))]}
-                className="h-8 w-auto min-w-32 max-sm:hidden"
-                aria-label={t('infra.project')}
-              />
+              {projectFilter('h-8 w-auto min-w-32 max-sm:hidden')}
               <Button variant="ghost" size="icon-sm" onClick={() => setShowHidden((x) => !x)} aria-pressed={showHidden} aria-label={t('infra.showHidden')} title={t('infra.showHidden')}>
                 {showHidden ? <Eye /> : <EyeOff />}
               </Button>
@@ -346,6 +351,7 @@ export default function InfraPage() {
         <div className="flex min-w-0 flex-col gap-3">
           <InfraNav tab={tab} onTab={(x) => set({ tab: x, id: null, at: null })} items={visible} search={{ value: q, onChange: setQ, placeholder: t('infra.search') }} />
           <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4">
+            {!open && tab !== 'mail' && projectFilter('sm:hidden')}
             {v.error && (
               <p className="flex items-center gap-2 text-[13px] text-destructive">
                 <AlertTriangle className="size-4" /> <Sensitive length={20}>{v.error}</Sensitive>
