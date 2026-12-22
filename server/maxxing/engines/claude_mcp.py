@@ -119,9 +119,13 @@ def where_of(folder: str | None) -> dict:
         return {"rel": None, "project": None, "topic": None, "agent": None, "exists": True, "path": None}
     p = Path(folder)
     out = {"rel": None, "project": None, "topic": None, "agent": None, "exists": p.is_dir(), "path": folder}
-    try:
-        rel = p.relative_to(_ws()).as_posix()
-    except ValueError:
+    for ws in (_ws(), _ws().resolve()):               # Claude Code keys its folders by their real path
+        try:
+            rel = p.relative_to(ws).as_posix()
+            break
+        except ValueError:
+            continue
+    else:
         return out
     out["rel"] = rel
     m = re.match(r"^projects/([^/]+)(?:/topics/([^/]+)(?:/agents/([^/]+))?)?$", rel)
@@ -560,7 +564,7 @@ def _folder_of(where: str | None) -> str | None:
     p = _ws() / where
     if not p.is_dir():
         raise McpError(404, "folder_missing", f"{where} does not exist")
-    return str(p)
+    return str(p.resolve())                              # the key Claude Code gives it (a symlinked workspace)
 
 
 MAX_VALUE = 8192                                         # one address, argument, header or env value
@@ -801,18 +805,20 @@ def on_workspace_change(change: dict) -> None:
     """A renamed project / topic keeps its MCP servers: move its .claude.json entry (and the ones below it)."""
     if change.get("action") != "renamed" or not change.get("old_path") or not change.get("path"):
         return
-    old, new = str(_ws() / change["old_path"]), str(_ws() / change["path"])
+    # the workspace path as configured and its real path (Claude Code's key when the workspace is a symlink)
+    pairs = {(str(ws / change["old_path"]), str(ws / change["path"])) for ws in (_ws(), _ws().resolve())}
 
     def move(d: dict) -> bool:
         projects = d.get("projects")
         if not isinstance(projects, dict):
             return False
         moved = False
-        for key in [k for k in projects if k == old or k.startswith(old + "/")]:
-            target = new + key[len(old):]
-            if target not in projects:
-                projects[target] = projects.pop(key)
-                moved = True
+        for old, new in pairs:
+            for key in [k for k in projects if k == old or k.startswith(old + "/")]:
+                target = new + key[len(old):]
+                if target not in projects:
+                    projects[target] = projects.pop(key)
+                    moved = True
         return moved
     try:
         _write_cfg(move)
