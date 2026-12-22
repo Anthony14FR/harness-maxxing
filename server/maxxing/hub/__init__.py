@@ -371,8 +371,10 @@ def create(aid: str, name: str = "", password: str = "", limits: dict | None = N
     if not o["domain"]:
         raise HubError("set the domain of the accounts first (Accounts -> Organization)", "no_domain", 409)
     aid = (aid or "").strip().lower()
-    if not ID_RE.match(aid) or aid in RESERVED or aid.endswith("-"):
-        raise HubError("an account name is 2 to 31 characters: a-z, 0-9 and -, starting with a letter", "invalid_id")
+    if not ID_RE.match(aid) or aid in RESERVED or aid.endswith("-") \
+            or aid[2:4] == "--":             # "--" in 3rd-4th place is reserved (IDNA): no certificate for it
+        raise HubError("an account name is 2 to 31 characters: a-z, 0-9 and -, starting with a letter "
+                       "(not -- in the 3rd and 4th place)", "invalid_id")
     if claude not in ("own", "org"):
         raise HubError("claude is own or org", "invalid_claude")
     if claude == "org" and not o["claude"]:

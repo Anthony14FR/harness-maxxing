@@ -105,6 +105,14 @@ def test_domain_cannot_be_cleared_or_restored_while_accounts_exist(box):
     assert hub.org()["domain"] == "example.com"
 
 
+def test_reserved_dns_labels_are_refused_at_creation(box):
+    for bad in ("ab--cd", "xn--zz"):             # "--" in the 3rd-4th place is reserved: no certificate for it
+        with pytest.raises(hub.HubError) as e:
+            hub.create(bad, password=PW)
+        assert e.value.code == "invalid_id"
+    hub.create("a-b--c", password=PW)            # "--" elsewhere is fine
+
+
 def test_the_dns_record_of_the_accounts_is_checked(box):
     here = {"ui.example.com": ["203.0.113.7"]}
     d = hub.dns(lambda n: here.get(n, []))                       # nothing answers under the domain
