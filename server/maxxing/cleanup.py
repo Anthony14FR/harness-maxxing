@@ -192,7 +192,8 @@ def _free_part(part: str) -> None:
 
 
 def run(parts: list[str]) -> dict:
-    """Free the chosen parts -> {freed, parts: [{id, freed, error?}]} (freed = measured before minus after)."""
+    """Free the chosen parts -> {freed, parts: [{id, freed, to_trash?, error?}]} (freed = measured before minus after;
+    `to_trash`: the bytes of the attachments part moved to the Harness trash, not counted as freed)."""
     unknown = [p for p in parts if p not in PARTS]
     if unknown:
         raise ValueError(f"unknown part: {', '.join(u.encode('utf-8', 'replace').decode() for u in unknown)}")
@@ -205,12 +206,16 @@ def run(parts: list[str]) -> dict:
         for p in order:
             before = fresh[p] if p in fresh else _measure(p)[0]
             row: dict[str, Any] = {"id": p}
+            # old attachments go to the Harness trash, on the same disk: not freed until the trash is emptied
+            in_trash = _trash_bytes() if p == "attachments" else 0
             try:
                 _free_part(p)
             except (OSError, subprocess.SubprocessError, deps.DepError) as e:
                 row["error"] = str(e)[:300]
             after, _ = _measure(p)
-            row["freed"] = max(0, before - after)
+            if p == "attachments":
+                row["to_trash"] = max(0, _trash_bytes() - in_trash)
+            row["freed"] = max(0, before - after - row.get("to_trash", 0))
             out.append(row)
         _last.update(at=0.0, parts=None)
     return {"freed": sum(r["freed"] for r in out), "parts": out}

@@ -447,3 +447,14 @@ def test_a_file_put_at_its_place_during_a_restore_is_never_overwritten(client, t
         assert e.status == 409
     assert f.read_bytes() == b"NEW UPLOAD"
     assert (trash.trash_dir() / item).exists()               # the old file stays in the trash
+
+
+def test_free_up_space_does_not_count_attachments_moved_to_the_trash_as_freed(client, topic, mx):
+    p = _up(client, topic, "clip.mp4", b"v" * 500_000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [p]}).json()
+    wait_idle(client, s["id"])
+    _age(p, 8)
+    r = cleanup.run(["attachments"])
+    assert not Path(p).exists() and len(_items(client)) == 1   # in the trash, still on the disk
+    assert r["freed"] < 500_000                                  # the disk did not get that space back
+    assert r["parts"][0]["to_trash"] >= 500_000                 # said apart
