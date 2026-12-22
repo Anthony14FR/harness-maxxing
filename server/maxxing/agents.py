@@ -834,7 +834,8 @@ def _must_exist(path: str) -> None:
 
 
 def names(project: str, topic: str) -> list[str]:
-    d = _ws() / "projects" / project / "topics" / topic / AGENTS_DIR
+    from . import workspace
+    d = workspace.root() / "projects" / project / "topics" / topic / AGENTS_DIR
     try:
         return sorted(p.name for p in d.iterdir() if SLUG_RE.match(p.name) and (p / AGENT_FILE).is_file())
     except OSError:

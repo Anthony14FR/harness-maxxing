@@ -337,6 +337,21 @@ def test_tree_reads_each_folder_settings_once(mx, monkeypatch):
     assert reads["n"] == len(tree["projects"]) + sum(len(p["topics"]) for p in tree["projects"])
 
 
+def test_tree_reads_the_workspace_folder_once_for_every_topic(mx, monkeypatch):
+    workspace.create_project("acme")
+    for t in ("a", "b", "c", "d", "e"):
+        workspace.create_topic("acme", t)
+    calls = {"n": 0}
+    real = config.workspace
+
+    def counting():
+        calls["n"] += 1
+        return real()
+    monkeypatch.setattr(config, "workspace", counting)
+    workspace.tree()
+    assert calls["n"] < 5                      # once for the tree, not once per topic (agents.names used to ask again)
+
+
 def test_updating_a_project_keeps_the_bytes_of_the_rest_of_claude_md(client, mx):
     client.post("/api/workspace/projects", json={"name": "acme", "description": "Shop"})
     f = mx["ws"] / "projects/acme/CLAUDE.md"
