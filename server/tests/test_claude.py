@@ -130,6 +130,19 @@ def test_a_token_that_fails_its_test_keeps_the_one_stored_before(client, mx, mon
     assert config.get_secret("anthropic_api_key") in (None, "")
 
 
+def test_a_token_that_fails_its_test_does_not_hide_the_claude_sign_in(client, mx, monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / ".credentials.json").write_text('{"claudeAiOauth": {"subscriptionType": "max"}}')
+    monkeypatch.setenv("HOME", str(home))
+    import maxxing.api.claude as cl
+    monkeypatch.setattr(cl, "TEST_PROMPT", "FAIL now")
+    r = client.post("/api/claude/auth", json={"kind": "oauth_token", "value": "sk-ant-oat-TYPOTYPOTYPO"}).json()
+    assert r["ok"] is False and r["error"]
+    assert config.get_secret("claude_oauth_token") in (None, "")
+    assert client.get("/api/claude/status").json()["auth"]["method"] == "credentials"
+
+
 def test_a_cli_answer_that_is_not_an_object_is_a_failed_test(client, mx, monkeypatch, tmp_path):
     import maxxing.api.claude as cl
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
