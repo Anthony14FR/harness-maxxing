@@ -485,6 +485,26 @@ def test_allow_sends_nothing_once_the_draft_is_deleted(client, box, monkeypatch,
     assert feed.find(f"mailsend:{w['id']}", open_only=False)["resolution"] == "Draft deleted"
 
 
+def test_a_bulk_delete_ends_the_waiting_drafts_and_reads_the_queue_once(client, box, monkeypatch, capsys, smtp):
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S2", "--send", stdin="y", monkeypatch=monkeypatch)
+    ws = outbox.pending()
+    assert len(ws) == 2
+    drafts = [w["draft"] for w in ws]
+    monkeypatch.setattr(imap, "act", lambda *a, **k: {"ok": True})
+    reads = []
+    real = store.outbox_list
+    monkeypatch.setattr(store, "outbox_list", lambda *a, **k: reads.append(a) or real(*a, **k))
+    uids = [d["uid"] for d in drafts] + list(range(5000, 5300))
+    r = client.post("/api/mail/me-example/actions", json={"folder": drafts[0]["folder"], "uids": uids, "action": "delete"})
+    assert r.status_code == 200, r.text
+    assert len(reads) <= 1                                              # not one read of the queue per message
+    assert not outbox.pending() and not smtp.messages
+    assert all(feed.find(f"mailsend:{w['id']}", open_only=False)["resolution"] == "Draft deleted" for w in ws)
+
+
 def test_the_request_lists_the_forwarded_attachments(client, box, monkeypatch, capsys, smtp):
     _grant(client, rights=["read", "send"])
     _as_agent(monkeypatch)

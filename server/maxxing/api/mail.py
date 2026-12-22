@@ -414,9 +414,8 @@ async def view_attachments(acc_id: str, body: ViewIn):
 async def post_action(acc_id: str, body: ActionIn):
     res = await _run(imap.act, _acc(acc_id), body.folder, body.uids, body.action, body.target)
     if body.action in ("delete", "trash"):
-        for u in body.uids:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(outbox.draft_done, acc_id, body.folder, u, "deleted")
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(outbox.drafts_done, acc_id, body.folder, body.uids, "deleted")
     return res
 
 

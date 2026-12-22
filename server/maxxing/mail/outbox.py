@@ -379,9 +379,21 @@ def draft_done(acc_id: str, folder: str, uid: int, how: str, held: list[dict] | 
         end(row)
     with _sending_lock:
         _sending.difference_update(r["id"] for r in held or [])
+    _waiting_done(acc_id, folder, {int(uid)}, how, end)
+
+
+def drafts_done(acc_id: str, folder: str, uids: list[int], how: str) -> None:
+    """draft_done for many messages at once (a bulk delete): the waiting requests are read once."""
+    def end(row: dict) -> None:
+        with contextlib.suppress(Exception):               # one failing request does not leave the others waiting
+            _end(row, "Draft deleted")
+    _waiting_done(acc_id, folder, {int(u) for u in uids}, how, end)
+
+
+def _waiting_done(acc_id: str, folder: str, uids: set[int], how: str, end) -> None:
     for row in store.outbox_list("waiting", acc_id):
         saved = row["data"].get("saved") or {}
-        if saved.get("folder") == folder and int(saved.get("uid") or 0) == int(uid):
+        if saved.get("folder") == folder and int(saved.get("uid") or 0) in uids:
             if store.outbox_claim(row["id"], how, "from the E-mail page"):
                 end(row)
 
