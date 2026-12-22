@@ -721,6 +721,20 @@ def _finite(text: str) -> float:
     return f
 
 
+JSON_DEPTH = 200                                      # deeper: refused (json.loads takes ~1000 levels, writing it back fails)
+
+
+def _too_deep(v: Any, limit: int = JSON_DEPTH) -> bool:
+    todo = [(v, 1)]
+    while todo:
+        v, d = todo.pop()
+        if isinstance(v, (dict, list)):
+            if d > limit:
+                return True
+            todo.extend((x, d + 1) for x in (v.values() if isinstance(v, dict) else v))
+    return False
+
+
 def parse_payload(method: str, content_type: str, body: bytes, query: dict, fields: dict | None) -> Any:
     ct = (content_type or "").split(";")[0].strip().lower()
     if method == "GET" or (not body and fields is None):
@@ -729,9 +743,12 @@ def parse_payload(method: str, content_type: str, body: bytes, query: dict, fiel
         return dict(fields)
     if ct.endswith("json") or (not ct and body[:1] in (b"{", b"[")):
         try:
-            return json.loads(body.decode("utf-8"), parse_constant=_no_constant, parse_float=_finite)
+            v = json.loads(body.decode("utf-8"), parse_constant=_no_constant, parse_float=_finite)
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise _bad("bad_json", "The body is not valid JSON") from None
+        if _too_deep(v):
+            raise _bad("bad_json", f"The body is nested more than {JSON_DEPTH} levels deep")
+        return v
     if ct == "application/x-www-form-urlencoded":
         try:
             return _flat(parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=500))
@@ -935,6 +952,16 @@ def _save_request(hid: str, cid: str, *, method: str, headers: dict, query: dict
                   files: list[tuple[str, str, bytes]], payload: Any, event: str, extra: dict | None = None) -> None:
     d = call_dir(hid, cid)
     d.mkdir(parents=True, exist_ok=True)
+    try:
+        _write_request(d, method=method, headers=headers, query=query, body=body, files=files, payload=payload,
+                       event=event, extra=extra)
+    except BaseException:                                 # no record points to it: the pruning would never see it
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+
+
+def _write_request(d: Path, *, method: str, headers: dict, query: dict, body: bytes,
+                   files: list[tuple[str, str, bytes]], payload: Any, event: str, extra: dict | None) -> None:
     (d / "body").write_bytes(body)
     saved = []
     if files:

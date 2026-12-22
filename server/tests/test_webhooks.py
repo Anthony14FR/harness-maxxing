@@ -705,3 +705,24 @@ def test_a_nan_or_infinite_number_never_breaks_the_stored_data(client, body):
     assert d.status_code == 200 and [row["fields"]["amount"] for row in d.json()["rows"]] == [None, 1.5]
     assert d.json()["rows"][0]["data"] == {"text": body.decode()}
     assert client.get(f"/api/webhooks/{h['id']}/data?format=csv").status_code == 200
+
+
+def test_a_deeply_nested_json_body_is_refused_and_leaves_no_orphan_folder(mx, monkeypatch):
+    """json.loads takes ~1000 levels but writing payload.json back failed (RecursionError): error 500, and the
+    call folder (body, request.json) stayed on disk with no record, so the pruning never removed it."""
+    deep = b"[" * 1200 + b"]" * 1200
+    with pytest.raises(webhooks.WebhookError) as e:
+        webhooks.parse_payload("POST", "application/json", deep, {}, None)
+    assert e.value.code == "bad_json"
+    assert webhooks.parse_payload("POST", "application/json", b"[" * 150 + b"]" * 150, {}, None)
+    h = webhooks.create({"name": "s", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    r = webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, deep)
+    assert r["status"] < 300                              # an unsigned generic hook keeps it as text
+    root = webhooks.call_dir(h["id"], "x").parent
+    assert sorted(p.name for p in root.iterdir()) == sorted(x["id"] for x in webhooks._records(h["id"]))
+    real = config.write_json
+    monkeypatch.setattr(config, "write_json", lambda p, *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+                        if Path(p).name == "payload.json" else real(p, *a, **k))
+    with pytest.raises(OSError):
+        webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, b'{"a": 1}')
+    assert sorted(p.name for p in root.iterdir()) == sorted(x["id"] for x in webhooks._records(h["id"]))
