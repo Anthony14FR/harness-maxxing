@@ -154,6 +154,8 @@ def _load() -> dict:
     data["keys"] = [k for k in keys if isinstance(k, dict) and isinstance(k.get("id"), str)] \
         if isinstance(keys, list) else []
     for k in data["keys"]:
+        if isinstance(k.get("hash"), str):
+            k["hash"] = k["hash"].lower()    # a hash copied in capitals is the same hash
         if not isinstance(k.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", k["hash"]):
             k["hash"] = ""                   # a hash typed by hand (non-ASCII...) never makes a check fail
         for f, empty in (("created", 0), ("last_used", None)):       # a date written as text never breaks the list
@@ -277,9 +279,11 @@ def check_key(value: str) -> str | None:
 def _flush_used() -> None:
     try:
         with _locked():
-            data = _load()
+            data = config.read_json(_path(), {})     # the file as read: a request never rewrites the entries _load cleaned up
+            if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
+                return
             for k in data["keys"]:
-                if k["id"] in _used:
+                if isinstance(k, dict) and isinstance(k.get("id"), str) and k["id"] in _used:
                     k["last_used"] = int(_used[k["id"]])
             _save(data)
     except Exception:  # noqa: BLE001 - a last-use date is not worth failing a request

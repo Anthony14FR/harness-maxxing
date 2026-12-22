@@ -328,10 +328,10 @@ def test_a_key_revoked_by_another_process_while_the_server_saves_last_use_stays_
     assert kid
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["MAXXING_STATE"] = str(config.STATE)
-    load, cli = lm._load, []
+    load, cli = config.read_json, []
 
-    def racing():
-        data = load()                    # the server read the keys, then the CLI revokes one before it writes
+    def racing(path, *a, **k):
+        data = load(path, *a, **k)       # the server read the keys, then the CLI revokes one before it writes
         code = f"import sys; sys.path.insert(0, {srv!r}); from maxxing import local_models as lm; " \
                f"assert lm.revoke_key({kid!r})"
         cli.append(subprocess.Popen([sys.executable, "-I", "-c", code], env=env, cwd=srv))
@@ -340,9 +340,9 @@ def test_a_key_revoked_by_another_process_while_the_server_saves_last_use_stays_
         except subprocess.TimeoutExpired:
             pass
         return data
-    monkeypatch.setattr(lm, "_load", racing)
+    monkeypatch.setattr(config, "read_json", racing)
     lm._flush_used()
-    monkeypatch.setattr(lm, "_load", load)
+    monkeypatch.setattr(config, "read_json", load)
     assert cli[0].wait(30) == 0
     assert lm.check_key(value) is None
 
@@ -386,6 +386,31 @@ def test_non_finite_dates_keep_the_list_serializable(mx, val):
     json.dumps(lm.list_keys(), allow_nan=False)
     k = lm.list_keys()[0]
     assert k["last_used"] is None and k["created"] == 0
+
+
+def test_a_request_does_not_rewrite_cleaned_up_entries(mx):
+    value = lm.KEY_PREFIX + "x" * 10
+    entries = [{"id": 7, "name": "numeric id", "hash": "0" * 64},
+               {"id": "up", "name": "capitals", "hash": lm._hash(value).upper()},
+               {"id": "txt", "name": "text date", "hash": "1" * 64, "last_used": "yesterday"},
+               {"id": "ok", "name": "plain", "hash": "2" * 64}]
+    lm._path().parent.mkdir(parents=True, exist_ok=True)
+    lm._path().write_text(json.dumps({"keys": entries}))
+    lm._used_saved = 0.0
+    assert lm.check_key(value) == "up"       # an uppercase hash is accepted
+    keys = json.loads(lm._path().read_text())["keys"]
+    assert len(keys) == 4 and keys[0]["id"] == 7
+    assert keys[1]["hash"] == lm._hash(value).upper() and keys[1]["last_used"]    # only last_used changed
+    assert keys[2]["last_used"] == "yesterday"
+
+
+def test_revoke_default_key_with_capital_hash_clears_the_vault(mx):
+    value = lm.KEY_PREFIX + "y" * 10
+    config.set_secret(lm.VAULT_KEY, value)
+    lm._path().parent.mkdir(parents=True, exist_ok=True)
+    lm._path().write_text(json.dumps({"keys": [{"id": "d1", "hash": lm._hash(value).upper(), "default": True}]}))
+    assert lm.revoke_key("d1")
+    assert config.get_secret(lm.VAULT_KEY, "") == ""
 
 
 def test_new_default_key_vault_failure_leaves_no_half_state(mx, monkeypatch):
