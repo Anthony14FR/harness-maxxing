@@ -105,7 +105,7 @@ def _keychain_write(text: str) -> bool:
     q = lambda v: '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'          # noqa: E731
     code, _ = _security(["-i"], f"add-generic-password -U -a {q(user)} -s {q(svc)} -X {text.encode().hex()}\n")
     _keychain.clear()
-    return code == 0 and keychain_read() == text
+    return code == 0 and keychain_read() == text.strip()             # (read back stripped)
 
 
 def credentials_text() -> str | None:

@@ -157,3 +157,9 @@ def test_a_keychain_that_refuses_the_sign_out_says_so(kc, monkeypatch):
                         else real(args, stdin))
     with pytest.raises(accounts.AccountError, match="Keychain"):
         claude_code.account_clear()
+
+
+def test_a_sign_in_ending_with_a_newline_stays_in_the_keychain_only(kc):
+    claude_auth.write_credentials(json.dumps(B) + "\n")
+    assert json.loads(kc.items["Claude Code-credentials"]) == B
+    assert not claude_auth.credentials_file().exists()
