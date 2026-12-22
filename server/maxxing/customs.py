@@ -273,6 +273,18 @@ def _workspace() -> Path:
     return Path(config.load_config()["workspace"])
 
 
+def _with_id(p: Path, cid: str) -> None:
+    """A commit with no Custom-Id line (committed by hand) is known by its sha, which `git am` changes: the patch
+    carries the id, so the commit it makes keeps it (else restore / preview never see it as present)."""
+    text = p.read_text(errors="surrogateescape")
+    if re.search(r"^Custom-Id:\s*\S", text, re.M):
+        return
+    head, sep, rest = text.partition("\n---\n")
+    if not sep:
+        return
+    p.write_text(head.rstrip("\n") + f"\n\nCustom-Id: {cid}" + sep + rest, errors="surrogateescape")
+
+
 def _unapplied(pdir: Path, items: list[dict[str, Any]], forget: set[str]) -> list[Path]:
     """Saved patches that the code does not have (memory restored on a new server, restore refused or in conflict):
     kept by export, never erased because git does not know them. A patch whose change the code already has
@@ -310,6 +322,8 @@ def export(branch: str | None = None, forget: set[str] | None = None) -> dict[st
                                 "-o", str(tmp), "-1", it["commit"])
                 if code != 0:
                     return {"customs": [], "registry": None, "error": f"git format-patch failed: {out.strip()[-300:]}"}
+                for p in tmp.glob(f"{i:04d}-*.patch"):
+                    _with_id(p, it["id"])
             for i, p in enumerate(kept, len(items) + 1):
                 shutil.copy2(p, tmp / f"{i:04d}-{re.sub(r'^[0-9]{4}-', '', p.name)}")
             for p in pdir.glob("*.patch"):

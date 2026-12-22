@@ -247,6 +247,21 @@ def test_export_keeps_saved_patches_the_code_does_not_have_yet(code):
     assert [customs._patch_id(p) for p in (ws / "customizations").glob("*.patch")] == [other]
 
 
+def test_a_hand_made_commit_is_restored_once(code):
+    """A local commit with no Custom-Id line is known by its sha, which `git am` changes: after a restore, preview
+    still listed it and a second restore re-applied it ("applied: 1")."""
+    clone = code["clone"]
+    (clone / "server" / "maxxing" / "rules.py").write_text("LIMIT = 70\nNAME = 'product'\n")
+    _git("commit", "-q", "-am", "hand commit", cwd=clone)
+    hid = customs.export()["customs"][0]["id"]
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)
+    assert customs.restore()["applied"] == 1
+    assert [c["id"] for c in customs.list_customs()] == [hid]
+    assert customs.preview() == []
+    assert customs.restore()["applied"] == 0
+    assert len(customs.list_customs()) == 1
+
+
 def test_deeply_nested_checks_or_pending_files_read_as_absent(code):
     customs._checks_path().parent.mkdir(parents=True, exist_ok=True)
     customs._checks_path().write_text("[" * 200_000)
