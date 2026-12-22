@@ -38,3 +38,15 @@ def test_cf_point_finds_the_zone_of_a_host_in_capitals_or_with_a_final_dot(fake_
     r = providers.cf_point(host, "192.0.2.4")
     assert r["done"], r
     assert [json.loads(b)["name"] for b in fake_cf["posts"]] == ["shop.example.com"]
+
+
+@pytest.mark.parametrize("zones", [[], {"success": True, "result": [{"id": "z1"}], "result_info": {"total_pages": 1}},
+                                   {"success": True, "result": ["example.com"]}])
+def test_an_odd_cloudflare_answer_is_a_message_not_a_crash(fake_cf, zones):
+    fake_cf["zones"] = zones
+    assert providers.cf_zones_of(["example.com"]) == {}
+    r = providers.cf_point("shop.example.com", "192.0.2.4")
+    assert r["done"] is False and r["message"]
+    out = providers.cf_records([{"name": "example.com", "type": "TXT", "value": "v=spf1 -all"}])
+    assert out["done"] == [] and out["message"]
+    assert fake_cf["posts"] == []
