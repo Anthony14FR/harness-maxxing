@@ -65,8 +65,23 @@ function load() {
   return cache
 }
 
+/** Where `path` was left. Storage is read again each time: another tab may have read further since this one loaded
+ *  the table, and the newest position wins (an unsaved one of this tab, written later, wins over the stored one). */
 export function getReadPos(path: string): ReadPos | null {
-  return load().get(path) ?? null
+  const m = load()
+  const mine = m.get(path)
+  try {
+    const v = (JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, unknown> | null)?.[path]
+    const at = (v as { at?: unknown } | null)?.at
+    if (validReadPos(v) && typeof at === 'number' && Number.isFinite(at) && (!mine || at > mine.at)) {
+      m.delete(path) // as the newest entry, like setReadPos
+      m.set(path, { ...v, at })
+      return v
+    }
+  } catch {
+    /* unreadable storage: this tab's own table */
+  }
+  return mine ?? null
 }
 
 export function setReadPos(path: string, pos: ReadPos) {
@@ -162,4 +177,34 @@ export function fromHeading(starts: number[], h: NonNullable<ReadPos['h']>, end:
   const from = starts[h.i]
   const to = h.i + 1 < starts.length ? starts[h.i + 1] : end
   return from + h.within * (to - from)
+}
+
+/** Calls `done` once the page is drawn: when `state` says `rendered`, or `empty` (a document with nothing in it, nothing
+ *  to wait for) for as long as `patienceMs`. The lazy chunk of the renderer can take seconds on a slow phone, and a
+ *  count of frames is shorter at 120 Hz: the wait is measured in time. With no page at all after `patienceMs` it goes
+ *  on, one look every 30 frames, so a late chunk is still restored and the position is never saved before it.
+ *  Returns the function that stops it. */
+export function whenRendered(
+  state: () => 'rendered' | 'empty' | 'none',
+  done: () => void,
+  env: { raf: (f: () => void) => number; cancel: (id: number) => void; now: () => number } = {
+    raf: (f) => requestAnimationFrame(f),
+    cancel: (id) => cancelAnimationFrame(id),
+    now: () => performance.now(),
+  },
+  patienceMs = 10_000,
+): () => void {
+  const start = env.now()
+  let id = 0
+  let frames = 0
+  const tick = () => {
+    const late = env.now() - start >= patienceMs
+    if (!late || frames++ % 30 === 0) {
+      const s = state()
+      if (s === 'rendered' || (s === 'empty' && late)) return void done()
+    }
+    id = env.raf(tick)
+  }
+  id = env.raf(tick)
+  return () => env.cancel(id)
 }

@@ -511,6 +511,69 @@ def test_the_source_headings_are_the_ones_the_preview_draws(tmp_path):
     assert out == [[1, 4, 7], [1, 5], [5], [6], [5], [4], [3]]
 
 
+def _read_pos_module(tmp_path: Path, name: str) -> None:
+    src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
+    body = src[src.index("const KEY = "):src.index("/** 1-based line numbers")]
+    head = "type ReadPos = { view: 'src' | 'md'; frac: number; line?: number; block?: { i: number; r: number }; h?: { i: number; within: number } }\n"
+    (tmp_path / f"{name}.ts").write_text(head + body, encoding="utf-8")
+
+
+def test_a_tab_reopening_a_file_gets_the_position_another_tab_saved_since(tmp_path):
+    for name in ("a", "b"):                                   # two tabs: two copies of the module, one localStorage
+        _read_pos_module(tmp_path, name)
+    out = _run_main(tmp_path, """
+const store = {}
+globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => void (store[k] = v) }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const A = await import('./a.ts')
+const B = await import('./b.ts')
+const out = {}
+A.setReadPos('/x', { view: 'md', frac: 0.1 })
+await wait(500)
+out.loaded = A.getReadPos('/x').frac          // tab A has loaded its table
+await wait(5)
+B.getReadPos('/x')
+B.setReadPos('/x', { view: 'md', frac: 0.9 })  // tab B reads further
+await wait(500)
+out.afterB = A.getReadPos('/x').frac           // tab A reopens the file
+await wait(5)
+A.setReadPos('/x', { view: 'md', frac: 0.95 }) // a position of A not saved yet (400 ms): newer, it wins
+out.pending = A.getReadPos('/x').frac
+await wait(500)
+out.saved = JSON.parse(store['mx-read-pos'])['/x'].frac
+out.none = A.getReadPos('/nothing')
+""")
+    assert out == {"loaded": 0.1, "afterB": 0.9, "pending": 0.95, "saved": 0.95, "none": None}
+
+
+def test_the_reading_position_waits_for_a_slow_page_whatever_the_screen_rate(tmp_path):
+    src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
+    (tmp_path / "w.ts").write_text(src[src.index("export function whenRendered"):], encoding="utf-8")
+    out = _run_main(tmp_path, """
+const { whenRendered } = await import('./w.ts')
+// a screen of `hz` frames a second, a page that shows up `at` ms after the start (state(t) -> what is in the page)
+function run(hz, state, stopAt = 30000) {
+  let t = 0, queue = null, done = null, id = 0
+  const env = { raf: (f) => ((queue = f), ++id), cancel: () => (queue = null), now: () => t }
+  const cancel = whenRendered(() => state(t), () => (done ??= t), env)
+  while (queue && t < stopAt && done === null) { const f = queue; queue = null; t += 1000 / hz; f() }
+  return done === null ? null : Math.round(done)
+}
+const out = {
+  slow120: run(120, (t) => (t >= 1500 ? 'rendered' : 'none')),
+  slow60: run(60, (t) => (t >= 1500 ? 'rendered' : 'none')),
+  veryLate: run(120, (t) => (t >= 12000 ? 'rendered' : 'none')),
+  empty: run(120, () => 'empty'),
+  emptyThenText: run(120, (t) => (t >= 1500 ? 'rendered' : 'empty')),
+  never: run(60, () => 'none', 20000),
+}
+""")
+    assert 1500 <= out["slow120"] < 1520 and 1500 <= out["slow60"] < 1520 and out["emptyThenText"] == out["slow120"]
+    assert 12000 <= out["veryLate"] < 12600                    # past the patience it still looks, a little less often
+    assert 10000 <= out["empty"] < 10020                       # a document with nothing in it: restored after the patience
+    assert out["never"] is None                                # nothing was drawn: never "restored", never saved over
+
+
 def test_the_team_chat_name_keeps_its_room_next_to_the_header_buttons():
     chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
     head = chat[chat.index("function ChatHeader"):]
@@ -958,7 +1021,7 @@ def test_a_quick_add_at_token_with_no_letters_names_no_project(tmp_path):
 def test_a_value_just_under_zero_keeps_the_chart_scale_at_zero(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts",
                   "return [[-0.001, 50], [-1e-17, 3], [-10, 50], [-3, -1], [0, 8]].map((v) => m.chartScale(v).ticks)")
-    assert out == [[0, 25, 50], [0, 2.5, 5], [-10, 0, 50], [-5, 0, 1], [0, 5, 10]]
+    assert out == [[0, 25, 50], [0, 2.5, 5], [-10, 0, 50], [-5, -2.5, 0], [0, 5, 10]]
 
 
 def test_a_mail_port_corrected_after_a_known_one_keeps_its_security(tmp_path):
@@ -999,6 +1062,34 @@ def test_a_late_answer_to_a_widget_that_reloaded_never_reaches_the_new_document(
     assert out == [False, True, False, True]
     src = (WEB / "pages" / "dashboard" / "HtmlWidget.tsx").read_text(encoding="utf-8")
     assert "mayReply(seen.current, asked, doc)" in src and "mayReply(seen.current, r.asked, r.doc)" in src
+
+
+def test_chart_ticks_are_never_stacked_on_the_zero_line_and_small_numbers_keep_their_digits(tmp_path):
+    """All-negative values got a top of 1 (a tick 0.2 px from 0); 0.004 was labelled "0", 0.005 "0.01", -0.003 "-0"."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const H = 116
+        const px = (v) => { const s = m.chartScale(v, H); return [s, s.ticks.map((t) => (s.max - t) / (s.max - s.min) * H)] }
+        const gaps = (v) => { const [, ys] = px(v); return ys.slice(1).map((y, i) => Math.abs(y - ys[i])) }
+        return [px([-500, -20, -3])[0], px([0.001, 0.004, 0.002])[0], px([-0.6, 50])[0], px([-3, -1])[0],
+                [[-500, -20, -3], [0.001, 0.004, 0.002], [-0.6, 50], [-3, -1], [2, 400, -10]].map((v) => Math.min(...gaps(v))),
+                [0.004, 0.005, -0.003, 0, 0.5, 1.234, 12.34, -7, 25000].map((v) => m.compact(v, 'en'))]""")
+    assert out[0] == {"min": -500, "max": 0, "ticks": [-500, -250, 0]}
+    assert out[1] == {"min": 0, "max": 0.005, "ticks": [0, 0.0025, 0.005]}
+    assert out[2]["ticks"] == [0, 50]                                  # -1 would sit 2 px from 0
+    assert out[3] == {"min": -5, "max": 0, "ticks": [-5, -2.5, 0]}
+    assert all(g >= 12 for g in out[4]), out[4]
+    assert out[5] == ["0.004", "0.005", "-0.003", "0", "0.5", "1.23", "12.3", "-7", "25K"]
+
+
+def test_a_chart_is_as_wide_as_its_longest_series(tmp_path):
+    """The abscissas came from the first series: a longer second one was drawn past the chart, out of the tooltip."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const pts = (n) => Array.from({ length: n }, (_, i) => [i, i])
+        return [m.chartAxis([{ points: pts(3) }, { points: pts(10) }]).length, m.chartAxis([{ points: pts(10) }, { points: pts(3) }]).length,
+                m.chartAxis([{ points: [] }, { points: pts(2) }]).length, m.chartAxis([{ points: [] }]).length, m.chartAxis([])]""")
+    assert out == [10, 10, 2, 0, []]
+    src = (WEB / "pages" / "dashboard" / "charts.tsx").read_text(encoding="utf-8")
+    assert "chartAxis(series)" in src
 
 
 def test_a_chart_value_that_is_not_a_number_leaves_the_scale_of_the_others(tmp_path):

@@ -219,6 +219,17 @@ def test_documents_that_cannot_or_must_not_be_read(tmp_path, monkeypatch):
     assert r["truncated"] and r["markdown"].startswith("paragraph 0\n\nparagraph 1\n") and len(r["markdown"]) <= 300
 
 
+@pytest.mark.parametrize("enc", ["shift_jis", "euc-jp", "gb2312", "big5", "euc-kr"])
+def test_a_part_in_an_encoding_expat_refuses_is_unreadable(client, tree, enc):  # noqa: F811
+    xml = f'<?xml version="1.0" encoding="{enc}"?><w:document {W}><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>'
+    f = pack(tree / "enc.docx", {"_rels/.rels": rels(("rId1", "officeDocument", "word/document.xml", False)), "word/document.xml": xml})
+    with pytest.raises(documents.Unreadable) as e:
+        documents.read(f)
+    assert e.value.code == "unsupported"
+    r = client.get("/api/files/doc", params={"path": str(f)})
+    assert r.status_code == 415 and r.json()["error"] == "unsupported"
+
+
 def test_document_routes(client, tree):  # noqa: F811
     f = docx(tree / "a.docx", '<w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:drawing><a:blip r:embed="rId7"/></w:drawing></w:r></w:p>', **{
         "word/_rels/document.xml.rels": rels(("rId7", "image", "media/image1.png", False)), "word/media/image1.png": PNG})

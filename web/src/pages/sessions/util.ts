@@ -223,6 +223,7 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
       if (r !== '/' && p !== r && !p.startsWith(r + '/')) continue
       if (r === '/' && p.split('/').length < 3) continue
     }
+    if (isCutPath(text, m.index! + p.length, p)) continue
     out.push([m.index!, m.index! + p.length, p])
   }
   return out
@@ -249,11 +250,11 @@ function localDestination(target: string, root: PathRoots): string | null {
 
 // Keep the caption, including formatting. Leave web URLs, app routes and code examples alone.
 const LOCAL_TARGET = /\]\(((?:sandbox:)?\/(?!\/)[^\s()`]+)\)/g
-function mapFileLinks(text: string, root: PathRoots, bare: (part: string) => string, link: (path: string) => string): string {
+function mapFileLinks(text: string, root: PathRoots, bare: (part: string, label?: boolean) => string, link: (path: string) => string): string {
   let out = ''
   let start = 0
   for (const match of text.matchAll(LOCAL_TARGET)) {
-    out += bare(text.slice(start, match.index))
+    out += bare(text.slice(start, match.index), true) // it ends inside the caption of that link
     const path = localDestination(match[1], root)
     out += path ? link(path) : match[0]
     start = match.index + match[0].length
@@ -261,35 +262,141 @@ function mapFileLinks(text: string, root: PathRoots, bare: (part: string) => str
   return out + bare(text.slice(start))
 }
 
+/** A name with a space or parentheses stops PATH_CHARS at the first one ("/root/Screenshot 2026-12-21 at 10.00.png",
+ *  "/root/a (1).png"): linking the cut path would open another file, so it is left alone. Only the two shapes of a
+ *  file name that is visibly longer are refused: the path has no extension of its own and the same line goes on with
+ *  words that end in one ("... 10.00.png"; the words hold a digit or a capital, so "see /root/dir and run build.sh"
+ *  still links /root/dir), or "(n).ext" follows. A path with an extension ("/root/a.md (12 KB)", "/root/a.md and b.txt")
+ *  is complete. `end` is where the path ends in `text`. */
+const EXT_END = /^[^\s]*\.([A-Za-z0-9]{1,5})$/
+function isCutPath(text: string, end: number, p: string): boolean {
+  if (text[end] !== ' ' || /\.[A-Za-z0-9]{1,6}$/.test(p.slice(p.lastIndexOf('/')))) return false
+  if (/^ \(\d+\)\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/.test(text.slice(end, end + 16))) return true
+  const words = text.slice(end + 1, end + 256).split('\n', 1)[0].split(' ', 6) // a window: a long line stays linear
+  let marked = false
+  for (let i = 0; i < Math.min(words.length, 5); i++) {
+    const w = words[i]
+    if (!w || /[\/`(]/.test(w)) return false
+    const core = w.replace(/[.,;:!?)\]]+$/, '')
+    marked ||= /[\dA-Z]/.test(core)
+    const m = EXT_END.exec(core)
+    if (m && /[A-Za-z]/.test(m[1]) && marked) return true
+    if (/[,;:]$/.test(w)) return false
+  }
+  return false
+}
+
+/** Markdown cut into text (even indexes) and code (odd indexes): fenced blocks (``` or ~~~, closed by the same
+ *  character at least as long, or open to the end: a streaming answer), indented blocks (outside lists and paragraphs)
+ *  and inline code of any number of backticks. Joined back, the parts are the markdown itself. */
+export function splitCode(md: string): string[] {
+  const parts: string[] = ['']
+  const push = (code: boolean, s: string) => {
+    if (!s) return
+    if (code === (parts.length % 2 === 0)) parts[parts.length - 1] += s // the last part is of that kind
+    else parts.push(s)
+  }
+  const lines = md.split(/(?<=\n)/)
+  let fence: { c: string; n: number } | null = null
+  let prevBlank = true
+  let inList = false
+  let indented = false // the previous line was indented code
+  let text = ''
+  const flush = () => {
+    // inline code never crosses a blank line (the end of its paragraph)
+    let last = 0
+    for (const m of text.matchAll(/(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\1(?!`)/g)) {
+      push(false, text.slice(last, m.index))
+      if (parts.length % 2 === 0) parts.push('') // right after a block: a part of its own, still linked when it is a path
+      push(true, m[0])
+      last = m.index! + m[0].length
+    }
+    push(false, text.slice(last))
+    text = ''
+  }
+  for (const line of lines) {
+    const body = line.replace(/\r?\n$/, '')
+    if (fence) {
+      const close = /^\s*(`{3,}|~{3,})[ \t]*$/.exec(body)
+      push(true, line)
+      if (close && close[1][0] === fence.c && close[1].length >= fence.n) fence = null
+      continue
+    }
+    const blank = !body.trim()
+    const indent = /^[ \t]*/.exec(body)![0].replace(/\t/g, '    ').length
+    const open = /^\s*(`{3,}|~{3,})(.*)$/.exec(body)
+    if (open && (indent < 4 || inList) && !(open[1][0] === '`' && open[2].includes('`'))) {
+      flush()
+      fence = { c: open[1][0], n: open[1].length }
+      push(true, line)
+      prevBlank = false
+      indented = false
+      continue
+    }
+    if (!blank && indent >= 4 && !inList && (prevBlank || indented)) {
+      flush()
+      push(true, line)
+      indented = true
+      prevBlank = false
+      continue
+    }
+    if (!blank && /^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)/.test(body)) inList = true
+    else if (!blank && indent === 0 && prevBlank) inList = false
+    indented = indented && blank // blank lines inside an indented block do not end it
+    prevBlank = blank
+    text += line
+  }
+  flush()
+  return parts
+}
+
 /** Markdown with absolute file paths turned into preview links (`#mx-file=…`), code blocks untouched. */
 export function linkifyMarkdown(md: string, root: PathRoots): string {
   if (!root || !md.includes('/')) return md
-  const parts = md.split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/g)
+  const parts = splitCode(md)
   return parts
     .map((part, i) => {
       if (i % 2 === 1) {
-        if (part.startsWith('```')) return part
+        if (!/^`[^`\n]+`$/.test(part)) return part // a fence, an indented block, a multi-backtick span
         const inner = part.slice(1, -1)
         const hits = findPaths(inner, root)
         if (hits.length === 1 && hits[0][0] === 0 && hits[0][1] === inner.length) return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
         return part
       }
-      return mapFileLinks(part, root, (plain) => linkBarePaths(plain, root), (path) => `](${FILE_HREF}${encodeURIComponent(path)})`)
+      return mapFileLinks(part, root, (plain, label) => linkBarePaths(plain, root, label), (path) => `](${FILE_HREF}${encodeURIComponent(path)})`)
     })
     .join('')
 }
 
-function linkBarePaths(part: string, root: PathRoots): string {
+/** `label`: the text stops right before the `](` of a link, a path of its caption stays as it is. */
+function linkBarePaths(part: string, root: PathRoots, label = false): string {
   const hits = findPaths(part, root)
   if (!hits.length) return part
   let out = ''
   let last = 0
   for (const [s, e, p] of hits) {
     if (part[s - 1] === '(' && part[s - 2] === ']') continue
+    if (isLinkLabelOrDefinition(label ? part + '](' : part, s, e)) continue
     out += part.slice(last, s) + `[\`${p}\`](${FILE_HREF}${encodeURIComponent(p)})`
     last = e
   }
   return out + part.slice(last)
+}
+
+/** `[ref]: /root/a.md` (a reference definition), or a path inside `[label](…)` / `[label][ref]` (a nested link). */
+function isLinkLabelOrDefinition(all: string, s0: number, e0: number): boolean {
+  const from = Math.max(0, s0 - 512) // a window around the path: a long line stays linear
+  const text = all.slice(from, e0 + 512)
+  const s = s0 - from
+  const e = e0 - from
+  const ls = s ? text.lastIndexOf('\n', s - 1) + 1 : 0
+  if (/^ {0,3}\[[^\]\n]+\]:[ \t]*<?$/.test(text.slice(ls, s))) return true
+  let i = s - 1
+  while (i >= ls && text[i] !== '[' && text[i] !== ']') i--
+  if (i < ls || text[i] !== '[') return false
+  let j = e
+  while (j < text.length && text[j] !== ']' && text[j] !== '[' && text[j] !== '\n') j++
+  return text[j] === ']' && (text[j + 1] === '(' || text[j + 1] === '[')
 }
 
 /** Media paths mentioned in a text: images and videos (inline thumbnails), audio (inline players). */

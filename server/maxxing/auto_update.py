@@ -45,7 +45,7 @@ _task: asyncio.Task | None = None
 
 def enabled(cfg: dict | None = None) -> bool:
     from . import managed
-    return bool((cfg or config.load_config()).get("auto_update", False)) and not managed.active()   # a Hub updates its accounts
+    return (cfg or config.load_config()).get("auto_update") is True and not managed.active()   # "false" (text) is off   # a Hub updates its accounts
 
 
 def state_file():
@@ -57,8 +57,12 @@ def load() -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def _entry(v) -> dict | None:
-    """One record of the state (`tried`, `last_check`, `last`), or None when the file was damaged by hand."""
+CLOCK_MARGIN_S = 3600
+
+
+def _entry(v, now: float | None = None) -> dict | None:
+    """One record of the state (`tried`, `last_check`, `last`), or None when the file was damaged by hand or dated
+    in the future (a clock corrected after a drift: `now - at < delay` would hold until the clock caught up)."""
     if not isinstance(v, dict):
         return None
     at = v.get("at")
@@ -68,6 +72,8 @@ def _entry(v) -> dict | None:
         if not math.isfinite(at):
             return None
     except OverflowError:                               # an integer of hundreds of digits is no date either
+        return None
+    if at > (time.time() if now is None else now) + CLOCK_MARGIN_S:
         return None
     out: dict = {"at": at}
     for k in ("verdict", "target", "version", "result", "why", "kind"):   # only the known fields, as text JSON can carry
@@ -138,7 +144,7 @@ def _simple(rep: dict) -> bool:
 def adapt_enabled(cfg: dict | None = None) -> bool:
     """`auto_update_adapt` (on by default): when the new version needs this server's changes adapted, the automatic
     update opens the "Update with Harness" session itself instead of waiting for somebody to click."""
-    return bool((cfg or config.load_config()).get("auto_update_adapt", True))
+    return (cfg or config.load_config()).get("auto_update_adapt", True) is True      # only a real true (or unset) is on
 
 
 def start_assist(rep: dict) -> dict:
@@ -198,6 +204,8 @@ def _decide(spawn, now: float, d: dict, assist=None) -> tuple[str, str | None]:
         return "unavailable", None
     if rep.get("verdict") == "up_to_date":
         return "up_to_date", None
+    if rep.get("behind") == 0:                          # nothing to update (a rebuilt web/dist alone is not an update)
+        return "up_to_date", None
     target, version = rep.get("target"), rep.get("latest")
     tried = _entry(d.get("tried")) or {}
     if not _simple(rep):
@@ -226,7 +234,7 @@ def tick(spawn, now: float | None = None, assist=None) -> str:
     if not enabled():
         return "off"
     raw = load()
-    d = {k: e for k in ("tried", "last_check", "last") if (e := _entry(raw.get(k))) is not None}
+    d = {k: e for k in ("tried", "last_check", "last") if (e := _entry(raw.get(k), now)) is not None}
     before = d.get("last") or {}                        # rewritten from the cleaned records only: a lone surrogate
     result, why = _decide(spawn, now, d, assist or start_assist)                # left as is would fail the UTF-8 write on every pass
     d["last"] = {"at": now, "result": result, **({"why": WHY.get(why, "work")} if why else {})}

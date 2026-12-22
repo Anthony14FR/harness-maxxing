@@ -4,7 +4,9 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/i18n'
-import { chartScale, chartValue, tipValue } from './chartScale'
+import { chartAxis, chartScale, chartValue, compact, tipValue } from './chartScale'
+
+export { compact }
 import { formatCivil, formatIn } from '@/lib/workspaceTime'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
@@ -25,10 +27,6 @@ function useWidth<T extends HTMLElement>() {
 }
 
 
-export function compact(v: number, lang: string) {
-  return new Intl.NumberFormat(lang, { notation: Math.abs(v) >= 10000 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 }).format(v)
-}
-
 /** An abscissa: an instant (Unix seconds) is a day of the workspace zone `tz`; a civil date ("2026-12-03", a day
  *  already counted by the server) is that day everywhere, never moved by a zone. */
 function fmtX(x: number | string, lang: string, tz: string) {
@@ -47,10 +45,9 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = React.useState<number | null>(null)
   const id = React.useId().replace(/:/g, '')
-  const xs = series.find((s) => s.points.length)?.points.map((p) => p[0]) || [] // the first series with points
+  const xs = chartAxis(series) // the longest series: no point is drawn past the plot
   const n = xs.length
   const values = series.flatMap((s) => s.points.map((p) => p[1]))
-  const { min, max, ticks } = chartScale(values)
   const color = (i: number) => (series.length === 1 ? 'var(--primary)' : COLORS[i % COLORS.length])
   const padL = 34
   const padB = 18
@@ -59,6 +56,7 @@ export function Chart({ kind, series: raw, unit, height = 140 }: { kind: 'bar' |
   const H = height
   const plotW = W - padL - 4
   const plotH = H - padB - padT
+  const { min, max, ticks } = chartScale(values, plotH)
   const y = (v: number) => padT + plotH - ((v - min) / (max - min)) * plotH
   const band = n ? plotW / n : plotW
   const xc = (i: number) => padL + band * i + band / 2

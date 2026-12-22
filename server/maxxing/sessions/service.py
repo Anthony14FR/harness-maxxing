@@ -1110,7 +1110,9 @@ def approve_plan(sid: str, text: str = "") -> dict:
 def delete_session(sid: str, only_if=None) -> None:
     """Moves the session to the trash (Settings -> Trash restores it). `only_if`: see trash.trash_session."""
     m = _require(sid)
-    if m.get("state") == "running":
+    if only_if is not None and not only_if(m):          # the fresh state, before anything is stopped or removed
+        raise KeyError(sid)                             # (a message may have started a turn since the caller looked)
+    if m.get("state") == "running" and only_if is None:
         stop(sid)
     if m.get("worktree"):
         from .. import worktrees
