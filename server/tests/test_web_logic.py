@@ -2612,3 +2612,31 @@ await new Promise((r) => setTimeout(r, 1100))
 const out = [m.resumePos('v|', 100), JSON.parse(ls.get('mx-media-pos'))['v|'].t]
 """)
     assert out == [80, 80]
+
+
+def test_a_failed_upload_seen_by_an_open_composer_is_still_there_when_it_comes_back(tmp_path):
+    """A file that failed (507) while its box was open vanished when the box was unmounted and shown again (another
+    session and back): the message then left without it, with no trace of the failure."""
+    swap = {
+        "import { uploadAttachment } from '@/lib/queries'":
+            "const uploadAttachment = (...a: any[]) => (globalThis as any).up(...a)",
+        "import { busyEnd, busyStart } from '@/lib/busy'": "const busyEnd = () => {}, busyStart = () => {}",
+        "import { errorMessage } from '@/lib/api'": "const errorMessage = (e: any) => String(e?.message ?? e)",
+        "import { loadAtts, saveAtts } from './store'":
+            "const loadAtts = (k: string) => (globalThis as any).drafts[k] || [], "
+            "saveAtts = (k: string, v: any) => { (globalThis as any).drafts[k] = v }",
+        "import type { VoiceMeta } from '@/features/voice/meta'": "type VoiceMeta = unknown",
+    }
+    out = _run_ts_stubbed(tmp_path, WEB / "pages" / "sessions" / "uploads.ts", """
+      globalThis.up = () => Promise.reject(new Error('HTTP 507'))
+      const tick = () => new Promise((s) => setTimeout(s, 0))
+      const off = m.onUploads((e) => e.up.key === 'A')          // the open box of draft A takes the event
+      m.startUpload('A', 't', { name: 'big.zip', size: 5 }, 'l1')
+      m.startUpload('B', 't', { name: 'b.zip', size: 5 }, 'l2')   // no box open for B
+      await tick(); await tick()
+      off()
+      const shown = (k) => m.uploadsOf(k).map((u) => [u.name, u.error])
+      const before = [shown('A'), shown('B')]
+      m.cancelUpload('l1')                                        // removed from the box: gone
+      return [...before, shown('A')]""", prelude="globalThis.drafts = {}\n", swap=swap)
+    assert out == [[["big.zip", "HTTP 507"]], [["b.zip", "HTTP 507"]], []]
