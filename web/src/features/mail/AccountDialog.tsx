@@ -173,7 +173,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
       return
     }
     const body = {
-      label: f.label.trim(), name: f.name.trim(), username: f.username.trim() || undefined,
+      label: f.label.trim(), name: f.name.trim(), username: f.username.trim(),   // "" = the address (the server's rule): an emptied field is a change too
       imap_host: f.imap_host.trim(), imap_port: imapPort, imap_tls: f.imap_tls,
       smtp_host: f.smtp_host.trim(), smtp_port: smtpPort, smtp_tls: f.smtp_tls, signature: f.signature,
     }

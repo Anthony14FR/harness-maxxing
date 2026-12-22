@@ -347,6 +347,8 @@ def update_account(acc_id: str, data: dict, password: str | None = None) -> tupl
     if not cur:
         raise MailError("no_account", f"no mailbox {acc_id}")
     changes = _clean(data, partial=True)
+    if "username" in changes and not changes["username"]:   # cleared: the address, as when the mailbox was added
+        changes["username"] = changes.get("address") or cur["address"]
     new = {**cur, **changes}
     result = None
     server_change = any(new.get(k) != cur.get(k) for k in ("imap_host", "imap_port", "imap_tls", "smtp_host", "smtp_port", "smtp_tls", "username"))

@@ -485,3 +485,26 @@ def test_the_folder_list_is_asked_once_for_a_run_of_moves(acc, srv, monkeypatch)
     assert len(srv.sent("LIST")) == 3
     assert {f["name"] for f in imap.folders(acc, counts=False)} >= {"INBOX", "Invoices"}   # the page: always fresh
     assert len(srv.sent("LIST")) == 4
+
+
+def test_a_user_name_cleared_in_the_edit_dialog_goes_back_to_the_address(client, monkeypatch):
+    # the dialog dropped an emptied user name from the PATCH: "Saved", and the old one kept signing in
+    _mail_on()
+    a, _ = mail.add_account({"address": "bob@example.com", "username": "bob.login", "imap_host": "127.0.0.1",
+                             "imap_port": 1, "imap_tls": "none", "smtp_host": "127.0.0.1", "smtp_port": 1,
+                             "smtp_tls": "none"}, PW, skip_test=True)
+    tested = []
+    monkeypatch.setattr(mail, "test", lambda acc, pw: tested.append(acc["username"]) or {"imap": "ok", "smtp": "ok", "smtp_port": 1, "smtp_tls": "none"})
+    r = client.patch(f"/api/mail/accounts/{a['id']}", json={"username": ""})
+    assert r.status_code == 400 and "password" in r.text        # a new user name: the password again, as for a server
+    assert mail.get_account("bob@example.com")["username"] == "bob.login"
+    r = client.patch(f"/api/mail/accounts/{a['id']}", json={"username": "", "password": PW})
+    assert r.status_code == 200, r.text
+    assert tested == ["bob@example.com"] and mail.get_account("bob@example.com")["username"] == "bob@example.com"
+    assert r.json()["account"]["username"] == "bob@example.com"
+
+
+def test_the_edit_dialog_sends_an_emptied_user_name():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "web/src/features/mail/AccountDialog.tsx").read_text(encoding="utf-8")
+    assert "username: f.username.trim()," in src and "f.username.trim() || undefined" not in src
