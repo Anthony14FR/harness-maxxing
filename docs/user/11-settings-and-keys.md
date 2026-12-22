@@ -436,8 +436,8 @@ Store API keys and tokens your projects need (for example `OPENAI_API_KEY`, `SHO
   goes to every session using the provider);
 - some names are reserved (system variables, variables that make shells, Node, Python or git load
   code or send credentials elsewhere - `NODE_OPTIONS`, `BASH_ENV`, `SHELLOPTS`, `CLAUDE_CONFIG_DIR`,
-  `ANTHROPIC_BASE_URL`, `SSH_AUTH_SOCK`... -, anything starting with `MAXXING_`, `GIT_`, `LD_`, `DYLD_`,
-  `PYTHON`, `NODE_`, `BASH_`, `XDG_` or `SSL_`, anything ending in `_PROXY`); an existing key with such a
+  `ANTHROPIC_BASE_URL`, `SSH_AUTH_SOCK`, `OPENSSL_CONF`... -, anything starting with `MAXXING_`, `GIT_`, `LD_`, `DYLD_`,
+  `PYTHON`, `NODE_`, `BASH_`, `XDG_`, `SSL_`, `NPM_CONFIG_` or `MALLOC_`, anything ending in `_PROXY`); an existing key with such a
   name is kept but no longer exposed.
 
 From scripts and sessions: `maxxing keys list|get|set|delete` (the value of `set` is read from stdin) -
