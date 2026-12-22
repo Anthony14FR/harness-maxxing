@@ -206,6 +206,23 @@ def test_app_status_ignores_a_ps_line_that_is_not_a_container(fake_docker, fake_
     assert {c["service"] for c in conts} <= {"web"} and all(isinstance(c, dict) for c in conts)
 
 
+def test_a_stopped_app_keeps_its_port(fake_docker, fake_caddy):
+    docker.app_add("kuma", GOOD)
+    (docker.apps_dir() / "broken").mkdir()
+    (docker.apps_dir() / "broken" / "compose.yaml").write_text("services: [\n")
+    (docker.apps_dir() / "odd").mkdir()
+    (docker.apps_dir() / "odd" / "compose.yaml").write_text("services:\n  a:\n    image: x/y:1\n    ports: 5\n")
+    with pytest.raises(ActionError) as e:                    # _port_busy says free: nothing answers on a stopped app's port
+        docker.app_add("kuma2", GOOD.replace("kuma", "kuma2"))
+    assert e.value.code == "port_taken" and "3001" in str(e.value) and not (docker.apps_dir() / "kuma2").exists()
+    meta = docker.apps_dir() / "kuma" / docker.META
+    meta.write_text("{broken")                               # the port is still in its compose file
+    with pytest.raises(ActionError) as e:
+        docker.app_add("kuma2", GOOD.replace("kuma", "kuma2"))
+    assert e.value.code == "port_taken"
+    assert docker.app_add("kuma3", GOOD.replace("3001", "3002").replace("kuma", "kuma3"), port=3002)["port"] == 3002
+
+
 def test_containers_become_docker_resources():
     probes = {"local": {"server": {}, "containers": [
         {"id": "a1", "name": "kuma-web-1", "image": "louislam/uptime-kuma:1.23.16", "state": "running", "status": "Up 2 hours",

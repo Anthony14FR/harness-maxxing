@@ -421,7 +421,7 @@ def app_add(name: str, compose: str, host: str | None = None, port: int | None =
         port = ports[0]
     if port is not None and port not in ports:
         raise ActionError(f"port {port} is not published by the compose file (published: {ports or 'none'})", "no_port")
-    taken = {p for p in ports if _port_busy(p)}
+    taken = {p for p in ports if _port_busy(p)} | (set(ports) & _declared_ports(name))
     if taken:
         raise ActionError(f"port {', '.join(map(str, sorted(taken)))} is already used on this server: pick another host port",
                           "port_taken")
@@ -490,6 +490,24 @@ def _declare(name: str, meta: dict) -> None:
                      urls=[meta["url"]] if meta.get("url") else [], vault_keys=meta.get("vault_keys") or None,
                      recipe={"type": "docker-app", "dir": str(apps_dir() / name), "port": meta.get("port"),
                              "host": meta.get("host"), "page": meta.get("page"), "url": meta.get("url")})
+
+
+def _declared_ports(skip: str) -> set[int]:
+    """The host ports of the other apps (a stopped app still owns its port: nothing answers there, but restarting it
+    would fail). An unreadable or invalid neighbour is skipped, never an error."""
+    out: set[int] = set()
+    d = apps_dir()
+    for p in sorted(d.iterdir()) if d.is_dir() else []:
+        if p.name == skip or not (p / "compose.yaml").is_file():
+            continue
+        try:
+            meta_port = _meta(p.name).get("port")
+            if isinstance(meta_port, int) and not isinstance(meta_port, bool):
+                out.add(meta_port)
+            out.update(published_ports(validate((p / "compose.yaml").read_text(), p.name, allow_socket=True)[0]))
+        except Exception:                                  # noqa: BLE001 - a damaged neighbour must not break app_add
+            continue
+    return out
 
 
 def _port_busy(port: int) -> bool:
