@@ -608,3 +608,9 @@ def test_a_combobox_list_in_the_phone_sheet_has_one_scroll_area():
     assert m and re.search(r"max-height:[^;]*var\(--vvh[^;]*0\.72", m[1])
     assert "mx-combo-list" in _read("components", "ui", "combobox.tsx")
     assert "max-h-64" in _read("components", "ui", "combobox.tsx")      # the desktop look stays
+
+
+def test_a_long_account_name_stays_inside_the_accounts_menu():
+    src = _read("features", "accounts", "AccountsPage.tsx")
+    ul = re.search(r'<ul className="([^"]*)">\s*\{TABS\.map', src)
+    assert ul and "grid-cols-[minmax(0,1fr)]" in ul[1].split()

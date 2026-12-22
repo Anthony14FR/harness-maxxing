@@ -29,7 +29,7 @@ function Nav({ tab, account, st, go }: { tab: Tab; account: string; st?: HubStat
   return (
     <PageList id="accounts" label={t('nav.accounts')}>
       <nav aria-label={t('nav.accounts')} className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="accounts-nav">
-        <ul className="grid gap-0.5">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
           {TABS.map((id) => {
             const Icon = ICON[id]
             return (
