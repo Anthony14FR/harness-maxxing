@@ -73,6 +73,25 @@ function LocalSettings({ st }: { st: CallStatus }) {
             ]}
           />
         </SettingRow>
+        <SettingRow label={t('vmode.set.reply')} description={s.reply_provider === 'openrouter' ? t('vmode.set.replyCost') : undefined} htmlFor="vmode-reply">
+          <Select id="vmode-reply" value={s.reply_provider ?? 'piper'} disabled={save.isPending}
+            options={[{ value: 'piper', label: 'Piper' }, { value: 'openrouter', label: 'OpenRouter' }]}
+            onValueChange={(v) => save.mutate({ reply_provider: v as 'piper' | 'openrouter' })} />
+        </SettingRow>
+        {s.reply_provider === 'openrouter' && st.reply_choices && <>
+          <SettingRow label={t('vmode.set.model')} htmlFor="reply-model">
+            <Select id="reply-model" value={s.reply_model} disabled={save.isPending}
+              options={st.reply_choices.models.map((id) => ({ value: id, label: id }))}
+              onValueChange={(reply_model) => save.mutate({ reply_model })} />
+          </SettingRow>
+          <SettingRow label={t('vmode.set.voice')} htmlFor="reply-voice">
+            <Select id="reply-voice" value={s.reply_voice} disabled={save.isPending}
+              options={st.reply_choices.voices.map((id) => ({ value: id, label: id }))}
+              onValueChange={(reply_voice) => save.mutate({ reply_voice })} />
+          </SettingRow>
+          {!st.reply_choices.has_key && <Callout tone="warning" title={t('voice.onb.needKey', { name: 'OPENROUTER_API_KEY' })} />}
+          <PreviewButton key={s.reply_model + s.reply_voice} callReply disabled={save.isPending || !st.reply_choices.has_key} />
+        </>}
         <SettingRow label={t('vmode.set.silence')} description={t('vmode.set.silenceDesc')}>
           <Segmented
             size="sm"
@@ -93,31 +112,10 @@ export function SpeechSettings() {
   const install = useInstallLocalVoice()
   const lang = useLang()
   const { data: st } = useCallStatus()
-  const [playing, setPlaying] = React.useState(false)
-  const controller = React.useRef<AbortController | null>(null)
-  React.useEffect(() => () => controller.current?.abort(), [st?.settings.local_voice, st?.settings.local_speed])
   if (!st) return <Spinner className="size-4" />
   const s = st.settings
   const tts = st.local.tts
   const running = tts.install.state === 'running'
-  const preview = async () => {
-    if (controller.current) return controller.current.abort()
-    const c = new AbortController()
-    controller.current = c
-    const audio = unlockedAudio()
-    c.signal.addEventListener('abort', () => audio.pause(), { once: true })
-    setPlaying(true)
-    try {
-      const { url } = await api.post<{ url: string }>('/api/voice/tts/preview', { language: lang })
-      const error = await play(audio, url, c.signal)
-      if (error) throw new Error(error)
-    } catch (e) {
-      if (!c.signal.aborted) toast.error(t('listen.failed'), errorMessage(e))
-    } finally {
-      controller.current = null
-      setPlaying(false)
-    }
-  }
   return (
     <div className="grid gap-3">
       {!tts.ready && (
@@ -167,13 +165,40 @@ export function SpeechSettings() {
         </SettingRow>
       </div>
       {tts.ready && (
-        <Button className="justify-self-start" variant="outline" size="sm" onClick={preview}
-          disabled={running || save.isPending || (s.local_voice !== 'auto' && !tts.voices.includes(s.local_voice))}>
-          <Volume2 /> {playing ? t('listen.stop') : t('vmode.set.preview')}
-        </Button>
+        <PreviewButton key={s.local_voice + s.local_speed}
+          disabled={running || save.isPending || (s.local_voice !== 'auto' && !tts.voices.includes(s.local_voice))} />
       )}
     </div>
   )
+}
+
+function PreviewButton({ disabled, callReply = false }: { disabled: boolean; callReply?: boolean }) {
+  const t = useT()
+  const lang = useLang()
+  const [playing, setPlaying] = React.useState(false)
+  const controller = React.useRef<AbortController | null>(null)
+  React.useEffect(() => () => controller.current?.abort(), [])
+  const preview = async () => {
+    if (controller.current) return controller.current.abort()
+    const c = new AbortController()
+    controller.current = c
+    const audio = unlockedAudio()
+    c.signal.addEventListener('abort', () => audio.pause(), { once: true })
+    setPlaying(true)
+    try {
+      const { url } = await api.post<{ url: string }>('/api/voice/tts/preview', { language: lang, call_reply: callReply })
+      const error = await play(audio, url, c.signal)
+      if (error) throw new Error(error)
+    } catch (e) {
+      if (!c.signal.aborted) toast.error(t('listen.failed'), errorMessage(e))
+    } finally {
+      controller.current = null
+      setPlaying(false)
+    }
+  }
+  return <Button className="justify-self-start" variant="outline" size="sm" onClick={preview} disabled={disabled}>
+    <Volume2 /> {playing ? t('listen.stop') : t('vmode.set.preview')}
+  </Button>
 }
 
 function CloudSettings({ st }: { st: CallStatus }) {

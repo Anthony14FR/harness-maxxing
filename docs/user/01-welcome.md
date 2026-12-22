@@ -82,6 +82,7 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot),
   [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity), [Maxxing Code](engine-maxxing-code). Several subscription
   accounts per engine, with an automatic switch at the usage limit: [Accounts](engine-accounts).
+- **[Voice calls](18-voice.md)** can speak replies with Piper or a separately selected OpenRouter model.
 - **Usage** in [Settings](11-settings-and-keys.md) shows credit alerts and filtered exports. Interactive [sessions](04-sessions.md) can ask you to choose an option or type a reply.
 - **Local models** (Settings -> Features): a page with every AI model of your server: text (Ollama, LM Studio...) and
   images (LocalAI...) behind one address and an API key, usable from any app, anywhere your Harness answers, and the

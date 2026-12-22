@@ -278,7 +278,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
       let v: Voice
       if (c.mode === 'local') {
         callId.current = c.call
-        v = new LocalVoice(c.call, c.language, c.silence_ms, brain, events)
+        v = new LocalVoice(c.call, c.language, c.silence_ms, brain, events, t('vmode.set.replyError'))
       } else {
         const lang = (ui || navigator.language || 'en').split('-')[0].toLowerCase()
         // the provider ends a connection now and then: a new token for the same call

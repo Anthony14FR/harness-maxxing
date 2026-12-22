@@ -198,6 +198,9 @@ class TTSInstallIn(BaseModel):
 
 
 class CallSettingsIn(BaseModel):
+    reply_provider: Optional[str] = None
+    reply_model: Optional[str] = None
+    reply_voice: Optional[str] = None
     mode: Optional[Literal["local", "cloud"]] = None
     provider: Optional[Literal["openai", "gemini", ""]] = None
     openai_key: Optional[str] = None
@@ -222,6 +225,7 @@ class CallStartIn(BaseModel):
 
 
 class PreviewIn(BaseModel):
+    call_reply: bool = False
     language: str = Field(default="en", max_length=12)
 
 
@@ -239,6 +243,10 @@ def preview_voice(body: PreviewIn):
                "ja": "こんにちは。これが私の声です。今日は何をお手伝いしましょうか？",
                "zh": "你好，这是我的声音。今天有什么可以帮你的吗？"}
     s = voicecall.settings()
+    if body.call_reply and s["reply_provider"] == "openrouter":
+        from .. import reply_audio
+        sample = samples.get(body.language.split("-")[0].lower(), samples["en"])
+        return reply_audio.queue(sample, s["reply_model"], s["reply_voice"])
     wanted = s["local_voice"]
     lang = tts.VOICES.get(wanted, {}).get("lang") or body.language.split("-")[0].lower()
     if wanted == "auto":
@@ -304,6 +312,15 @@ async def speak(body: SpeakIn):
 
     return StreamingResponse(lines(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.get("/reply-audio/{ticket}")
+async def reply_audio_stream(ticket: str):
+    from .. import reply_audio
+    try:
+        return await reply_audio.stream(ticket)
+    except VoiceError as e:
+        raise _http(e) from None
 
 
 @router.get("/said/{name}")

@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-from . import config, tts, voice, wake
+from . import config, reply_audio, tts, voice, wake
 from . import engines
 from .engines.contract import ConversationError
 from .voice import VoiceError
@@ -49,6 +49,7 @@ DEFAULTS = {"mode": "local", "provider": None, "openai_key": None, "gemini_key":
             "openai_model": "gpt-realtime-2.1", "openai_voice": "cedar",
             "gemini_model": "gemini-3.8-live", "gemini_voice": "Charon",
             "talker_model": "auto", "local_voice": "auto", "local_speed": 1.15,
+            "reply_provider": "piper", "reply_model": reply_audio.MODELS[0], "reply_voice": reply_audio.VOICES[0],
             "silence_ms": 1800,
             # wake word (wake.py): the page listens for this phrase and starts the voice mode; off by default
             "wake": False, "wake_phrase": ""}
@@ -219,6 +220,10 @@ def conversation_target(sid: str, choice: str, cfg: dict) -> tuple[str, str]:
     return eng, model
 
 
+REPLY_CHOICES = {"reply_provider": ("piper", "openrouter"), "reply_model": reply_audio.MODELS,
+                 "reply_voice": reply_audio.VOICES}
+
+
 def settings() -> dict:
     cfg = config.load_config()
     raw = cfg.get("voice_call")
@@ -227,6 +232,9 @@ def settings() -> dict:
     for k in ("mode", "provider", "talker_model", "local_voice", "openai_voice", "gemini_voice"):
         if out[k] is not None and not isinstance(out[k], str):
             out[k] = DEFAULTS[k]                          # a hand-edited config never breaks the voice settings
+    for field, choices in REPLY_CHOICES.items():
+        if out[field] not in choices:
+            out[field] = DEFAULTS[field]
     if out["mode"] not in MODES:
         out["mode"] = "local"
     if out["provider"] not in PROVIDERS:
@@ -256,6 +264,9 @@ def settings() -> dict:
 
 def update_settings(**kw: Any) -> dict:
     changes = {k: v for k, v in kw.items() if k in DEFAULTS}
+    for field, choices in REPLY_CHOICES.items():
+        if field in changes and changes[field] not in choices:
+            raise VoiceError(400, "invalid_reply", f"Unsupported {field}")
     if "mode" in changes and changes["mode"] not in MODES:
         raise VoiceError(400, "invalid_mode", f"mode must be one of {', '.join(MODES)}")
     if "provider" in changes and changes["provider"] not in (*PROVIDERS, None):
@@ -352,11 +363,15 @@ def status() -> dict:
     t = tts.status()
     keys = {p: {"found": found[p], "using": _key_name(p, s, found)} for p in PROVIDERS}
     local_reason = None if stt_ready and t["ready"] else ("stt" if not stt_ready else "tts")
+    reply_has_key = bool(voice.api_key("openrouter")) if s["reply_provider"] == "openrouter" else False
+    if s["reply_provider"] == "openrouter" and stt_ready:
+        local_reason = None if reply_has_key else "reply_key"
     if provider is None:
         cloud_reason = "choose" if all(found[p] for p in PROVIDERS) else "no_key"
     else:
         cloud_reason = None if keys[provider]["using"] else ("choose_key" if found[provider] else "no_key")
     return {"settings": s, "provider": provider, "keys": keys,
+            "reply_choices": {"has_key": reply_has_key, "models": reply_audio.MODELS, "voices": reply_audio.VOICES},
             "talker_options": [{"id": k, "label": v} for k, v in talker_options(config.load_config()).items()],
             "local": {"ready": local_reason is None, "reason": local_reason, "stt_reason": stt_reason,
                       "tts": t},
@@ -606,6 +621,8 @@ class LocalCall:
     """One call: its language, a few phrases kept ready, and the voice (a model of the session engine kept running, no tools)
     that talks with the user and decides when the session works."""
 
+    remote_reply: tuple[str, str] | None = None
+
     def __init__(self, sid: str, model: str, voice_id: str | None, speed: float = 1.0, ui_language: str | None = None):
         self.id = uuid.uuid4().hex[:12]
         self.sid, self.voice_id, self.speed = sid, voice_id, speed
@@ -657,6 +674,8 @@ class LocalCall:
         if not options:
             return None
         text = options[(self.turns if index is None else index) % len(options)]
+        if self.remote_reply:
+            return reply_audio.queue(text, *self.remote_reply)
         key = (self.language, text)
         got = self._phrases.get(key)
         if got and time.time() - got["at"] < tts.KEEP_S - 60 and (tts.out_dir() / got["file"]).is_file():
@@ -671,6 +690,8 @@ class LocalCall:
 
     def prepare(self) -> None:
         """Generate the phrases said without the voice ahead (while the user says their first sentence)."""
+        if self.remote_reply:
+            return
         for kind in ("stop", "ack"):
             for i in range(len(PHRASES.get(self.language, {}).get(kind) or ())):
                 self.phrase(kind, i)
@@ -679,6 +700,8 @@ class LocalCall:
         said = tts.spoken_text(sentence)
         if not said:
             return None
+        if self.remote_reply:
+            return reply_audio.queue(said, *self.remote_reply)
         try:
             out = tts.synth(said, self.voice_id, self.speed, self.language)
         except VoiceError as e:
@@ -724,11 +747,14 @@ def start_local(sid: str, ui_language: str | None = None, device: str | None = N
     if not st["local"]["ready"]:
         reason = st["local"]["reason"]
         raise VoiceError(409, "local_not_ready", "Turn on voice messages in Settings -> Voice" if reason == "stt"
+                         else "Add an OpenRouter key in Settings" if reason == "reply_key"
                          else "Install the local voice in Settings -> Voice")
     _reap()
     s = st["settings"]
     call = LocalCall(sid, s["talker_model"], None if s["local_voice"] == "auto" else s["local_voice"],
                      s["local_speed"], ui_language)       # first: a call that cannot start hangs up no other one
+    if s["reply_provider"] == "openrouter":
+        call.remote_reply = (s["reply_model"], s["reply_voice"])
     call.device = device or ""
     with _calls_lock:
         for cid, c in list(_calls.items()):                # one call per session
