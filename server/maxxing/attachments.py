@@ -71,6 +71,7 @@ PASS_S = 15 * 60                 # a pass every 15 minutes
 FIRST_PASS_S = 120               # ... the first one 2 minutes after the server started
 KICK_S = 30                      # a turn ended while the setting is on: a pass at most this long after
 UNSENT_H = 24                    # an upload no message names after this long goes to the trash
+HELD_MAX = 2000                  # files kept as held at most (the newest): a looping client must not grow state.json
 HELD_DAYS = 30                   # a file a browser's draft named in the last 30 days is never swept
 RACY_S = 3600                    # a folder changed in the last hour is listed again at each pass
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
@@ -738,8 +739,10 @@ def held(paths: list[str]) -> int:
         st = _state()
         h = {p: at for p, at in st["held"].items() if isinstance(at, (int, float)) and at >= cut}
         for p in paths[:2000]:
-            if isinstance(p, str) and "/attachments/" in p and len(p) < 4096:
+            if isinstance(p, str) and "/attachments/" in p and len(p) < 4096 and owner_of(p) is not None:
                 h[p] = now
+        if len(h) > HELD_MAX:
+            h = dict(sorted(h.items(), key=lambda kv: kv[1], reverse=True)[:HELD_MAX])
         st["held"] = h
         _write("state.json", st)
         return len(h)
