@@ -9,6 +9,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **A comment on a watched pull request is no longer missed when GitHub fails for a moment.** Claude reads it at the next check.
 - Changing the model of an idle session shows the new choice immediately and releases the previous process. The next message resumes the conversation.
 - **Harness Link is built with a patched version of Go.** The security fixes of its network library come with the next release of the app.
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
