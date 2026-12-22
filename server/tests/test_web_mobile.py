@@ -523,3 +523,10 @@ def test_the_file_viewer_header_keeps_room_for_the_file_name_on_a_phone():
     assert 'className="contents max-sm:hidden"' in head[head.rindex("<span", 0, seg):seg]   # not in the phone header
     item = head[head.index('data-testid="viewer-more-view"') - 200:head.index('data-testid="viewer-more-view"')]
     assert 'className="sm:hidden"' in item and "setView(" in item                          # in the ⋯ menu instead
+
+
+def test_the_telegram_reply_select_of_the_voice_settings_shows_its_whole_option():
+    # w-56 (224 px) cut "After a voice note of mine" on a 360 px phone: it grows to its text, within the row
+    src = (WEB / "pages" / "settings" / "sections" / "Voice.tsx").read_text(encoding="utf-8")
+    cls = re.search(r'id="mx-voice-tg"\s*className="([^"]*)"', src)
+    assert cls and {"w-auto", "min-w-56", "max-w-full"} <= set(cls[1].split()) and "w-56" not in cls[1].split()
