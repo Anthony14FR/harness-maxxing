@@ -265,8 +265,16 @@ def mark_read(cid: str, upto: float | None = None) -> None:
         if not chat.get("remote") or chat.get("left") or now - _read_sent.get(cid, 0) < READ_EVERY:
             return
         _read_sent[cid] = now
-        addrs = _addresses(chat)
-    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": now})   # "Seen" at the others (best effort)
+        at, addrs = _receipt_at(chat, now), _addresses(chat)
+    teampeer.signal_all(addrs, {"type": "read", "chat": cid, "at": at})   # "Seen" at the others (best effort)
+
+
+def _receipt_at(chat: dict, now: float) -> float:
+    """The date the others get as "read up to": now, or just before the first message still unread here. That one
+    counts on its sender's clock (`at`), the clock the others compare the receipt with."""
+    unread = [m["at"] for m in chat["messages"] if m["author"] != ME
+              and m.get("kind") != "info" and m.get("recv", m["at"]) > chat.get("read_at", 0)]
+    return min([now, *(t - 0.001 for t in unread)])
 
 
 # ---- writing ------------------------------------------------------------------------------------------------

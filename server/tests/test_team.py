@@ -1001,3 +1001,19 @@ def test_the_newest_summary_is_the_last_to_arrive_even_from_a_slow_clock(client,
     with pytest.raises(team.TeamError) as e:           # her summary came last: nothing new since
         team.summarize(cid)
     assert e.value.code == "nothing_new" and len(seen) == 1
+
+
+def test_the_seen_receipt_stops_at_the_last_message_shown(client, sent, monkeypatch):
+    signals: list[dict] = []
+    monkeypatch.setattr(teampeer, "signal", lambda a, e: signals.append(e))
+    team._read_sent.clear()
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [teampeer.pid(LEA)]}).json()["id"]
+    now = time.time()
+    for mid, at in (("m_0123abcd", now - 20), ("m_0123abce", now - 10)):
+        team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": mid, "at": at, "text": mid, "kind": "text"}})
+    first, second = (m.get("recv", m["at"]) for m in team.messages(dm)["messages"])
+    assert first < second
+    team.mark_read(dm, first)                                        # the second one arrived after the page drew
+    assert team.state()["chats"][0]["unread"] == 1
+    # compared with the date each message has at its sender: the first one is seen, not the second
+    assert _wait(lambda: signals) and signals[0]["type"] == "read" and now - 20 <= signals[0]["at"] < now - 10
