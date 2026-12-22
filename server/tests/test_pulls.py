@@ -339,6 +339,67 @@ def test_claude_is_woken_up_by_its_pr_once_per_event(client, gh, clone):
     assert prwatch.scan(now=__import__("time").time() + prwatch.WAKE_WINDOW + 1) == [sid]
 
 
+@pytest.mark.parametrize("failing", ["/issues/7/comments", "/pulls/7/reviews", "/pulls/7/comments"])
+def test_a_comment_is_not_lost_when_github_fails_while_it_is_read(client, gh, clone, monkeypatch, failing):
+    from maxxing import prwatch
+    g = gh()
+    sid = client.post("/api/code/pr-session", json={"repo": "github:acme/app", "number": 7,
+                                                    "message": "go NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    assert prwatch.scan() == []                       # first sight
+    g.more.append({"id": 10, "user": {"login": "dave"}, "author_association": "MEMBER", "body": "please rename NOTOOL",
+                   "created_at": "2026-11-13T12:00:10Z"})
+    g.updated = "2026-11-13T12:00:10Z"
+    real = gitview._gh_repo
+
+    def down(full, path, params=None):
+        if path.endswith(failing):
+            raise GitError(502, "github_error", "GitHub 502: ")
+        return real(full, path, params)
+
+    monkeypatch.setattr(gitview, "_gh_repo", down)
+    assert prwatch.scan() == []
+    monkeypatch.setattr(gitview, "_gh_repo", real)
+    assert prwatch.scan() == [sid]                    # read again, although the pull request did not move
+    wait_idle(client, sid)
+    assert "> please rename NOTOOL" in _said(sid)[-1]["text"]
+    assert prwatch.scan() == []
+
+
+def test_history_stays_history_when_github_fails_after_watching_is_back_on(client, gh, clone, monkeypatch):
+    from maxxing import prwatch
+    g = gh()
+    sid = client.post("/api/code/pr-session", json={"repo": "github:acme/app", "number": 7,
+                                                    "message": "go NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    assert prwatch.scan() == []
+    client.put(f"/api/sessions/{sid}/copy/watch", json={"on": False})
+
+    def comment(i):
+        g.more.append({"id": i, "user": {"login": "dave"}, "author_association": "MEMBER", "body": f"note {i} NOTOOL",
+                       "created_at": f"2026-11-13T12:00:{i}Z"})
+        g.updated = f"2026-11-13T12:00:{i}Z"
+
+    comment(10)                                       # while off: never passed on
+    assert prwatch.scan() == []
+    client.put(f"/api/sessions/{sid}/copy/watch", json={"on": True})
+    real = gitview._gh_repo
+
+    def down(full, path, params=None):
+        if path.endswith("/comments"):
+            raise GitError(502, "github_error", "GitHub 502: ")
+        return real(full, path, params)
+
+    monkeypatch.setattr(gitview, "_gh_repo", down)
+    assert prwatch.scan() == []
+    monkeypatch.setattr(gitview, "_gh_repo", real)
+    assert prwatch.scan() == []
+    comment(20)
+    assert prwatch.scan() == [sid]
+    wait_idle(client, sid)
+    assert "note 20" in _said(sid)[-1]["text"] and "note 10" not in _said(sid)[-1]["text"]
+
+
 def test_a_strangers_fork_is_never_watched(client, gh, clone):
     from maxxing import prwatch
     gh(association="NONE", fork=True)
