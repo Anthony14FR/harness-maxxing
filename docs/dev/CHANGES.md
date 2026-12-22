@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agents page: `features/agents/filters.tsx` (`StateChips`, `byState`, `MarkAllRead`) is shared by `AgentsList` and, on touch, `AgentsOverview`. The filter is a state of `AgentsLayout`: the list is unmounted with the phone drawer. Leaving the page still starts again from All; on a computer the Overview shows every desk, as before. `ListChips` (every list) scrolls its row to the chip picked.
 - Names of vault keys in answers: `features/keys/KeyName.tsx` (`KEY_PARTS`, a Markdown `code` override used by session answers, side questions and `AnswerText` of agents). Inline code shaped like an upper-case name reads `GET /api/secrets` (names, no values) and, when the vault has it, opens `KeyCard` (lazy), which calls `/api/secrets/{name}/reveal` on the click only and keeps the value out of the query cache. `useHideSecret` (30 s, tab left) is shared with Settings -> Keys. No server change.
 - `telegram/format.py::_FENCE` accepts any info string after the fence (no backtick after ```` ``` ````, as CommonMark). The language is the first word when it looks like one (`_FENCE_LANG`, 30 characters at most); the rest is not shown. The HTML flavour of `messaging/format.py` follows.
 - `prwatch.events()` stores `updated` only once comments, reviews and line comments are all read: a `GitError` in between left the new `updated_at` in `prwatch.json`, so they were not read again until the pull request moved.
