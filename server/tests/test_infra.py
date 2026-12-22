@@ -1580,3 +1580,13 @@ def test_infra_json_resources_not_an_object_never_breaks_the_routes(org, client,
     assert r.status_code == 200 and r.json()["note"] == "n"
     assert client.get("/api/infra/remote", params={"path": "p/t"}).status_code == 200
 
+
+def test_annotate_snapshot_with_a_non_object_resource(org, client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(infra, "refresh_in_background", lambda: True)
+    config.update_config(infra_page=True)
+    infra.snapshot_path().parent.mkdir(parents=True, exist_ok=True)
+    infra.snapshot_path().write_text(json.dumps({"resources": [None, {"id": "site:a"}]}))
+    r = client.post("/api/infra/annotate", json={"id": "site:a", "note": "n"})
+    assert r.status_code == 200
+    assert registry.resources()["site:a"]["note"] == "n"
+    assert json.loads(infra.snapshot_path().read_text())["resources"][1]["note"] == "n"
