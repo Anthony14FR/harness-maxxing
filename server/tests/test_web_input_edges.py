@@ -113,3 +113,52 @@ def test_a_value_inserted_in_a_translation_is_never_replaced_again(tmp_path):
               m.translate('en', 'mail.title', { name: 'Bot {count}', count: 3 }),
               m.translate('en', 'mail.title', { name: 'toString' })]""", prelude=prelude, swap=swap)
     assert out == ["Review #12: Harden {base} parser, see {sha} on beta", "Bot {count} (3)", "toString ({count})"]
+
+
+# ------------------------------------------------------------------ sheets and drawers closed by a swipe
+
+GESTURE = """
+let now = 0
+globalThis.performance = { now: () => now }
+globalThis.HTMLElement = class {}
+globalThis.HTMLInputElement = class {}
+globalThis.getComputedStyle = () => ({ overflowY: 'visible' })
+globalThis.MutationObserver = class { observe() {} disconnect() {} }
+globalThis.document = { activeElement: null }
+Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true })
+globalThis.setNow = (t) => { now = t }
+"""
+REACT = "const React: any = { useRef: (v: any) => ({ current: v }), useCallback: (f: any) => f }"
+
+
+@pytest.mark.parametrize("kind", ["sheet", "drawer"])
+def test_a_finger_held_still_before_it_lifts_is_no_flick(tmp_path, kind):
+    if kind == "sheet":
+        source, swap = WEB / "components" / "ui" / "sheet-drag.ts", {
+            "import * as React from 'react'": REACT,
+            "import { isCompact } from '@/stores/media'": "const isCompact = () => true"}
+        hook, axis, start, step = "m.useSheetDrag(() => (closed = true), () => true)", "y", 100, 25
+    else:
+        text = (WEB / "components" / "ui" / "drawer.tsx").read_text(encoding="utf-8")
+        body = text[text.index("function useSwipeClose("):]
+        body = body[:body.index("\n}\n") + 3]
+        source = tmp_path / "drawer-swipe.ts"
+        source.write_text(f"{REACT}\nconst NO_DRAG = 'input'\ntype Side = 'left' | 'right'\nexport {body}", encoding="utf-8")
+        swap = {}
+        hook, axis, start, step = "m.useSwipeClose('left', () => (closed = true), { current: null })", "x", 300, -20
+    out = _run(tmp_path, source, f"""
+      const run = (pause) => {{
+        const h = {{}}, target = {{ closest: () => null, parentElement: null }}
+        const node = {{ style: {{}}, offsetHeight: 600, offsetWidth: 320, isConnected: true, parentElement: null,
+          getAttribute: () => 'open', addEventListener: (k, f) => (h[k] = f), removeEventListener() {{}} }}
+        let closed = false
+        {hook}(node)
+        const ev = (p) => ({{ target, touches: [{{ clientX: '{axis}' === 'x' ? p : 100, clientY: '{axis}' === 'y' ? p : 100 }}],
+          preventDefault() {{}} }})
+        setNow(0); h.touchstart(ev({start}))
+        for (let i = 1; i <= 5; i++) {{ setNow(i * 10); h.touchmove(ev({start} + i * {step})) }}
+        setNow(50 + pause); h.touchend({{}})
+        return closed
+      }}
+      return [run(0), run(110)]""", prelude=GESTURE, swap=swap)
+    assert out == [True, False]   # a flick closes; the same move then a still finger springs back
