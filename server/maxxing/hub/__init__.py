@@ -881,13 +881,29 @@ def _memory(name: str, fallback: int) -> int:
         return fallback
 
 
-def check() -> dict:
-    """Is this server ready for accounts? {ready, incus, version, pool, network, domain, caddy, problems: [codes]}."""
-    from ..infra import caddy
-    problems = []
+_incus_seen: tuple[float, tuple] | None = None      # (time, (version, pools, networks)) of the last look at Incus
+INCUS_SEEN_TTL = 60
+
+
+def _incus_state(max_age: float) -> tuple:
+    """(version, pools, managed networks): three incus calls, reused when younger than `max_age` seconds."""
+    global _incus_seen
+    seen = _incus_seen
+    if seen and time.time() - seen[0] < max_age:
+        return seen[1]
     ver = incus.version() if incus.installed() else ""
     pools = incus.pools() if ver else []
     nets = [n for n in (incus.networks() if ver else []) if n.get("managed")]
+    _incus_seen = (time.time(), (ver, pools, nets))
+    return _incus_seen[1]
+
+
+def check(max_age: float = 0) -> dict:
+    """Is this server ready for accounts? {ready, incus, version, pool, network, domain, caddy, problems: [codes]}.
+    Incus is asked again unless its answer is younger than `max_age` seconds (the page refreshes every few seconds)."""
+    from ..infra import caddy
+    problems = []
+    ver, pools, nets = _incus_state(max_age)
     pool = next(({"name": p.get("name"), "driver": p.get("driver")} for p in pools), None)
     o = org()
     if managed.active():
@@ -960,7 +976,7 @@ def status() -> dict:
         else:
             row["live"] = None
         rows.append(row)
-    return {"on": True, "version": __version__, "org": o, "check": check(), "host": host(), "accounts": rows,
+    return {"on": True, "version": __version__, "org": o, "check": check(INCUS_SEEN_TTL), "host": host(), "accounts": rows,
             "share": share_status(o),
             "features": list(managed.FEATURES)}
 
@@ -993,6 +1009,8 @@ storage_pools:
 def setup(pool_gb: int = 0, driver: str = "btrfs", run=subprocess.run) -> list[str]:
     """Installs Incus (apt) and gives it a network and a storage pool, when they are missing. `pool_gb`: the size of
     the pool file (0 = half of the free disk, 10 to 200 GB). Returns what was done, line by line."""
+    global _incus_seen
+    _incus_seen = None                          # what was seen before no longer holds once Incus is changed
     done = []
     if driver not in ("btrfs", "dir"):
         raise HubError("the pool is btrfs (disk limits, light copies) or dir (a plain folder)", "invalid_driver")
@@ -1028,4 +1046,5 @@ def setup(pool_gb: int = 0, driver: str = "btrfs", run=subprocess.run) -> list[s
                      ["route", "allow", "out", "on", "incusbr0"]):
             run(["ufw", *rule], capture_output=True, text=True, timeout=30)
         done.append("firewall: the accounts' network (incusbr0) allowed")
+    _incus_seen = None
     return done or ["nothing to do: Incus, its network and its storage pool are there"]

@@ -23,6 +23,7 @@ def box(mx, tmp_path, monkeypatch):
     monkeypatch.setenv("MAXXING_INCUS_BIN", str(FAKE))
     monkeypatch.setenv("MAXXING_FAKE_INCUS", str(tmp_path / "incus"))
     monkeypatch.setenv("MAXXING_HUB_NOWAIT", "1")
+    monkeypatch.setattr(hub, "_incus_seen", None, raising=False)          # what status() remembers of Incus belongs to one test
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parent.parent))
     d = tmp_path / "caddy"
     d.mkdir()
@@ -621,3 +622,25 @@ def test_the_organizations_claude_sets_the_accounts_own_aside(mx):
     managed.apply(doc(claude=org))
     assert managed.release()                                        # let go by the Hub: same
     assert config.get_secret("claude_oauth_token") == "my-own-token-" + "t" * 20 and not config.get_secret("anthropic_api_key")
+
+
+def test_status_asks_incus_for_its_state_once_not_at_each_refresh(box, monkeypatch):
+    """The page refreshes every few seconds: version, pools and networks are reused for a while, and what
+    `setup` changes is seen at once; `check()` itself always looks."""
+    calls = []
+    real = hub.incus.run
+    monkeypatch.setattr(hub.incus, "run", lambda args, *a, **k: (calls.append(args[0]), real(args, *a, **k))[1])
+    for _ in range(5):
+        hub.status()
+    assert calls.count("version") == 1 and calls.count("storage") == 1 and calls.count("network") == 1
+    assert calls.count("list") == 5                        # the accounts' own state stays live
+    hub.check()
+    assert calls.count("version") == 2
+    hub.status()
+    assert calls.count("version") == 2
+
+    class R:
+        returncode, stdout, stderr = 0, "Status: inactive", ""
+    hub.setup(run=lambda *a, **k: R())
+    hub.status()
+    assert calls.count("version") == 3
