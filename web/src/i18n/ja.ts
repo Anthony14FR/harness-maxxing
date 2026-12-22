@@ -2543,7 +2543,7 @@ export const ja: Record<keyof typeof en, string> = {
   "crons.field.budget": "1回あたりの予算（USD）",
   "crons.budgetHint": "Claude は、この金額を使い切った時点で実行を停止し、レポートにその旨が記載されます（再試行はされません）。空欄の場合は上限なしです。サーバーの1日の予算（設定 -> 使用量）は引き続き適用されます。",
   "crons.budgetNone": "上限なし",
-  "crons.err.budget": "0.01～10000の金額（ドル）を入力してください。",
+  "crons.err.budget": "0.001～10000の金額（ドル）を入力してください。",
   "crons.permissionInherit": "トピック（または全体設定）と同じ",
   "crons.field.reuse": "セッションを再利用",
   "crons.field.schedule": "スケジュール",

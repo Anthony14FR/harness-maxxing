@@ -2543,7 +2543,7 @@ export const de: Record<keyof typeof en, string> = {
   "crons.field.budget": "Budget pro Ausführung (USD)",
   "crons.budgetHint": "Claude stoppt die Ausführung, sobald so viel ausgegeben wurde, und der Bericht weist darauf hin (sie wird nicht erneut versucht). Leer lassen, um nichts zu begrenzen. Das Tagesbudget des Servers (Einstellungen -> Nutzung) gilt weiterhin.",
   "crons.budgetNone": "Keine Begrenzung",
-  "crons.err.budget": "Ein Dollarbetrag zwischen 0,01 und 10000.",
+  "crons.err.budget": "Ein Dollarbetrag zwischen 0,001 und 10000.",
   "crons.permissionInherit": "Wie das Thema (oder die globale Einstellung)",
   "crons.field.reuse": "Sitzung wiederverwenden",
   "crons.field.schedule": "Zeitplan",

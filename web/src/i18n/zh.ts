@@ -2543,7 +2543,7 @@ export const zh: Record<keyof typeof en, string> = {
   "crons.field.budget": "每次运行的预算（USD）",
   "crons.budgetHint": "Claude 花费达到此金额后会停止运行，报告中会注明（不会重试）。留空表示不设上限。服务器的每日预算（设置 -> 用量）仍然有效。",
   "crons.budgetNone": "无上限",
-  "crons.err.budget": "请输入 0.01 到 10000 之间的美元金额。",
+  "crons.err.budget": "请输入 0.001 到 10000 之间的美元金额。",
   "crons.permissionInherit": "与主题相同（或全局设置）",
   "crons.field.reuse": "复用会话",
   "crons.field.schedule": "计划",

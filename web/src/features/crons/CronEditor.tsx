@@ -201,7 +201,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
     if (f.when === 'once' && !settings) return false // the date is read in the workspace zone: not known yet
     const secs = Number(f.timeout) * UNIT_S[f.unit]
     if (!Number.isFinite(secs) || secs < 10 || secs > 7 * 86400) e.timeout = t('crons.err.timeout')
-    if (f.kind === 'claude' && f.budget.trim() && !(Number(f.budget) >= 0.01 && Number(f.budget) <= 10000)) e.budget = t('crons.err.budget')
+    if (f.kind === 'claude' && f.budget.trim() && !(Number(f.budget) >= 0.001 && Number(f.budget) <= 10000)) e.budget = t('crons.err.budget')
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -348,7 +348,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
           <FormField label={t('crons.field.budget')} hint={t('crons.budgetHint')} error={errors.budget}>
             <Input
               type="number"
-              min={0.01}
+              min={0.001}
               step="any"
               inputMode="decimal"
               value={f.budget}

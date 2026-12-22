@@ -2543,7 +2543,7 @@ export const pt: Record<keyof typeof en, string> = {
   "crons.field.budget": "Orçamento por execução (USD)",
   "crons.budgetHint": "O Claude interrompe a execução assim que gastar esse valor, e o relatório informa isso (ela não é executada de novo). Deixe vazio para não ter limite. O orçamento diário do servidor (Configurações -> Uso) continua valendo.",
   "crons.budgetNone": "Sem limite",
-  "crons.err.budget": "Um valor em dólares entre 0,01 e 10000.",
+  "crons.err.budget": "Um valor em dólares entre 0,001 e 10000.",
   "crons.permissionInherit": "Igual ao tópico (ou à configuração global)",
   "crons.field.reuse": "Reutilizar sessão",
   "crons.field.schedule": "Agendamento",

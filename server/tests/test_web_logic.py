@@ -571,6 +571,19 @@ def test_a_connection_wait_that_is_not_whole_minutes_is_shown_in_seconds(tmp_pat
     assert out == ["0 min", "20s", "1 min", "2m 30s", "3 min", "3m 20s", "15 min"]
 
 
+def test_the_cron_editor_accepts_the_budgets_the_server_accepts(tmp_path):
+    src = (WEB / "features" / "crons" / "CronEditor.tsx").read_text(encoding="utf-8")
+    m = re.search(r"f\.budget\.trim\(\) && !\((Number\(f\.budget\) >= [\d.]+ && Number\(f\.budget\) <= \d+)\)", src)
+    assert m
+    mod = tmp_path / "budget.ts"
+    mod.write_text(f"export const ok = (b: string) => !(!({m.group(1).replace('f.budget', 'b')}))\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, "return ['0.001', '0.005', '0.01', '10000', '0.0005', '10001', 'x'].map((b) => m.ok(b))")
+    assert out == [True, True, True, True, False, False, False]     # crons.py: 0.001 <= budget <= 10000 (or none)
+    assert "min={0.001}" in src                            # the field's own bound agrees
+
+
 def test_a_quick_add_made_only_of_tokens_is_refused_before_the_server(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", "return m.parseQuickAdd('#bug ^fri', [], '2026-11-25').title")
     assert out.strip() == ""                               # nothing left for a title
