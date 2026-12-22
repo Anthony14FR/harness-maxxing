@@ -409,8 +409,9 @@ def numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list[
     never change) the answer is kept: a view opened again on the same photo does not diff the trees again."""
     if paths or not (_SHA.fullmatch(a) and _SHA.fullmatch(b)):
         return _numstat(repo, a, b, paths)
-    k = (str(repo), a, b)
     with _snaps_lock:
+        # keyed on the trees (a photo of an unchanged tree is a new commit each second): one entry, not one per view
+        k = (str(repo), _trees.get(a, a), _trees.get(b, b))
         got = _numstats.get(k)
     if got is None:
         got = _numstat(repo, a, b, None)
