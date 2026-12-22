@@ -623,3 +623,13 @@ def test_the_feedback_dialog_gives_the_focus_back_to_the_visible_help_button():
     fn = src[src.index("function backToHelp"):]
     fn = fn[: fn.index("\n}\n")]
     assert 'data-testid="help-menu"' in fn and "getClientRects" in fn and "preventDefault" in fn and ".focus()" in fn
+
+
+def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
+    # in Portuguese the tabs get wider after the first paint (dictionary, font): the active one stayed off screen
+    src = _read("pages", "settings", "index.tsx")
+    i = src.index("new ResizeObserver(")
+    eff = src[src.rindex("React.useEffect", 0, i): src.index("\n  }, [", i)]
+    assert "[data-active]" in eff and "scrollTo" in eff
+    assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
+    assert "behavior" not in eff                                                # instant: no smooth scroll to chase
