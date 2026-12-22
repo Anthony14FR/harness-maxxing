@@ -527,6 +527,20 @@ def test_a_member_stopped_in_a_group_message_is_not_shown_as_a_recipient(tmp_pat
     assert out == [[], ["ann"], ["bob"], ["bob"]]
 
 
+def test_the_domain_bar_is_only_offered_for_hosts_the_server_accepts_as_a_site(tmp_path):
+    src = (WEB / "features" / "browser" / "DomainBar.tsx").read_text(encoding="utf-8")
+    mod = tmp_path / "host.ts"
+    mod.write_text(src[src.index("function hostOf"):src.index("export function DomainBar")].replace("function hostOf", "export function hostOf"),
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    urls = ["http://127.0.0.1:8080/", "http://10.0.0.5/", "http://[::1]/", "http://localhost/", "https://com/", "http://127.1/", "http://nas.local/", "http://box.home.arpa/",
+            "https://" + "a" * 60 + "." + "b" * 60 + "." + "c" * 60 + "." + "d" * 60 + "." + "e" * 20 + ".com/",
+            "https://Shop.Example.com./x", "file:///etc/passwd"]
+    out = _run_ts(run, mod, f"return {json.dumps(urls)}.map((u) => m.hostOf(u))")
+    assert out == [""] * 9 + ["shop.example.com", ""]
+
+
 def test_a_quick_add_made_only_of_tokens_is_refused_before_the_server(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", "return m.parseQuickAdd('#bug ^fri', [], '2026-11-25').title")
     assert out.strip() == ""                               # nothing left for a title
