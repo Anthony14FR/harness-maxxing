@@ -884,3 +884,23 @@ def test_alert_links_only_where_worth_it(env, monkeypatch):
     assert "http" not in md({"id": 3, "title": "Deployed", "level": "success", "url": "/infra"})       # plain news
     assert "http" not in md({"id": 4, "title": "Disk", "level": "error", "url": "/x", "resolved": True})
     assert "http" not in md({"id": 5, "title": "Odd", "level": "error", "url": "javascript:alert(1)"})
+
+
+def test_a_damaged_state_file_opens_no_place_and_the_message_still_arrives(env):
+    """messaging/<id>.json damaged in places mode: no place is opened (it could not be remembered: a new one on
+    every message and pass), the messages reach their session through the home conversation."""
+    c, ch, svc = env
+    s = svc.create_session(title="Plan")
+    store._path(CID).write_text("{broken", encoding="utf-8")
+
+    async def go():
+        for _ in range(3):
+            assert await c.sync.ensure_place(CID, s["id"]) is None
+        await c.sync.sync_app(CID)
+        for i in range(2):
+            await c.receive(ch, Incoming(chat="dm1", user="u1", text=f"hello {i}", msg_id=f"x{i}", private=True))
+        await settle(c)
+    run(c, go)
+    assert ch.new_calls == 0 and ch.places == {}
+    assert len(svc.messages) == 2
+    assert store._path(CID).read_text(encoding="utf-8") == "{broken"

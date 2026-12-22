@@ -79,9 +79,12 @@ def _lang() -> str:
 
 
 def places_on(ch: Channel, st: dict | None = None) -> bool:
-    """The app keeps one place per session (modes threads / mirror, an adapter with places, linked)."""
+    """The app keeps one place per session (modes threads / mirror, an adapter with places, linked). Not with a
+    damaged state file: a place opened then could not be remembered (StateUnreadable), a new one would be opened on
+    every message and pass and the message lost; the app falls back to its home conversation until it is repaired."""
     st = store.settings(ch.id) if st is None else st
-    return bool(ch.caps.threads and st["enabled"] and st["home"] and st["owners"] and st["mode"] in PLACES_MODES)
+    return bool(ch.caps.threads and st["enabled"] and st["home"] and st["owners"] and st["mode"] in PLACES_MODES
+                and not store.unreadable(ch.id))
 
 
 is_human = shared.is_human
