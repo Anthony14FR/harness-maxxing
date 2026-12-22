@@ -6,10 +6,10 @@
 import { useFocusProject } from '@/features/desktop/focus'
 import * as React from 'react'
 import { Link, useLocation, useMatch, useSearchParams } from 'react-router'
-import { Bot, CheckCheck, ChevronRight, ChevronsDownUp, ChevronsUpDown, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
-import { ListChips, ListEntry } from '@/components/shell/PageList'
-import { useT, type TFn } from '@/i18n'
-import { agentRoute, groupRoute, useAgentGroups, useAgents, useMarkAllSeen, useWorkspace } from '@/lib/queries'
+import { Bot, ChevronRight, ChevronsDownUp, ChevronsUpDown, LayoutGrid, Plus, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { ListEntry } from '@/components/shell/PageList'
+import { useT } from '@/i18n'
+import { agentRoute, groupRoute, useAgentGroups, useAgents, useWorkspace } from '@/lib/queries'
 import type { Agent, AgentGroup } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -24,18 +24,9 @@ import { persist } from 'zustand/middleware'
 import { pcGroup } from '@/features/pcolor'
 import { useFold } from '@/pages/sessions/fold'
 import { agentState, failedUnseen, type AgentState } from './agentState'
+import { byState, MarkAllRead, StateChips, type StateFilter } from './filters'
 
 export { agentState, failedUnseen, type AgentState }
-
-/** The state filter: waiting for you, to read, running, active (failed included), off. */
-type StateFilter = 'waiting' | 'unread' | 'running' | 'active' | 'off'
-const STATE_GROUPS: { id: StateFilter; tone: DotTone; label: (t: TFn) => string; has: (s: AgentState) => boolean }[] = [
-  { id: 'waiting', tone: 'warn', label: (t) => t('agents.side.waiting'), has: (s) => s === 'waiting' },
-  { id: 'unread', tone: 'unread', label: (t) => t('agents.side.toRead'), has: (s) => s === 'unread' },
-  { id: 'running', tone: 'running', label: (t) => t('agents.side.running'), has: (s) => s === 'running' },
-  { id: 'active', tone: 'ok', label: (t) => t('agents.side.active'), has: (s) => s === 'active' || s === 'failed' },
-  { id: 'off', tone: 'idle', label: (t) => t('agents.side.off'), has: (s) => s === 'off' },
-]
 
 /** Most recent activity first (its last result or skip), then by name. */
 const byActivity = (a: Agent, b: Agent) => (b.last_run?.at || b.created || 0) - (a.last_run?.at || a.created || 0) || a.display_name.localeCompare(b.display_name)
@@ -86,15 +77,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
       .filter((a) => !q || [a.display_name, a.name, a.project, a.topic].some((x) => x?.toLowerCase().includes(q)))
       .sort(byActivity)
   }, [data, topic, focus, q])
-  const counts = React.useMemo(() => {
-    const c = {} as Record<StateFilter, number>
-    for (const g of STATE_GROUPS) c[g.id] = matching.filter((a) => g.has(agentState(a))).length
-    return c
-  }, [matching])
-  const shown = React.useMemo(() => {
-    const g = STATE_GROUPS.find((x) => x.id === filter)
-    return g ? matching.filter((a) => g.has(agentState(a))) : matching
-  }, [matching, filter])
+  const shown = React.useMemo(() => byState(matching, filter), [matching, filter])
 
   // The groups follow the same narrowing: the topic (one of their members is in it), then the chips.
   const matchingRooms = React.useMemo(
@@ -111,11 +94,6 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
       .filter((x) => (filter === 'unread' ? x.unread > 0 : filter === 'running' ? x.busy : true))
       .sort((a, b) => (b.last_at || b.created) - (a.last_at || a.created))
   }, [matchingRooms, filter])
-  const markAll = useMarkAllSeen()
-  const unread = {
-    agents: matching.filter((a) => a.thread_unread || a.alerts || failedUnseen(a)).map((a) => a.path), // failed runs and alerts too
-    groups: matchingRooms.filter((g) => g.unread).map((g) => g.path),
-  }
 
   const layout = useAgentsLayout()
   // first visit: the projects and their rows rise in, staggered (as the Sessions tree)
@@ -150,34 +128,14 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
       {nav}
       <div className="grid shrink-0 gap-2 px-3 pt-2 pb-1.5">
         <div className="flex min-w-0 items-center gap-1">
-          <ListChips<StateFilter | 'all'>
-            label={t('agents.side.filter')}
-            value={filter ?? 'all'}
-            onChange={(k) => setFilter(k === 'all' || k === filter ? null : k)}
-            items={[
-              { key: 'all', label: t('agents.side.all') },
-              ...STATE_GROUPS.filter((g) => counts[g.id] > 0 || filter === g.id).map((g) => ({
-                key: g.id,
-                label: g.label(t),
-                count: counts[g.id],
-                dot: <StatusDot tone={g.tone} pulse={g.id === 'waiting' || g.id === 'running'} className="size-1.5 shrink-0" />,
-                testid: `agents-filter-${g.id}`,
-              })),
-            ]}
-            className="min-w-0 flex-1"
-          />
+          <StateChips agents={matching} filter={filter} onFilter={setFilter} className="min-w-0 flex-1" />
           {groups.length > 0 && !narrowing && (
             <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground max-md:size-10" onClick={() => foldAll(shownProjects, !allFolded)}
               aria-label={foldLabel} title={foldLabel} data-testid="agents-fold-all">
               {allFolded ? <ChevronsUpDown /> : <ChevronsDownUp />}
             </Button>
           )}
-          {unread.agents.length + unread.groups.length > 0 && (
-            <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => markAll.mutate(unread)} disabled={markAll.isPending}
-              aria-label={t('agents.side.markAllRead')} title={t('agents.side.markAllRead')} data-testid="agents-mark-all-read">
-              <CheckCheck />
-            </Button>
-          )}
+          <MarkAllRead agents={matching} groups={matchingRooms} />
         </div>
         {topic && (
           <span className="flex min-w-0 items-center gap-1 self-start rounded-full bg-secondary py-0.5 pr-0.5 pl-2.5 text-xs">
