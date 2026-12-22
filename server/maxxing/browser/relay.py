@@ -42,7 +42,7 @@ def filter_command(raw: str | bytes, sites: list[str] | None) -> tuple[str | Non
 
 async def connect(sock: Path, path: str):
     return await unix_connect(str(sock), "ws://localhost" + path, max_size=MAX_FRAME, ping_interval=None,
-                              open_timeout=10)
+                              open_timeout=10, close_timeout=1)   # a paused read never answers the close frame: not 10 s
 
 
 COOKIE_HEADERS = {"cookie", "set-cookie", "set-cookie2"}
