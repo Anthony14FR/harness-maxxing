@@ -83,3 +83,11 @@ def test_a_copy_dated_in_the_future_neither_hides_the_newest_one_nor_stays(tmp_p
       m.saveCompose('new', {{ ...base, text: 'written now' }})
       return [m.loadCompose(['a1'])?.text, localStorage.getItem('mx-mail-compose:fut')]""", prelude=BROWSER)
     assert out == ["written now", None]
+
+
+# ------------------------------------------------------------------ the browser's time zone
+
+
+@pytest.mark.parametrize("tz,zone", [("GMT", "UTC"), ("Asia/Calcutta", "Asia/Kolkata"), ("Europe/Paris", "Europe/Paris")])
+def test_the_browser_zone_is_always_a_zone_name(tmp_path, tz, zone):
+    assert _run(tmp_path, WEB / "lib" / "timezones.ts", "return m.browserTimezone()", env={"TZ": tz}) == zone

@@ -14,7 +14,9 @@ export const canonicalTimezone = (z: string) => LEGACY_ZONES[z] || z
 
 export function browserTimezone(): string {
   try {
-    return canonicalTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    // an offset such as "+00:00" (V8 with TZ=GMT) is not a zone name: the server refuses it
+    return /^[A-Za-z]/.test(z) ? canonicalTimezone(z) : 'UTC'
   } catch {
     return 'UTC'
   }
