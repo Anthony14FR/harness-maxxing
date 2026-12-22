@@ -18,7 +18,9 @@ export const browserKeys = {
 
 /** `every`: refetch every N ms (the memory line of the sidebar; other changes come with the bus). */
 export function useBrowserStatus(enabled = true, every?: number) {
-  return useQuery({ queryKey: browserKeys.status, queryFn: () => api.get<BrowserStatus>('/api/browser'), enabled, refetchInterval: every })
+  return useQuery({ queryKey: browserKeys.status, queryFn: () => api.get<BrowserStatus>('/api/browser'), enabled,
+    // the server fills the setup journal in a thread and only announces the end: read it again while it runs
+    refetchInterval: (q) => every ?? (q.state.data?.setup.running ? 2000 : false) })
 }
 
 /** One profile: its settings, its browser (tabs, turns...), who uses it, its journal. */

@@ -542,6 +542,21 @@ def test_the_domain_bar_is_only_offered_for_hosts_the_server_accepts_as_a_site(t
     assert out == [""] * 9 + ["shop.example.com", ""]
 
 
+def test_the_browser_status_is_read_again_while_its_setup_runs(tmp_path):
+    src = (WEB / "lib" / "queries" / "browser.ts").read_text(encoding="utf-8")
+    hook = src[src.index("export function useBrowserStatus"):]
+    hook = hook[:hook.index("\n}\n")]
+    m = re.search(r"refetchInterval: (\(q\) => [^\n]*?) \}\)", hook)
+    assert m, hook                                         # the interval looks at the status it holds
+    mod = tmp_path / "poll.ts"
+    mod.write_text(f"export const interval = (every?: number): any => {m.group(1)}\n", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const q = (running) => ({ state: { data: running === null ? undefined : { setup: { running } } } })
+        return [m.interval()(q(true)), m.interval()(q(false)), m.interval()(q(null)), m.interval(5000)(q(false))]""")
+    assert out == [2000, False, False, 5000]
+
+
 def test_a_quick_add_made_only_of_tokens_is_refused_before_the_server(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", "return m.parseQuickAdd('#bug ^fri', [], '2026-11-25').title")
     assert out.strip() == ""                               # nothing left for a title
