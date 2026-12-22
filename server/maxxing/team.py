@@ -882,6 +882,15 @@ def _safe_name(name: str) -> str:
     return name if name and name not in (".", "..") else "file"
 
 
+def _find_msg(chat: dict, mid: str, who: str) -> dict | None:
+    """The message a remote member means by `mid`: its id on their side (`rid` when we kept it under a local id).
+    An id claimed twice goes to the sender's own message, else nowhere."""
+    found = [m for m in chat["messages"] if m.get("rid", m["id"]) == mid]
+    if len(found) > 1:
+        found = [m for m in found if m["author"] == who]
+    return found[0] if len(found) == 1 else None
+
+
 def _remote_message(frm_pid: str, raw: dict) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     kind = raw.get("kind") if raw.get("kind") in ("text", "summary", "poll") else "text"
@@ -1052,7 +1061,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
             _typing_gen.pop((cid, who), None)
             fetch = [(msg["id"], f) for f in msg.get("files") or []]
         elif kind == "vote":
-            msg = next((m for m in chat["messages"] if m["id"] == str(event.get("msg"))[:40]), None)
+            msg = _find_msg(chat, str(event.get("msg"))[:40], who)
             if msg is None:                      # never arrived or deleted here: nothing to change
                 return
             opts = event.get("options") if isinstance(event.get("options"), list) else []
@@ -1069,7 +1078,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
             emoji = event.get("emoji")
             if emoji not in REACTIONS:
                 raise TeamError(400, "invalid_emoji", "Unknown reaction")
-            msg = next((m for m in chat["messages"] if m["id"] == str(event.get("msg"))[:40]), None)
+            msg = _find_msg(chat, str(event.get("msg"))[:40], who)
             if msg is None or msg.get("deleted"):   # never arrived or deleted here: nothing to change
                 return
             who_list = msg.setdefault("reactions", {}).setdefault(emoji, [])
@@ -1077,7 +1086,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
                 who_list.remove(who) if who in who_list else who_list.append(who)
             msg["reactions"] = {e: w for e, w in msg["reactions"].items() if w}
         elif kind == "pin":                      # shared by every member (same rights as a reaction)
-            msg = next((m for m in chat["messages"] if m["id"] == str(event.get("msg"))[:40]), None)
+            msg = _find_msg(chat, str(event.get("msg"))[:40], who)
             if msg is None or msg.get("deleted") or msg.get("kind") == "info":   # never arrived or deleted here
                 return
             if not _set_pin(chat, msg["id"], bool(event.get("on")), who):
