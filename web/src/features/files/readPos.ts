@@ -65,8 +65,23 @@ function load() {
   return cache
 }
 
+/** Where `path` was left. Storage is read again each time: another tab may have read further since this one loaded
+ *  the table, and the newest position wins (an unsaved one of this tab, written later, wins over the stored one). */
 export function getReadPos(path: string): ReadPos | null {
-  return load().get(path) ?? null
+  const m = load()
+  const mine = m.get(path)
+  try {
+    const v = (JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, unknown> | null)?.[path]
+    const at = (v as { at?: unknown } | null)?.at
+    if (validReadPos(v) && typeof at === 'number' && Number.isFinite(at) && (!mine || at > mine.at)) {
+      m.delete(path) // as the newest entry, like setReadPos
+      m.set(path, { ...v, at })
+      return v
+    }
+  } catch {
+    /* unreadable storage: this tab's own table */
+  }
+  return mine ?? null
 }
 
 export function setReadPos(path: string, pos: ReadPos) {

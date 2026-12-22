@@ -511,6 +511,41 @@ def test_the_source_headings_are_the_ones_the_preview_draws(tmp_path):
     assert out == [[1, 4, 7], [1, 5], [5], [6], [5], [4], [3]]
 
 
+def _read_pos_module(tmp_path: Path, name: str) -> None:
+    src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
+    body = src[src.index("const KEY = "):src.index("/** 1-based line numbers")]
+    head = "type ReadPos = { view: 'src' | 'md'; frac: number; line?: number; block?: { i: number; r: number }; h?: { i: number; within: number } }\n"
+    (tmp_path / f"{name}.ts").write_text(head + body, encoding="utf-8")
+
+
+def test_a_tab_reopening_a_file_gets_the_position_another_tab_saved_since(tmp_path):
+    for name in ("a", "b"):                                   # two tabs: two copies of the module, one localStorage
+        _read_pos_module(tmp_path, name)
+    out = _run_main(tmp_path, """
+const store = {}
+globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => void (store[k] = v) }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const A = await import('./a.ts')
+const B = await import('./b.ts')
+const out = {}
+A.setReadPos('/x', { view: 'md', frac: 0.1 })
+await wait(500)
+out.loaded = A.getReadPos('/x').frac          // tab A has loaded its table
+await wait(5)
+B.getReadPos('/x')
+B.setReadPos('/x', { view: 'md', frac: 0.9 })  // tab B reads further
+await wait(500)
+out.afterB = A.getReadPos('/x').frac           // tab A reopens the file
+await wait(5)
+A.setReadPos('/x', { view: 'md', frac: 0.95 }) // a position of A not saved yet (400 ms): newer, it wins
+out.pending = A.getReadPos('/x').frac
+await wait(500)
+out.saved = JSON.parse(store['mx-read-pos'])['/x'].frac
+out.none = A.getReadPos('/nothing')
+""")
+    assert out == {"loaded": 0.1, "afterB": 0.9, "pending": 0.95, "saved": 0.95, "none": None}
+
+
 def test_the_reading_position_waits_for_a_slow_page_whatever_the_screen_rate(tmp_path):
     src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
     (tmp_path / "w.ts").write_text(src[src.index("export function whenRendered"):], encoding="utf-8")
