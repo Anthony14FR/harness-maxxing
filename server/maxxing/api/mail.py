@@ -531,17 +531,19 @@ async def post_refresh(body: RefreshIn = RefreshIn()):
     """Check one mailbox (or all) now: new mail starts the agents watching it."""
     _need_on()
     accs = [_acc(body.account)] if body.account else mail.list_accounts()
-    out = []
-    for a in accs:
+
+    async def one(a):
         try:
-            out.append(await _in_pool(poll.poll_account, a))
+            return await _in_pool(poll.poll_account, a)
         except MailError as e:
-            out.append({"account": a["id"], "ok": False, "error": e.message, "new": 0, "started": 0})
+            return {"account": a["id"], "ok": False, "error": e.message, "new": 0, "started": 0}
         except Exception:  # noqa: BLE001 - one mailbox never fails the others
             log.exception("mail: check of %s failed", a["id"])
-            out.append({"account": a["id"], "ok": False, "error": "the check failed (see the server log)", "new": 0,
-                        "started": 0})
-    return out
+            return {"account": a["id"], "ok": False, "error": "the check failed (see the server log)", "new": 0,
+                    "started": 0}
+
+    # Together (the pool has 8 threads): a slow mailbox no longer makes the others wait; same order as `accs`.
+    return list(await asyncio.gather(*(one(a) for a in accs)))
 
 
 @router.get("/all")
