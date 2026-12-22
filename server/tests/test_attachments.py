@@ -399,3 +399,34 @@ def test_free_up_space_never_empties_the_copies_it_just_kept(client, topic, mx):
     _age(video, 8)
     cleanup.run(["attachments", "trash"])
     assert len(_items(client)) == 1
+
+
+def _files_in_trash(topic, n, sid):
+    t = Path(config.workspace()) / topic / "attachments" / "2026-12"
+    t.mkdir(parents=True, exist_ok=True)
+    fs = [t / f"f{i}.png" for i in range(n)]
+    for f in fs:
+        f.write_bytes(b"x")
+    item, _ = attachments._to_trash([str(f) for f in fs], "T", sid=sid)
+    assert item and not any(f.exists() for f in fs)
+    return fs, item
+
+
+def test_a_restore_from_the_trash_and_a_session_back_at_the_same_time_leave_no_ghost_item(client, topic, mx,
+                                                                                          monkeypatch):
+    import threading
+    fs, item = _files_in_trash(topic, 5, "sid-both")
+    real_mkdir, other = Path.mkdir, []
+
+    def mkdir(self, *a, **k):                       # the session comes back while the restore puts its first file back
+        if not other and self == fs[0].parent:
+            other.append(threading.Thread(target=attachments.restore_for, args=("sid-both",)))
+            other[0].start()
+            other[0].join(2)                       # it waits for the restore (fixed) or runs through it (bug)
+        return real_mkdir(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    r = trash.restore(item)
+    other[0].join()
+    assert r["ok"] and all(f.exists() for f in fs)
+    assert not list(trash.trash_dir().glob(item + "*"))       # neither the folder nor its sidecar left behind
+    assert not _items(client)

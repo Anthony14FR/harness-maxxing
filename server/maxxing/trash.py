@@ -420,7 +420,8 @@ def restore(item_id: str) -> dict[str, Any]:
     from . import workspace
     if kind == "attachments":                               # files of conversations (maxxing/attachments.py)
         from . import attachments
-        with _restore_lock:
+        # attachments.restore_for (a session back) restores the same items under its own lock: never both at once
+        with attachments._state_lock, _restore_lock:
             if not p.exists():
                 raise TrashError(404, "not_found", "This item is no longer in the trash")
             r = attachments.restore_item(p, side)

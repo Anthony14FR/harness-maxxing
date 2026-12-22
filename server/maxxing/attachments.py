@@ -549,8 +549,9 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
                 done += 1
                 back.append(str(dest))
             except OSError:
-                left += 1
-    left += len(errors)                            # a folder that could not be read: the item stays
+                if os.path.lexists(src):           # gone from the trash meanwhile (restored or deleted): not left
+                    left += 1
+    left += sum(not isinstance(e, FileNotFoundError) for e in errors)   # a folder that could not be read: the item stays
     if back:                                       # put back by hand: never taken again by the age rules
         with _state_lock:
             st = _state()
@@ -560,7 +561,7 @@ def restore_item(item: Path, side: dict, only: set[str] | None = None) -> dict:
     if not left:
         shutil.rmtree(item, ignore_errors=True)
         item.with_name(item.name + ".json").unlink(missing_ok=True)
-    elif only is None or done:
+    elif (only is None or done) and item.exists():   # an item emptied meanwhile: no sidecar written again
         with contextlib.suppress(OSError, ValueError):     # what is left stays listed with the right count
             remaining = [os.path.relpath(Path(c) / n, item) for c, _d, ns in os.walk(item) for n in ns]
             config.write_json(item.with_name(item.name + ".json"), {**side, "files": remaining})
