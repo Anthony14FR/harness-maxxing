@@ -1134,9 +1134,11 @@ ARCHIVE_KEEP_MAX = 3650
 def archive_keep_days(cfg: dict | None = None) -> int:
     """Config `archive_keep_days`: archived sessions older than this go to the trash; 0 = never (default 90)."""
     v = (cfg if cfg is not None else config.load_config()).get("archive_keep_days", 90)
+    if isinstance(v, bool):                  # true is not 1 day
+        return 90
     try:
         return max(0, min(ARCHIVE_KEEP_MAX, int(v)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 90
 
 
