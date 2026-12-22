@@ -81,6 +81,14 @@ def test_the_quick_add_of_a_board_column_keeps_the_focus_while_it_adds():
     assert "readOnly={busy}" in field and "disabled=" not in field
 
 
+def test_the_palette_search_spinner_stops_when_the_query_is_cleared_or_the_palette_closed():
+    # the cleanup aborts the running search, which then never sets loading back to false: "Searching..." stayed
+    src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    short = re.search(r"if \(!open \|\| dq\.length < 2\) \{(.*?)\n    \}\n    const ctrl = new AbortController\(\)\n"
+                      r"    setLoading\(true\)", src, re.S)
+    assert short and "setLoading(false)" in short[1]
+
+
 def test_the_agents_layout_never_reads_a_project_name_from_the_prototype():
     # a project named "constructor" (a valid slug) with 2 agents: lay.agents[p] was Object, and the page crashed
     src = (WEB / "features" / "agents" / "layout.tsx").read_text(encoding="utf-8")

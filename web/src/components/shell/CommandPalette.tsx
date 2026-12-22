@@ -178,6 +178,7 @@ export function CommandPalette() {
     if (!open || dq.length < 2) {
       setAsync({ q: '', cmds: [] })
       setCounts({ q: '', n: {}, sess: [] })
+      setLoading(false)                 // a search aborted by the cleanup below never ends its own spinner
       return
     }
     const ctrl = new AbortController()
