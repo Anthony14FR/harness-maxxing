@@ -322,6 +322,15 @@ def test_status_json(env, capsys):
     assert "Pages      on: Agents" in capsys.readouterr().out
 
 
+
+def test_status_survives_a_public_url_that_is_not_text(env, capsys):
+    """"public_url": true in a hand-edited config.json: status --json ended on a traceback (bool has no rstrip)."""
+    run_cli("init", "--workspace", str(env["ws"]), "--quiet")
+    config.update_config(public_url=True)
+    capsys.readouterr()
+    assert run_cli("status", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["url"].startswith("http://")
+
 # ---- uninstall -----------------------------------------------------------------------------
 def test_uninstall_removes_integrations_keeps_workspace(env, capsys):
     run_cli("init", "--workspace", str(env["ws"]), "--quiet")

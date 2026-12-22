@@ -51,7 +51,8 @@ def cmd_serve(a) -> int:
 
 
 def _base(cfg: dict) -> str:
-    return (cfg.get("public_url") or f"http://{cfg['bind']}:{cfg['port']}").rstrip("/")
+    url = cfg.get("public_url")                       # a hand-edited config.json may hold true or a number
+    return ((url if isinstance(url, str) else "") or f"http://{cfg['bind']}:{cfg['port']}").rstrip("/")
 
 
 def cmd_setup_link(a) -> int:
