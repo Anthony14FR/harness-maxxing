@@ -3252,3 +3252,15 @@ def test_a_claude_job_turned_into_a_command_in_the_editor_sends_no_topic_nor_pro
                       "permission_mode": "", "budget_usd": 0, "check": "", "fallback": []}
     assert out[1]["topic_path"] == "projects/a/topics/b" and out[1]["command"] == "" and out[1]["fallback"] == ["codex"]
     assert out[1]["budget_usd"] == 2
+
+
+APPS_LAYOUT = WEB / "components" / "shell" / "appsLayout.ts"
+
+
+def test_a_pin_change_waits_for_the_one_being_saved(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """return [
+        m.pinPatch('/sessions', false, [], [], true), m.pinPatch('/settings', true, [], [], true),
+        m.pinPatch('/sessions', false, [], [], false), m.pinPatch('/sessions', false, [], ['/sessions', '/files'], false),
+        m.pinPatch('/settings', true, ['/settings'], [], false), m.pinPatch('/settings', true, [], [], false)]""")
+    assert out == [None, None, {"sidebar_hidden": ["/sessions"]}, {"sidebar_hidden": ["/files"]},
+                   {"sidebar_added": []}, {"sidebar_added": ["/settings"]}]
