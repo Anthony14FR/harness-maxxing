@@ -66,6 +66,22 @@ def _quote(text: str) -> str:
     return "\n".join("> " + ln for ln in text.splitlines()) or "> (empty)"
 
 
+PAGE_MAX = 10                                        # 100 per page: GitHub lists the oldest first, so one page loses the new
+
+
+def _all(full: str, path: str) -> list:
+    """Every item of a GitHub list (up to PAGE_MAX pages of 100)."""
+    out: list = []
+    for page in range(1, PAGE_MAX + 1):
+        items = gitview._gh_repo(full, path, {"per_page": 100, "page": page})
+        if not isinstance(items, list):
+            break
+        out += items
+        if len(items) < 100:
+            break
+    return out
+
+
 def events(full: str, n: int, st: dict, mine: set[str]) -> list[tuple[str, str]]:
     """The events of pull request `n` not seen yet: [(key, text)]. Updates `st` (updated, done_sha) in place."""
     p = gitview._gh_repo(full, f"/repos/{full}/pulls/{n}")
@@ -91,14 +107,14 @@ def events(full: str, n: int, st: dict, mine: set[str]) -> list[tuple[str, str]]
     if upd != st.get("updated"):                     # a comment or a review moves updated_at: read them only then
         st["updated"] = upd
         found: list[tuple[int, str, str, dict]] = []      # (at, key, what, the GitHub object)
-        for c in gitview._gh_repo(full, f"/repos/{full}/issues/{n}/comments", {"per_page": 100}) or []:
+        for c in _all(full, f"/repos/{full}/issues/{n}/comments"):
             found.append((gitview._ts(c.get("created_at")), f"c:{c.get('id')}", "comment", c))
-        for r in gitview._gh_repo(full, f"/repos/{full}/pulls/{n}/reviews", {"per_page": 100}) or []:
+        for r in _all(full, f"/repos/{full}/pulls/{n}/reviews"):
             changes = r.get("state") == "CHANGES_REQUESTED"
             if (r.get("body") or "").strip() or changes:
                 found.append((gitview._ts(r.get("submitted_at")), f"r:{r.get('id')}",
                               "review (changes requested)" if changes else "review", r))
-        for c in gitview._gh_repo(full, f"/repos/{full}/pulls/{n}/comments", {"per_page": 100}) or []:
+        for c in _all(full, f"/repos/{full}/pulls/{n}/comments"):
             where = f"{c.get('path')}:{c.get('line') or c.get('original_line') or '?'}"
             found.append((gitview._ts(c.get("created_at")), f"l:{c.get('id')}", f"line comment on {where}", c))
         for _, key, kind, c in sorted(found, key=lambda x: x[0]):
