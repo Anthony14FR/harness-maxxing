@@ -1013,6 +1013,45 @@ def j_browser_proxy(r: Run) -> None:
 
 
 
+def j_pager_two_fingers(r: Run) -> None:
+    """Phone, Zones: a second finger put down during the slide to the next session brings the pages back in place."""
+    r.mock.scenario("ready")
+    ids = [x["id"] for x in r.mock.call("GET", "/api/sessions")][:3]
+    r.mock.call("POST", "/api/sessions/open", {"open": ids, "tabs": False, "front": ids[0]})
+    pg = r.page(PHONE)
+    pg.add_init_script("if (!localStorage.getItem('mx-sessions')) localStorage.setItem('mx-sessions', JSON.stringify({ state: { tabs: false }, version: 2 }))")
+    r.go(pg, f"/sessions?session={ids[0]}")
+    pg.get_by_test_id("pager").wait_for()
+    pg.wait_for_function("() => document.querySelectorAll('[data-testid=pager] > [data-page]').length >= 2", timeout=8000)
+    # the start screen fades out over the page: a finger would land on it
+    pg.wait_for_function("() => document.elementFromPoint(250, 400)?.closest('[data-testid=pager]')", timeout=8000)
+    cdp = pg.context.new_cdp_session(pg)
+
+    def touch(kind: str, *points: tuple[int, int]) -> None:
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]})
+
+    page = pg.locator("[data-testid=pager] > [data-page='0']")
+    touch("touchStart", (250, 400))
+    for dx in range(10, 110, 10):
+        touch("touchMove", (250 - dx, 400))
+        pg.wait_for_timeout(30)
+    pg.wait_for_timeout(100)
+    if page.evaluate("e => e.getBoundingClientRect().left") > -50:
+        raise Failure("the drag did not move the session (the check could not set the gesture up)")
+    touch("touchStart", (150, 400), (60, 500))            # the second finger
+    touch("touchEnd")
+    pg.wait_for_timeout(1000)
+    left = page.evaluate("e => e.getBoundingClientRect().left")
+    if abs(left) > 2:
+        raise Failure(f"the session stays {left:.0f} px off its place after a second finger ended the drag")
+
+
+
+
+
+
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -1022,7 +1061,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
-    "browser-proxy": j_browser_proxy,
+    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers,
 }
 
 
