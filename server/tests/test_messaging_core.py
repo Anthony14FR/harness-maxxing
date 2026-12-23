@@ -438,3 +438,18 @@ def test_fenced_code_under_a_list_item_may_be_indented_by_four_or_more():
     assert mfmt.convert(md, "markdown") == "10. Step\n```bash\necho **x** _a_\n```\n    after"
     # no list before: four spaces make an indented code block, not a fence (unchanged)
     assert mfmt.convert("text\n\n    ```bash\n    x\n    ```", "markdown") == "text\n\n    ```bash\n    x\n    ```"
+
+
+@pytest.mark.parametrize("md,expect", [
+    ("see [Python](https://x.io/Python_(language)) now", "see <https://x.io/Python_(language)|Python> now"),
+    ("[a](https://x.io/f(1)/g(2)) and [b](https://y.io)", "<https://x.io/f(1)/g(2)|a> and <https://y.io|b>"),
+    ("(see [a](https://x.io))", "(see <https://x.io|a>)"),           # the outer parenthesis is not the link's
+    ("[a](https://x.io/(b) c", "<https://x.io/(b|a> c"),             # never closed: up to the first one, as before
+])
+def test_a_slack_link_keeps_the_parentheses_of_its_address(md, expect):
+    assert mfmt.convert(md, "slack") == expect
+
+
+def test_a_plain_link_whose_text_is_an_address_with_parentheses_is_written_once():
+    url = "https://x.io/Python_(language)"
+    assert mfmt.convert(f"[{url}]({url})", "plain") == url
