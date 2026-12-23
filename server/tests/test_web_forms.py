@@ -87,3 +87,23 @@ def test_a_name_typed_while_the_file_is_read_is_kept(tmp_path):
     assert out[0]["sent"]["name"] == "my-choice" and out[0]["sent"]["markdown"] == "new prompt"
     assert out[1]["sent"]["name"] == "other"
 
+
+def test_leaving_the_rename_field_untouched_never_renames_a_valid_name(tmp_path):
+    out = _node(tmp_path, r"""
+const ctx = vm.createContext({
+  cn: (x) => x, useT: () => (x) => x, document: { querySelector: () => null }, performance, requestAnimationFrame: (f) => f(),
+  React: { useRef: (current) => ({ current }), useEffect: (f) => f(), useState: (v) => [v, () => {}],
+           createElement: (tag, props, ...children) => ({ tag, props, children }) },
+})
+load(ctx, [read('lib/slug.ts'), read('lib/utils.ts').match(/export const SLUG_RE = .+/)[0],
+           read('pages/sessions/Tree.tsx').match(/function InlineRename\([\s\S]*?\n\}/)[0]].join('\n'))
+const res = {}
+for (const initial of ['client--lyon', 'client-', 'client-lyon', '0--2']) {
+  const submitted = []
+  const input = ctx.InlineRename({ initial, onSubmit: (s) => { submitted.push(s) }, onDone: () => {} }).children[1]
+  input.props.onBlur()
+  res[initial] = submitted
+}
+out(res)
+""")
+    assert out == {"client--lyon": [], "client-": [], "client-lyon": [], "0--2": []}
