@@ -19,7 +19,7 @@ import { useShortcutsDialog } from './dialog-stores'
 import { SETTINGS_SECTIONS } from '@/pages/settings/sections'
 import { startGuide, TUTORIAL_PATHS, tutorialHref } from '@/tour/store'
 import { installApp, useInstallMode } from '@/pwa'
-import { settled } from './paletteView'
+import { settled, showEmpty } from './paletteView'
 
 function useDebounced<T>(v: T, ms: number) {
   const [d, setD] = React.useState(v)
@@ -376,7 +376,9 @@ export function CommandPalette() {
               </div>
             )}
             <Cmdk.List className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 md:max-h-[440px]">
-              <Cmdk.Empty className="py-10 text-center text-sm text-muted-foreground">{loading ? t('palette.searching') : t('palette.empty')}</Cmdk.Empty>
+              {showEmpty(sessions.length, Object.keys(asyncGroups).length) && (
+                <Cmdk.Empty className="py-10 text-center text-sm text-muted-foreground">{loading ? t('palette.searching') : t('palette.empty')}</Cmdk.Empty>
+              )}
               {sessions.length > 0 && (
                 <Cmdk.Group heading={q.trim() ? sessionsG : t('sessions.recent')} className={groupCls} forceMount data-testid="palette-sessions">
                   {(moreSessions ? sessions.slice(0, SHOWN) : sessions.slice(0, SESSIONS_MAX)).map((c) => (

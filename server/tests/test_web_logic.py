@@ -3610,3 +3610,11 @@ def test_the_palette_lists_only_results_of_the_text_in_the_field(tmp_path):
     assert "const live = settled(dq, q)" in src
     assert "const found = live && asyncResults.q === dq" in src
     assert "live && counts.q === dq" in src and "const ownN = live && asyncResults.q === dq" in src
+
+
+def test_the_palette_says_nothing_found_only_when_no_session_or_result_is_listed(tmp_path):
+    # cmdk does not count the force-mounted sessions and search results: "Nothing found." sat above a session
+    out = _run_ts(tmp_path, PALETTE_VIEW, "return [m.showEmpty(1, 0), m.showEmpty(0, 2), m.showEmpty(0, 0)]")
+    assert out == [False, False, True]
+    src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert re.search(r"showEmpty\(sessions\.length, Object\.keys\(asyncGroups\)\.length\) && \(\s*<Cmdk\.Empty", src)

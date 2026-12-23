@@ -4,3 +4,9 @@
 export function settled(dq: string, q: string): boolean {
   return dq === q.trim()
 }
+
+/** cmdk's "nothing found" row counts only the items it filters: the sessions and the search results are mounted
+ *  by force (their own match), so the row may show only when neither list has a line. */
+export function showEmpty(sessions: number, searchGroups: number): boolean {
+  return sessions === 0 && searchGroups === 0
+}
