@@ -24,7 +24,7 @@ Fixed:
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
 - **Backup settings now report when the system rejects a new time.** The previous time and file list stay in place so you can retry the change.
 - Usage keeps older activity under its original engine when you select a date range.
-- File links in answers now open in the viewer and show media previews when the file is in your workspace. Sessions are asked to deliver files there.
+- **File links in answers open in the viewer, whichever model wrote them.** GPT models write them as `sandbox:` links, which showed as plain text, and their pictures did not show: both now open, with a preview, when the file is in your workspace. Sessions are asked to deliver files there.
 - **Backup: more ways of writing a password are recognized**: a label in bold, italics or code (`**Password:** ...`), with a note in parentheses or a non-breaking space before the colon, `SECRET_KEY=`, `DB_PWD=`, `dbPassword`, `passphrase`, `--password ...`; keys of xAI, Groq, Cerebras, GitLab and Slack apps, temporary AWS keys and Basic sign-ins too. If a file of yours holds one, the next backup stops and names the file: move the value to Settings -> Keys. A table cell that says "pass" no longer stops a backup.
 - **Logs hide the same passwords as the backup**, and private keys, Shopify, Stripe webhook and SendGrid keys.
 - MCP servers: a password in a variable or an option named `..._PWD` is left out of the backup.

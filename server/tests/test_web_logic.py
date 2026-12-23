@@ -2912,6 +2912,30 @@ def test_local_answer_links_open_the_viewer_and_preview_only_allowed_files(tmp_p
     assert out == ["[Video](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)", "[Save](#mx-file=%2Fwork%2Ftopic%2Fmy%20film.mp4)",
                    "[Video](#mx-file=%2Fwork%2Ftopic%2Ffilm.mp4)", True, True,
                    ["/work/one.mp4", "/work/topic/my film.mp4", "/work/two.png"], [], ["/work/topic/my film.mp4"], [], True, []]
+
+
+def test_a_picture_file_link_and_spaced_name_open_whatever_model_wrote_them(tmp_path):
+    """GPT writes `![caption](sandbox:/...)` for a picture of the disk: shown as a broken image until its caption became
+    a link (the preview is the thumbnail under the message). `file://` and `<a name with spaces>` open too."""
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")
+    mod = tmp_path / "links.ts"
+    kinds = util[util.index("const IMG = "):util.index("export const baseName")]
+    links = util[util.index("const PATH_CHARS"):util.index("/* ---------------------------------------------------------------- Quotes")]
+    mod.write_text("const FILE_HREF = '#mx-file='\n" + kinds + links, encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """
+      const md = s => m.linkifyMarkdown(s, '/work'), media = s => m.mediaPaths(s, '/work')
+      const same = ['![Raw](/api/files/raw?path=%2Fwork%2Fa.png)', '![Web](https://example.org/a.png)',
+        '![Out](sandbox:/mnt/data/a.png)', '[Out](file:///etc/a.png)', '[Up](</work/../etc/a b.png>)']
+      return [md('Look: ![Before](sandbox:/work/a.png) and ![](/work/b_c.png)'), media('![Before](sandbox:/work/a.png) ![](/work/b.png)'),
+        md('**[Get it](sandbox:/work/a.zip)** 3 MB'), md('[Doc](file:///work/a%20b.pdf)'), md('[Shot](</work/my shot (1).png>)'),
+        media('[Shot](</work/my shot (1).png>)'), same.every(s => md(s) === s), media(same.join(' '))]
+    """)
+    assert out == ["Look: [Before](#mx-file=%2Fwork%2Fa.png) and [b\\_c.png](#mx-file=%2Fwork%2Fb_c.png)", ["/work/a.png", "/work/b.png"],
+                   "**[Get it](#mx-file=%2Fwork%2Fa.zip)** 3 MB", "[Doc](#mx-file=%2Fwork%2Fa%20b.pdf)",
+                   "[Shot](#mx-file=%2Fwork%2Fmy%20shot%20%281%29.png)", ["/work/my shot (1).png"], True, []]
+
 def test_a_failed_upload_seen_by_an_open_composer_is_still_there_when_it_comes_back(tmp_path):
     """A file that failed (507) while its box was open vanished when the box was unmounted and shown again (another
     session and back): the message then left without it, with no trace of the failure."""

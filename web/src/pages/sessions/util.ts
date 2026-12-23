@@ -239,11 +239,11 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
 function localDestination(target: string, root: PathRoots): string | null {
   if (!root) return null
   const raw = target.startsWith('/api/files/raw?')
-  const sandbox = target.startsWith('sandbox:')
-  if (!raw && !sandbox && (target.includes('?') || target.includes('#') || root === '/')) return null
+  const scheme = /^(?:sandbox:|file:\/\/)/.exec(target)?.[0] ?? ''
+  if (!raw && !scheme && (target.includes('?') || target.includes('#') || root === '/')) return null
   let path: string
   try {
-    path = raw ? new URLSearchParams(target.slice(target.indexOf('?') + 1)).get('path') || '' : decodeURIComponent(target.replace(/^sandbox:/, ''))
+    path = raw ? new URLSearchParams(target.slice(target.indexOf('?') + 1)).get('path') || '' : decodeURIComponent(target.slice(scheme.length))
   } catch {
     return null
   }
@@ -253,14 +253,24 @@ function localDestination(target: string, root: PathRoots): string | null {
   return (r ? path.startsWith(r + '/') : path.split('/').length >= 3) ? path : null
 }
 
-// Keep the caption, including formatting. Leave web URLs, app routes and code examples alone.
-const LOCAL_TARGET = /\]\(((?:sandbox:)?\/(?!\/)[^\s()`]+)\)/g
+// Keep the caption, including formatting. Leave web URLs, app routes and code examples alone. A name with spaces or
+// parentheses is written between < and >.
+const LOCAL_TARGET = /\]\((?:((?:sandbox:|file:\/\/)?\/(?!\/)[^\s()<>`]+)|<((?:sandbox:|file:\/\/)?\/(?!\/)[^<>\n`]+)>)\)/g
+/** The `![caption` that ends a text, right before the `](` of a picture. */
+const PICTURE_CAPTION = /!\[([^[\]\n]*)$/
 function mapFileLinks(text: string, root: PathRoots, bare: (part: string, label?: boolean) => string, link: (path: string) => string): string {
   let out = ''
   let start = 0
   for (const match of text.matchAll(LOCAL_TARGET)) {
-    out += bare(text.slice(start, match.index), true) // it ends inside the caption of that link
-    const path = localDestination(match[1], root)
+    const target = match[1] ?? match[2]
+    let before = text.slice(start, match.index)
+    let path = localDestination(target, root)
+    // `![caption](/root/a.png)`: no page can load that address. The caption becomes the link, the preview is the
+    // thumbnail under the message (mediaPaths). A picture of our own API loads as written.
+    const picture = path ? PICTURE_CAPTION.exec(before.slice(-512)) : null
+    if (picture && target.startsWith('/api/')) path = null
+    else if (picture) before = before.slice(0, before.length - picture[0].length) + '[' + (picture[1].trim() || path!.slice(path!.lastIndexOf('/') + 1).replace(/[\\[\]*_~]/g, '\\$&'))
+    out += bare(before, true) // it ends inside the caption of that link
     out += path ? link(path) : match[0]
     start = match.index + match[0].length
   }
@@ -373,7 +383,7 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
         }
         return part
       }
-      return mapFileLinks(part, root, (plain, label) => linkBarePaths(plain, root, label), (path) => `](${FILE_HREF}${encodeURIComponent(path)})`)
+      return mapFileLinks(part, root, (plain, label) => linkBarePaths(plain, root, label), (path) => `](${FILE_HREF}${encodeURIComponent(path).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))})`)
     })
     .join('')
 }
