@@ -170,7 +170,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
 
 ## Install
 
-As root on the server (`sudo -i` first if you are logged in as another user):
+On the server (as another user than root, it asks to continue as root):
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash

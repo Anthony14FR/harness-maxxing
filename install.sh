@@ -18,6 +18,7 @@
 #    --uninstall          remove service + integrations (= maxxing uninstall), keeps the workspace
 #      --purge            ... also remove the code and the state directory
 #      --purge-workspace  ... also remove the workspace (irreversible)
+#    --user               a normal user, without root: for this account only (otherwise the installer offers to go on as root)
 #    -h, --help
 #
 #  Unattended: answer with variables and ASSUME_YES=1, e.g.
@@ -568,6 +569,51 @@ Variables: REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS(doma
            ENGINE(claude-code|codex|opencode|kimi|deepseek-harness|qwen|copilot|vibe|grok|antigravity) CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
 USAGE
 }
+
+# ---- root -----------------------------------------------------------------------------------
+# want_root ARGS... - the full installation is root's. A normal user is asked: go on as root (sudo, else su) or stop
+# here. Without root on purpose: --user. A run nobody watches (ASSUME_YES=1) and an installation already made
+# for this user go on as they are.
+want_root() {
+  [ "$USERMODE" = 1 ] && [ "$USER_ONLY" = 0 ] && [ "$ASSUME_YES" != 1 ] && [ ! -x "$BIN" ] || return 0
+  section "Root needed"
+  warn "You are signed in as $(id -un), not as root."
+  info "The full installation needs root: system packages, HTTPS, firewall, start with the server."
+  has_tty || die "run it again as root: sudo -i, then the same command (without root, for this account only: --user)"
+  if ! ask_yn "Continue as root?" y; then
+    printf '\n      Cancelled - nothing was changed.\n'
+    info "Later: type sudo -i, press Enter, then run the same command again."
+    info "Without root (this machine only, no domain name): the same command ending with | bash -s -- --user"
+    echo; exit 3
+  fi
+  local file="" v cmd
+  [ -z "$SELF_DIR" ] || file="$SELF_DIR/$(basename -- "${BASH_SOURCE[0]}")"
+  if [ -z "$file" ]; then                     # piped into bash: this text cannot be read twice, take it again
+    file="$WORK/install.sh"
+    curl --proto '=https' --tlsv1.2 -fsSL ${GH_TOKEN:+-H @<(printf 'Authorization: Bearer %s' "$GH_TOKEN")} \
+      "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" -o "$file" || die "could not download the installer ($REPO, $BRANCH)"
+  fi
+  # what the caller set goes through a private file (removed at exit): not every sudo keeps variables, and a token
+  # never shows in `ps`
+  for v in "${ROOT_VARS[@]}"; do              # (the tokens are no longer exported here: taken when they have a value)
+    case "$v" in *_TOKEN|*_KEY) [ -n "${!v:-}" ] ;; *) printenv "$v" >/dev/null ;; esac && printf 'export %s=%q\n' "$v" "${!v}"
+  done > "$WORK/env" || true
+  set -- bash -c '. "$1"; : > "$1.root"; shift; exec bash "$@"' _ "$WORK/env" "$file" "$@"
+  local rc=0
+  if command -v sudo >/dev/null 2>&1; then
+    sudo -n true 2>/dev/null || info "Type the password of $(id -un), then Enter (it may not show while you type: that is normal)."
+    sudo "$@" </dev/tty || rc=$?
+  elif command -v su >/dev/null 2>&1; then
+    info "Type the password of root, then Enter (it does not show while you type: that is normal)."
+    printf -v cmd '%q ' "$@"
+    su root -c "$cmd" </dev/tty || rc=$?
+  fi
+  [ ! -e "$WORK/env.root" ] || exit "$rc"     # it ran as root: its own messages said the rest
+  die "root did not open. Sign in to the server as root (ssh root@<server address>), then run the same command again."
+}
+# what the caller may have set (see the top of this file)
+ROOT_VARS=(REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS DOMAIN TIMEZONE RESTORE_FROM RESTORE_TOKEN RESTORE_TRUST
+  ALLOW_UNPROTECTED CLAUDE_TOKEN ANTHROPIC_API_KEY VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR ANON_COUNT FIREWALL SSH_HARDEN SYSTEM_CLOCK CLAUDE_DIR ENGINE)
 
 # ---- checks ---------------------------------------------------------------------------------
 # user_systemd - is this user's own systemd manager there? Reached through XDG_RUNTIME_DIR, which `su` and some
@@ -2393,6 +2439,8 @@ main() {
   local mode=install
   PURGE=0
   PURGE_WS=0
+  USER_ONLY=0
+  local args=("$@")
   reset_env                                   # every mode: root's HOME and PATH, not the caller's
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -2403,6 +2451,7 @@ main() {
       --check) mode=check; CHECK_ONLY=1 ;;
       --purge) PURGE=1 ;;
       --purge-workspace) PURGE_WS=1 ;;
+      --user) USER_ONLY=1 ;;
       -y|--yes) ASSUME_YES=1 ;;
       -h|--help) usage; exit 0 ;;
       *) die "unknown option: $1 (see --help)" ;;
@@ -2424,6 +2473,7 @@ main() {
            [ -x "$BIN" ] || die "Harness Maxxing is not installed ($BIN missing)"
            TOTAL=1; run_step "Tools (Node.js, Chromium, Remotion, Scrapling)" install_tools_now; exit $? ;;
   esac
+  [ "$mode" = check ] || want_root ${args[@]+"${args[@]}"}
   logo
   check_system
   detect_server

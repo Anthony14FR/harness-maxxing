@@ -114,6 +114,8 @@ export const GROUPS = {
   donation: ['donation'],
   diagram: ['diagram'],
   aside: ['aside'],
+  // connecting Claude step by step (features/claude/ClaudeSignIn.tsx): on its first text asked
+  csign: ['csign'],
 } as const satisfies Record<string, readonly string[]>
 
 export type Group = keyof typeof GROUPS

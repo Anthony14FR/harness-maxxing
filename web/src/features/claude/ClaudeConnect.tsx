@@ -1,12 +1,13 @@
 import * as React from 'react'
-import { KeyRound, PlugZap, RefreshCw, Terminal, Trash2 } from 'lucide-react'
-import { useClaudeAuth, useClaudeAuthRemove, useClaudeStatus, useClaudeTest } from '@/lib/queries'
+import { PlugZap, RefreshCw, Trash2 } from 'lucide-react'
+import { useClaudeAuthRemove, useClaudeStatus, useClaudeTest } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import type { ClaudeAuthMethod, ClaudeTestResult } from '@/lib/types'
 import { useLang, useT, type TKey } from '@/i18n'
-import { Badge, Button, CodeBlock, FormField, SecretInput, Sensitive, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, confirm } from '@/components/ui'
-import { Callout, Steps } from '../common'
+import { Badge, Button, CodeBlock, Sensitive, Skeleton, confirm } from '@/components/ui'
+import { Callout } from '../common'
+import { ClaudeAuthForm } from './ClaudeSignIn'
 
 const METHOD: Record<NonNullable<ClaudeAuthMethod>, TKey> = {
   oauth_token: 'claude.method.oauth_token',
@@ -96,98 +97,17 @@ function ClaudeStatusCard({ onReplace }: { onReplace?: () => void }) {
   )
 }
 
-/** Paste a `claude setup-token` OAuth token or an Anthropic API key, then the server tests it. */
-export function ClaudeAuthForm({ onDone, subscriptionOnly }: { onDone?: () => void; subscriptionOnly?: boolean }) {
-  const t = useT()
-  const [kind, setKind] = React.useState<'oauth_token' | 'api_key'>('oauth_token')
-  const [value, setValue] = React.useState('')
-  const [error, setError] = React.useState<string | null>(null)
-  const auth = useClaudeAuth()
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const v = value.trim()
-    if (!v) return setError(t('claude.pasteFirst'))
-    setError(null)
-    auth.mutate(
-      { kind, value: v },
-      {
-        onSuccess: (r) => {
-          if (r.ok) {
-            setValue('')
-            onDone?.()
-          } else setError(r.error || t('claude.authFailed'))
-        },
-        onError: (e) => setError(errorMessage(e)),
-      },
-    )
-  }
-  return (
-    <Tabs value={kind} onValueChange={(v) => {
-        setKind(v as typeof kind)
-        setError(null)
-      }}>
-      <TabsList className={subscriptionOnly ? 'hidden' : 'w-full sm:w-auto'}>
-        <TabsTrigger value="oauth_token" className="flex-1">
-          <Terminal /> {t('claude.tabSubscription')}
-        </TabsTrigger>
-        <TabsTrigger value="api_key" className="flex-1">
-          <KeyRound /> {t('claude.tabApiKey')}
-        </TabsTrigger>
-      </TabsList>
-      <form onSubmit={submit} className="mt-4 grid gap-5" noValidate>
-        <TabsContent value="oauth_token" className="mt-0 grid gap-4">
-          <p className="text-sm text-muted-foreground">{t('claude.subscriptionIntro')}</p>
-          <Steps
-            items={[
-              <div className="grid gap-2">
-                <span>{t('claude.step1')}</span>
-                <CodeBlock inline code={`ssh root@${window.location.hostname}`} />
-              </div>,
-              <div className="grid gap-2">
-                <span>{t('claude.step2')}</span>
-                <CodeBlock inline code="claude setup-token" />
-              </div>,
-              <span>{t('claude.step3')}</span>,
-            ]}
-          />
-        </TabsContent>
-        <TabsContent value="api_key" className="mt-0 grid gap-4">
-          <p className="text-sm text-muted-foreground">{t('claude.apiKeyIntro')}</p>
-          <Steps
-            items={[
-              <span>
-                {t('claude.apiStep1')}{' '}
-                <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">
-                  console.anthropic.com
-                </a>
-              </span>,
-              <span>{t('claude.apiStep2')}</span>,
-            ]}
-          />
-        </TabsContent>
-        <FormField label={kind === 'oauth_token' ? t('claude.tokenLabel') : t('claude.keyLabel')} error={error || undefined} hint={t('claude.storedHint')}>
-          <SecretInput value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === 'oauth_token' ? 'sk-ant-oat01-…' : 'sk-ant-api03-…'} />
-        </FormField>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" loading={auth.isPending}>
-            <PlugZap /> {t('claude.connectTest')}
-          </Button>
-          {auth.isPending && <span className="text-[13px] text-muted-foreground">{t('claude.testing')}</span>}
-        </div>
-      </form>
-    </Tabs>
-  )
-}
-
 /** Status + (form when not connected or when replacing). */
-export function ClaudeConnect() {
+export function ClaudeConnect({ wizard }: { wizard?: boolean }) {
   const t = useT()
   const { data: s } = useClaudeStatus()
   const [replacing, setReplacing] = React.useState(false)
   const showForm = !!s && s.installed && (!s.auth.ok || replacing)
+  // the installation: nothing to say about a sign-in that was never made, its first question comes at once
+  const fresh = !!wizard && !!s && s.installed && !s.auth.ok && !s.auth.method
   return (
     <div className="grid gap-5">
-      <ClaudeStatusCard onReplace={replacing ? undefined : () => setReplacing(true)} />
+      {!fresh && <ClaudeStatusCard onReplace={replacing ? undefined : () => setReplacing(true)} />}
       {showForm && (
         <div className="rounded-lg border p-4 md:p-5">
           <ClaudeAuthForm onDone={() => setReplacing(false)} />

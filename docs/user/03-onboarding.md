@@ -16,9 +16,11 @@ every step also exists in Settings.
 2. **About you** (all optional) – your pseudo and an email for security alerts (and the product news if you want).
    The anonymous installation counter follows
    what was answered at the installation; change it in Settings → Profile. See [License](license).
-3. **Connect Claude** – the wizard detects whether Claude Code is signed in. Otherwise:
-   - run `claude setup-token` on any machine with a browser and paste the long-lived token, or
-   - paste an Anthropic API key (pay-as-you-go).
+3. **Connect Claude** – the wizard detects whether Claude Code is signed in. Otherwise it asks two questions: which
+   computer you are using (Windows, Mac or Linux) and whether Claude Code is installed on it. It then gives the one
+   command to paste in a terminal of **your computer**, not of the server: it installs Claude Code there if needed
+   and starts the sign-in (`claude setup-token`). Accept in the browser, then paste the token here.
+   No Claude plan? **I have an API key instead** takes an Anthropic API key (pay-as-you-go).
    A real one-line test call confirms it works.
    **Use another engine**, under it, opens the engines of Settings -> Engine: look at Codex, OpenCode or another
    beta engine, install it, connect it (its subscription, or **Paste a key** next to its provider), then **Switch all of Harness to …**; the step

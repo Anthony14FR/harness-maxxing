@@ -4,8 +4,12 @@ turns as plain processes. install.sh is sourced with MAXXING_INSTALL_LIB=1: noth
 from __future__ import annotations
 
 import os
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from maxxing import cmd_core, config, deps
 
@@ -111,3 +115,32 @@ def test_check_mode_never_turns_on_linger(tmp_path):
     assert not log.exists()
     sh(fake + 'user_systemd')
     assert "enable-linger" in log.read_text()
+
+
+ASKED = ('USERMODE=1 USER_ONLY=0 ASSUME_YES=0 BIN=/nonexistent/maxxing; has_tty() { return 0; }; '
+         'sudo() { echo "SUDO $*"; }; su() { echo "SU $*"; }; ')
+
+
+def test_a_normal_user_is_asked_before_anything():
+    r = sh(ASKED + 'ask_yn() { return 1; }; want_root')
+    assert r.returncode == 3 and "nothing was changed" in r.stdout and "SUDO" not in r.stdout
+    r = sh(ASKED + 'has_tty() { return 1; }; want_root')
+    assert r.returncode == 1 and "sudo -i" in r.stderr
+
+
+def test_not_asked_when_the_answer_is_known():
+    for known in ("USERMODE=0", "USER_ONLY=1", "ASSUME_YES=1", "BIN=/bin/sh"):
+        r = sh(ASKED + f'{known}; want_root; echo went-on')
+        assert r.stdout.strip() == "went-on", known
+
+
+@pytest.mark.skipif(not shutil.which("script"), reason="needs script (util-linux) for a terminal")
+def test_secrets_of_the_caller_stay_off_the_command_line():
+    snippet = (f'MAXXING_INSTALL_LIB=1 source "{INSTALL}"; set +e; ' + ASKED + 'ask_yn() { return 0; }; '
+               'sudo() { [ "$1" = -n ] || { echo "SUDO $*"; cat "$WORK/env"; : > "$WORK/env.root"; return 7; }; }; want_root --secure')
+    r = subprocess.run(["script", "-qec", f"bash -c {shlex.quote(snippet)}", "/dev/null"], capture_output=True, text=True, timeout=60,
+                       env={"PATH": "/usr/bin:/bin", "HOME": "/root", "SHELL": "/bin/bash", "CLAUDE_TOKEN": "sk-secret", "DOMAIN": "ui.example.com"})
+    line = next(ln for ln in r.stdout.splitlines() if ln.startswith("SUDO"))
+    assert "install.sh --secure" in line and "sk-secret" not in line
+    assert "sk-secret" in r.stdout and "ui.example.com" in r.stdout
+    assert r.returncode == 7                          # the code of the run made as root

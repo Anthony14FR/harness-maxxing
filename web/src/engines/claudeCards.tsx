@@ -1,5 +1,6 @@
 import { useT } from '@/i18n'
-import { ClaudeAuthForm, ClaudeConnect } from '@/features/claude/ClaudeConnect'
+import { ClaudeConnect } from '@/features/claude/ClaudeConnect'
+import { ClaudeAuthForm } from '@/features/claude/ClaudeSignIn'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
 import { SettingsCard } from '@/pages/settings/sections/ui'
 

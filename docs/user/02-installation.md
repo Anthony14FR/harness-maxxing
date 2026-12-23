@@ -22,11 +22,14 @@ topic, but the `system` project, and every topic you give **Full access**, run w
 
 ## Install
 
-As root on the server (`sudo -i` first if you are logged in as another user):
+On the server:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
 ```
+
+As root it starts at once. As another user it says so and asks to continue as root (with your `sudo` password), or
+stops without changing anything.
 
 (`--proto '=https' --tlsv1.2`: curl only speaks HTTPS with TLS 1.2 or newer, even if a redirect points elsewhere.)
 
@@ -209,12 +212,14 @@ distribution running.
 
 ## Install without root
 
-Run the same command as a normal user, without `sudo`: on your own computer, or on a server where you have no
+Run the command as a normal user, without `sudo`, with `--user` at the end: on your own computer, or on a server where you have no
 administrator rights.
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash -s -- --user
 ```
+
+Without `--user`, the installer offers to continue as root. An unattended run (`ASSUME_YES=1`) is not asked.
 
 Everything then belongs to that user and nothing of the system is changed:
 

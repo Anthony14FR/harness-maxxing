@@ -370,15 +370,17 @@ function ClaudeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void
     <>
       <StepHeader step="claude" title={t('onb.claude.title')} description={t('onb.claude.desc')} />
       <div className="grid gap-10">
-        <ClaudeConnect />
+        <ClaudeConnect wizard />
+        {ok && (
+          <section className="grid gap-4">
+            <div className="grid gap-1">
+              <h2 className="text-[15px] font-semibold">{t('onb.claude.defaults')}</h2>
+              <p className="text-sm text-muted-foreground">{t('onb.claude.defaultsDesc')}</p>
+            </div>
+            <ClaudeDefaults />
+          </section>
+        )}
         {others}
-        <section className={cn('grid gap-4 transition-opacity', !ok && 'pointer-events-none opacity-50')} aria-disabled={!ok}>
-          <div className="grid gap-1">
-            <h2 className="text-[15px] font-semibold">{t('onb.claude.defaults')}</h2>
-            <p className="text-sm text-muted-foreground">{t('onb.claude.defaultsDesc')}</p>
-          </div>
-          <ClaudeDefaults />
-        </section>
       </div>
       <StepFooter onBack={onBack} onNext={onNext} onSkip={ok ? undefined : onNext} skipLabel={t('onb.claude.later')} nextDisabled={!ok} />
     </>
