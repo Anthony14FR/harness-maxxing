@@ -3597,3 +3597,16 @@ def test_a_report_of_the_previous_version_is_hidden_until_the_new_one_arrives(tm
     assert out == [None, True, True, False, False, False]
     src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
     assert "awaitingReport(q.state.data, Date.now())" in src                               # the page asks again meanwhile
+
+
+PALETTE_VIEW = WEB / "components" / "shell" / "paletteView.ts"
+
+
+def test_the_palette_lists_only_results_of_the_text_in_the_field(tmp_path):
+    # the search answers for the text 200 ms ago: Enter right after a keystroke opened a session of the old query
+    out = _run_ts(tmp_path, PALETTE_VIEW, "return [m.settled('checkout', 'checkout '), m.settled('checkout', 'checkoutzzzzzz')]")
+    assert out == [True, False]
+    src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert "const live = settled(dq, q)" in src
+    assert "const found = live && asyncResults.q === dq" in src
+    assert "live && counts.q === dq" in src and "const ownN = live && asyncResults.q === dq" in src

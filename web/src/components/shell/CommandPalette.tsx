@@ -19,6 +19,7 @@ import { useShortcutsDialog } from './dialog-stores'
 import { SETTINGS_SECTIONS } from '@/pages/settings/sections'
 import { startGuide, TUTORIAL_PATHS, tutorialHref } from '@/tour/store'
 import { installApp, useInstallMode } from '@/pwa'
+import { settled } from './paletteView'
 
 function useDebounced<T>(v: T, ms: number) {
   const [d, setD] = React.useState(v)
@@ -274,7 +275,8 @@ export function CommandPalette() {
   }, [t, theme, forcedMode, presentation, ws, docs, setTheme, setPresentation, openShortcuts, logout, install, tutorialPath, navItems, extPages, agentsOn, agentList, groupList, open, browserOn])
 
   const all = [...Object.values(sources).flat(), ...staticCmds]
-  const found = asyncResults.q === dq ? asyncResults.cmds : []
+  const live = settled(dq, q)
+  const found = live && asyncResults.q === dq ? asyncResults.cmds : []
   // Results per chip: the commands the typed text matches (cmdk's own test) + what the search found. A chip's count
   // stays the one of the search over every type while that chip shows its own longer list.
   const staticN = countChips(q.trim() ? all.filter((c) => paletteFilter(c.id + ' ' + c.title, q, c.keywords) > 0) : [])
@@ -294,9 +296,9 @@ export function CommandPalette() {
   }, [dq, open, chip, countsQ, search])
   // a session found by its title and by its content counts (and shows) once
   const byContent = (ids: string[]) => ids.filter((id) => !titleIds.has(id)).length
-  const asyncN: Partial<Record<Chip, number>> = counts.q === dq ? { ...counts.n, sessions: byContent(counts.sess) } : chip === 'all' ? {} : { ...countChips(found), sessions: byContent(sessionIds(found)) }
+  const asyncN: Partial<Record<Chip, number>> = live && counts.q === dq ? { ...counts.n, sessions: byContent(counts.sess) } : chip === 'all' ? {} : { ...countChips(found), sessions: byContent(sessionIds(found)) }
   // the chip shown: its own longer list once it came
-  const ownN = asyncResults.q === dq && asyncResults.chip === chip && chip !== 'all' ? (chip === 'sessions' ? byContent(sessionIds(found)) : countChips(found)[chip]) : undefined
+  const ownN = live && asyncResults.q === dq && asyncResults.chip === chip && chip !== 'all' ? (chip === 'sessions' ? byContent(sessionIds(found)) : countChips(found)[chip]) : undefined
   const chipN = (k: Chip) => (staticN[k] ?? 0) + (k === 'sessions' && q.trim() ? byTitle.length : 0) + ((k === chip ? ownN : undefined) ?? asyncN[k] ?? 0)
   const chips = q.trim() ? CHIPS.filter((c) => c.key === 'all' || c.key === chip || chipN(c.key) > 0) : []
   // cmdk sorts the items of a group by score but not the groups themselves (its group sort looks them up by a value
