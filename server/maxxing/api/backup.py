@@ -42,7 +42,8 @@ async def put_settings(body: SettingsIn):
     try:
         await asyncio.to_thread(backup.update_settings, body.schedule, body.include)
     except backup.BackupError as e:
-        raise HTTPException(400, detail={"error": e.code, "message": str(e)}) from None
+        status = 503 if e.code == "schedule_failed" else 400
+        raise HTTPException(status, detail={"error": e.code, "message": str(e)}) from None
     return {"ok": True}
 
 

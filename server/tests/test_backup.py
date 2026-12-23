@@ -466,6 +466,57 @@ def test_restore_empty_repo(gh, ws):
 # =============================================================================================
 # API + CLI
 # =============================================================================================
+@pytest.mark.parametrize("error", [crons.CronError("refused", "crontab_error"), OSError("write failed")])
+async def test_backup_settings_reject_a_failed_schedule_change(gh, ws, monkeypatch, error):
+    gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    cid = backup._find_job(crons)["id"]
+    before = config.load_config()["backup"]
+    installed = crons.read_crontab()
+    data = {"schedule": "15 3 * * *", "include": ["notes/**"]}
+
+    def refuse(text):
+        raise error
+
+    app = bare_app(backup_api.router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        with monkeypatch.context() as m:
+            m.setattr(crons, "write_crontab", refuse)
+            r = await c.put("/api/backup/settings", json=data)
+        assert r.status_code == 503 and r.json()["error"] == "schedule_failed"
+        assert config.load_config()["backup"] == before
+        assert crons.get_job(cid)["schedule"] == before["schedule"]
+        assert crons.read_crontab() == installed
+        assert (await c.put("/api/backup/settings", json=data)).json()["ok"]
+    assert config.load_config()["backup"] == {**before, **data}
+    assert crons.get_job(cid)["schedule"] == data["schedule"]
+    assert any(data["schedule"] in line and cid in line for line in crons.read_crontab().splitlines())
+
+
+def test_backup_schedule_follows_the_saved_config_after_a_write_error(gh, ws, monkeypatch):
+    gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    cid = backup._find_job(crons)["id"]
+    before = config.load_config()["backup"]
+
+    def fail(cfg):
+        raise OSError("settings write failed")
+
+    monkeypatch.setattr(config, "save_config", fail)
+    with pytest.raises(OSError, match="settings write failed"):
+        backup.update_settings(schedule="15 3 * * *")
+    assert config.load_config()["backup"] == before
+    assert crons.get_job(cid)["schedule"] == before["schedule"]
+    assert any(before["schedule"] in line and cid in line for line in crons.read_crontab().splitlines())
+
+
+@pytest.mark.usefixtures("mx_state")
+def test_backup_schedule_without_a_repository_does_not_create_a_job():
+    backup.update_settings(schedule="15 3 * * *")
+    assert config.load_config()["backup"]["schedule"] == "15 3 * * *"
+    assert backup._find_job(crons) is None
+
+
 async def test_api(gh, ws):
     gh.add_repo(REPO)
     app = bare_app(backup_api.router)

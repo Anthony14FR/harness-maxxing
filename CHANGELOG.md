@@ -18,6 +18,7 @@ Fixed:
 - Changing the model of an idle session shows the new choice immediately and releases the previous process. The next message resumes the conversation.
 - **Harness Link is built with a patched version of Go.** The security fixes of its network library come with the next release of the app.
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
+- **Backup settings now report when the system rejects a new time.** The previous time and file list stay in place so you can retry the change.
 - Usage keeps older activity under its original engine when you select a date range.
 - File links in answers now open in the viewer and show media previews when the file is in your workspace. Sessions are asked to deliver files there.
 - **Backup: more ways of writing a password are recognized**: a label in bold, italics or code (`**Password:** ...`), with a note in parentheses or a non-breaking space before the colon, `SECRET_KEY=`, `DB_PWD=`, `dbPassword`, `passphrase`, `--password ...`; keys of xAI, Groq, Cerebras, GitLab and Slack apps, temporary AWS keys and Basic sign-ins too. If a file of yours holds one, the next backup stops and names the file: move the value to Settings -> Keys. A table cell that says "pass" no longer stops a backup.
