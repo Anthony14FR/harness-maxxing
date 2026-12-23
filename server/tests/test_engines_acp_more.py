@@ -81,6 +81,16 @@ def test_qwen_names_its_tools_resumes_and_says_a_lost_session(mx):
     assert p.returncode == 1 and "thread lost" in p.stderr and not evs
 
 
+def test_an_agent_that_lingers_after_its_answer_is_reaped_without_an_error_a_crash_is_not(mx):
+    evs, _, p = _run(mx, "qwen", "LINGER please")
+    r = evs[-1]
+    assert [e["text"] for e in evs if e["type"] == "assistant"] == ["Fake qwen answer to: LINGER please"]
+    assert r["type"] == "result" and r["ok"] and r["stop_reason"] == "done" and not r.get("errors"), (evs, p.stderr)
+    evs, _, p = _run(mx, "qwen", "DIE3 please", thread="t-2")                      # exits by itself with code 3: still a failure
+    assert evs, (p.returncode, p.stderr[-300:])
+    assert evs[-1]["type"] == "result" and not evs[-1]["ok"] and "exited with code 3" in str(evs[-1]["errors"])
+
+
 def test_a_short_internal_call_of_qwen_is_refused_what_it_asks_and_a_question_is_cancelled(mx):
     evs, call, _ = _run(mx, "qwen", "TOOL please", ephemeral=True, only_kinds=[], instructions="Title only.")
     assert call["argv"] == ["--acp", "--approval-mode", "default"] and call["mode"] == "default"

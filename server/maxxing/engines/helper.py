@@ -453,6 +453,7 @@ class Turn:
         self.binary = ""
         self.interrupted = False
         self.finished = False                 # the CLI printed its own end of turn (a subclass sets it in `on`)
+        self.reaped = False                   # Harness killed it after that end of turn (it did not exit on its own)
         self.budget = self.spec.budget_usd or None
         self.over_budget = False
         self.started = False                  # the engine printed something: the thread is there
@@ -574,7 +575,7 @@ class Turn:
                 self.errors.append(f"{self.eng.LABEL}: Harness could not read its final figures "
                                    f"({type(e).__name__}: {e})"[:300])
         rc = self.proc.returncode
-        if rc and not self.interrupted and not self.broken:
+        if rc and not self.interrupted and not self.broken and not (self.finished and self.reaped):
             said = stderr_error(self.stderr)
             if not self.started and self.thread and self.LOST and self.LOST.search(said):
                 self.lost = True

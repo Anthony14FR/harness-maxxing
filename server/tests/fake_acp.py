@@ -41,6 +41,7 @@ import os
 import select
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -282,6 +283,10 @@ def main(fl: dict) -> int:
             up("agent_message_chunk", content=text(answer[10:]))
             record()
             finish(rid, "end_turn", 12130)
+            if "LINGER" in prompt:                          # its answer is complete, but it does not exit when its input closes
+                time.sleep(30)
+            if "DIE3" in prompt:                            # a crash after the answer
+                return 3
         elif rid is not None:
             send(id=rid, error={"code": -32601, "message": "Method not found"})
     return 0
