@@ -23,6 +23,7 @@ Fixed:
 - Changing the model of an idle session shows the new choice immediately and releases the previous process. The next message resumes the conversation.
 - **Harness Link is built with a patched version of Go.** The security fixes of its network library come with the next release of the app.
 - Codex now passes Max effort through to the model. Resuming a chat no longer counts previous turns again when the usage log is late.
+- **Daily schedules that spell out all seven days now read as daily.** The next run times have not changed.
 - **Backup settings now report when the system rejects a new time.** The previous time and file list stay in place so you can retry the change.
 - Usage keeps older activity under its original engine when you select a date range.
 - **File links in answers open in the viewer, whichever model wrote them.** GPT models write them as `sandbox:` links, which showed as plain text, and their pictures did not show: both now open, with a preview, when the file is in your workspace. Sessions are asked to deliver files there.
