@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import os
 import threading
 import time
@@ -680,3 +681,21 @@ def test_a_container_folder_linked_to_a_hidden_folder_is_not_indexed(client, mx)
     search.refresh(True, True)
     hits = [r["path"] for r in _q(client, "zqxhiddenagent741")]
     assert len(hits) == 1 and hits[0].endswith("projects/p/topics/t/notes.md")
+
+
+def test_projects_and_topics_named_like_a_build_folder_are_searched(client, mx):
+    ws = config.workspace()
+    for p, t in (("build", "docs"), ("acme", "coverage"), ("acme", "docs")):
+        d = ws / "projects" / p / "topics" / t
+        d.mkdir(parents=True)
+        (d / "memory.md").write_text(f"remember zqxmem{p}{t}\n")
+        (d / "notes.md").write_text(f"note zqxnote{p}{t}\n")
+    art = ws / "projects" / "acme" / "topics" / "docs" / "build"
+    art.mkdir()
+    (art / "out.md").write_text("artifact zqxartifact\n")
+    search.refresh()
+    search.refresh()
+    for w in ("zqxmembuilddocs", "zqxnotebuilddocs", "zqxmemacmecoverage", "zqxnoteacmecoverage",
+              "zqxmemacmedocs", "zqxnoteacmedocs"):
+        assert _q(client, w), w
+    assert not _q(client, "zqxartifact")                          # a build folder inside a topic stays skipped

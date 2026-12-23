@@ -470,8 +470,12 @@ def _within(real: str, root: str) -> bool:
         return False
 
 
-def _subdirs(d: str, base: str) -> list[str]:
-    """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files)."""
+def _subdirs(d: str, base: str, named: bool = False) -> list[str]:
+    """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files).
+    `named`: the folders are projects, topics or agents, named by the user (a project called build, a topic called
+    coverage): only the hidden ones are skipped there, not the build-artifact names of SKIP_DIRS."""
+    def skipped(n: str) -> bool:
+        return n.startswith(".") or (n in SKIP_DIRS and not named)
     try:
         out, root = [], os.path.realpath(base)
         real = os.path.realpath(d)
@@ -481,7 +485,7 @@ def _subdirs(d: str, base: str) -> list[str]:
         if os.path.islink(d) and any(n in SKIP_DIRS or n.startswith(".") for n in Path(os.path.relpath(real, root)).parts):
             return []
         for e in os.scandir(d):
-            if not e.is_dir(follow_symlinks=True) or e.name in SKIP_DIRS or e.name.startswith("."):
+            if not e.is_dir(follow_symlinks=True) or skipped(e.name):
                 continue
             if e.is_symlink():
                 real = os.path.realpath(e.path)
@@ -505,14 +509,14 @@ def _layout(base: str) -> tuple[list[str], list[tuple[str, set[str]]]]:
     its agents/ folder, every project without its topics/ folder, the root without projects/."""
     mem, buckets = [base], []
     projects = os.path.join(base, "projects")
-    for pdir in _subdirs(projects, base):
+    for pdir in _subdirs(projects, base, True):
         mem.append(pdir)
         tdir = os.path.join(pdir, "topics")
-        topics = _subdirs(tdir, base)
+        topics = _subdirs(tdir, base, True)
         mem += topics
         for t in topics:
             adir = os.path.join(t, "agents")
-            agents = _subdirs(adir, base)
+            agents = _subdirs(adir, base, True)
             mem += agents
             buckets += [(a, set()) for a in agents]
             buckets.append((t, {adir} if agents else set()))
