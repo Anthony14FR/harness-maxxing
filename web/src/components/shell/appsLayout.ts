@@ -109,3 +109,21 @@ export function keepUnavailable(saved: AppGroup[] | undefined, next: AppGroup[])
     })
   return out
 }
+
+type ExtLike = { id: string; name: string; pinned?: boolean; pin_order?: number | null }
+
+/** The extensions as the sidebar lists them: the pinned ones in their pin order, then the others by name. Apps not
+ *  placed in the layout yet are added in this order, so the first layout saved keeps the order of the sidebar. */
+export function sortExtensions<T extends ExtLike>(list: T[]): T[] {
+  return [...list].sort(
+    (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned ? (a.pin_order ?? 1e9) - (b.pin_order ?? 1e9) : 0) || a.name.localeCompare(b.name),
+  )
+}
+
+/** The pin order to write after the layout changed to `all` (null when the pins already follow it, so a change that
+ *  has nothing to do with them, a new group for instance, does not rewrite it). */
+export function pinsToSave(all: string[], exts: ExtLike[]): string[] | null {
+  const pinned = sortExtensions(exts.filter((e) => e.pinned)).map((e) => e.id)
+  const ids = all.filter((r) => r.startsWith('/x/')).map((r) => r.slice(3)).filter((id) => pinned.includes(id))
+  return ids.length > 1 && ids.join('\n') !== pinned.filter((id) => ids.includes(id)).join('\n') ? ids : null
+}

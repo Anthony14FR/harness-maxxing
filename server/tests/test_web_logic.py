@@ -3280,3 +3280,15 @@ def test_a_saved_layout_keeps_the_place_of_the_apps_that_are_not_available_now(t
     assert out[0] == [["features", ["/files"]], ["extensions", ["/x/b"]], ["g1", ["/x/a", "/x/off", "/x/c", "/x/gone"]], ["g2", []]]
     assert out[1] == [["features", ["/files"]], ["extensions", ["/x/b", "/x/c", "/x/a", "/x/off", "/x/gone"]]]
     assert out[2] == [["/files"], ["/x/b", "/x/c", "/x/a"]]
+
+
+def test_a_new_layout_keeps_the_manual_order_of_the_pinned_extensions(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const e = (id, pinned, pin_order) => ({id, name: id, pinned, pin_order})
+        // alpha and zeta pinned, zeta dragged before alpha; beta not pinned
+        const exts = [e('alpha', true, 2), e('beta', false, null), e('zeta', true, 1)]
+        const sorted = m.sortExtensions(exts).map((x) => x.id)
+        // the layout resolved from the extensions in that order (nothing saved yet), as when a group is created
+        const layout = m.resolveLayout(undefined, [], sorted.map((id) => '/x/' + id))
+        return [sorted, m.pinsToSave(m.flat(layout), exts), m.pinsToSave(['/x/alpha', '/x/zeta'], exts),
+                m.pinsToSave(['/x/zeta', '/x/alpha'], exts), m.pinsToSave(['/x/zeta'], exts)]""")
+    assert out == [["zeta", "alpha", "beta"], None, ["alpha", "zeta"], None, None]

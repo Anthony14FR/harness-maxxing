@@ -26,7 +26,7 @@ import { StatusBlock } from './HealthIndicator'
 import { HelpMenu } from './HelpMenu'
 import { UpdateIndicator } from './UpdateIndicator'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from './Sidebar'
-import { BASE, KINDS, flat, keepUnavailable, kindOf, moveApp, moveGroup, newGroupId, pinPatch, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
+import { BASE, KINDS, flat, keepUnavailable, kindOf, moveApp, moveGroup, newGroupId, pinPatch, pinsToSave, resolveLayout, sameLayout, sortExtensions, type AppGroup, type Kind } from './appsLayout'
 
 type Tile = {
   key: string
@@ -58,9 +58,8 @@ function useSaveLayout() {
     const l = keepUnavailable(s?.apps_layout, shown)
     const all = flat(l)
     save.mutate({ ...extra, apps_layout: l, sidebar_order: all.filter((r) => !r.startsWith('/x/')) })
-    const pinned = new Set((exts || []).filter((e) => e.pinned).map((e) => e.id))
-    const pins = all.filter((r) => r.startsWith('/x/')).map((r) => r.slice(3)).filter((id) => pinned.has(id))
-    if (pins.length > 1) orderPins.mutate(pins)
+    const pins = pinsToSave(all, exts || [])
+    if (pins) orderPins.mutate(pins)
   }
 }
 
@@ -129,7 +128,7 @@ export function AppsPanel() {
       },
     })
   }
-  for (const e of (exts || []).filter((e) => e.type === 'page' && e.enabled && !e.error).sort((a, b) => a.name.localeCompare(b.name)))
+  for (const e of sortExtensions((exts || []).filter((e) => e.type === 'page' && e.enabled && !e.error)))
     tiles.set(`/x/${e.id}`, {
       key: `/x/${e.id}`,
       name: e.name,
