@@ -39,6 +39,7 @@ import sqlite3
 import stat
 import threading
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 from typing import Callable
@@ -726,10 +727,15 @@ def optimize() -> None:
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
+def _words(q: str) -> list[str]:
+    """The words of a query, in NFC: accents written as separate marks (copied text) stay one word."""
+    return _WORD.findall(unicodedata.normalize("NFC", q or ""))
+
+
 def fts_query(q: str) -> str | None:
     """User text -> FTS5 query: every word is required, as a prefix when it has 3+ characters (a 2-letter
     prefix matches most of the index: "de", "th"...)."""
-    words = _WORD.findall(q or "")[:12]
+    words = _words(q)[:12]
     if not words:
         return None
     return " ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in words)
@@ -746,7 +752,7 @@ déjà maintenant aussi donc mais car""".split())
 def fts_query_any(q: str) -> str | None:
     """The loose query of recall (`maxxing search`): ANY word of 3+ characters, as a prefix. BM25 then puts first the
     rows that hold the most and the rarest of them, so one word too many no longer hides the answer."""
-    words = list(dict.fromkeys(w for w in _WORD.findall(q or "") if len(w) >= 3 and w.lower() not in _COMMON))[:16]
+    words = list(dict.fromkeys(w for w in _words(q) if len(w) >= 3 and w.lower() not in _COMMON))[:16]
     if not words:
         return None
     return " OR ".join(f'"{w}"*' for w in words)
@@ -772,7 +778,7 @@ def _excerpt(body: str, q: str, n_words: int) -> str:
     """snippet() of FTS5 for a long text: about n_words words around the first word starting with a word of `q`,
     the hit between \x02 and \x03; the start of the text when no word is found as written (accents...)."""
     hit = None
-    terms = list(dict.fromkeys(re.findall(r"\w+", q.lower())))
+    terms = list(dict.fromkeys(w.lower() for w in _words(q)))
     # words of 1-2 letters ("le", "a") only when the query has nothing else: they would win over the word looked for
     terms = [t for t in terms if len(t) >= 3] or terms
     for term in terms:

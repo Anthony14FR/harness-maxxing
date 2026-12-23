@@ -132,6 +132,19 @@ def test_a_sub_folder_of_agents_does_not_hide_the_files_next_to_it(client, mx):
     assert len(_q(client, "zqxagentsreadme771")) == 1 and len(_q(client, "zqxwriter772")) == 1
 
 
+def test_a_query_with_separate_accent_marks_finds_the_same_notes(client, mx):
+    ws = config.workspace()
+    (ws / "projects" / "p" / "topics" / "t").mkdir(parents=True)
+    (ws / "projects" / "p" / "topics" / "t" / "notes.md").write_text("la facture d'\u00e9lectricit\u00e9 de mars\n")
+    search.refresh(True, True)
+    decomposed = "e\u0301lectricite\u0301"
+    assert len(_q(client, "\u00e9lectricit\u00e9")) == 1
+    assert len(_q(client, decomposed)) == 1
+    assert search.fts_query(decomposed) == search.fts_query("\u00e9lectricit\u00e9")
+    assert search.fts_query_any(decomposed) == search.fts_query_any("\u00e9lectricit\u00e9")
+    assert "\x02\u00e9lectricit\u00e9\x03" in search._excerpt("la facture d'\u00e9lectricit\u00e9", decomposed, 8)
+
+
 def test_query_parsing():
     assert search.fts_query("Fact  client!") == '"Fact"* "client"*'
     assert search.fts_query('a "b') == '"a" "b"'
