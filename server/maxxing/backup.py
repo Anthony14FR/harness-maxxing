@@ -290,9 +290,9 @@ def configure(repo: str, tok: str, create: bool = False) -> dict:
 
 def forget() -> None:
     """DELETE /api/backup: forget repo + token, remove the scheduled job and the working copy.
-    BackupError("busy") while a backup or restore runs."""
+    BackupError("busy") while a backup or restore runs, "schedule_failed" (nothing is forgotten) when the job stays."""
     with _flock():
-        remove_schedule()
+        remove_schedule()            # first: a job left behind would run without a repository and fail every night
         config.set_secret("github_token", None)
         config.update_config(backup={"repo": ""})
         shutil.rmtree(_wc(), ignore_errors=True)
@@ -341,6 +341,7 @@ def _find_job(crons) -> dict | None:
 
 
 def remove_schedule() -> None:
+    """Delete the scheduled job; BackupError("schedule_failed") when cron or jobs.json refuses."""
     from . import crons
     try:
         job = _find_job(crons)
@@ -348,6 +349,7 @@ def remove_schedule() -> None:
             crons.delete_job(job["id"])
     except Exception as e:
         log.warning("could not remove the backup job: %s", e)
+        raise BackupError("Could not remove the backup job. Check Crons and try again.", "schedule_failed") from e
 
 
 MAX_INCLUDE = 100            # patterns

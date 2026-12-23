@@ -526,6 +526,35 @@ async def test_backup_settings_reject_a_failed_schedule_change(gh, ws, monkeypat
     assert any(data["schedule"] in line and cid in line for line in crons.read_crontab().splitlines())
 
 
+@pytest.mark.parametrize("target", ["write_crontab", "_save_raw"])
+async def test_disconnect_keeps_the_connection_when_the_job_cannot_be_removed(gh, ws, monkeypatch, target):
+    """The token went away while the job stayed on: it then failed every night (not_configured)."""
+    gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    cid = backup._find_job(crons)["id"]
+    installed = crons.read_crontab()
+    real, calls = getattr(crons, target), []
+
+    def refuse(*a, **k):
+        calls.append(a)
+        if len(calls) == 1:
+            raise OSError("refused")
+        return real(*a, **k)
+
+    app = bare_app(backup_api.router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        with monkeypatch.context() as m:
+            m.setattr(crons, target, refuse)
+            r = await c.delete("/api/backup")
+        assert r.status_code == 503 and r.json()["error"] == "schedule_failed"
+        assert config.get_secret("github_token") == GH_TOKEN
+        assert config.load_config()["backup"]["repo"] == REPO
+        assert crons.get_job(cid)["enabled"] and crons.read_crontab() == installed
+        assert (await c.delete("/api/backup")).json() == {"ok": True}
+    assert not config.get_secret("github_token") and config.load_config()["backup"]["repo"] == ""
+    assert crons.get_job(cid) is None and cid not in crons.read_crontab()
+
+
 def test_backup_schedule_follows_the_saved_config_after_a_write_error(gh, ws, monkeypatch):
     gh.add_repo(REPO)
     assert backup.configure(REPO, GH_TOKEN)["ok"]

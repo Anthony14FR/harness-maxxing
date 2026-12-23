@@ -797,6 +797,8 @@ def test_stripe_amounts_follow_the_decimals_of_the_currency(amount, currency, sh
 def test_shopify_amounts_are_already_in_the_currency():
     h = {"x-shopify-topic": "orders/create"}
     assert feedhooks._shopify({"name": "#1", "total_price": "5000", "currency": "JPY"}, h)[0] == "New order #1: 5,000.00 JPY"
+
+
 @pytest.mark.parametrize("ref,shown", [
     ("refs/heads/main", "main"), ("refs/heads/feature/login", "feature/login"),
     ("refs/heads/dependabot/npm_and_yarn/vite-7.1.2", "dependabot/npm_and_yarn/vite-7.1.2"), ("refs/tags/v1.2", "v1.2"),

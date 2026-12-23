@@ -76,5 +76,6 @@ async def forget():
     try:
         await asyncio.to_thread(backup.forget)
     except backup.BackupError as e:
-        raise HTTPException(409 if e.code == "busy" else 400, detail={"error": e.code, "message": str(e)}) from None
+        status = {"busy": 409, "schedule_failed": 503}.get(e.code, 400)
+        raise HTTPException(status, detail={"error": e.code, "message": str(e)}) from None
     return {"ok": True}
