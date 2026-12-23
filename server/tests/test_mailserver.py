@@ -1222,6 +1222,16 @@ def test_addresses_with_a_line_break_are_refused(bad):
         store.clean_address(bad)
 
 
+def test_domains_with_an_international_extension_are_accepted():
+    from maxxing.infra import caddy
+    for d in ("example.xn--p1ai", "xn--caf-dma.fr", "shop.example.xn--fiqs8s"):
+        assert store.clean_domain(d) == d and caddy.HOST_RE.match(d), d
+    for d in ("a.b", "x.123", "example.xn--", "example.xn--a b", "example.xn--p1ai-", "example.xn--" + "a" * 60):
+        assert not caddy.HOST_RE.match(d), d
+        with pytest.raises(store.MailServerError):
+            store.clean_domain(d)
+
+
 def test_a_domain_with_a_trailing_line_break_inside_is_refused():
     with pytest.raises(store.MailServerError):
         store.clean_domain("example.com\n.")

@@ -25,7 +25,7 @@ from pathlib import Path
 from .. import config
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\Z")
-HOST_RE = re.compile(r"^(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\Z")
+HOST_RE = re.compile(r"^(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,58}[a-z0-9])\Z")
 SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 UI_ROUTES = {"api", "ext", "x", "git", "infra", "tasks", "settings", "sessions", "files", "docs", "feed", "crons", "login",
              "setup", "welcome", "link", "solo", "abs", "assets", "icons", "stream", "hooks", "health", "index.html"}
