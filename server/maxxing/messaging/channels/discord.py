@@ -629,6 +629,17 @@ class DiscordChannel(Channel):
                 return cat, channel_id
         return channel_id, None
 
+    @staticmethod
+    def _files_in(m: dict) -> list[FileIn]:
+        voice_msg = bool(int(m.get("flags") or 0) & IS_VOICE_MESSAGE)
+        files = []
+        for a in m.get("attachments") or []:
+            mime = str(a.get("content_type") or "")
+            files.append(FileIn(ref=str(a.get("url") or ""), name=str(a.get("filename") or ""), mime=mime,
+                                size=int(a.get("size") or 0),
+                                voice=voice_msg or (mime.startswith("audio/ogg") and bool(a.get("waveform")))))
+        return files
+
     async def to_incoming(self, d: dict) -> Incoming | None:
         """A MESSAGE_CREATE -> Incoming (None: a bot, ourselves, a system message)."""
         author = d.get("author") or {}
@@ -648,13 +659,12 @@ class DiscordChannel(Channel):
         text = str(d.get("content") or "")
         if self._me:
             text = re.sub(rf"<@!?{self._me}>", "", text)
-        voice_msg = bool(int(d.get("flags") or 0) & IS_VOICE_MESSAGE)
-        files = []
-        for a in d.get("attachments") or []:
-            mime = str(a.get("content_type") or "")
-            files.append(FileIn(ref=str(a.get("url") or ""), name=str(a.get("filename") or ""), mime=mime,
-                                size=int(a.get("size") or 0),
-                                voice=voice_msg or (mime.startswith("audio/ogg") and bool(a.get("waveform")))))
+        files = self._files_in(d)
+        for snap in d.get("message_snapshots") or []:   # a forward: its text and files are only in this copy
+            m = snap.get("message") or {}
+            files += self._files_in(m)
+            if m.get("content"):
+                text = f"{text.strip()}\n\nForwarded message:\n{m['content']}"
         return Incoming(chat=chat, user=uid, text=text.strip(), msg_id=str(d.get("id") or ""),
                         user_name=_name(author), thread=thread, reply_to=reply_to,
                         quote=str((ref or {}).get("content") or "") if reply_to else "",
