@@ -842,6 +842,21 @@ console.log(JSON.stringify(out))
     assert json.loads(r.stdout) == {"ok": [True, "blue"], "refused": [True, None], "truncated": [True, None]}
 
 
+def test_the_router_prefetches_a_page_only_once_the_session_is_confirmed(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib/boot.ts", """
+      const calls = []
+      globalThis.calls = calls
+      const qc = (auth) => ({ getQueryData: (k) => (k.join() === 'auth,state' ? auth : undefined) })
+      const run = (auth) => { calls.length = 0; m.prefetchWhenSignedIn(qc(auth), '/sessions', '?session=a'); return calls.length }
+      return [run(undefined), run({ authenticated: false }), run({ authenticated: true, setup_required: true, onboarding_completed: true }),
+              run({ authenticated: true, onboarding_completed: false }), run({ authenticated: true, onboarding_completed: true })]""",
+                          swap={"import { prefetchPageData, prefetchShell } from '@/pages/pageData'": "const prefetchPageData = () => globalThis.calls.push(1), prefetchShell = () => {}",
+                                "import { qk } from '@/lib/queries/keys'": "const qk = { authState: ['auth', 'state'] }"})
+    assert out == [0, 0, 0, 0, 1]                         # unknown / expired / setup / onboarding: nothing; signed in: it preloads
+    routes = (WEB / "routes.tsx").read_text(encoding="utf-8")
+    assert "prefetchWhenSignedIn(client," in routes and "prefetchPageData" not in routes
+
+
 def test_media_positions_of_two_tabs_are_merged_not_erased(tmp_path):
     out = _run_ts_stubbed(tmp_path, WEB / "features/files/mediaMemory.ts", """
       const b = await load('?tab-b')
