@@ -29,6 +29,7 @@ const SHOWCASES: Record<string, TourStep[]> = {
   team: [{ id: 'team', targets: [], title: 'show.team.title', body: 'show.team.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   agents: [{ id: 'agents', targets: [], title: 'show.agents.title', body: 'show.agents.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
   browser: [{ id: 'browser', targets: ['browser-feature'], title: 'show.browser.title', body: 'show.browser.body', route: (c) => (c.pathname === '/settings/features' ? null : '/settings/features') }],
+  hosting: [{ id: 'hosting', targets: ['infra-new'], title: 'show.hosting.title', body: 'show.hosting.body', route: (c) => (c.pathname === '/infra' ? null : '/infra') }],
   'agent-groups': [{ id: 'agent-groups', targets: ['group-new'], title: 'show.agentGroups.title', body: 'show.agentGroups.body', route: (c) => (c.pathname === '/agents' ? null : '/agents') }],
   mailserver: [{ id: 'mailserver', targets: [], title: 'show.mailserver.title', body: 'show.mailserver.body', route: (c) => (c.pathname === '/mail/server' ? null : '/mail/server') }],
   apps: [{ id: 'apps', targets: ['nav-apps'], title: 'show.apps.title', body: 'show.apps.body' }],

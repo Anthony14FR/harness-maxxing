@@ -3,7 +3,7 @@ section: Getting started
 ---
 # Import from another agent
 
-Coming from Hermes, Claude Code, OpenClaw or any other agent? Bring what it knows about you -
+Coming from Hermes, Claude Code, OpenClaw, Codex, Cursor (now Grok Build), Grok Bot, OpenBot, Orca, Mercury or any other agent? Bring what it knows about you -
 projects, topics, memory, skills, to-dos, scheduled jobs - in a few minutes. Onboarding step 4, or
 **Settings -> Import** at any time.
 
@@ -18,12 +18,18 @@ harness-maxxing-export/
   projects/<project>/CLAUDE.md, memory.md        what the project is / its facts and decisions
   projects/<project>/topics/<topic>/CLAUDE.md, memory.md, useful files
   skills/<skill>/SKILL.md                        reusable procedures
-  tasks.md, crons.md, SECRETS.md                 to-dos, recurring jobs, names of the keys you use
+  tasks.md, crons.md, SECRETS.md                 to-dos, recurring jobs, names of your keys and connected services
 ```
 
 The prompt tells it where to look (Hermes: `~/.hermes/` with its memories, skills and cron jobs; OpenClaw:
 its workspace, its skills and its scheduled jobs), to write in your language, to leave out the skills that
 came with it, and never to write a key or a password - only their names in `SECRETS.md`.
+
+**Several bots in the old app?** A bot of Orca or Grok Bot often knows only itself: send the message to each of them and
+import the zips one after the other. A project that is already there is merged, not replaced. Grok Bot attaches the zip
+to the conversation: download it from there.
+
+Your old agent is not in the list? Choose **Other**: the same prompt, without the places to look in.
 
 ## 2. Drop the zip
 
@@ -55,7 +61,8 @@ files kept aside for Claude, and files refused. Press **Import**.
 
 **Let Harness finish the import** opens a session (in `general/inbox`) where Claude reads the report,
 tidies the imported memory, creates your tasks, proposes your recurring jobs (and asks before
-creating them) and lists the keys to add. During the onboarding it starts by itself.
+creating them; one paused in the old agent stays off) and lists the keys to add and the MCP servers to
+connect again. During the onboarding it starts by itself.
 
 ## From the terminal
 

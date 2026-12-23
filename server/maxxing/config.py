@@ -123,6 +123,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "code_mode": False,                # Settings -> Features -> Sessions -> Code mode: the terminal drawer (POST /api/term/enable: password)
     "infra_page": False,               # Settings -> Features: the Infra page (sites, databases, buckets, domains, servers)
     "infra_refresh_min": 15,           # Infra: background refresh period (minutes) while the page is on
+    "infra_backup_remote": "",         # Infra: backups also sent to this set of S3 keys of the vault (S3_<X>_*), "" = none
     "result_line_hidden": [],          # Sessions: parts of the line under each answer that are hidden (cost, tokens...)
     "donation_hidden": False,
     "screenshot_button": False,        # Settings -> Features: the sidebar button that downloads a PNG of a part of the page          # Settings -> About: hide the donation links shown elsewhere in the app

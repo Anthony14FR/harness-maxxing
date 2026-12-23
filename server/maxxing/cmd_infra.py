@@ -5,10 +5,15 @@ them on this server (skill `maxxing-infra`, page Infra).
     maxxing infra list [--kind K] [--json]       resources (site, worker, pages, database, bucket, domain, server, app)
     maxxing infra refresh                        gather everything now (takes 10-60 s)
     maxxing infra mail [--refresh] [--json]      e-mail: mailboxes, Cloudflare Email Routing, Hostinger, DNS health
-    maxxing infra site add NAME (--dir DIR | --port PORT) [--host HOST] [--dns] [--project P] [--keep-prefix]
+    maxxing infra site add NAME (--dir DIR | --port PORT | --new | --git URL [--branch B] [--build CMD] [--output DIR])
+                           [--host HOST] [--dns] [--project P] [--keep-prefix]
+    maxxing infra site deploy NAME               pull and build again a site made from a Git repository
     maxxing infra site remove NAME | site list | reserved
-    maxxing infra db install | db create NAME [--project P] | db sqlite PATH [--project P] | db backup
-    maxxing infra bucket install | bucket create NAME [--public] [--project P]
+    maxxing infra db install | db create NAME [--project P] | db sqlite PATH [--project P] | db backup | db remove NAME
+    maxxing infra bucket install | bucket create NAME [--public] [--project P] | bucket remove NAME
+    maxxing infra backup run                     the nightly backup: databases, sites made here, apps marked nightly
+    maxxing infra backup now|list ID | backup restore ID FILE | backup nightly ID on|off
+    maxxing infra backup remote [S3_<NAME>] [--off] [--test]   also send every backup to that bucket (vault keys)
     maxxing infra server connect HOST|HOSTINGER_ID [--user U] [--port N] [--label L]   (keys found or added for you)
     maxxing infra server add NAME HOST [--user U] [--port N] [--key PATH] [--label L] [--force]
     maxxing infra server rename NAME LABEL | server remove NAME | server list
@@ -16,9 +21,10 @@ them on this server (skill `maxxing-infra`, page Infra).
     maxxing infra annotate ID [--project P] [--note TEXT] [--hide | --show]
     maxxing infra docker status | docker install [--restart]   Docker Engine (signed apt repo) + safe defaults
     maxxing infra app check FILE                 check a compose file against the rules (nothing started)
-    maxxing infra app add NAME --compose FILE [--host HOST] [--dns] [--port N] [--project P]
+    maxxing infra app catalog                    the apps that install in one click (--from ID)
+    maxxing infra app add NAME (--from ID | --compose FILE) [--host HOST] [--dns] [--port N] [--project P]
                           [--env K=V]... [--secret K]... [--allow-socket]
-    maxxing infra app list | status NAME | logs NAME [--tail N] | start|stop|restart NAME
+    maxxing infra app list | status NAME | logs NAME [--tail N] | start|stop|restart|update NAME
     maxxing infra app page NAME [--off]          a page of Harness showing the app (an extension with an iframe)
     maxxing infra app remove NAME [--purge]      containers, address and page removed; data kept unless --purge
 
@@ -54,12 +60,18 @@ def _configure(p) -> None:
     g = a.add_mutually_exclusive_group(required=True)
     g.add_argument("--dir", help="folder of a static site")
     g.add_argument("--port", type=int, help="local port of an app (127.0.0.1)")
+    g.add_argument("--new", action="store_true", help="a new empty folder (/srv/sites/<name>) with a first page")
+    g.add_argument("--git", help="a Git repository cloned into /srv/sites/<name> (https:// or git@)")
+    a.add_argument("--branch", default="main", help="with --git")
+    a.add_argument("--build", default="", help="with --git: build command run in the clone (npm ci && npm run build)")
+    a.add_argument("--output", default="", help="with --git: the folder to publish (dist, build, public)")
     a.add_argument("--host", help="own address (example: shop.example.com) instead of <Harness address>/<name>/")
     a.add_argument("--dns", action="store_true", help="with --host: create the DNS record on Cloudflare")
     a.add_argument("--project")
     a.add_argument("--keep-prefix", action="store_true", help="app under /<name>/ that handles the prefix itself (basePath)")
     r = site.add_parser("remove")
     r.add_argument("name")
+    site.add_parser("deploy", help="pull and build again a site made from a Git repository").add_argument("name")
     site.add_parser("list")
 
     db = sub.add_parser("db", help="databases on this server").add_subparsers(dest="sub", required=True)
@@ -71,6 +83,7 @@ def _configure(p) -> None:
     s.add_argument("path")
     s.add_argument("--project")
     db.add_parser("backup", help="dump every database now")
+    db.add_parser("remove", help="drop a database made by Infra (dumped first)").add_argument("name")
 
     b = sub.add_parser("bucket", help="S3 buckets (Garage) on this server").add_subparsers(dest="sub", required=True)
     b.add_parser("install", help="install Garage (single node, 127.0.0.1)")
@@ -78,6 +91,22 @@ def _configure(p) -> None:
     c.add_argument("name")
     c.add_argument("--public", action="store_true", help="serve its files at <Harness address>/<name>/")
     c.add_argument("--project")
+    b.add_parser("remove", help="delete an empty bucket made by Infra and its keys").add_argument("name")
+
+    bk = sub.add_parser("backup", help="backups of databases, sites and apps").add_subparsers(dest="sub", required=True)
+    bk.add_parser("run", help="the nightly backup (every database, the sites made here, the apps marked nightly)")
+    for verb in ("now", "list"):
+        bk.add_parser(verb).add_argument("id", help="a resource id (maxxing infra list --json)")
+    c = bk.add_parser("restore", help="put a backup back (the current state is backed up first)")
+    c.add_argument("id")
+    c.add_argument("file")
+    c = bk.add_parser("nightly", help="back up a Docker app every night too")
+    c.add_argument("id")
+    c.add_argument("state", choices=("on", "off"))
+    c = bk.add_parser("remote", help="also send every backup to a bucket of the vault (S3_<NAME>_* keys)")
+    c.add_argument("name", nargs="?")
+    c.add_argument("--off", action="store_true")
+    c.add_argument("--test", action="store_true", help="send a small file to check the keys")
 
     sv = sub.add_parser("server", help="other servers read over SSH").add_subparsers(dest="sub", required=True)
     a = sv.add_parser("add")
@@ -120,9 +149,12 @@ def _configure(p) -> None:
     c = ap.add_parser("check", help="check a compose file against the rules, start nothing")
     c.add_argument("compose")
     c.add_argument("--allow-socket", action="store_true")
+    ap.add_parser("catalog", help="the apps that install in one click")
     c = ap.add_parser("add", help="check, install and start an app; its own HTTPS address with --host")
     c.add_argument("name")
-    c.add_argument("--compose", required=True, help="the compose file (copied into the app folder)")
+    g = c.add_mutually_exclusive_group(required=True)
+    g.add_argument("--compose", help="the compose file (copied into the app folder)")
+    g.add_argument("--from", dest="catalog", help="an app of the catalogue (maxxing infra app catalog)")
     c.add_argument("--host", help="its own address, e.g. n8n.example.com")
     c.add_argument("--dns", action="store_true", help="create the DNS record on Cloudflare when the token may")
     c.add_argument("--port", type=int, help="the published port Caddy serves (default: the first one)")
@@ -131,7 +163,7 @@ def _configure(p) -> None:
     c.add_argument("--secret", action="append", default=[], help="KEY: random value, kept in the vault and .env")
     c.add_argument("--allow-socket", action="store_true", help="allow mounting the Docker socket (full control of the server)")
     ap.add_parser("list")
-    for verb in ("status", "start", "stop", "restart"):
+    for verb in ("status", "start", "stop", "restart", "update"):
         ap.add_parser(verb).add_argument("name")
     c = ap.add_parser("logs")
     c.add_argument("name")
@@ -187,7 +219,7 @@ def _status(snap: dict | None) -> int:
 
 def _handler(a) -> int:
     from . import infra
-    from .infra import actions, caddy, registry
+    from .infra import actions, caddy, jobs, registry
     try:
         if a.action == "status":
             return _status(infra.load_snapshot())
@@ -253,6 +285,17 @@ def _handler(a) -> int:
                 _print(caddy.remove_site(a.name))
                 infra.mark_stale()
                 return 0
+            from .infra import hosting
+            if a.sub == "deploy":
+                rid = hosting.site_rid(a.name)
+                return _job(hosting.start("deploy", f"Deploy {a.name}", rid, lambda log: hosting.deploy_site(rid, log),
+                                          sync=True))
+            if a.new or a.git:
+                spec = {"name": a.name, "source": "git" if a.git else "empty", "repo": a.git, "branch": a.branch,
+                        "build": a.build, "output": a.output, "host": a.host, "project": a.project, "dns": a.dns}
+                s = hosting.check_site(spec)
+                return _job(hosting.jobs.start("create-site", f"New site: {a.name}", f"site:{a.name}",
+                                               lambda log: hosting.create_site(s, log), sync=True))
             res = caddy.add_site(a.name, root=a.dir, port=a.port, host=a.host, project=a.project, keep_prefix=a.keep_prefix)
             if a.host and a.dns:
                 ip = _public_ipv4()
@@ -269,6 +312,11 @@ def _handler(a) -> int:
                 _print(actions.pg_create(a.name, a.project))
             elif a.sub == "sqlite":
                 _print(actions.declare_sqlite(a.path, a.project))
+            elif a.sub == "remove":
+                from .infra import hosting
+                rid = f"db:local:postgres:native:{a.name}"
+                return _job(hosting.jobs.start("remove", f"Remove {a.name}", rid, lambda log: hosting.remove(rid, False, log),
+                                               sync=True))
             else:
                 results = actions.backup_all()
                 for x in results:
@@ -283,10 +331,15 @@ def _handler(a) -> int:
             if a.sub == "install":
                 print("Installing Garage...", flush=True)
                 _print(actions.garage_install())
+            elif a.sub == "remove":
+                from .infra import hosting
+                _print(hosting.bucket_drop(a.name))
             else:
                 _print(actions.bucket_create(a.name, a.public, a.project))
             infra.mark_stale()
             return 0
+        if a.action == "backup":
+            return _backup(a)
         if a.action == "server":
             if a.sub == "list":
                 for s in registry.servers():
@@ -341,10 +394,56 @@ def _handler(a) -> int:
             _print(registry.annotate(a.id, a.project, a.note, hidden))
             infra.mark_stale()
             return 0
-    except (caddy.CaddyError, actions.ActionError, registry.RegistryError, ValueError, OSError) as e:
+    except (caddy.CaddyError, actions.ActionError, registry.RegistryError, jobs.JobError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)       # (ValueError: remote_run.RemoteError, a bad topic path)
         return 2
     return 2
+
+
+def _job(job: dict) -> int:
+    """A job run here (sync): its log was printed as it went; the result or the error at the end."""
+    if job["status"] == "done":
+        if job.get("result") is not None:
+            _print(job["result"])
+        return 0
+    print(f"error: {job.get('error')}", file=sys.stderr)
+    return 2
+
+
+def _backup(a) -> int:
+    from .infra import backups, hosting
+    if a.sub == "run":
+        results = backups.run_all()
+        if not results:
+            print("nothing to back up")
+        return 0 if all(r.get("ok") and not r.get("remote_error") for r in results) else 1
+    if a.sub == "list":
+        lst = backups.listing(a.id)
+        for f in lst["files"]:
+            print(f"{f['name']:<60} {f['size'] // 1024:>10} KB")
+        if not lst["files"]:
+            print("no backup yet")
+        return 0
+    if a.sub == "now":
+        res = backups.backup(a.id)
+        _print(res)
+        return 0 if res["ok"] else 1
+    if a.sub == "restore":
+        return _job(hosting.jobs.start("restore", f"Restore {a.file}", a.id, lambda log: backups.restore(a.id, a.file, log),
+                                       sync=True))
+    if a.sub == "nightly":
+        _print(backups.set_nightly(a.id, a.state == "on"))
+        return 0
+    if a.off:
+        _print(backups.set_remote(None))
+    elif a.name:
+        if a.test:
+            _print(backups.test_remote(a.name))
+        _print(backups.set_remote(a.name))
+    else:
+        print(f"remote: {backups.remote_name() or 'none'}")
+        print("sets of S3 keys in the vault: " + (", ".join(backups.remotes()) or "none"))
+    return 0
 
 
 def _docker(a, infra) -> int:
@@ -367,6 +466,17 @@ def _docker(a, infra) -> int:
             print("note:", n)
         print("ok: the file follows the rules")
         return 0
+    if a.sub == "catalog":
+        from .infra import catalog
+        for e in catalog.listing():
+            print(f"{e['id']:<14} {e['name']:<14} {e['category']:<11} {'needs --host  ' if e['needs_host'] else '              '}"
+                  f"{e['summary']}")
+        return 0
+    if a.sub == "update":
+        from .infra import hosting
+        rid = f"app:local:{a.name}"
+        return _job(hosting.jobs.start("update-app", f"Update {a.name}", rid, lambda log: hosting.update_app(rid, log),
+                                       sync=True))
     if a.sub == "list":
         for x in docker.app_list():
             print(f"{x['name']:<24} {x.get('url') or 'local only':<40} {x.get('project') or '':<20} {x['dir']}")
@@ -378,6 +488,11 @@ def _docker(a, infra) -> int:
             if not sep:
                 raise ValueError(f"--env {kv}: KEY=VALUE")
             env[k] = v
+        if a.catalog:
+            from .infra import hosting
+            s = hosting.check_app({"name": a.name, "catalog": a.catalog, "host": a.host, "project": a.project, "dns": a.dns})
+            return _job(hosting.jobs.start("create-app", f"New app: {a.name}", f"app:{a.name}",
+                                           lambda log: hosting.create_app(s, log), sync=True))
         print(f"Starting {a.name} (pulling the images can take a few minutes)...", flush=True)
         res = docker.app_add(a.name, open(a.compose).read(), a.host, a.port, a.project, env, a.secret, a.allow_socket)
         if a.host and a.dns and res.get("url"):
@@ -446,16 +561,8 @@ def _mail_summary(v: dict) -> None:
 
 
 def _public_ipv4() -> str | None:
-    import ipaddress
-    from .infra import probe
-    for i in probe.server().get("ips") or []:
-        try:
-            a = ipaddress.ip_address(i["ip"])
-        except ValueError:
-            continue
-        if a.version == 4 and a.is_global:
-            return i["ip"]
-    return None
+    from .infra import hosting
+    return hosting.public_ipv4()
 
 
 cli.register("infra", "sites, databases, buckets, domains and servers: list them, create them the standard way",

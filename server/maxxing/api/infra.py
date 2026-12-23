@@ -25,6 +25,9 @@ _task: asyncio.Task | None = None
 
 async def _loop() -> None:
     await asyncio.sleep(FIRST_RUN_S)
+    with contextlib.suppress(Exception):                # the nightly job of older versions backs up everything now
+        from ..infra import actions
+        await asyncio.to_thread(actions.migrate_backup_job)
     while True:
         try:
             if infra.enabled():
@@ -308,6 +311,10 @@ async def app_action(name: str, verb: str):
     _need_on()
     from ..infra import actions, docker
     try:
+        if verb == "update":
+            from ..infra import hosting
+            return await asyncio.to_thread(_job, lambda: hosting.start("update-app", f"Update {name}", f"app:local:{name}",
+                                              lambda log: hosting.update_app(f"app:local:{name}", log)))
         if verb == "page":
             res = await asyncio.to_thread(docker.page_create, name)
         elif verb == "unpage":
@@ -318,3 +325,234 @@ async def app_action(name: str, verb: str):
         raise _app_err(e) from None
     infra.mark_stale()
     return res
+
+
+# ---- the hosting panel (infra/hosting.py, backups.py, jobs.py): create, change, back up, remove on this server ---------
+def _hosting_err(e: Exception) -> HTTPException:
+    code = getattr(e, "code", "failed")
+    status = 404 if code == "not_found" else 409 if code in ("busy", "exists", "port_taken", "disabled") else 400
+    return HTTPException(status, detail={"error": code, "message": str(e)})
+
+
+def _job(fn) -> dict:
+    from ..infra import jobs
+    from ..infra.actions import ActionError
+    try:
+        job = fn()
+    except (ActionError, jobs.JobError, caddy.CaddyError) as e:
+        raise _hosting_err(e) from None
+    return {"job": job["id"], "status": job["status"], "title": job["title"]}
+
+
+def _call(fn, *args):
+    from ..infra import jobs
+    from ..infra.actions import ActionError
+    try:
+        return fn(*args)
+    except (ActionError, jobs.JobError, caddy.CaddyError) as e:
+        raise _hosting_err(e) from None
+
+
+@router.get("/hosting")
+async def hosting_info():
+    """What the New pages need: the app catalogue, how path sites are reached, what is installed, the backup remote."""
+    _need_on()
+    from ..infra import actions, backups, catalog, docker, hosting, jobs
+    from ..infra.build import harness_host
+
+    def collect() -> dict:
+        d = docker.info()
+        return {"catalog": catalog.listing(), "harness_host": harness_host(config.load_config().get("public_url")),
+                "path_sites": caddy.harness_site().exists(), "sites_root": str(hosting.sites_root()),
+                "installed": {"docker": bool(d.get("installed") and d.get("running")), "postgres": actions.pg_installed(),
+                              "garage": actions.garage_installed()},
+                "remote": backups.remote_name(), "remotes": backups.remotes(), "jobs": jobs.recent(10)}
+    return await asyncio.to_thread(collect)
+
+
+class CreateIn(_Text):
+    kind: str
+    name: Optional[str] = None
+    project: Optional[str] = None
+    host: Optional[str] = None
+    dns: Optional[bool] = None            # site / app with a host: create its DNS record on Cloudflare
+    source: Optional[str] = None          # site: empty | folder | port | git
+    dir: Optional[str] = None
+    port: Optional[int] = None
+    repo: Optional[str] = None
+    branch: Optional[str] = None
+    build: Optional[str] = None
+    output: Optional[str] = None
+    catalog: Optional[str] = None         # app: an id of the catalogue, or
+    compose: Optional[str] = None         # a compose file
+    engine: Optional[str] = None          # database: postgres | sqlite
+    path: Optional[str] = None
+    public: Optional[bool] = None         # bucket
+
+
+@router.post("/hosting/create")
+async def hosting_create(body: CreateIn):
+    from ..infra import hosting
+    spec = body.model_dump(exclude={"kind"}, exclude_none=True)
+    return await asyncio.to_thread(_job, lambda: hosting.start_create(body.kind, spec))
+
+
+@router.get("/jobs")
+async def jobs_recent(target: Optional[str] = None):
+    from ..infra import jobs
+    return {"jobs": await asyncio.to_thread(jobs.recent, 20, target)}
+
+
+@router.get("/jobs/{jid}")
+async def job_get(jid: str):
+    from ..infra import jobs
+    job = await asyncio.to_thread(jobs.get, jid)
+    if not job:
+        raise HTTPException(404, detail={"error": "not_found", "message": "no such job"})
+    return job
+
+
+class IdIn(_Text):
+    id: str
+    purge: bool = False
+    confirm: str = ""
+    file: str = ""
+    on: Optional[bool] = None
+
+
+@router.get("/resource/removable")
+async def resource_removable(id: str):
+    _need_on()
+    from ..infra import hosting
+    return await asyncio.to_thread(_call, hosting.removable, id)
+
+
+@router.post("/resource/remove")
+async def resource_remove(body: IdIn):
+    from ..infra import hosting
+    info = await asyncio.to_thread(_call, hosting.removable, body.id)
+    if body.confirm.strip() != info["name"]:
+        raise HTTPException(400, detail={"error": "confirm", "message": f"type {info['name']} to confirm"})
+    return await asyncio.to_thread(_job, lambda: hosting.start("remove", f"Remove {info['name']}", body.id,
+                                                               lambda log: hosting.remove(body.id, body.purge, log)))
+
+
+@router.get("/backups")
+async def backups_list(id: str):
+    _need_on()
+    from ..infra import backups
+    return await asyncio.to_thread(_call, backups.listing, id)
+
+
+@router.post("/backups/run")
+async def backups_run(body: IdIn):
+    from ..infra import backups, hosting
+    await asyncio.to_thread(_call, backups.listing, body.id)         # a resource without backups: 400 now, not a failed job
+
+    def run(log):
+        res = backups.backup(body.id, log)
+        if not res["ok"]:
+            raise RuntimeError(res["error"] or "backup failed")
+        return res
+    return await asyncio.to_thread(_job, lambda: hosting.start("backup", "Backup", body.id, run))
+
+
+@router.post("/backups/restore")
+async def backups_restore(body: IdIn):
+    from ..infra import backups, hosting
+    lst = await asyncio.to_thread(_call, backups.listing, body.id)
+    if body.file not in [f["name"] for f in lst["files"]]:
+        raise HTTPException(404, detail={"error": "not_found", "message": "no such backup"})
+    if body.confirm.strip() != body.file:
+        raise HTTPException(400, detail={"error": "confirm", "message": "confirm with the name of the backup"})
+    return await asyncio.to_thread(_job, lambda: hosting.start("restore", f"Restore {body.file}", body.id,
+                                                               lambda log: backups.restore(body.id, body.file, log)))
+
+
+@router.post("/backups/nightly")
+async def backups_nightly(body: IdIn):
+    _need_on()
+    from ..infra import backups
+    return await asyncio.to_thread(_call, backups.set_nightly, body.id, bool(body.on))
+
+
+class RemoteIn2(BaseModel):
+    name: str = ""
+
+
+@router.put("/backups/remote")
+async def backups_remote(body: RemoteIn2):
+    _need_on()
+    from ..infra import backups
+    return await asyncio.to_thread(_call, backups.set_remote, body.name)
+
+
+@router.post("/backups/remote/test")
+async def backups_remote_test(body: RemoteIn2):
+    _need_on()
+    from ..infra import backups
+    return await asyncio.to_thread(_call, backups.test_remote, body.name)
+
+
+@router.post("/sites/deploy")
+async def site_deploy(body: IdIn):
+    from ..infra import hosting
+    r = await asyncio.to_thread(_call, hosting.site_of, body.id)
+    return await asyncio.to_thread(_job, lambda: hosting.start("deploy", f"Deploy {r['recipe']['name']}", body.id,
+                                                               lambda log: hosting.deploy_site(body.id, log)))
+
+
+class GitIn(_Text):
+    id: str
+    branch: Optional[str] = None
+    build: Optional[str] = None
+
+
+@router.put("/sites/git")
+async def site_git(body: GitIn):
+    _need_on()
+    from ..infra import hosting
+    return await asyncio.to_thread(_call, hosting.site_git_settings, body.id, body.branch, body.build, None)
+
+
+@router.post("/sites/autodeploy")
+async def site_autodeploy(body: IdIn):
+    _need_on()
+    from ..infra import hosting
+    res = await asyncio.to_thread(_call, hosting.site_autodeploy, body.id, bool(body.on))
+    from .. import bus
+    bus.invalidate("infra")
+    return res
+
+
+@router.get("/apps/{name}/env")
+async def app_env(name: str):
+    _need_on()
+    from ..infra import hosting
+    return await asyncio.to_thread(_call, hosting.app_env, f"app:local:{name}")
+
+
+class EnvIn(BaseModel):
+    env: dict[str, str]
+
+
+@router.put("/apps/{name}/env")
+async def app_env_put(name: str, body: EnvIn):
+    from ..infra import hosting
+    await asyncio.to_thread(_call, hosting.app_env, f"app:local:{name}")
+    return await asyncio.to_thread(_job, lambda: hosting.start("app-env", f"Settings of {name}", f"app:local:{name}",
+                                                               lambda log: hosting.set_app_env(f"app:local:{name}", body.env, log)))
+
+
+@router.get("/units/{unit}/logs")
+async def unit_logs(unit: str, tail: int = 200):
+    _need_on()
+    from ..infra import hosting
+    return {"logs": await asyncio.to_thread(_call, hosting.unit_logs, unit, tail)}
+
+
+@router.post("/units/{unit}/restart")
+async def unit_restart(unit: str):
+    _need_on()
+    from ..infra import hosting
+    return await asyncio.to_thread(_call, hosting.unit_restart, unit)

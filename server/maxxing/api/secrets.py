@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import vault
+from .. import infra, vault
 from ..security import require_auth
 
 router = APIRouter(prefix="/api/secrets", tags=["secrets"], dependencies=[Depends(require_auth)])
@@ -41,6 +41,8 @@ def put_secret(name: str, body: SecretIn):
     except vault.VaultError as e:
         status = 409 if e.code in ("exists", "name_taken") else 400
         raise HTTPException(status, detail={"error": e.code, "message": str(e)}) from None
+    if body.value:
+        infra.key_changed(name)
     return {"ok": True}
 
 
@@ -58,6 +60,7 @@ def delete_secret(name: str):
     _own(name)
     if not vault.delete(name):
         raise HTTPException(404, detail={"error": "not_found", "message": f"no secret {name}"})
+    infra.key_changed(name)
     return {"ok": True}
 
 

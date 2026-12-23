@@ -7,7 +7,7 @@ import { api } from '../api'
 type MailProblemLevel = 'error' | 'warn' | 'info'
 export type MailProblem = { level: MailProblemLevel; code: string; text: string; fix: string; params: Record<string, string | number> }
 type MailLastCheck = { at: number; ok: boolean; error: string } | null
-type InfraMailbox = {
+export type InfraMailbox = {
   id: string
   address: string
   label?: string
@@ -60,7 +60,7 @@ type MailRouteKind = 'forward' | 'worker' | 'drop' | 'mailbox' | 'alias' | 'catc
 export type MailRoute = {
   domain: string
   address: string
-  via: 'cloudflare' | 'hostinger'
+  via: 'server' | 'cloudflare' | 'hostinger'
   kind: MailRouteKind
   enabled: boolean
   account: string | null
@@ -99,6 +99,7 @@ export function useInfraMail(enabled = true) {
     queryFn: () => api.get<InfraMailView>('/api/infra/mail'),
     enabled,
     staleTime: 60_000,
+    refetchOnMount: 'always', // back from the mail server page: the mailbox just made there is in the list
   })
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = React.useCallback(async () => {
@@ -114,4 +115,9 @@ export function useInfraMail(enabled = true) {
     }
   }, [qc])
   return { ...q, refresh, refreshing }
+}
+
+/** The mail server of this machine, in one line (same query as its page, features/mail/server/parts.tsx). */
+export function useMailServer() {
+  return useQuery({ queryKey: ['mailserver'], queryFn: () => api.get<{ installed: boolean; host: string; services: Record<string, boolean> }>('/api/mailserver'), staleTime: 30_000 })
 }

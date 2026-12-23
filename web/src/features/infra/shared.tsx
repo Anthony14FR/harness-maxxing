@@ -1,9 +1,11 @@
 // Shared bits of the Infra page and of the ```infra chat blocks.
-import { Boxes, Container, Database, Globe, type LucideIcon, Server, Workflow, Zap } from 'lucide-react'
+import * as React from 'react'
+import { Boxes, ChevronDown, Container, Database, Globe, type LucideIcon, Server, Workflow, Zap } from 'lucide-react'
 import type { InfraKind, InfraResource, InfraStatus } from '@/lib/types'
 import type { DotTone } from '@/components/ui'
 import { fmtBytes } from '@/lib/format'
 import { tDyn, type TFn } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 export const KIND_ICON: Record<InfraKind, LucideIcon> = {
   server: Server,
@@ -62,17 +64,25 @@ export function daysLeftShown(n: number | null | undefined): number | null {
   return n != null && n >= 0 ? n : null
 }
 
+/** The end of a file's folder: enough to tell two files of the same name apart. */
+const folderOf = (path: string) => path.split('/').slice(0, -1).slice(-2).join('/')
+
+const ENGINE_NAMES: Record<string, string> = { postgres: 'PostgreSQL', sqlite: 'SQLite', d1: 'Cloudflare D1', mysql: 'MySQL', mariadb: 'MariaDB', mongo: 'MongoDB', redis: 'Redis' }
+
 /** One short line under the name: what it is and how big. */
 export function subtitle(r: InfraResource, t: TFn): string {
   const d = r.details
   switch (r.kind) {
     case 'site':
-      if (d.kind === 'proxy') return `${t('infra.kindProxy')} ${(d.upstreams || []).join(', ')}`
-      if (d.kind === 'static') return `${t('infra.kindStatic')} ${d.root || ''}`
-      if (d.kind === 'redirect') return `${t('infra.kindRedirect')} ${d.redirect || ''}`
+      if (d.kind === 'proxy') {
+        const port = /^(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)$/.exec(d.upstreams?.[0] || '')?.[1]
+        return port ? t('infra.sub.port', { port }) : t('infra.sub.proxy', { to: (d.upstreams || []).join(', ') })
+      }
+      if (d.kind === 'static') return t(d.recipe?.git ? 'infra.sub.git' : 'infra.sub.static')
+      if (d.kind === 'redirect') return `${t('infra.kindRedirect')} ${String(d.redirect || '').replace(/^https?:\/\//, '').replace(/\{.*$/, '').replace(/\/$/, '')}`
       return d.kind || ''
     case 'database':
-      return [d.engine === 'supabase' ? `Supabase Postgres ${d.version || ''}`.trim() : d.engine, d.region, d.container ? `docker ${d.container}` : d.where === 'native' ? t('infra.native') : '', d.size != null ? fmtBytes(d.size) : '', d.tables ? t('infra.tables', { count: d.tables }) : '', d.path || '']
+      return [d.engine === 'supabase' ? `Supabase Postgres ${d.version || ''}`.trim() : ENGINE_NAMES[d.engine] || d.engine, d.region, d.container ? `docker ${d.container}` : d.where === 'native' ? t('infra.native') : '', d.size != null ? fmtBytes(d.size) : '', d.tables ? t('infra.tables', { count: d.tables }) : '', d.path ? folderOf(d.path) : '']
         .filter(Boolean)
         .join(' · ')
     case 'bucket':
@@ -81,10 +91,9 @@ export function subtitle(r: InfraResource, t: TFn): string {
         .join(' · ')
     case 'domain':
       return [
-        d.registrar ? t('infra.registrar', { name: providerName(d.registrar, t) }) : '',
-        d.dns ? `DNS ${providerName(d.dns, t)}` : '',
-        d.hosted_by ? t('infra.hostedBy', { name: providerName(d.hosted_by, t) }) : '',
-        daysLeftShown(d.days_left) != null ? t('infra.expiresIn', { count: d.days_left }) : '',
+        daysLeftShown(d.days_left) != null && r.status_detail !== 'domain_expired' ? t('infra.expiresIn', { count: d.days_left }) : '',
+        d.registrar ? providerName(d.registrar, t) : '',
+        d.dns && d.dns !== d.registrar ? `DNS ${providerName(d.dns, t)}` : '',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -94,15 +103,39 @@ export function subtitle(r: InfraResource, t: TFn): string {
         .join(' · ')
     case 'worker':
       return (d.routes || []).join(', ')
-    case 'app': {
-      const cs: { image?: string; state?: string }[] = d.containers || []
-      const up = cs.filter((c) => c.state === 'running').length
-      return [t('infra.app.running', { n: up, count: cs.length }), cs.map((c) => c.image).filter(Boolean).join(', '), d.recipe?.type === 'docker-app' ? t('infra.app.managed') : '']
-        .filter(Boolean)
-        .join(' · ')
-    }
+    case 'app':
+      return t('infra.kind.app')
     case 'pages':
       return [d.platform ? providerName(d.platform, t) : '', d.framework, d.branch, d.repo?.github].filter(Boolean).join(' · ')
   }
   return ''
+}
+
+/** The tabs of the page: five, each one list. A Docker app is a site for its owner: same tab. */
+export type Tab = 'sites' | 'data' | 'domains' | 'mail' | 'servers'
+export const TAB_KINDS: Record<Exclude<Tab, 'mail'>, InfraKind[]> = {
+  sites: ['site', 'worker', 'pages', 'app'],
+  data: ['database', 'bucket'],
+  domains: ['domain'],
+  servers: ['server'],
+}
+export const tabOf = (k: InfraKind): Tab => (Object.keys(TAB_KINDS) as (keyof typeof TAB_KINDS)[]).find((x) => TAB_KINDS[x].includes(k)) || 'sites'
+export const isProblem = (r: InfraResource) => r.status === 'down' || r.status === 'warn'
+
+/** One line of a resource's page that opens on what it holds: closed, it says its state (`hint`), nothing else. */
+export function Fold({ icon: Icon, title, hint, defaultOpen = false, children, testid }: { icon: React.ComponentType<{ className?: string }>; title: React.ReactNode; hint?: React.ReactNode; defaultOpen?: boolean; children: React.ReactNode; testid?: string }) {
+  const [open, setOpen] = React.useState(defaultOpen)
+  return (
+    <section className="min-w-0" data-testid={testid}>
+      <h2>
+        <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted">
+          <Icon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 font-medium">{title}</span>
+          <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{hint}</span>
+          <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
+        </button>
+      </h2>
+      {open && <div className="mx-unfold grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 px-4 pt-1 pb-4">{children}</div>}
+    </section>
+  )
 }

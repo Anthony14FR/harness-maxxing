@@ -1,10 +1,11 @@
 import * as React from 'react'
-import { Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { ArrowUpRight, Copy, Eye, EyeOff, KeyRound, MoreHorizontal, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { revealSecret, useDeleteSecret, usePutSecret, usePutSecretCheck, useRunSecretCheck, useSaveSettings, useSecrets, useSettings } from '@/lib/queries'
 import { errorMessage, isApiError } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { copyText } from '@/lib/utils'
-import type { Secret } from '@/lib/types'
+import type { KeyConnect, Secret } from '@/lib/types'
 import { useLang, useT } from '@/i18n'
 import {
   Button,
@@ -41,10 +42,13 @@ import { KeyScopeLabel, KeyTopics } from './KeyTopics'
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 
-function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenChange: (o: boolean) => void; editing: Secret | null }) {
+/** `name`: the name of a new key, given by the page that asks for it, with `connect`: whose key it is, and where to go
+ *  back once it is saved. */
+function SecretDialog({ open, onOpenChange, editing, name: asked = '', connect }: { open: boolean; onOpenChange: (o: boolean) => void; editing: Secret | null; name?: string; connect?: KeyConnect }) {
   const t = useT()
   const put = usePutSecret()
   const putCheck = usePutSecretCheck()
+  const navigate = useNavigate()
   const [check, setCheck] = React.useState('')
   const { data: existing } = useSecrets()
   const [name, setName] = React.useState('')
@@ -55,14 +59,14 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
   const [errors, setErrors] = React.useState<{ name?: string; value?: string; form?: string }>({})
   React.useEffect(() => {
     if (!open) return
-    setName(editing?.name || '')
+    setName(editing?.name || asked)
     setValue('')
     setNote(editing?.note || '')
     setExpose(editing?.expose || false)
     setTopics(editing?.topics || [])
     setCheck(editing?.check?.command || '')
     setErrors({})
-  }, [open, editing])
+  }, [open, editing, asked])
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const errs: typeof errors = {}
@@ -77,10 +81,11 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
       { name: n, note: note.trim(), expose, topics, ...(value ? { value } : {}), ...(editing ? {} : { create: true }) },
       {
         onSuccess: () => {
-          toast.success(editing ? t('keys.updated') : t('keys.added'))
+          toast.success(connect ? t('keys.connect.done', { name: connect.label }) : editing ? t('keys.updated') : t('keys.added'))
           // its health check (a command run with the key as $NAME), saved apart: never with the value
           if (check.trim() !== (editing?.check?.command || '')) putCheck.mutate({ name: n, command: check.trim() })
           onOpenChange(false)
+          if (connect) navigate(connect.from)
         },
         onError: (err) => {
           if (isApiError(err, 'exists')) setErrors({ name: t('keys.exists') })
@@ -96,15 +101,22 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{editing ? t('keys.edit') : t('keys.add')}</DialogTitle>
-          <DialogDescription>{t('keys.dialogDesc')}</DialogDescription>
+          <DialogTitle>{connect ? t('keys.connect.title', { name: connect.label }) : editing ? t('keys.edit') : t('keys.add')}</DialogTitle>
+          <DialogDescription>{connect ? t('keys.connect.desc', { name: connect.label }) : t('keys.dialogDesc')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4" noValidate>
+          {connect?.tokenUrl && (
+            <Button variant="outline" size="sm" className="w-fit" asChild>
+              <a href={connect.tokenUrl} target="_blank" rel="noopener noreferrer" data-testid="key-create-token">
+                {t('keys.connect.create')} <ArrowUpRight />
+              </a>
+            </Button>
+          )}
           <FormField label={t('keys.name')} error={errors.name} hint={t('keys.nameHint')}>
-            <Input value={name} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))} disabled={!!editing} className="font-mono" placeholder="OPENAI_API_KEY" autoComplete="off" spellCheck={false} autoFocus={!editing} />
+            <Input value={name} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))} disabled={!!editing} className="font-mono" placeholder="OPENAI_API_KEY" autoComplete="off" spellCheck={false} autoFocus={!editing && !asked} />
           </FormField>
           <FormField label={t('keys.value')} error={errors.value} hint={editing ? t('keys.valueKeep') : undefined}>
-            <SecretInput value={value} onValueChange={setValue} autoFocus={!!editing} placeholder={editing ? '••••••••' : ''} />
+            <SecretInput value={value} onValueChange={setValue} autoFocus={!!editing || !!asked} placeholder={editing ? '••••••••' : ''} />
           </FormField>
           <FormField label={t('keys.note')}>
             <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('keys.notePlaceholder')} autoComplete="off" />
@@ -258,7 +270,17 @@ function SecretRow({ s, onEdit }: { s: Secret; onEdit: () => void }) {
 export function KeysSection() {
   const t = useT()
   const { data, isLoading } = useSecrets()
-  const [dialog, setDialog] = React.useState<{ open: boolean; editing: Secret | null }>({ open: false, editing: null })
+  const [dialog, setDialog] = React.useState<{ open: boolean; editing: Secret | null; name?: string; connect?: KeyConnect }>({ open: false, editing: null })
+  // ?add=<NAME> (the Connect button of Infra; empty: any key): the form, open on that name
+  const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const add = params.get('add')
+  React.useEffect(() => {
+    if (add === null || !data) return
+    const name = add.toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+    setDialog({ open: true, editing: data.find((s) => s.name === name) || null, name, connect: (state as { connect?: KeyConnect } | null)?.connect })
+    setParams({}, { replace: true })
+  }, [add, data, state, setParams])
   const [query, setQuery] = React.useState('')
   // the filter: every word in the name, the note or the topics of the key (never its value)
   const shown = React.useMemo(() => {
@@ -338,7 +360,7 @@ export function KeysSection() {
         )}
       </SettingsCard>
       <KeyFilesCard />
-      <SecretDialog open={dialog.open} editing={dialog.editing} onOpenChange={(o) => setDialog((d) => ({ ...d, open: o }))} />
+      <SecretDialog open={dialog.open} editing={dialog.editing} name={dialog.name} connect={dialog.connect} onOpenChange={(o) => setDialog((d) => ({ ...d, open: o }))} />
     </SectionStack>
   )
 }
