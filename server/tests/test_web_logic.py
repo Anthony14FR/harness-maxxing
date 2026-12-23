@@ -3347,3 +3347,9 @@ def test_a_run_waits_only_for_a_request_of_its_own_session(tmp_path):
         const old = [{ session: 's_old' }]
         return [m.sessionWaits([], 's_new'), m.sessionWaits(old, 's_new'), m.sessionWaits([...old, { session: 's_new' }], 's_new')]""")
     assert out == [False, False, True]
+
+
+def test_text_typed_while_the_memory_saves_keeps_the_editor_open(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "memorySave.ts", """
+        return [m.afterMemorySave('sent', 'sent', 5), m.afterMemorySave('sent', 'sent plus last sentence', 5)]""")
+    assert out == [{"edit": None}, {"edit": "sent plus last sentence", "mtime": 5}]
