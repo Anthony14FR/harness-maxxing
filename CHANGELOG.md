@@ -32,6 +32,7 @@ Fixed:
 
 New:
 - **Harness Link 0.4.0 is out.** Settings -> Devices now hands out Harness Link 0.4.0 (release `link-v0.4.0`, its checksums signed): the Mac menu bar app, faster work in apps on Mac, Windows and Linux, apps in the background, private mode, modules and update in one click. A computer on an older Harness Link updates from Settings -> Devices.
+- **E-mail: sign in with Microsoft for Outlook.com, Hotmail and Microsoft 365 mailboxes.** Microsoft no longer accepts passwords for these mailboxes: the account dialog now has a "Sign in with Microsoft" button (a code to enter on Microsoft's page), and `maxxing mail add ADDR --microsoft` does the same from the server. It needs the client ID of your own Microsoft Entra app in Keys, see the E-mail page of the docs.
 - Standard voice calls now follow the session engine and model. Choose Fast or a configured model, preview the speaking voice, and find playback and message preferences together in Settings → Voice.
 - Choose what happens after recording. Keep the transcript in the message box for review or send the voice message immediately and see its transcript in the conversation.
 - Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.

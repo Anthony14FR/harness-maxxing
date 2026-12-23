@@ -93,8 +93,13 @@ def _configure(p) -> None:
     wr.add_argument("--send", action="store_true", help="send now instead of saving a draft")
     common(sub.add_parser("refresh", help="check the mailboxes now"), folder=False)
     common(sub.add_parser("outbox", help="messages written by agents waiting for the owner's OK"), folder=False)
-    ad = sub.add_parser("add", help="add a mailbox; the password is read from stdin")
+    ad = sub.add_parser("add", help="add a mailbox; the password is read from stdin (or --microsoft)")
     ad.add_argument("address")
+    ad.add_argument("--microsoft", action="store_true",
+                    help="sign in with Microsoft (Outlook.com, Hotmail, Microsoft 365) instead of a password")
+    lg = sub.add_parser("login", help="sign a mailbox in again with Microsoft (expired or revoked sign-in)")
+    lg.add_argument("account", help="id or address of the mailbox")
+    lg.add_argument("--json", action="store_true")
     ad.add_argument("--imap", help="HOST[:PORT] (default: detected)")
     ad.add_argument("--smtp", help="HOST[:PORT] (default: detected)")
     ad.add_argument("--username")
@@ -463,6 +468,27 @@ def _handler(a) -> int:
                     if g["senders"] and r.get("sender_check", {}).get("state") not in ("owner", "auto"):
                         print(f"{'':<28} the provider's sender check is not confirmed for this mailbox: no mail counts "
                               "as from these senders until the owner confirms it (E-mail page, mailbox settings)")
+            return 0
+        if a.action == "login" or (a.action == "add" and a.microsoft):
+            if guard:
+                raise Refused("an agent never signs a mailbox in: the owner does it on the E-mail page")
+            from .mail import oauth_ms
+            acc0 = mail.get_account(a.account) if a.action == "login" else None
+            st = oauth_ms.start(acc0["address"] if acc0 else a.address, acc_id=acc0 and acc0["id"],
+                                label=getattr(a, "label", "") or "")
+            print(f"Open {st['verification_uri']} and type the code {st['user_code']} "
+                  f"(valid {st['expires_in'] // 60} min), then sign in with the mailbox's Microsoft account.",
+                  file=sys.stderr, flush=True)
+            rec = oauth_ms.wait(st["flow"])
+            if acc0:
+                acc, res = mail.relogin_microsoft(acc0["id"], rec)
+            else:
+                acc, res = mail.add_microsoft_account(a.address, rec, label=a.label)
+            if out:
+                out({"account": mail.public(acc), "test": res})
+            else:
+                print(f"{acc['address']} signed in with Microsoft (id {acc['id']}); imap ok, smtp {res.get('smtp')}"
+                      + (f" ({res.get('smtp_error')})" if res.get("smtp") != "ok" else f" on port {acc['smtp_port']}"))
             return 0
         if a.action == "add":
             if guard:

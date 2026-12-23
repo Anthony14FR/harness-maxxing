@@ -122,8 +122,22 @@ def _q(name: str) -> str:
 
 # ---------------------------------------------------------------- connections
 
+class Bearer(str):
+    """An OAuth2 access token given where a password goes: open_imap / open_smtp sign in with XOAUTH2."""
+
+
+_SOH = "\x01"  # SASL XOAUTH2 separator (RFC 7628 style)
+
+
+def xoauth2(username: str, token: str) -> str:
+    return f"user={username}{_SOH}auth=Bearer {token}{_SOH}{_SOH}"
+
+
 def _password(acc: dict) -> str:
     from .. import vault
+    if acc.get("auth") == "microsoft":
+        from . import oauth_ms
+        return oauth_ms.bearer(acc)
     pw = vault.get(acc.get("password_key") or "")
     if not pw:
         raise MailError("no_password", f"the password of {acc.get('address')} is missing (Settings -> Keys: {acc.get('password_key')})")
@@ -149,7 +163,16 @@ def open_imap(host: str, port: int, tls: str, username: str, password: str) -> i
     except (OSError, imaplib.IMAP4.error) as e:
         raise MailError("unreachable", f"{host}:{port}: {e}") from None
     try:
-        if username.isascii() and password.isascii():
+        if isinstance(password, Bearer):
+            sent: list[bool] = []                    # a refusal comes as a challenge: answered with an empty line
+
+            def step(_challenge: bytes) -> bytes:
+                if sent:
+                    return b""
+                sent.append(True)
+                return xoauth2(username, password).encode()
+            m.authenticate("XOAUTH2", step)
+        elif username.isascii() and password.isascii():
             m.login(username, password)
         elif "AUTH=PLAIN" in m.capabilities:          # LOGIN only takes ASCII: AUTHENTICATE PLAIN carries UTF-8
             m.authenticate("PLAIN", lambda _: f"\0{username}\0{password}".encode())

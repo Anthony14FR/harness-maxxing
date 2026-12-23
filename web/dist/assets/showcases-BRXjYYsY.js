@@ -1,4 +1,8 @@
+<<<<<<<< d09478cc1aa376c753468b5f9b29bc86411ec72e:web/dist/assets/showcases-BRXjYYsY.js
 import{s as e}from"./markdown-DdvCSFoL.js";import{n as t}from"./steps-DmTDU6sB.js";import{ht as n}from"./index-Dc1BaTUX.js";var r=`flowchart LR
+========
+import{s as e}from"./markdown-imIwSjTZ.js";import{n as t}from"./steps-B2eNrIPF.js";import{ht as n}from"./index-BUtzMnFO.js";var r=`flowchart LR
+>>>>>>>> 74669b8d7a318f6d04367fd5928912809fe9f203:web/dist/assets/showcases-Cfw4BJVK.js
   A[Question] --> B{Claude}
   B -->|reads| C[Files]
   B -->|runs| D[Tools]

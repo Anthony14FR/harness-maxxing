@@ -1,4 +1,4 @@
-"""A tiny IMAP4rev1 server for the tests (plain text, LOGIN / AUTHENTICATE PLAIN): folders in memory, every command
+"""A tiny IMAP4rev1 server for the tests (plain text, LOGIN / AUTHENTICATE PLAIN / XOAUTH2): folders in memory, every command
 line it receives kept in `commands` - the tests go through the real mail/imap.py without a mail server.
 
     srv = FakeIMAP(user="me@example.com", password="pw").start()
@@ -141,6 +141,18 @@ class FakeIMAP:
         ok = lambda text="done": h.send(f"{tag} OK {text}")  # noqa: E731
         if cmd == "CAPABILITY":
             h.send(f"* CAPABILITY {self.caps}")
+            return ok()
+        if cmd == "AUTHENTICATE" and args and _s(args[0]).upper() == "XOAUTH2":
+            # SASL XOAUTH2: user=NAME ^A auth=Bearer TOKEN ^A^A, the token stands where the password goes
+            h.send("+ ")
+            sasl = base64.b64decode(h.rfile.readline().strip()).decode()
+            kv = dict(p.split("=", 1) for p in sasl.split(chr(1)) if "=" in p)
+            given = (kv.get("user", ""), kv.get("auth", "").removeprefix("Bearer "))
+            if given != (self.user, self.password):
+                h.send("+ " + base64.b64encode(b'{"status":"401"}').decode())
+                h.rfile.readline()
+                return h.send(f"{tag} NO [AUTHENTICATIONFAILED] invalid token")
+            state["authed"] = True
             return ok()
         if cmd == "LOGIN":
             if (_s(args[0]), _s(args[1])) != (self.user, self.password):

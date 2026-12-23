@@ -197,9 +197,53 @@ async def delete_account(acc_id: str):
 
 @router.post("/accounts/{acc_id}/test")
 async def test_account(acc_id: str):
-    from .. import vault
     acc = _acc(acc_id)
-    return await _run(lambda: mail.test(acc, vault.get(acc.get("password_key") or "") or ""))    # the vault: in the pool
+    return await _run(lambda: mail.test(acc, mail.credentials(acc)))    # the vault (or Microsoft): in the pool
+
+
+class MicrosoftStartIn(BaseModel):
+    address: Optional[str] = Field(default=None, max_length=254)
+    account: Optional[str] = Field(default=None, max_length=64)       # sign an existing mailbox in again
+    label: str = Field(default="", max_length=200)
+
+
+class MicrosoftPollIn(BaseModel):
+    flow: str = Field(min_length=8, max_length=64)
+
+
+@router.post("/microsoft/start")
+async def microsoft_start(body: MicrosoftStartIn):
+    """Sign-in with Microsoft (oauth_ms.py): a code to type at microsoft.com/devicelogin; then poll."""
+    from ..mail import oauth_ms
+
+    def started() -> dict:
+        if body.account:
+            acc = mail.get_account(body.account)
+            return oauth_ms.start(acc["address"], acc_id=acc["id"])
+        if not body.address or not mail.EMAIL_RE.match(body.address.strip()):
+            raise MailError("invalid", "invalid e-mail address")
+        if any(a.get("address") == body.address.strip().lower() for a in mail.list_accounts()):
+            raise MailError("exists", f"{body.address.strip()} is already there")
+        return oauth_ms.start(body.address, label=body.label.strip())
+    return await _run(started)
+
+
+@router.post("/microsoft/poll")
+async def microsoft_poll(body: MicrosoftPollIn):
+    from ..mail import oauth_ms
+
+    def polled() -> dict:
+        f = oauth_ms.flow(body.flow)
+        rec = oauth_ms.poll(body.flow)
+        if rec is None:
+            return {"state": "pending"}
+        oauth_ms.drop(body.flow)
+        if f and f.get("acc_id"):
+            acc, result = mail.relogin_microsoft(f["acc_id"], rec)
+        else:
+            acc, result = mail.add_microsoft_account(f["address"] if f else "", rec, label=(f or {}).get("label") or "")
+        return {"state": "done", "account": mail.public(acc), "test": result}
+    return await _run(polled)
 
 
 @router.get("/{acc_id}/folders")
