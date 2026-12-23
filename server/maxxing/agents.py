@@ -1908,12 +1908,20 @@ def job_ids(prefix: str) -> list[str]:
     return [j["id"] for j in crons.list_jobs() if crons.under(j.get("topic_path"), prefix)]
 
 
-def drop_jobs(ids: list[str], prefix: str) -> None:
-    """Delete these jobs (kept in the cron archive) as long as they are still in `prefix`: all of them or, when the
-    crontab or jobs.json cannot be written, none (raises)."""
-    if ids:
-        from . import crons
-        crons.remove_under(ids, prefix)
+def drop_jobs(ids: list[str], prefix: str, item: Path) -> None:
+    """The cron jobs `ids` go to the Trash `item` with their folder: their ids are saved there (a restore, from_trash,
+    brings them back from the cron archive), then they are deleted as long as they are still in `prefix`. All of it or,
+    when the ids, the crontab or jobs.json cannot be written, none: it raises and nothing changed."""
+    if not ids:
+        return
+    from . import crons
+
+    def record(jobs: list[dict]) -> None:
+        box = item.with_name(item.name + TRASH_SUFFIX)
+        box.mkdir(exist_ok=True)
+        config.write_json(box / "crons.json", {"jobs": [j["id"] for j in jobs]})
+
+    crons.remove_under(ids, prefix, record)
 
 
 def _drop_triggers(paths: list[str]) -> None:
@@ -1967,11 +1975,11 @@ def deleted_with(prefix: str, paths: list[str]) -> None:
 TRASH_SUFFIX = ".agents"                               # <trash item>.agents/: the state of the agents it holds
 
 
-def to_trash(paths: list[str], item: Path, jobs: list[str]) -> None:
+def to_trash(paths: list[str], item: Path) -> None:
     """Agents going to the Trash in `item` (themselves, or with their topic / project): their thread and state
-    (<key>.json/.jsonl: results, Telegram replies...) go along, with the ids `jobs` of the cron jobs going with them
-    (job_ids), so a new agent of the same name starts empty and a restore (from_trash) brings them back."""
-    if not paths and not jobs:
+    (<key>.json/.jsonl: results, Telegram replies...) go along, so a new agent of the same name starts empty and a
+    restore (from_trash) brings them back, with their cron jobs (drop_jobs)."""
+    if not paths:
         return
     box = item.with_name(item.name + TRASH_SUFFIX)
     try:
@@ -1984,7 +1992,6 @@ def to_trash(paths: list[str], item: Path, jobs: list[str]) -> None:
                 if f.exists():
                     f.rename(box / f.name)
             _invalidate_thread(path)
-        config.write_json(box / "crons.json", {"jobs": jobs})
     except OSError:
         log.exception("agent state not moved to the Trash (%s)", item)
 

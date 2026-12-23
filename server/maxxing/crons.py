@@ -47,7 +47,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import config, mac, pkg, workspace_time
@@ -968,17 +968,20 @@ def under(topic_path: object, prefix: str) -> bool:
     return bool(tp) and (tp == prefix or tp.startswith(prefix + "/"))
 
 
-def remove_under(ids: list[str], prefix: str) -> list[str]:
+def remove_under(ids: list[str], prefix: str, record: Callable[[list[dict]], None] | None = None) -> None:
     """Delete the jobs `ids` that are still in `prefix` (a deleted folder), in one save under the lock: a job moved
-    elsewhere, or created since `ids` was read, stays. Returns the ids removed."""
+    elsewhere, or created since `ids` was read, stays. `record(jobs)` is called with the jobs about to go, before
+    anything changes: when it raises, nothing is deleted."""
     with _lock:
         jobs = _load_for_write()
-        gone = [j["id"] for j in jobs if j["id"] in ids and under(j.get("topic_path"), prefix)]
-        if gone:
-            _commit(jobs, [j for j in jobs if j["id"] not in gone], "deleted")
-            for cid in gone:
-                _forget_job(cid)
-    return gone
+        gone = [j for j in jobs if j["id"] in ids and under(j.get("topic_path"), prefix)]
+        if not gone:
+            return
+        if record:
+            record(gone)
+        _commit(jobs, [j for j in jobs if j not in gone], "deleted")
+        for j in gone:
+            _forget_job(j["id"])
 
 
 def _forget_job(cid: str) -> None:

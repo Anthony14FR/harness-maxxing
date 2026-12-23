@@ -914,7 +914,7 @@ def _delete(prefix: str, kind: str) -> None:
     jobs = agents.job_ids(prefix)                   # the one list of cron jobs that goes to the Trash and is deleted
     dest = move_to_trash(root() / prefix, label=f"{kind}-{prefix.rsplit('/', 1)[-1]}", kind=kind)
     try:
-        agents.drop_jobs(jobs, prefix)              # its cron jobs: all or none
+        agents.drop_jobs(jobs, prefix, dest)        # its cron jobs: their ids to the Trash item, then deleted; all or none
     except Exception as e:  # noqa: BLE001 - crontab / jobs.json not writable: the folder stays, the jobs keep running
         log.exception("cron jobs of %s not deleted: nothing goes to the Trash", prefix)
         _put_back(dest, root() / prefix)
@@ -922,7 +922,7 @@ def _delete(prefix: str, kind: str) -> None:
                              f"Its scheduled tasks could not be removed, so nothing was deleted: {e}") from None
     from .sessions import service
     service.trash_sessions([s["id"] for s in sessions], dest.parent / (dest.name + ".sessions"))
-    agents.to_trash(inside, dest, jobs)             # their thread, state and cron job ids go with them (back with a restore)
+    agents.to_trash(inside, dest)                   # their thread and state go with them (back with a restore)
     agents.drop_hooks(hooks)                        # their webhook URLs stop answering
     if kind in ("project", "topic"):                # its agents' Telegram threads and places go too
         agents.deleted_with(prefix, inside)

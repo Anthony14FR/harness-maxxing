@@ -23,10 +23,10 @@ def test_a_task_of_the_topic_that_replaced_it_is_not_deleted_with_the_old_one(cl
     a = _job(topic, "a")
     real, made = agents.drop_jobs, []
 
-    def late(ids, prefix):                              # the topic is made again, with a task, while the delete runs
+    def late(ids, prefix, item):                            # the topic is made again, with a task, while the delete runs
         workspace.create_topic("acme", "blog")
         made.append(_job(topic, "b"))
-        real(ids, prefix)
+        real(ids, prefix, item)
 
     monkeypatch.setattr(agents, "drop_jobs", late)
     assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
@@ -47,3 +47,24 @@ def test_a_topic_stays_when_its_tasks_cannot_be_removed(client, topic, mx):
     block.rmdir()                                       # written again: the same delete goes through
     assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
     assert crons.list_jobs(topic) == []
+
+
+def test_a_topic_stays_with_its_tasks_when_their_ids_cannot_be_saved(client, topic, mx, monkeypatch):
+    from maxxing import config
+    ids = [_job(topic, "a"), _job(topic, "b")]
+    real, full = config.write_json, [True]
+
+    def write_json(path, *a, **kw):
+        if full[0] and path.name == "crons.json" and path.parent.name.endswith(".agents"):
+            raise OSError(28, "No space left on device")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(config, "write_json", write_json)
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 500
+    assert (mx["ws"] / topic).is_dir() and client.get("/api/trash").json()["items"] == []
+    assert sorted(j["id"] for j in crons.list_jobs(topic)) == sorted(ids)
+    full[0] = False                                     # space again: delete, then restore with both tasks
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    item = client.get("/api/trash").json()["items"][0]
+    assert client.post(f"/api/trash/{item['id']}/restore").json()["ok"]
+    assert sorted(j["id"] for j in crons.list_jobs(topic)) == sorted(ids)
