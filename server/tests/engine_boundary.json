@@ -64,7 +64,7 @@
   "why": "The health check names the two variables that sign Claude Code in from the environment. To go through the driver's account()."
  },
  "server/maxxing/importer.py": {
-  "n": 4,
+  "n": 8,
   "why": "Not the engine: `claude-code` and `codex` are agents whose memory can be IMPORTED (Settings -> Import), not the engine that runs."
  },
  "server/maxxing/jarvis.py": {

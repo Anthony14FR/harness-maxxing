@@ -109,7 +109,7 @@ See [CPU priorities](settings-and-keys#cpu-priorities).
 
 | Command | Effect |
 |---|---|
-| `maxxing import --prompt [hermes\|claude-code\|openclaw\|codex\|cursor\|grok-bot\|openbot\|timon\|orca\|mercury\|other]` | print the prompt to give your old agent |
+| `maxxing import --prompt [hermes\|claude-code\|openclaw\|codex\|cursor\|grok-bot\|openbot\|orca\|mercury\|other]` | print the prompt to give your old agent |
 | `maxxing import ZIP --dry-run [--json]` | show what would be imported |
 | `maxxing import ZIP [--json]` | import it (nothing overwritten; see [Import](import)), then print the message that lets a session finish (tasks, scheduled jobs, keys) |
 

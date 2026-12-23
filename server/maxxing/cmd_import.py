@@ -13,7 +13,7 @@ def _configure(p) -> None:
     p.add_argument("--dry-run", action="store_true", help="only show what would be imported")
     p.add_argument("--prompt", nargs="?", const="other", metavar="AGENT",
                    help="print the prompt to give the old agent (hermes, claude-code, openclaw, codex, cursor, "
-                        "grok-bot, openbot, timon, orca, mercury, other)")
+                        "grok-bot, openbot, orca, mercury, other; full names work too)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
 
 

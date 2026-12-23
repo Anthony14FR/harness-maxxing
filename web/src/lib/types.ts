@@ -689,7 +689,7 @@ export type WebhookRow = { id: number; at: number; call: string; data: unknown; 
 export type WebhookData = { rows: WebhookRow[]; stats: WebhookDataStats }
 
 /* ---------------------------------------------------------------- Import */
-export type ImportAgent = 'hermes' | 'claude-code' | 'openclaw' | 'codex' | 'cursor' | 'grok-bot' | 'openbot' | 'timon' | 'orca' | 'mercury' | 'other'
+export type ImportAgent = 'hermes' | 'claude-code' | 'openclaw' | 'codex' | 'cursor' | 'grok-bot' | 'openbot' | 'orca' | 'mercury' | 'other'
 type ImportTopic = { name: string; source: string; files: number; exists: boolean }
 type ImportProject = { name: string; exists: boolean; topics: ImportTopic[] }
 export type ImportPlan = {
