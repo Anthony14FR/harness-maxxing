@@ -185,6 +185,7 @@ export function GroupForm({
   const display = f.display.trim() || auto
   const taken = (groups || []).filter((g) => g.project === f.project).map((g) => g.name)
   const slug = f.slugEdited ? f.slug : freeSlug(slugify(display).slice(0, 48), taken)
+  const slugBad = !editing && !!slug && !SLUG_RE.test(slug)
   const canSave = !!f.project && !!display && SLUG_RE.test(slug) && count >= MIN_MEMBERS && count <= MAX_MEMBERS
 
   const drop = (path: string) => setF((x) => ({ ...x, members: x.members.filter((m) => m.path !== path), lead: x.lead === path ? '' : x.lead }))
@@ -335,13 +336,12 @@ export function GroupForm({
       )}
 
       <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_5.5rem]">
-        <FormField label={t('agents.create.slug')} hint={editing ? undefined : t('groups.field.slugHint')}>
+        <FormField label={t('agents.create.slug')} hint={editing ? undefined : t('groups.field.slugHint')} error={slugBad ? t('workspace.nameInvalid') : undefined}>
           <Input
             value={slug}
             maxLength={48}
             disabled={editing}
             onChange={(e) => setF((x) => ({ ...x, slug: e.target.value.toLowerCase(), slugEdited: true }))}
-            aria-invalid={!!slug && !SLUG_RE.test(slug)}
             className="font-mono"
             data-testid="group-slug"
           />

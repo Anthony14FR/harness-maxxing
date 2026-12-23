@@ -439,6 +439,21 @@ def j_agent_phone(r: Run) -> None:
     box = x.evaluate("e => { const b = e.getBoundingClientRect(); return [b.width, b.height] }")
     if min(box) < 32:
         raise Failure(f"the x deleting a special character is {box[0]:.0f}x{box[1]:.0f} px on a phone (32 at least)")
+    # a folder name a group cannot have is said (red field, message), not only a grayed-out button
+    r.go(pg, "/agents/groups/new?project=acme")
+    pg.get_by_test_id("group-create").wait_for()
+    pg.get_by_test_id("group-member-choice").first.get_by_role("checkbox").check()
+    pg.get_by_test_id("group-member-choice").nth(1).get_by_role("checkbox").check()
+    pg.get_by_text(text_of("en", "groups.create.more") or "More options").click()
+    slug = pg.get_by_test_id("group-slug")
+    slug.fill("ma super equipe")
+    if slug.get_attribute("aria-invalid") != "true":
+        raise Failure("a group folder name with spaces is not marked invalid")
+    if not pg.get_by_role("alert").filter(has_text=text_of("en", "workspace.nameInvalid") or "letters").count():
+        raise Failure("a group folder name with spaces gets no message")
+    slug.fill("ok-team")
+    if slug.get_attribute("aria-invalid") == "true":
+        raise Failure("a valid group folder name is marked invalid")
 
 
 def j_palette(r: Run) -> None:

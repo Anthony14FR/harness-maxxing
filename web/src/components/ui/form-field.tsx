@@ -11,7 +11,7 @@ type Props = {
   /** Extra content right of the label (e.g. a link). */
   aside?: React.ReactNode
   className?: string
-  /** A single control element; receives id, aria-describedby and aria-invalid. */
+  /** A single control element; receives id, aria-describedby and aria-invalid (its own are kept when there is no hint or error). */
   children: React.ReactElement<Record<string, unknown>>
   id?: string
 }
@@ -23,8 +23,8 @@ export function FormField({ label, hint, error, aside, className, children, id }
   const msgId = `${cid}-msg`
   const control = React.cloneElement(children, {
     id: cid,
-    'aria-describedby': hint || error ? msgId : undefined,
-    'aria-invalid': error ? true : undefined,
+    'aria-describedby': hint || error ? msgId : children.props['aria-describedby'],
+    'aria-invalid': error ? true : children.props['aria-invalid'],
   })
   return (
     <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-2', className)}>
