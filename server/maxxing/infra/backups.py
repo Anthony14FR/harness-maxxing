@@ -203,9 +203,15 @@ def _file_of(t: dict, name: str) -> Path:
     raise ActionError(f"no backup named {name} for this resource", "not_found")
 
 
+def _member(m: tarfile.TarInfo, dest: str) -> tarfile.TarInfo:
+    """The "data" filter (no absolute paths, no "..", no device files), with the owner and the permissions the file
+    had: an app that runs as its own user (n8n: 1000) must still be able to write its data. No setuid bit."""
+    return tarfile.data_filter(m, dest).replace(uid=m.uid, gid=m.gid, mode=m.mode & 0o777, deep=False)
+
+
 def _safe_extract(archive: Path, dest: Path) -> None:
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest, filter="data")              # no absolute paths, no "..", no device files
+        tar.extractall(dest, filter=_member, numeric_owner=True)
 
 
 def restore(rid: str, name: str, log=print) -> dict:
@@ -249,7 +255,6 @@ def restore(rid: str, name: str, log=print) -> dict:
             if running:
                 docker._compose(t["name"], "up", "-d", timeout=600)
             raise ActionError(f"the archive could not be read: {e}", "restore_failed") from None
-        os.chmod(new, 0o755)
         d.rename(old)
         new.rename(d)
         shutil.rmtree(old, ignore_errors=True)
