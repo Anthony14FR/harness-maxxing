@@ -665,3 +665,36 @@ def test_patches_left_in_the_old_set_by_a_stopped_process_come_back(code):
         p.rename(old / p.name)
     customs.export()
     assert sorted(customs._patch_id(p) for p in pdir.glob("*.patch")) == ids and not old.exists()
+
+
+def test_simultaneous_version_cards_share_one_git_inventory(code, monkeypatch):
+    import threading
+    import time as _time
+
+    from maxxing.api import system as system_api
+    system_api._ver.update(at=_time.time(), busy=False)            # no remote check here
+    system_api.invalidate_version()
+    calls = []
+    real = customs.list_customs
+
+    def slow(branch=None, **kw):
+        calls.append(1)
+        _time.sleep(0.2)
+        return real(branch, **kw)
+
+    monkeypatch.setattr(customs, "list_customs", slow)
+    out, errors = [], []
+
+    def read():
+        try:
+            out.append(system_api.version_info()["commit"])
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=read) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert not errors and len(out) == 8 and len(set(out)) == 1
+    assert len(calls) == 1                                         # eight readers, one inventory
+    system_api.version_info(refresh=True)                          # an explicit refresh still recomputes
+    assert len(calls) == 2
