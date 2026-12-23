@@ -1046,7 +1046,32 @@ def j_pager_two_fingers(r: Run) -> None:
         raise Failure(f"the session stays {left:.0f} px off its place after a second finger ended the drag")
 
 
+def j_mcp_race(r: Run) -> None:
+    """Settings -> MCP: the end of a connection closed meanwhile (it fails, or it works) does nothing to the window opened
+    for another server."""
+    r.mock.scenario("ready")
+    for first, outcome in (("alpha", "refused"), ("gamma", "connected")):
+        pg = r.page()
+        r.go(pg, "/settings/mcp")
+        dialog = pg.get_by_role("dialog")
 
+        def connect(name: str) -> None:
+            pg.locator("main li").filter(has_text=name).get_by_role("button", name="Connect", exact=True).click()
+            dialog.get_by_role("link", name="Open the sign-in page").wait_for()
+
+        connect(first)
+        dialog.locator("input").fill("http://localhost:45454/callback?code=abc&state=x")
+        dialog.get_by_role("button", name="Finish").click()   # the answer takes 2.5 s
+        pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        connect("beta")
+        pg.wait_for_timeout(3000)
+        if not dialog.count():
+            raise Failure(f"the window of beta closed when the connection of {first} ended ({outcome})")
+        if dialog.get_by_text("the code was refused").count():
+            raise Failure(f"the error of {first} is shown in the window of beta")
+        if not dialog.get_by_role("link", name="Open the sign-in page").count():
+            raise Failure(f"beta lost its sign-in link when the connection of {first} ended ({outcome})")
 
 
 
@@ -1061,7 +1086,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
-    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers,
+    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race,
 }
 
 
