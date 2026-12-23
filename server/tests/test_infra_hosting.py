@@ -160,6 +160,29 @@ def test_new_empty_site_then_backup_restore_and_remove(on, fake_caddy):
     assert not (fake_caddy / "sites" / "blog.caddy").exists()
 
 
+def test_a_restored_folder_keeps_owners_and_permissions(on, fake_caddy):
+    # an app that runs as its own user (n8n: 1000) could not write its data after a restore: everything was root's
+    rid = hosting.start_create("site", {"name": "shop", "source": "empty"}, sync=True)["result"]["id"]
+    root = hosting.sites_root() / "shop"
+    (root / "data").mkdir()
+    db = root / "data" / "db.sqlite"
+    db.write_text("x")
+    root.chmod(0o750)
+    (root / "data").chmod(0o2770)
+    db.chmod(0o660)
+    if os.geteuid() == 0:
+        os.chown(root / "data", 1000, 1001)
+        os.chown(db, 1000, 1001)
+
+    def state():
+        return [(p.stat().st_uid, p.stat().st_gid, oct(p.stat().st_mode & 0o777)) for p in (root, root / "data", db)]
+    before = state()
+    name = backups.backup(rid, print)["file"].rsplit("/", 1)[1]
+    backups.restore(rid, name, print)
+    assert state() == before
+    assert not (root / "data").stat().st_mode & 0o7000      # setuid, setgid and sticky bits are not put back
+
+
 def test_a_site_from_git_builds_and_deploys(on, fake_caddy, tmp_path):
     src = tmp_path / "src"
     src.mkdir()
