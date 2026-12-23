@@ -3430,3 +3430,14 @@ def test_a_key_another_shortcut_took_does_not_leave_the_g_prefix_waiting(tmp_pat
         }
         return [run('gs'), run('gsf'), run('gsgf'), run('gsgt'), run('gdgs'), run('s')]""")
     assert out == ["s", "s", "sf", "st", "ds", ""]
+
+
+def test_the_palette_lists_every_active_page_extension_whether_pinned_or_not(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components" / "shell" / "extPages.ts", """
+        const e = (id, over = {}) => ({ id, name: id.toUpperCase(), type: 'page', enabled: true, error: null, pinned: false, ...over })
+        return [m.activePages([e('orion', { pinned: true }), e('alta', { pinned: true }), e('ceto'), e('boreal', { enabled: false }),
+                               e('broken', { error: 'x' }), e('w', { type: 'widget' })]), m.activePages(undefined)]""")
+    assert out == [[{"id": "orion", "name": "ORION", "to": "/x/orion"}, {"id": "alta", "name": "ALTA", "to": "/x/alta"},
+                    {"id": "ceto", "name": "CETO", "to": "/x/ceto"}], []]
+    palette = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert "activePages(extList)" in palette and "navigate(x.to)" in palette
