@@ -289,6 +289,15 @@ def test_an_empty_or_damaged_sign_in_file_is_not_a_sign_in(mx, tmp_path, monkeyp
     assert c["level"] == "fail" and "empty or damaged" in c["detail"]
 
 
+def test_a_file_of_mcp_connections_only_is_not_damaged(mx, tmp_path, monkeypatch):
+    _creds(tmp_path, monkeypatch).write_text('{"mcpOAuth": {"s|1": {"serverName": "notion", "accessToken": "t"}}}')
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+    assert claude_auth.credentials_where() is None
+    assert claude_auth.auth_method() == (None, "Not connected")
+
+
 def test_doctor_runs_claude_version_once_per_run(mx, monkeypatch):
     from maxxing import claude_update, depcheck
     from maxxing.engines import claude_code
