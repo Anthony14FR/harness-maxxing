@@ -1074,7 +1074,31 @@ def j_mcp_race(r: Run) -> None:
             raise Failure(f"beta lost its sign-in link when the connection of {first} ended ({outcome})")
 
 
-
+def j_terminal_password(r: Run) -> None:
+    """Settings -> Features -> Code mode: the password typed is gone once the window is closed (Cancel or Escape)."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"code_mode": False})
+    pg = r.page()
+    r.go(pg, "/settings/features")
+    dialog = pg.get_by_role("dialog")
+    box = dialog.locator("input[type=password]")
+    for how in ("Cancel", "Escape"):
+        pg.locator("#ft-terminal").click()
+        box.wait_for()
+        box.fill("not-my-password")
+        if how == "Cancel":
+            dialog.get_by_role("button", name="Cancel").click()
+        else:
+            pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        pg.locator("#ft-terminal").click()
+        box.wait_for()
+        if box.input_value():
+            raise Failure(f"the password typed before {how} is still in the window when it opens again")
+        if dialog.get_by_role("button", name="Turn on").is_enabled():
+            raise Failure(f"Turn on is usable without a password after {how}")
+        pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
 
 
 JOURNEYS = {
@@ -1086,7 +1110,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
-    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race,
+    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
 
 
