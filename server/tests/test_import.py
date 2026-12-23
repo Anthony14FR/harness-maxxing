@@ -42,14 +42,26 @@ EXPORT = {
 
 def test_prompt(client):
     r = client.get("/api/import/prompt", params={"agent": "hermes"}).json()
-    assert r["agent"] == "hermes" and set(r["agents"]) == {"hermes", "claude-code", "openclaw", "other"}
+    assert r["agent"] == "hermes" and set(r["agents"]) == {
+        "hermes", "claude-code", "openclaw", "codex", "cursor", "grok-bot", "openbot", "orca", "mercury", "other"}
     assert "~/.hermes/" in r["prompt"] and "projects/<project>/topics/<topic>/memory.md" in r["prompt"]
     assert "NEVER write a secret value" in r["prompt"]
     # where Hermes really keeps things, and what a good export needs whatever the agent
     assert all(x in r["prompt"] for x in ("memories/MEMORY.md", "SOUL.md", "hermes cron list", "Never copy .env"))
     assert "in the language I use with you" in r["prompt"] and "python3 -m zipfile -c" in r["prompt"]
+    # names of keys and services, never values; nothing made up to fill a file
+    assert "does not print the values" in r["prompt"] and "never invent a rule" in r["prompt"]
     claw = client.get("/api/import/prompt", params={"agent": "openclaw"}).json()["prompt"]
     assert all(x in claw for x in ("TOOLS.md", "openclaw cron list", "Never copy openclaw.json"))
+    where = {"codex": "~/.codex/memories*/", "cursor": "Cursor, now called Grok Build", "grok-bot": "attach it to this conversation",
+             "openbot": "%APPDATA%\\OpenBot", "orca": "orca automations list",
+             "mercury": "~/.mercury/schedules.yaml"}
+    for agent, text in where.items():                    # each its own hint, never the one of "other"
+        r = client.get("/api/import/prompt", params={"agent": agent}).json()
+        assert r["agent"] == agent and text in r["prompt"]
+    for name, agent in {"Hermes Agent": "hermes", "Claude": "claude-code", "Grok Build": "cursor", "Mercury Agent": "mercury",
+                        "grok_bot": "grok-bot", "": "other"}.items():      # the short name and the full one
+        assert client.get("/api/import/prompt", params={"agent": name}).json()["agent"] == agent
     assert client.get("/api/import/prompt", params={"agent": "nope"}).json()["agent"] == "other"
 
 
@@ -99,6 +111,7 @@ def test_preview_then_import_into_an_existing_workspace(client, mx):
     # aside files + report, and the prompt to finish with Claude
     folder = ws / res["folder"]
     assert (folder / "tasks.md").exists() and (folder / "IMPORT_REPORT.md").exists()
+    assert "stays off here" in res["finish_prompt"] and "maxxing-mcp" in res["finish_prompt"]   # what the export now says
     assert "tasks.json" in res["finish_prompt"] and res["report"] in res["finish_prompt"]
     tree = client.get("/api/workspace/tree").json()
     assert "projects/coffee-shop/topics/blog" in [t["path"] for pr in tree["projects"] for t in pr["topics"]]

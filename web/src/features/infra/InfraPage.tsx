@@ -1,239 +1,89 @@
-// Feature page "Infra" (/infra, Settings -> Features -> infra_page): every site, database, bucket, domain and server -
-// this server, the other servers read over SSH, Cloudflare, Hostinger - with its status, its links and where it lives.
-// Read-only, except connecting / renaming the other servers (ServerConnect); other changes go through the chat ("Ask Claude"). The tab and the open resource are in the URL
-// (?tab=sites&id=<resource id>), so a notification or a chat block can point to one.
+// Feature page "Infra" (/infra, Settings -> Features -> infra_page): every site, app, database, bucket, domain and
+// server - this server, the other servers read over SSH, Cloudflare, Hostinger - with its status and where it lives. On
+// THIS server it is also a hosting panel. One level at a time: five tabs, each one list (Sites & apps is the way in);
+// the second-level sidebar picks the PLACE (PlaceNav: everywhere, a server, an account), only when there are several, and
+// the tabs keep it, less those with nothing there; a click opens the page of a resource, New (?new=) the gallery then a form, and both take the place of
+// the tabs, with a way back in the header. Everything is in the URL (?tab=sites&at=<place>, ?id=<resource id>,
+// ?new=<kind>&from=<source>, all with &at=), so a notification or a chat block can point to one.
 import * as React from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { AlertTriangle, Cloud, Eye, EyeOff, HelpCircle, LayoutGrid, Mail, Network, RefreshCw, Server, ServerCog, Settings2 } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AlertTriangle, ArrowLeft, ArrowUpRight, BookOpen, Database, Globe, House, Link2, Loader2, Mail, MoreHorizontal, Network, Plus, RefreshCw, ServerCog, Settings2 } from 'lucide-react'
 import { useInfra, useInfraRefresh, useSettings, useWorkspace } from '@/lib/queries'
-import type { InfraKind, InfraResource, InfraView } from '@/lib/types'
+import { useInfraMail } from '@/lib/queries/infraMail'
+import type { InfraKind, InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { tDyn, useLang, useT } from '@/i18n'
-import { Button, Dialog, DialogContent, DialogTitle, EmptyState, Select, Sensitive, Skeleton, useMask } from '@/components/ui'
+import {
+  Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Sensitive, Skeleton, toast, useMask, usePresentation,
+} from '@/components/ui'
 import { Page } from '@/components/shell/Page'
-import { PageList, type ListSearch } from '@/components/shell/PageList'
-import { KIND_ICON, rememberServers, subtitle } from './shared'
-import { PlaceIcon, PlaceName, PlaceTag, ResourceRow, TypeView, placeCounts } from './TypeView'
-import { placeInfo, placeOf } from './places'
-import { AddDomain, AddServer, ConnectVps } from './ServerConnect'
-import { HowItWorks, ServerCard, SourcesPanel } from './Overview'
+import { KIND_ICON, TAB_KINDS, rememberServers, tabOf, type Tab } from './shared'
+import { ResourceList, linesOf, problemsOf, type ListFilter } from './ResourceList'
+import { PlaceNav, type PlaceState } from './PlaceNav'
+import { accountTrouble, placesOf, sidePlaces } from './places'
+import { ConnectVps } from './ServerConnect'
+import { Connections, ServerCard } from './Servers'
 import { MailInfra } from './MailInfra'
 import { ResourceDetail } from './ResourceDetail'
+import { Gallery, NEW_KINDS, NewResource, useNewTitle, type NewKind } from './NewResource'
 
-type Tab = 'overview' | 'problems' | 'sites' | 'databases' | 'buckets' | 'docker' | 'domains' | 'servers' | 'mail'
-type KindTab = Exclude<Tab, 'overview' | 'problems' | 'mail'>
-const TAB_KINDS: Record<KindTab, InfraKind[]> = {
-  sites: ['site', 'worker', 'pages'],
-  databases: ['database'],
-  buckets: ['bucket'],
-  docker: ['app'],
-  domains: ['domain'],
-  servers: ['server'],
-}
-const TABS = Object.keys(TAB_KINDS) as KindTab[]
-const tabOf = (k: InfraKind): KindTab => TABS.find((t) => TAB_KINDS[t].includes(k)) || 'sites'
-const ORDER: Record<string, number> = { down: 0, warn: 1, unknown: 2, ok: 3 }
+// The mail server page, opened from the E-mail tab: its texts (group `mail`) come with it, not on their first key.
 
-const TYPE_ICON: Record<'sites' | 'databases' | 'buckets' | 'docker' | 'domains', React.ComponentType<{ className?: string }>> = {
-  sites: KIND_ICON.site,
-  databases: KIND_ICON.database,
-  buckets: KIND_ICON.bucket,
-  docker: KIND_ICON.app,
-  domains: KIND_ICON.domain,
-}
-const TYPES = ['sites', 'databases', 'buckets', 'docker', 'domains'] as const
-const isProblem = (r: InfraResource) => r.status === 'down' || r.status === 'warn'
+const TABS: { id: Tab; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'sites', icon: Globe },
+  { id: 'data', icon: Database },
+  { id: 'domains', icon: Link2 },
+  { id: 'mail', icon: Mail },
+  { id: 'servers', icon: ServerCog },
+]
+// the tabs of older links (?tab=)
+const OLD_TABS: Record<string, Tab> = { docker: 'sites', apps: 'sites', databases: 'data', buckets: 'data' }
+// what New creates from a tab: its form directly, or the choice
+const NEW_OF: Partial<Record<Tab, NewKind>> = { data: 'database', domains: 'domain', servers: 'server' }
 
-/** The page's list (the second-level sidebar; touch: the left drawer): the overview, what to look at,
- *  each type, then the places. */
-function InfraNav({ tab, onTab, items, search }: { tab: Tab; onTab: (t: Tab) => void; items: InfraResource[]; search: ListSearch }) {
+function InfraTabs({ tab, tabs, onTab, bad }: { tab: Tab; tabs: Tab[]; onTab: (t: Tab) => void; bad: (t: Tab) => { n: number; down: boolean } }) {
   const t = useT()
-  const problems = items.filter(isProblem)
-  const down = problems.filter((r) => r.status === 'down').length
-  const servers = items.filter((r) => r.kind === 'server')
-  const entries: { id: Tab; icon: React.ComponentType<{ className?: string }>; label: string; n?: number; bad?: number; warn?: number; section?: string }[] = [
-    { id: 'overview', icon: LayoutGrid, label: t('infra.tab.overview') },
-    { id: 'problems', icon: AlertTriangle, label: t('infra.problems'), bad: down, warn: problems.length - down },
-    ...TYPES.map((x) => {
-      const list = items.filter((r) => TAB_KINDS[x].includes(r.kind))
-      const down = list.filter((r) => r.status === 'down').length
-      const warn = list.filter((r) => r.status === 'warn').length
-      return { id: x as Tab, icon: TYPE_ICON[x], label: t(`infra.tab.${x}`), n: list.length, bad: down, warn, section: x === 'sites' ? t('infra.nav.what') : undefined }
-    }),
-    { id: 'mail', icon: Mail, label: t('infra.mail.tab') },
-    { id: 'servers', icon: ServerCog, label: t('infra.nav.places'), n: servers.length, bad: servers.filter((r) => r.status === 'down').length, section: t('infra.nav.where') },
-  ]
-  const pill = (n: number, cls: string) => <span className={cn('rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums', cls)}>{n}</span>
+  const cur = React.useRef<HTMLButtonElement>(null)
+  React.useEffect(() => {
+    cur.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })   // (recent browsers return a promise: not an effect's cleanup)
+  }, [tab])
   return (
-    <PageList id="infra" label={t('infra.title')} search={search}>
-      <nav aria-label={t('infra.title')} className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="infra-nav">
-        <ul className="grid gap-0.5">
-          {entries.map((e) => (
-            <React.Fragment key={e.id}>
-              {e.section && <li className="mt-4 mb-1 px-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground/80 uppercase">{e.section}</li>}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onTab(e.id)}
-                  aria-current={tab === e.id ? 'page' : undefined}
-                  className={cn(
-                    'relative flex h-9 w-full flex-col justify-center rounded-md px-2.5 text-sm max-md:text-[15px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-11',
-                    tab === e.id && 'bg-accent font-medium text-foreground hover:bg-accent',
-                  )}
-                  data-testid={`infra-tab-${e.id}`}
-                >
-                  <span className="flex w-full items-center gap-2.5">
-                    <e.icon className={cn('size-4 shrink-0', tab === e.id && 'text-primary')} />
-                    <span className="flex-1 truncate text-left">{e.label}</span>
-                    {/* one pill: the problems, red when one is down */}
-                    {!!((e.bad || 0) + (e.warn || 0)) && pill((e.bad || 0) + (e.warn || 0), e.bad ? 'bg-destructive/15 text-destructive' : 'bg-warning/15 text-warning')}
-                    {e.n != null && <span className="min-w-5 text-right text-xs tabular-nums text-muted-foreground">{e.n}</span>}
-                  </span>
-                </button>
-              </li>
-            </React.Fragment>
-          ))}
-        </ul>
-      </nav>
-    </PageList>
-  )
-}
-
-function Problems({ v, items, byId, onOpen, limit }: { v: InfraView; items: InfraResource[]; byId: Map<string, InfraResource>; onOpen: (id: string) => void; limit?: number }) {
-  const t = useT()
-  const list = items.filter(isProblem).sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.name.localeCompare(b.name))
-  if (!list.length) return <p className="rounded-xl border border-dashed px-4 py-3 text-[13px] text-muted-foreground">{t('infra.noProblem')}</p>
-  const shown = limit ? list.slice(0, limit) : list
-  return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-      {shown.map((r) => (
-        <li key={r.id} className="flex items-center gap-3 pr-3">
-          <div className="min-w-0 flex-1">
-            <ul>
-              <ResourceRow r={r} byId={byId} v={v} onOpen={() => onOpen(r.id)} />
-            </ul>
-          </div>
-          <PlaceTag p={placeInfo(placeOf(r, byId), v, t)} className="max-sm:hidden" />
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** Overview: what to look at, then a table of each type by place (your servers, then hosted elsewhere). */
-function Overview({ v, items, all, byId, onOpen, onPlace, onTab }: { v: InfraView; items: InfraResource[]; all: InfraResource[]; byId: Map<string, InfraResource>; onOpen: (id: string) => void; onPlace: (tab: Tab, at: string) => void; onTab: (t: Tab) => void }) {
-  const t = useT()
-  const counts = Object.fromEntries(TYPES.map((x) => [x, new Map(placeCounts(items.filter((r) => TAB_KINDS[x].includes(r.kind)), byId))])) as Record<(typeof TYPES)[number], Map<string, number>>
-  const keys = [...new Set(TYPES.flatMap((x) => [...counts[x].keys()]))]
-  const cols = placeCounts(items.filter((r) => r.kind !== 'server'), byId).map(([k]) => k).filter((k) => keys.includes(k)).map((k) => placeInfo(k, v, t))
-  const own = cols.filter((p) => p.tier === 'own')
-  const other = cols.filter((p) => p.tier !== 'own')
-  const servers = new Map(items.filter((r) => r.kind === 'server').map((r) => [r.location, r]))
-  const nProblems = items.filter(isProblem).length
-  const mask = useMask()
-  const grid = { gridTemplateColumns: `8.5rem repeat(${cols.length}, minmax(6.5rem, 1fr)) 4rem` }
-  const meterOf = (k: string) => {
-    const d = servers.get(k)?.details
-    if (!d?.mem_total) return null
-    const mem = Math.round(100 - (100 * d.mem_available) / d.mem_total)
-    const disk = d.disk_total ? Math.round(100 - (100 * d.disk_free) / d.disk_total) : null
-    return (
-      <span className="grid text-[11px] leading-tight whitespace-nowrap text-muted-foreground">
-        <span className={cn(mem >= 80 ? 'text-destructive' : mem >= 65 && 'text-warning')}>{t('infra.place.mem', { n: mem })}</span>
-        {disk != null && <span className={cn(disk >= 80 ? 'text-destructive' : disk >= 65 && 'text-warning')}>{t('infra.place.disk', { n: disk })}</span>}
-      </span>
-    )
-  }
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold">{t('infra.problems')}</h2>
-          {nProblems > 4 && (
-            <button type="button" onClick={() => onTab('problems')} className="ml-auto text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-10">
-              {t('infra.place.seeAll', { count: nProblems })}
-            </button>
-          )}
-        </div>
-        <Problems v={v} items={items} byId={byId} onOpen={onOpen} limit={4} />
-      </section>
-      <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        <h2 className="text-sm font-semibold">{t('infra.place.matrixTitle')}</h2>
-        <div className="overflow-x-auto rounded-xl border bg-card" data-testid="infra-matrix">
-          <div className="min-w-fit text-[13px]">
-            <div className="grid text-[11px] font-semibold tracking-wider uppercase" style={grid}>
-              <span />
-              {own.length > 0 && (
-                <span className="flex items-center justify-center gap-1.5 py-2 text-muted-foreground" style={{ gridColumn: `span ${own.length}` }}>
-                  <Server className="size-3" /> {t('infra.place.own')}
-                </span>
-              )}
-              {other.length > 0 && (
-                <span className="flex items-center justify-center gap-1.5 border-l border-dashed py-2 text-muted-foreground" style={{ gridColumn: `span ${other.length}` }}>
-                  <Cloud className="size-3" /> {t('infra.place.hosted')}
-                </span>
-              )}
-              <span />
-            </div>
-            <div className="grid" style={grid}>
-              <span />
-              {cols.map((p, i) => (
-                <div key={p.key} className={cn('flex flex-col items-center gap-1 px-1.5 pt-2.5 pb-2 text-center', p.tier !== 'own' && i === own.length && 'border-l border-dashed')}>
-                  <PlaceIcon p={p} />
-                  <span className="max-w-full truncate text-xs font-semibold">
-                    <PlaceName p={p} />
-                  </span>
-                  {p.tier === 'own' ? meterOf(p.key) : <span className="text-[11px] text-muted-foreground">{p.tier === 'none' ? t('infra.place.noneShort') : (v.sources as Record<string, { connected?: boolean } | undefined>)[p.key]?.connected ? t('infra.place.apiShort') : t('infra.place.notRead')}</span>}
-                </div>
-              ))}
-              <span className="flex items-end justify-center pb-2 text-xs text-muted-foreground">{t('infra.place.total')}</span>
-            </div>
-            {TYPES.map((x) => {
-              const Icon = TYPE_ICON[x]
-              const total = [...counts[x].values()].reduce((a, n) => a + n, 0)
-              return (
-                <div key={x} className="grid border-t" style={grid}>
-                  <button type="button" onClick={() => onTab(x)} className="flex items-center gap-2 px-3.5 text-left font-medium hover:text-primary">
-                    <Icon className="size-3.5 text-muted-foreground" /> {t(`infra.tab.${x}`)}
-                  </button>
-                  {cols.map((p, i) => {
-                    const n = counts[x].get(p.key)
-                    return (
-                      <span key={p.key} className={cn('flex min-h-12 items-center justify-center', p.tier !== 'own' && i === own.length && 'border-l border-dashed')}>
-                        {n ? (
-                          <button
-                            type="button"
-                            onClick={() => onPlace(x, p.key)}
-                            className="min-w-11 rounded-lg px-2.5 py-1 text-base pointer-coarse:min-h-10 font-semibold tabular-nums transition-colors hover:bg-accent"
-                            title={`${t(`infra.tab.${x}`)} · ${p.sensitive ? mask(p.label) : p.label}`}
-                          >
-                            {n}
-                          </button>
-                        ) : (
-                          <span className="text-muted-foreground/50">·</span>
-                        )}
-                      </span>
-                    )
-                  })}
-                  <button type="button" onClick={() => onTab(x)} className="flex items-center justify-center font-semibold text-muted-foreground tabular-nums hover:text-foreground">
-                    {total}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-      <SourcesPanel v={v} all={all} onServers={() => onTab('servers')} />
-    </div>
+    <nav aria-label={t('infra.title')} className="-mx-4 flex gap-1 overflow-x-auto border-b pr-12 pl-4 [scrollbar-width:none] max-md:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)] md:mx-0 md:px-0" data-testid="infra-nav">
+      {TABS.filter((x) => tabs.includes(x.id)).map(({ id, icon: Icon }) => {
+        const b = bad(id)
+        return (
+          <button
+            key={id}
+            ref={tab === id ? cur : undefined}
+            type="button"
+            onClick={() => onTab(id)}
+            aria-current={tab === id ? 'page' : undefined}
+            className={cn(
+              '-mb-px flex h-10 shrink-0 scroll-mx-14 items-center gap-2 border-b-2 border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 max-md:px-2.5',
+              tab === id && 'border-primary font-medium text-foreground',
+            )}
+            data-testid={`infra-tab-${id}`}
+          >
+            <Icon className="size-4 max-sm:hidden" /> {t(`infra.tab.${id}`)}
+            {b.n > 0 && (
+              <span className={cn('rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums', b.down ? 'bg-destructive/15 text-destructive' : 'bg-warning/15 text-warning')} title={t('infra.problems')}>
+                {b.n}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </nav>
   )
 }
 
 export default function InfraPage() {
   const t = useT()
   const lang = useLang()
+  const navigate = useNavigate()
+  const masked = usePresentation()
   const mask = useMask()
   const { data: settings } = useSettings()
   const on = !!settings?.infra_page
@@ -242,20 +92,44 @@ export default function InfraPage() {
   const { data: ws } = useWorkspace()
   const [params, setParams] = useSearchParams()
   const openId = params.get('id')
-  const asked = params.get('tab') as Tab | null
-  const tab: Tab = (asked && ([...TABS, 'overview', 'problems', 'mail'] as string[]).includes(asked) ? asked : null) || (openId ? tabOf((v?.resources.find((r) => r.id === openId)?.kind || 'site') as InfraKind) : 'overview')
-  const [q, setQ] = React.useState('')
-  const [project, setProject] = React.useState('_all')
+  const all = v?.resources || []
+  const byId = React.useMemo(() => new Map(all.map((r) => [r.id, r])), [all])
+  const open = openId ? byId.get(openId) : undefined
+  const param = params.get('tab') || ''
+  const asked: Tab = TABS.some((x) => x.id === param) ? (param as Tab) : OLD_TABS[param] || 'sites'
+  const newParam = params.get('new')
+  const adding = newParam !== null
+  const newKind = adding && (NEW_KINDS as string[]).includes(newParam) ? (newParam as NewKind) : null
+  const from = params.get('from')
+  const newTitle = useNewTitle(newKind, from)
+  const [filter, setFilter] = React.useState<ListFilter>({ q: '', project: '_all' })
   const [showHidden, setShowHidden] = React.useState(false)
-  const set = (next: { tab?: Tab; id?: string | null; at?: string | null }) => {
-    const p = new URLSearchParams(params)
-    if (next.tab) p.set('tab', next.tab)
-    if (next.at === null) p.delete('at')
-    else if (next.at) p.set('at', next.at)
-    if (next.id === null) p.delete('id')
-    else if (next.id) p.set('id', next.id)
-    setParams(p)
+  const visible = all.filter((r) => showHidden || (!r.hidden && !r.details.system))
+  const places = v?.generated_at ? sidePlaces(v, visible, t) : []
+  const place = places.length > 1 ? places.find((p) => p.key === params.get('at')) : undefined
+  const at = place?.key ?? null
+  const inPlace = (r: InfraResource, x: string | null) => !x || placesOf(r, byId).includes(x)
+  const of = (x: Tab) => (x === 'mail' ? [] : visible.filter((r) => TAB_KINDS[x].includes(r.kind) && inPlace(r, at)))
+  // an account that can carry e-mail: whether it does says if its E-mail tab shows
+  const mailHost = at === 'cloudflare' || at === 'hostinger'
+  const mail = useInfraMail(on && !adding && (mailHost || (asked === 'mail' && (!at || at === 'local'))))
+  // everything can be put on this server: all its tabs; elsewhere, only those with something
+  const tabs = TABS.map((x) => x.id).filter((x) => !at || at === 'local' || (x === 'mail' ? mailHost && (mail.data ? mail.data.routes.some((r) => r.via === at) : asked === 'mail') : of(x).length > 0))
+  const tab: Tab = open ? tabOf(open.kind) : tabs.includes(asked) ? asked : tabs[0] || 'sites'
+  /** One step of the page at a time: what is not given is left (the place too: give `at` to keep it). */
+  const go = (to: Record<string, string | null | undefined>) => setParams(Object.entries(to).filter((x): x is [string, string] => x[1] != null))
+  const openRes = (id: string) => {
+    const r = byId.get(id)   // one of another place (a link of a page, what New just made here): the sidebar follows
+    go({ id, at: at && (r ? inPlace(r, at) : at === 'local') ? at : null })
   }
+  const toTab = (x: Tab, to: string | null = at) => {
+    setFilter({ q: '', project: '_all' })
+    go({ tab: x, at: to })
+  }
+  const pickNew = (k: NewKind | '', f?: string) => go({ tab, at, new: k, from: f })
+  // back in the page itself: from a form to the gallery, from anything else to the list
+  const back = () => (adding && from && (newKind === 'site' || newKind === 'app') ? pickNew('') : go({ tab, at }))
+
   const autoStarted = React.useRef(false)
   React.useEffect(() => {
     if (on && v && !v.generated_at && !v.refreshing && !autoStarted.current) {
@@ -263,25 +137,7 @@ export default function InfraPage() {
       refresh.mutate()
     }
   }, [on, v, refresh])
-
   rememberServers(v?.servers)
-  const [help, setHelp] = React.useState(false)
-  const all = v?.resources || []
-  const byId = React.useMemo(() => new Map(all.map((r) => [r.id, r])), [all])
-  const projects = [...new Set([...(ws?.projects || []).map((p) => p.name), ...all.map((r) => r.project).filter(Boolean)])].sort() as string[]
-  const needle = q.trim().toLowerCase()
-  const visible = all.filter(
-    (r) =>
-      (showHidden || (!r.hidden && !r.details.system)) &&
-      (project === '_all' || r.project === project) &&
-      (!needle || `${r.name} ${r.urls.join(' ')} ${r.location} ${r.project || ''} ${r.note} ${subtitle(r, t)}`.toLowerCase().includes(needle)),
-  )
-  const open = openId ? byId.get(openId) : undefined
-  const kindTab = (TABS as string[]).includes(tab) ? (tab as KindTab) : null
-  const tabItems = kindTab ? visible.filter((r) => TAB_KINDS[kindTab].includes(r.kind)) : []
-
-  // the page's title is the entry picked in the list (its name is in the list's head), like every page with a list
-  const heading = tab === 'servers' ? t('infra.nav.places') : tab === 'problems' ? t('infra.problems') : tab === 'mail' ? t('infra.mail.tab') : t(`infra.tab.${tab}`)
 
   if (settings && !on)
     return (
@@ -301,41 +157,89 @@ export default function InfraPage() {
       </Page>
     )
 
+  const projects = [...new Set([...(ws?.projects || []).map((p) => p.name), ...all.map((r) => r.project).filter(Boolean)])].sort() as string[]
+  const items = of(tab)
+  const step = adding || !!openId   // a page of its own: a way back instead of the tabs
+  const title = adding ? newTitle : open ? (open.kind === 'server' && open.details.this ? t('infra.thisServer') : open.name) : place ? place.label : t('infra.title')
+  const refreshing = tab === 'mail' ? mail.refreshing : refresh.isPending || !!v?.refreshing
+  const doRefresh = () => (tab === 'mail' ? void mail.refresh().catch((e) => toast.error(errorMessage(e))) : refresh.mutate())
+  const readAt = tab === 'mail' ? mail.data?.generated_at : v?.generated_at
+  const newOf = NEW_OF[tab]
+  const groups: { title: string; kinds: InfraKind[] }[] =
+    tab === 'data'
+      ? [{ title: t('infra.tab.databases'), kinds: ['database'] }, { title: t('infra.tab.buckets'), kinds: ['bucket'] }]
+      : [{ title: t('infra.okTitle'), kinds: tab === 'domains' ? TAB_KINDS.domains : TAB_KINDS.sites }]
+  const openUrl = open?.urls[0]
+  // the domains an address can be suggested on: those that already have sites here first
+  const here = (id: string) => byId.get(id)?.kind === 'site' && byId.get(id)?.location === 'local'
+  const domains = all.filter((r) => r.kind === 'domain' && !r.hidden).map((r) => ({ name: r.name, n: r.links.filter(here).length })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).map((x) => x.name)
+
+  const stateOf = (x: string | null): PlaceState => {
+    const list = visible.filter((r) => inPlace(r, x))
+    const p = problemsOf(list, byId)
+    const key = !!x && accountTrouble(v!, x)
+    return { n: linesOf(list.filter((r) => r.kind !== 'server'), byId), bad: p.n + (key ? 1 : 0), down: p.down }
+  }
+  const href = (x: string | null) => `/infra?${new URLSearchParams({ tab, ...(x ? { at: x } : {}) })}`
+
   return (
     <Page
-      title={kindTab && v ? `${heading} · ${tabItems.length}` : heading}
-      description={v?.generated_at ? <span title={v.took_ms ? `${(v.took_ms / 1000).toFixed(1)} s` : ''}>{t('infra.updated', { when: fmtRelative(v.generated_at, lang) })} · {t('infra.every', { count: v.refresh_min || 15 })}</span> : t('infra.desc')}
-      width="wide"
+      title={(open && !(open.kind === 'server' && open.details.this)) || (!step && place?.sensitive) ? <Sensitive length={14}>{title}</Sensitive> : title}
+      sensitiveTitle={masked ? t('infra.title') : title}
+      description={step ? undefined : readAt ? t('infra.updated', { when: fmtRelative(readAt, lang) }) : t('infra.desc')}
+      width={step ? (adding && !(newKind && (from || newKind !== 'site')) ? 'default' : 'narrow') : 'default'}
+      leading={
+        step ? (
+          <Button variant="ghost" size="icon-sm" onClick={back} aria-label={t('infra.backTo', { name: t(`infra.tab.${tab}`) })} title={t('infra.backTo', { name: t(`infra.tab.${tab}`) })} className="-ml-1 pointer-coarse:size-10" data-testid="infra-back">
+            <ArrowLeft />
+          </Button>
+        ) : undefined
+      }
       actions={
-        <>
-          {tab !== 'mail' && (
-            <>
-              <Select
-                value={project}
-                onValueChange={setProject}
-                options={[{ value: '_all', label: t('infra.allProjects') }, ...projects.map((p) => ({ value: p, label: mask(p) }))]}
-                className="h-8 w-auto min-w-32 max-sm:hidden"
-                aria-label={t('infra.project')}
-              />
-              <Button variant="ghost" size="icon-sm" onClick={() => setShowHidden((x) => !x)} aria-pressed={showHidden} aria-label={t('infra.showHidden')} title={t('infra.showHidden')}>
-                {showHidden ? <Eye /> : <EyeOff />}
+        step ? (
+          openUrl && !masked ? (
+            <Button size="sm" asChild data-testid="infra-open-url">
+              <a href={openUrl} target="_blank" rel="noopener noreferrer">
+                <span className="max-[429px]:sr-only">{t('infra.openSite')}</span> <ArrowUpRight />
+              </a>
+            </Button>
+          ) : undefined
+        ) : (
+          <>
+            <Button variant="ghost" size="icon-sm" loading={refreshing} onClick={doRefresh} aria-label={refreshing ? t('infra.refreshing') : t('infra.refresh')} title={refreshing ? t('infra.refreshing') : t('infra.refresh')} data-testid="infra-refresh">
+              <RefreshCw />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={t('common.more')} data-testid="infra-more">
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuCheckboxItem checked={showHidden} onCheckedChange={(x) => setShowHidden(!!x)}>
+                  {t('infra.showHidden')}
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuItem onSelect={() => navigate('/docs/infra')}>
+                  <BookOpen /> {t('infra.how.title')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {tab !== 'mail' && (
+              <Button size="sm" onClick={() => pickNew(newOf || '')} data-testid="infra-new" data-tour="infra-new">
+                <Plus /> <span className="max-[429px]:sr-only">{tab === 'domains' || tab === 'servers' ? t(`infra.new.${newOf as 'domain' | 'server'}`) : t('infra.new.title')}</span>
               </Button>
-            </>
-          )}
-          <Button variant="ghost" size="icon-sm" onClick={() => setHelp(true)} aria-label={t('infra.how.title')} title={t('infra.how.title')} data-testid="infra-help">
-            <HelpCircle />
-          </Button>
-          <Button variant="ghost" size="icon-sm" loading={refresh.isPending || !!v?.refreshing} onClick={() => refresh.mutate()} aria-label={v?.refreshing ? t('infra.refreshing') : t('infra.refresh')} title={v?.refreshing ? t('infra.refreshing') : t('infra.refresh')} data-testid="infra-refresh">
-            <RefreshCw />
-          </Button>
-          {tab === 'domains' ? <AddDomain /> : <AddServer />}
-        </>
+            )}
+          </>
+        )
       }
     >
+      {v && places.length > 1 && (
+        <PlaceNav v={v} places={places} at={at} stateOf={stateOf} href={href} onServer={() => go({ tab: 'servers', new: 'server' })} />
+      )}
       {isLoading ? (
         <div className="grid gap-2">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-xl" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : error ? (
@@ -343,62 +247,83 @@ export default function InfraPage() {
       ) : v && !v.generated_at ? (
         <EmptyState icon={Network} title={t('infra.firstRun')} description={t('infra.firstRunDesc')} />
       ) : v ? (
-        <div className="flex min-w-0 flex-col gap-3">
-          <InfraNav tab={tab} onTab={(x) => set({ tab: x, id: null, at: null })} items={visible} search={{ value: q, onChange: setQ, placeholder: t('infra.search') }} />
-          <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4">
-            {v.error && (
-              <p className="flex items-center gap-2 text-[13px] text-destructive">
-                <AlertTriangle className="size-4" /> <Sensitive length={20}>{v.error}</Sensitive>
-              </p>
-            )}
-            {open ? (
-              <ResourceDetail key={open.id} r={open} v={v} byId={byId} onOpen={(id) => set({ id, tab: tabOf(byId.get(id)!.kind) })} onBack={() => set({ id: null })} backLabel={t('infra.backTo', { name: heading })} projects={projects} />
-            ) : tab === 'overview' ? (
-              <Overview v={v} items={visible} all={all} byId={byId} onOpen={(id) => set({ id })} onPlace={(x, at) => set({ tab: x, at })} onTab={(x) => set({ tab: x, at: null })} />
-            ) : tab === 'mail' ? (
-              <MailInfra />
-            ) : tab === 'problems' ? (
-              <Problems v={v} items={visible} byId={byId} onOpen={(id) => set({ id })} />
-            ) : !tabItems.length ? (
-              <EmptyState
-                icon={KIND_ICON[TAB_KINDS[tab as KindTab][0]]}
-                title={t('infra.empty')}
-                description={tDyn(t, `infra.emptyHint.${tab}`, '')}
-                action={tab === 'domains' ? <AddDomain /> : undefined}
-                compact
-              />
-            ) : tab === 'servers' ? (
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-                <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
-                  {tabItems
-                    .slice()
-                    .sort((a, b) => Number(!!b.details.this) - Number(!!a.details.this) || Number(!!a.details.not_connected) - Number(!!b.details.not_connected) || a.name.localeCompare(b.name))
-                    .map((r) => (
-                      <ServerCard key={r.id} r={r} all={all} onOpen={() => set({ id: r.id })} onConnect={r.details.not_connected ? <ConnectVps r={r} compact /> : undefined} />
-                    ))}
-                </ul>
-                <SourcesPanel v={v} all={all} onServers={() => set({ tab: 'servers' })} />
-              </div>
-            ) : (
-              <TypeView
-                items={tabItems}
-                v={v}
-                byId={byId}
-                at={params.get('at')}
-                onAt={(at) => set({ at })}
-                onOpen={(id) => set({ id })}
-              />
-            )}
-          </div>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5">
+          {!step && (
+            <InfraTabs
+              tab={tab}
+              tabs={tabs}
+              onTab={(x) => toTab(x)}
+              bad={(x) => problemsOf(of(x), byId)}
+            />
+          )}
+          {v.error && !adding && (
+            <p className="flex items-center gap-2 text-[13px] text-destructive">
+              <AlertTriangle className="size-4" /> <Sensitive length={20}>{v.error}</Sensitive>
+            </p>
+          )}
+          {!step && at && accountTrouble(v, at) && <Connections v={v} only={at} />}
+          {adding && place && at !== 'local' && newKind !== 'domain' && newKind !== 'server' && (
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="infra-new-here">
+              <House className="size-4 shrink-0" /> {t('infra.new.hereOnly', { place: place.sensitive ? mask(place.label) : place.label })}
+            </p>
+          )}
+          {adding ? (
+            <NewResource kind={newKind} from={from} onPick={(k, f) => pickNew(k, f)} onOpen={openRes} onDomain={(name) => openRes(`domain:${name}`)} onServer={() => toTab('servers', null)} projects={projects} domains={domains} />
+          ) : openId && !open ? (
+            <EmptyState
+              icon={v.refreshing ? Loader2 : Network}
+              title={t(v.refreshing ? 'infra.appearing' : 'infra.notFound')}
+              description={t(v.refreshing ? 'infra.appearingDesc' : 'infra.notFoundDesc')}
+              action={!v.refreshing && <Button variant="outline" onClick={() => refresh.mutate()}>{t('infra.refresh')}</Button>}
+              compact
+            />
+          ) : open ? (
+            <ResourceDetail key={open.id} r={open} v={v} all={all} byId={byId} onOpen={openRes} onBack={() => go({ tab, at })} onPlace={toTab} projects={projects} />
+          ) : tab === 'mail' ? (
+            <MailInfra at={at} />
+          ) : tab === 'servers' ? (
+            <>
+              <ul className={cn('grid grid-cols-[minmax(0,1fr)] gap-3', items.length > 1 && 'lg:grid-cols-2')}>
+                {items
+                  .slice()
+                  .sort((a, b) => Number(!!b.details.this) - Number(!!a.details.this) || Number(!!a.details.not_connected) - Number(!!b.details.not_connected) || a.name.localeCompare(b.name))
+                  .map((r) => (
+                    <ServerCard key={r.id} r={r} all={all} onOpen={() => openRes(r.id)} onConnect={r.details.not_connected ? <ConnectVps r={r} compact /> : undefined} />
+                  ))}
+              </ul>
+              {!at && <Connections v={v} />}
+            </>
+          ) : !tabs.length ? (
+            <EmptyState icon={place?.icon || Network} title={t('infra.empty')} description={t('infra.place.emptyDesc')} compact />
+          ) : !items.length && tab === 'sites' ? (
+            <Gallery onPick={(k, f) => pickNew(k, f)} />
+          ) : !items.length ? (
+            <EmptyState
+              icon={KIND_ICON[TAB_KINDS[tab][0]]}
+              title={t('infra.empty')}
+              description={tDyn(t, `infra.emptyHint.${tab}`, '')}
+              action={
+                <Button size="sm" onClick={() => pickNew(newOf || '')}>
+                  <Plus /> {tab === 'domains' ? t('infra.new.domain') : t('infra.new.title')}
+                </Button>
+              }
+              compact
+            />
+          ) : (
+            <ResourceList
+              key={`${tab}:${at}`}
+              items={items}
+              where={places.length > 1 && (!at || tab === 'domains')}
+              groups={groups}
+              v={v}
+              byId={byId}
+              filter={filter}
+              onFilter={(f) => setFilter((x) => ({ ...x, ...f }))}
+              onOpen={openRes}
+            />
+          )}
         </div>
       ) : null}
-      {/* the help of the page, on demand only (it no longer shows by itself): how Infra works + the note of the tab open */}
-      <Dialog open={help} onOpenChange={setHelp}>
-        <DialogContent className="md:max-w-3xl">
-          <DialogTitle>{t('infra.how.title')}</DialogTitle>
-          <HowItWorks extra={tab === 'servers' ? t('infra.srv.tabHint') : tab === 'domains' ? t('infra.dom.tabHint') : tab === 'overview' ? t('infra.place.matrixHint') : undefined} />
-        </DialogContent>
-      </Dialog>
     </Page>
   )
 }

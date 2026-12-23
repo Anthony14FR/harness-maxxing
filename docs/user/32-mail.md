@@ -227,10 +227,11 @@ goes through a service made for it. From a terminal: `maxxing mailserver` (see t
 ## Where your addresses come from: Infra -> E-mail
 
 With the Infra page on (Settings -> Features -> Infra), its **E-mail** tab shows where each of your addresses comes
-from: the forwards of Cloudflare Email Routing (`contact@example.com -> you@gmail.com`), the mailboxes and forwarders of
-a Hostinger e-mail plan, and whether the mail ends in a mailbox of this page (**in the E-mail page**) or not (**Add to
-the E-mail page**). It also checks the DNS of your mail domains (MX, SPF, DKIM, DMARC) and says what to fix. It only
-reads: nothing changes at your providers. See [Infra](27-infra.md#e-mail).
+from: the mailboxes and aliases of your own mail server (**Manage** opens its page), the forwards of Cloudflare Email
+Routing (`contact@example.com -> you@gmail.com`), the mailboxes and forwarders of a Hostinger e-mail plan, and whether
+the mail ends in a mailbox of this page (**in the E-mail page**) or not (**Add to the E-mail page**). It also checks
+the DNS of your mail domains (MX, SPF, DKIM, DMARC) and says what to fix. It only reads: nothing changes at your
+providers. See [Infra](27-infra.md#e-mail).
 
 ## With Claude
 

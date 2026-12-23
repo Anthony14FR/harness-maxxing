@@ -17,6 +17,12 @@ const AGENTS: { value: ImportAgent; label: string }[] = [
   { value: 'hermes', label: 'Hermes' },
   { value: 'claude-code', label: 'Claude Code' },
   { value: 'openclaw', label: 'OpenClaw' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'cursor', label: 'Cursor' },
+  { value: 'grok-bot', label: 'Grok Bot' },
+  { value: 'openbot', label: 'OpenBot' },
+  { value: 'orca', label: 'Orca' },
+  { value: 'mercury', label: 'Mercury' },
   { value: 'other', label: 'Other' },
 ]
 

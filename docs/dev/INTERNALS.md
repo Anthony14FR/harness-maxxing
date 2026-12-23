@@ -714,15 +714,44 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
   `_apply`: write, `caddy validate`, reload, restore every file on failure. Reserved names = UI routes + web/dist
   entries. MAXXING_CADDY_DIR / MAXXING_CADDY_BIN / MAXXING_CADDY_RELOAD.
 - `actions.py`: PostgreSQL (apt, localhost check, role refused if it exists, password via stdin, vault
-  `DB_<NAME>_URL` not exposed, cron job "Infra: database backups" `30 3 * * *` `maxxing infra db backup`; dumps
-  `pg_dump -Fc` + SQLite backup API into /var/backups/maxxing-db, 7 kept, state in `<state>/infra/backups.json`),
+  `DB_<NAME>_URL` not exposed, cron job "Infra: backups" `30 3 * * *` `maxxing infra backup run` (the job "Infra:
+  database backups" / `db backup` of older versions is renamed by `ensure_backup_job`); `dump_pg` / `dump_sqlite`:
+  `pg_dump -Fc` + SQLite backup API into /var/backups/maxxing-db (`MAXXING_INFRA_BACKUP_DIR`), 7 kept per prefix,
+  state in `<state>/infra/backups.json`),
   Garage v2.1.0 (static musl binary checked against `GARAGE_SHA256` per architecture before it is installed,
   else `checksum_mismatch` and nothing written; `/etc/garage.toml` 600 with every port on 127.0.0.1, unit `garage.service`,
   single-node layout; bucket + own key, vault `S3_<NAME>_*`, `--public` = path site proxied to the web endpoint with
   `Host: <name>.web.garage.localhost`), `server_add` (probe first).
+- `jobs.py`: background jobs of the hosting panel - a thread per job, `<state>/infra/jobs/<id>.json` {status, log
+  (400 lines), result, error}, one job per target (`busy`), a job still running in a file with no thread = `interrupted`
+  (restart), 50 kept. `start(..., sync=True)` runs it here and echoes the log (CLI).
+- `catalog.py`: the app catalogue (`APPS`: compose builder per host port, plain env, secret names, data folder owners
+  {path: uid} for images running as a user), images pinned to a major line (checked on their registry).
+- `hosting.py`: the panel's operations (API `/api/infra/hosting/*`, CLI): `check_*` (400 before any job) then
+  `create_site` (empty `/srv/sites/<name>` = `MAXXING_SITES_DIR`, folder, port, git: `git clone --depth 1`, build via
+  `bash -lc` in the clone, 30 min, published folder inside the clone; recipe `git` {repo, branch, build, output,
+  clone, commit, deployed, hook}), `deploy_site` (fetch, reset --hard FETCH_HEAD, clean -fdx except node_modules,
+  build), `site_autodeploy` (webhook `github` push + branch filter -> shell `maxxing infra site deploy NAME`, secret
+  generated and returned once), `create_app` (Docker installed first; catalogue: `free_port()` 8100-8999, not a port of
+  another app), `app_env` / `set_app_env` (.env minus the vault secrets, `up -d --force-recreate`), `update_app` (pull +
+  up), `create_database` / `create_bucket` (installs first), `removable` / `remove` (backup first, refuses on failure;
+  site: Caddy file + own folder with purge; app: `app_remove`; pg: `drop database ... with (force)`, role, vault;
+  sqlite: forgotten; bucket: `garage bucket delete` must be empty), `unit_logs` / `unit_restart` (only units the
+  snapshot linked to a local resource; Harness, Caddy, SSH refused), `point_dns` (`providers.cf_point`).
+- `backups.py`: per resource (`_target`: pg, sqlite, site made here = its `/srv/sites/<name>`, app = its folder):
+  `backup` (seconds in the stamp, never over one of the same second; an app is stopped during its tar), `restore`
+  (backup first; `pg_restore --clean --if-exists --no-owner --role=<db>`; folder: extract into `.<name>.restore`
+  with `filter="data"`, swap, remove the old), `set_nightly` (app meta `nightly_backup`), `run_all` (the nightly job +
+  a feed error), remote copy: config `infra_backup_remote` = a set of vault keys `S3_<X>_*`, `push` = one PUT
+  path-style, SigV4 with `UNSIGNED-PAYLOAD`, key `harness-backups/<hostname>/<file>`; a 127.0.0.1 endpoint refused.
+- Alerts also: an app of this server down (not when meta `stopped`, set by `app_action stop`), a server disk >= 90 %
+  (`DISK_ALERT_PCT`, once a day).
 - API `api/infra.py` (loop: first run 60 s after start, then every minute checks period / stale), CLI `cmd_infra.py`,
   skill `maxxing-infra`. Web: `features/infra/` (InfraPage = route `/infra`, nav `useNav()` when `infra_page`;
-  InfraBlock = ```infra in `components/ui/markdown.tsx`, lazy; bus topic `infra`).
+  InfraBlock = ```infra in `components/ui/markdown.tsx`, lazy; bus topic `infra`; `?new=<kind>` = NewResource, JobView
+  follows a job, HostingPanels = Git site / services / backups / remote / remove blocks, PlaceNav =
+  the second-level sidebar, `?at=<place>`, from two places up; `?tab=mail` links to `/mail/server` (the arrow there comes back, `location.state.from`);
+  `?tab=docker` of older links = `apps`).
 
 ## maxxing.hub, maxxing.managed  (owner: organisation) - Accounts
 

@@ -43,6 +43,7 @@ LOCAL_SQLITE_ROOTS = ("/srv", "/var/www", "/opt", "/home")
 REMOTE_SQLITE_ROOTS = ["/srv", "/var/www", "/opt", "/home", "/root"]
 CERT_WARN_DAYS = 14
 DOMAIN_ALERT_DAYS = (7, 30)              # the closest threshold crossed, once each
+DISK_ALERT_PCT = 90                      # a server's disk this full: one warning a day
 
 _lock = threading.Lock()
 snapshot_lock = threading.Lock()        # read-modify-write of snapshot.json (annotate) vs the refresh's write
@@ -79,6 +80,18 @@ def is_stale(snap: dict | None) -> bool:
         return (_dir() / "stale").stat().st_mtime > (snap.get("started_at") or snap.get("generated_at") or 0)
     except OSError:
         return False
+
+
+def key_changed(name: str) -> None:
+    """A key of the vault was saved or deleted: one of an account read here (Cloudflare, Hostinger, Vercel...) is
+    connected (or gone) at once, not at the next period."""
+    from . import platforms, providers
+    known = {*providers.CF_TOKEN_KEYS, *providers.CF_ACCOUNT_KEYS, *providers.HOSTINGER_KEYS,
+             *(k for p in platforms.PLATFORMS.values() for k in p["keys"])}
+    if not enabled() or not (name in known or "GITHUB" in name.upper() or name == "GH_TOKEN"):
+        return
+    mark_stale()                    # one already running read the older keys: another follows within a minute
+    refresh_in_background()
 
 
 def checks_enabled() -> bool:
@@ -346,10 +359,18 @@ def _alerts(resources: list[dict], previous: dict | None) -> None:
         old = before.get(r["id"])
         url = f"/infra?id={r['id']}"
         try:
-            if r["kind"] in ("site", "worker", "pages", "server") and r["status"] == "down" and old in ("ok", "warn"):
+            watched = r["kind"] in ("site", "worker", "pages", "server") or (
+                r["kind"] == "app" and r["location"] == "local" and not (r["details"].get("recipe") or {}).get("stopped"))
+            if watched and r["status"] == "down" and old in ("ok", "warn"):
                 feed.post(f"Down: {r['name']}", _why(r), "error", "infra", url, group=f"down:{r['id']}")
-            elif r["kind"] in ("site", "worker", "pages", "server") and r["status"] == "ok" and old == "down":
+            elif watched and r["status"] == "ok" and old == "down":
                 feed.post(f"Back up: {r['name']}", "", "success", "infra", url, group=f"up:{r['id']}")
+            d = r["details"]
+            if r["kind"] == "server" and d.get("disk_total") and d.get("disk_free") is not None:
+                pct = round(100 - 100 * d["disk_free"] / d["disk_total"])
+                if pct >= DISK_ALERT_PCT:
+                    feed.post(f"Disk of {r['name']} is {pct}% full", "Free some space: old backups, Docker images, logs.",
+                              "warning", "infra", url, dedupe=f"disk:{r['id']}:{time.strftime('%Y%m%d')}")
             cert = r["details"].get("cert") or {}
             if cert.get("days_left") is not None and cert["days_left"] < CERT_WARN_DAYS:
                 feed.post(f"Certificate of {r['name']} expires in {cert['days_left']} days", "", "warning", "infra", url,

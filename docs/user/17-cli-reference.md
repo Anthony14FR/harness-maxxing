@@ -109,7 +109,7 @@ See [CPU priorities](settings-and-keys#cpu-priorities).
 
 | Command | Effect |
 |---|---|
-| `maxxing import --prompt [hermes\|claude-code\|openclaw\|other]` | print the prompt to give your old agent |
+| `maxxing import --prompt [hermes\|claude-code\|openclaw\|codex\|cursor\|grok-bot\|openbot\|orca\|mercury\|other]` | print the prompt to give your old agent |
 | `maxxing import ZIP --dry-run [--json]` | show what would be imported |
 | `maxxing import ZIP [--json]` | import it (nothing overwritten; see [Import](import)), then print the message that lets a session finish (tasks, scheduled jobs, keys) |
 
@@ -199,15 +199,16 @@ Remotion, the Whisper models, Garage). As root.
 | `maxxing infra status` / `infra list [--kind K] [--all] [--json]` | the Infra inventory: sources, problems, every site / database / bucket / domain / server (last snapshot); `--all` includes hidden and system resources |
 | `maxxing infra refresh` | read everything now (this server, other servers over SSH, Cloudflare, Hostinger, URL checks) |
 | `maxxing infra mail [--refresh] [--json]` | e-mail, view only: mailboxes of the E-mail page, Cloudflare Email Routing forwards, Hostinger e-mail, DNS health (MX, SPF, DKIM, DMARC) of the mail domains with what to fix |
-| `maxxing infra site add NAME (--dir D \| --port N) [--host H] [--dns] [--project P] [--keep-prefix]` | put a site online: `https://<Harness address>/<NAME>/` (sandboxed) or its own host (`--dns`: create its DNS record on Cloudflare); `--keep-prefix`: an app under `/<NAME>/` that handles the prefix itself; `site remove NAME`, `site list`, `infra reserved` (the names a site cannot take) |
-| `maxxing infra db install` / `db create NAME` / `db sqlite PATH` / `db backup` | PostgreSQL on localhost, one database + user per app (URL in the vault as `DB_<NAME>_URL`), nightly backups |
-| `maxxing infra bucket install` / `bucket create NAME [--public]` | S3 buckets on this server (Garage), keys in the vault as `S3_<NAME>_*` |
+| `maxxing infra site add NAME (--dir D \| --port N \| --new \| --git URL [--branch B] [--build CMD] [--output DIR]) [--host H] [--dns] [--project P] [--keep-prefix]` | put a site online: `https://<Harness address>/<NAME>/` (sandboxed) or its own host (`--dns`: create its DNS record on Cloudflare); `--new`: an empty folder `/srv/sites/NAME`; `--git`: a repository cloned there, built, its folder published; `--keep-prefix`: an app under `/<NAME>/` that handles the prefix itself; `site deploy NAME` (a Git site: pull and build again), `site remove NAME`, `site list`, `infra reserved` (the names a site cannot take) |
+| `maxxing infra db install` / `db create NAME` / `db sqlite PATH` / `db backup` / `db remove NAME` | PostgreSQL on localhost, one database + user per app (URL in the vault as `DB_<NAME>_URL`), nightly backups; `remove`: dumped first, then dropped |
+| `maxxing infra bucket install` / `bucket create NAME [--public]` / `bucket remove NAME` | S3 buckets on this server (Garage), keys in the vault as `S3_<NAME>_*`; `remove`: an empty bucket and its keys |
+| `maxxing infra backup run` / `backup now\|list ID` / `backup restore ID FILE` / `backup nightly ID on\|off` / `backup remote [S3_<NAME>] [--test] [--off]` | backups of what runs here: `run` = the nightly job (every database, the sites made by Infra, the apps marked nightly); one resource now, its copies, a restore (the current state backed up first); a copy of every backup to another bucket (vault keys `S3_<NAME>_*`) |
 | `maxxing infra server connect TARGET [--user U] [--port N] [--label L]` | connect another server: an address, or a Hostinger VPS id (see `infra list --kind server`) |
 | `maxxing infra server add NAME HOST [--user U] [--port N] [--key K] [--note T] [--label L] [--force]` | read another server over SSH with a key you already have (`server rename NAME LABEL`, `server remove NAME`, `server list`) |
 | `maxxing infra remote TOPIC [SERVER FOLDER] [--credentials] [--check] [--off]` | run a topic's sessions on another server of Infra over SSH (Claude Code there, in FOLDER); without SERVER: show it; `--off`: back on this server |
 | `maxxing infra domain add NAME` / `domain remove NAME` / `domain list` | domains added by hand (any registrar) |
 | `maxxing infra docker status` / `docker install [--restart]` | Docker on this server: installed from Docker's signed repository, with safe defaults (ports on 127.0.0.1 unless a file says otherwise, rotated logs); `--restart` applies the defaults to a Docker already running (restarts its containers) |
-| `maxxing infra app add NAME --compose FILE [--host H] [--dns] [--port N] [--project P] [--env K=V] [--secret K] [--allow-socket]` | run a Docker app the standard way: the compose file is checked (`app check FILE`), copied to `/srv/apps/NAME/`, started, and served at its own address; `--secret K` generates a value kept in Keys as `APP_<NAME>_<K>`. `app list`, `app status|logs|start|stop|restart NAME`, `app page NAME [--off]` (a page of Harness showing it), `app remove NAME [--purge]` (data kept unless `--purge`) |
+| `maxxing infra app add NAME (--from ID \| --compose FILE) [--host H] [--dns] [--port N] [--project P] [--env K=V] [--secret K] [--allow-socket]` | run a Docker app the standard way: an app of the catalogue (`app catalog`: n8n, Uptime Kuma, WordPress...) or a compose file, checked (`app check FILE`), copied to `/srv/apps/NAME/`, started, and served at its own address; `--secret K` generates a value kept in Keys as `APP_<NAME>_<K>`. `app list`, `app status|logs|start|stop|restart|update NAME` (`update`: the newest build of the same version), `app page NAME [--off]` (a page of Harness showing it), `app remove NAME [--purge]` (data kept unless `--purge`) |
 | `maxxing infra annotate ID [--project P] [--note T] [--hide\|--show]` | attach a resource to a project, note it, hide it |
 
 Scripts read keys from the environment (`os.environ["NAME"]`, `$NAME`); a script that renews a token
