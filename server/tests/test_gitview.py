@@ -556,6 +556,23 @@ def test_a_comma_in_a_branch_or_tag_name_does_not_cut_it(repo):
     assert {"task,refactor", "a,b"} <= names and "task" not in names and "a" not in names
 
 
+def _commit_at(repo, msg, when, author="Ann"):
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", msg], check=True, capture_output=True,
+                   env={"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": author,
+                        "GIT_COMMITTER_EMAIL": "a@example.com", "HOME": str(repo), "PATH": "/usr/bin:/bin",
+                        "GIT_AUTHOR_DATE": f"{when} +0000", "GIT_COMMITTER_DATE": f"{when} +0000"})
+
+
+def test_the_graph_keeps_accents_whatever_the_log_encoding_of_the_repository(repo):
+    _commit_at(repo, "progr\u00e8s", 1700000000, author="Val\u00e9rie")
+    _git(repo, "config", "i18n.logOutputEncoding", "iso-8859-1")
+    gitview.clear_cache()
+    top = gitview.graph(str(repo))["commits"][0]
+    assert (top["author"], top["subject"]) == ("Val\u00e9rie", "progr\u00e8s")
+    detail = gitview.commit(str(repo), top["sha"])
+    assert detail["author"] == "Val\u00e9rie" and detail["message"] == "progr\u00e8s"
+
+
 def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch):
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 1)
     _git(repo, "mv", "f1.txt", "moved.txt")

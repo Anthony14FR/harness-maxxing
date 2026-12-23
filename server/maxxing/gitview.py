@@ -123,7 +123,7 @@ def _git(repo: Path, *args: str, timeout: int = GIT_TIMEOUT) -> str:
            "GIT_ATTR_SOURCE": EMPTY_TREE}
     try:
         env.update(_filter_overrides(repo))
-        r = subprocess.run(["git", *SAFE_GIT, "-C", str(repo), *args],
+        r = subprocess.run(["git", *SAFE_GIT, "-c", "i18n.logOutputEncoding=UTF-8", "-C", str(repo), *args],
                            capture_output=True, text=True, timeout=timeout, env=env, errors="replace")
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
