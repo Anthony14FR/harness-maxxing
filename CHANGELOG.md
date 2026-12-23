@@ -18,6 +18,7 @@ Fixed:
 - **Notifications from Stripe show the right amount in yen, won, CFA francs and other currencies without cents.** A sale of 5,000 JPY was shown as 50.00 JPY. Currencies with three decimals (Kuwaiti dinar...) are right too.
 - **Notifications from GitHub name the whole branch of a push.** A push to `feature/login` was announced as a push to `login`.
 - **Slack: a link whose address has parentheses opens the right page.** A Wikipedia link such as `Python_(programming_language)` lost its last parenthesis, which was shown after the link.
+- **After an update, the check of your page extensions is right.** On a server with an older Node.js of its own, every page was reported broken; elsewhere, a page with a syntax error was reported fine.
 - **MCP servers no longer disconnect with an engine other than Claude Code.** When a sign-in expires (after an hour or two with some services), Harness now renews it before the turn instead of asking you to reconnect.
 - **Agents on a phone: the list keeps the filter you picked** (*Active*, *To read*...) when you open an agent and come back to it.
 - **Notifications on a phone: the button to their settings is there**, next to *Mark all as read*. Both are plain icons, as in the Notifications panel of Home.
