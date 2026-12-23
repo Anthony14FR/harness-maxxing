@@ -112,11 +112,11 @@ function ExtensionList({ kind, extra }: { kind: Kind; extra?: React.ReactNode })
                   <NamedIcon name={x.icon} className="size-4.5 text-muted-foreground" />
                 </span>
                 <div className="grid min-w-0 flex-1 gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{x.name}</span>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="min-w-0 text-sm font-medium break-words">{x.name}</span>
                     {kind === 'views' && x.type !== 'view' && <Badge variant="muted">{t(x.type === 'widget' ? 'ext.alsoWidget' : 'ext.alsoPage')}</Badge>}
                     {kind !== 'views' && !!x.agents_view && <Badge variant="muted">{t('ext.view')}</Badge>}
-                    <span className="font-mono text-xs text-muted-foreground">
+                    <span className="min-w-0 font-mono text-xs break-all text-muted-foreground">
                       {x.id} · v{x.version}
                     </span>
                     {x.has_api && <Badge variant="outline">API</Badge>}

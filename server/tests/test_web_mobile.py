@@ -644,3 +644,11 @@ def test_a_dialog_width_applies_to_the_desktop_layout_only():
             if "<DialogContent" in line and re.search(r'["\s](sm:)?max-w-(?!none)', line):
                 bad.append(f"{f.relative_to(WEB)}:{n}")
     assert not bad, bad
+
+
+def test_a_long_extension_id_wraps_inside_its_card_in_settings_pages():
+    src = (WEB / "pages" / "settings" / "sections" / "Extensions.tsx").read_text(encoding="utf-8")
+    row = src[src.index('<div className="grid min-w-0 flex-1 gap-1">'):src.index("<InstalledFrom")]
+    assert 'className="flex min-w-0 flex-wrap items-center gap-2"' in row    # the grid column may shrink below its content
+    assert re.search(r'<span className="[^"]*\bbreak-words\b[^"]*">\{x\.name\}', row)
+    assert re.search(r'<span className="[^"]*\bbreak-all\b[^"]*">\s*\{x\.id\}', row)    # 48 letters with no space
