@@ -777,7 +777,7 @@ def test_a_toggle_shortcut_held_down_runs_once(tmp_path):
       fire(ev({ key: '+' })); fire(ev({ key: '+', repeat: true }))
       return [toggled, zoom]""", prelude="globalThis.L = []\nglobalThis.window = { addEventListener: (_, f) => L.push(f), "
                                          "removeEventListener() {} }\n",
-      swap={"import { matchStep } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
+      swap={"import { hotkeySeq } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
     assert out == [1, 2]                                  # zoom keys still repeat
 
 
@@ -3413,3 +3413,20 @@ def test_the_event_stream_catches_up_on_its_first_open_after_failures(tmp_path):
         const c = m.streamLink(); c.failed(0); c.opened(1); const calm = c.opened(2)
         return [clean, f, afterFailures, a.attempt, dropped, calm]""")
     assert out == [None, [1, 2, 3, 4], 18000, 0, 800, None]
+
+
+def test_a_key_another_shortcut_took_does_not_leave_the_g_prefix_waiting(tmp_path):
+    out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
+        const to = ['d', 's', 'f', 't']
+        const ev = (key) => ({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false })
+        const run = (keys) => {
+          const seqs = to.map((k) => m.hotkeySeq(['g', k]))
+          const opened = []
+          for (const key of keys) {
+            const e = ev(key)
+            seqs.forEach((q, i) => { if (q.press(e) === 'fire') { e.defaultPrevented = true; opened.push(to[i]) } })
+          }
+          return opened.join('')
+        }
+        return [run('gs'), run('gsf'), run('gsgf'), run('gsgt'), run('gdgs'), run('s')]""")
+    assert out == ["s", "s", "sf", "st", "ds", ""]

@@ -23,3 +23,25 @@ export function matchStep(e: KeyLike, step: string): boolean {
   if (shift !== e.shiftKey) return false
   return k === key
 }
+
+/** The state of one combo ('g s'): which step it waits for. A key another shortcut already took (defaultPrevented)
+ *  drops the step, and a key that breaks the sequence still counts as its first step ('g s g f'). */
+export function hotkeySeq(steps: string[]) {
+  let idx = 0
+  return {
+    /** 'fire' = the combo is complete, 'step' = waiting for the next key, 'none' */
+    press(e: KeyLike & { defaultPrevented?: boolean }): 'fire' | 'step' | 'none' {
+      if (e.defaultPrevented) { idx = 0; return 'none' }
+      if (!matchStep(e, steps[idx])) {
+        if (idx === 0 || !matchStep(e, steps[0])) { idx = 0; return 'none' }
+        idx = 0
+      }
+      if (idx === steps.length - 1) { idx = 0; return 'fire' }
+      idx++
+      return 'step'
+    },
+    reset() { idx = 0 },
+    /** the key is the last step of a combo that is waiting for it (held-down repeat of a toggle) */
+    atLast(e: KeyLike) { return idx === steps.length - 1 && matchStep(e, steps[idx]) },
+  }
+}
