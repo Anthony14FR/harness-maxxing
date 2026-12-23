@@ -699,3 +699,25 @@ def test_projects_and_topics_named_like_a_build_folder_are_searched(client, mx):
               "zqxmemacmedocs", "zqxnoteacmedocs"):
         assert _q(client, w), w
     assert not _q(client, "zqxartifact")                          # a build folder inside a topic stays skipped
+
+
+def test_a_failed_read_of_the_tasks_is_retried_on_the_next_pass(client, mx, monkeypatch):
+    from maxxing.api import tasks as tasks_api
+    client.post("/api/tasks", json={"title": "Old zqxtitle"})
+    search.refresh()
+    assert _q(client, "zqxtitle")
+    tid = _q(client, "zqxtitle")[0]["id"]
+    assert client.patch(f"/api/tasks/{tid}", json={"title": "New zqxrenamed"}).status_code == 200
+    real, calls = tasks_api.load, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("one failed read")
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_api, "load", flaky)
+    search.refresh()
+    assert _q(client, "zqxtitle")                                 # the last indexed version is kept meanwhile
+    search.refresh()
+    assert [r["title"] for r in _q(client, "zqxrenamed")] == ["New zqxrenamed"]

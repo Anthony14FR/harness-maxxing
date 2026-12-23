@@ -611,11 +611,11 @@ def _index_tasks(con: sqlite3.Connection) -> None:
     row = con.execute("SELECT sig FROM src WHERE key='t:tasks'").fetchone()
     if row and row[0] == sig:
         return
-    con.execute("DELETE FROM items WHERE src='t:tasks'")
     try:
         data = tasks_api.load(copy_=False) if sig != "none" else {"tasks": []}   # read only: the shared cache
-    except Exception:                                        # corrupt file: keep nothing, retry later
-        data = {"tasks": []}
+    except Exception:                                        # one failed read: keep the indexed tasks and the old
+        return                                               # signature, so the next pass reads the file again
+    con.execute("DELETE FROM items WHERE src='t:tasks'")
     for t in data.get("tasks", []):
         if not isinstance(t, dict) or not t.get("id"):
             continue
