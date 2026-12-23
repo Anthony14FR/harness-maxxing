@@ -205,7 +205,11 @@ export function scopeOf(p: string, roots: readonly string[]): string | null {
   return null
 }
 
-/** Absolute paths inside `root` (or one folder of a scope) found in plain text → [start, end, path]. */
+/** A position after a path: `:12`, `:12:3`, `#L5`, `#L5-L9`. */
+const LINE_SUFFIX = /(?::\d+){1,2}$|#L\d+(?:-L?\d+)?$/
+
+/** Absolute paths inside `root` (or one folder of a scope) found in plain text → [start, end, path]. A line suffix
+ *  stays inside [start, end] (the visible text) but not in `path` (the file to open). */
 export function findPaths(text: string, root: PathRoots): [number, number, string][] {
   if (!root || (typeof root !== 'string' && !root.length)) return []
   const scope = typeof root === 'string' ? null : root
@@ -215,7 +219,8 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
   for (const m of text.matchAll(re)) {
     let end = m[1].length
     while (end > 0 && TRAIL.has(m[1][end - 1])) end-- // a loop, not /[.,]+$/: that regex is quadratic on long runs
-    const p = m[1].slice(0, end)
+    const shown = m[1].slice(0, end)
+    const p = shown.replace(LINE_SUFFIX, '')
     if (p.length < 2) continue
     if (scope) {
       if (!scopeOf(p, scope)) continue
@@ -223,8 +228,8 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
       if (r !== '/' && p !== r && !p.startsWith(r + '/')) continue
       if (r === '/' && p.split('/').length < 3) continue
     }
-    if (isCutPath(text, m.index! + p.length, p)) continue
-    out.push([m.index!, m.index! + p.length, p])
+    if (isCutPath(text, m.index! + shown.length, p)) continue
+    out.push([m.index!, m.index! + shown.length, p])
   }
   return out
 }
@@ -331,7 +336,7 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
           // already the text of a link, [`/root/a.md`](/root/a.md): a link inside a link would break it
           const before = (parts[i - 1] ?? '').slice(-512)
           if (isLinkLabelOrDefinition(before + part + (parts[i + 1] ?? '').slice(0, 512), before.length + 1, before.length + 1 + inner.length)) return part
-          return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
+          return `[${part}](${FILE_HREF}${encodeURIComponent(hits[0][2])})`
         }
         return part
       }
@@ -343,7 +348,7 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
         // Skip paths that are already a markdown link target or text, or the target of a reference definition.
         if (part[s - 1] === '(' && part[s - 2] === ']') continue
         if (isLinkLabelOrDefinition(part, s, e)) continue
-        out += part.slice(last, s) + `[\`${p}\`](${FILE_HREF}${encodeURIComponent(p)})`
+        out += part.slice(last, s) + `[\`${part.slice(s, e)}\`](${FILE_HREF}${encodeURIComponent(p)})`
         last = e
       }
       return out + part.slice(last)

@@ -130,3 +130,15 @@ def test_a_reference_definition_and_the_text_of_a_link_keep_their_path(tmp_path)
     out = _links(tmp_path, f"return {json.dumps(cases)}.map((c) => m.linkifyMarkdown(c, '/root'))")
     assert out[:4] == [cases[0], cases[1], cases[2], cases[3]]
     assert all("#mx-file=%2Froot%2Fb.md" in o for o in out[4:])
+
+
+def test_a_path_followed_by_a_line_number_links_the_file_and_keeps_the_text(tmp_path):
+    cases = ["voir /root/ws/a.md:12:3", "voir /root/ws/a.py:42, puis", "voir /root/ws/a.md#L5-L9.", "voir /root/ws/a.md:", "`/root/ws/a.md:7`"]
+    out = _links(tmp_path, f"""const c = {json.dumps(cases)}
+        return [c.map((t) => m.findPaths(t, '/root').map((h) => [t.slice(h[0], h[1]), h[2]])), c.map((t) => m.linkifyMarkdown(t, '/root'))]""")
+    assert out[0] == [[["/root/ws/a.md:12:3", "/root/ws/a.md"]], [["/root/ws/a.py:42", "/root/ws/a.py"]],
+                      [["/root/ws/a.md#L5-L9", "/root/ws/a.md"]], [["/root/ws/a.md", "/root/ws/a.md"]],
+                      [["/root/ws/a.md:7", "/root/ws/a.md"]]]
+    assert out[1][0] == "voir [`/root/ws/a.md:12:3`](#mx-file=%2Froot%2Fws%2Fa.md)"
+    assert out[1][1].startswith("voir [`/root/ws/a.py:42`](#mx-file=%2Froot%2Fws%2Fa.py),")
+    assert out[1][4] == "[`/root/ws/a.md:7`](#mx-file=%2Froot%2Fws%2Fa.md)"
