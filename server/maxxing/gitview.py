@@ -526,9 +526,12 @@ def commit(path: str, sha: str) -> dict:
             add, rem, name = cols
             files.append({"path": name, "additions": int(add) if add.isdigit() else None,
                           "deletions": int(rem) if rem.isdigit() else None})
+    add = sum(f["additions"] or 0 for f in files)
+    rem = sum(f["deletions"] or 0 for f in files)
     out = {"sha": h, "parents": parents.split(), "author": an, "email": ae,
            "date": int(ct) if ct.isdecimal() and ct.isascii() else 0,
-           "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files)}
+           "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files),
+           "additions": add, "deletions": rem}
     with _lock:
         _commits[key] = out
         while len(_commits) > COMMIT_CACHE_MAX:
@@ -834,7 +837,9 @@ def github_commit(full_name: str, sha: str) -> dict:
     return {"sha": c["sha"], "parents": [p["sha"] for p in c.get("parents") or []],
             "author": (cm.get("author") or {}).get("name") or "", "email": (cm.get("author") or {}).get("email") or "",
             "date": _ts((cm.get("author") or {}).get("date")), "message": _clip((cm.get("message") or "").strip(), MESSAGE_MAX),
-            "files": files[:300], "files_total": len(files), "url": c.get("html_url")}
+            "files": files[:300], "files_total": len(files), "url": c.get("html_url"),
+            **({"additions": c["stats"].get("additions") or 0, "deletions": c["stats"].get("deletions") or 0}
+               if isinstance(c.get("stats"), dict) else {})}
 
 
 OWN_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")

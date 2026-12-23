@@ -659,6 +659,24 @@ def test_commit_detail_in_a_sha256_repository(org):
     assert not gitview.summary(r)["error"]
 
 
+def test_commit_detail_totals_cover_every_file_before_the_cut(repo):
+    for i in range(301):
+        (repo / f"z{i:03}.txt").write_text("1\n")
+    (repo / "z300.txt").write_text("1\n" * 95)             # the last one, after the 300th
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "many")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    c = gitview.commit(str(repo), sha)
+    # new.txt (1 line) is also in the commit: 300 one-line files + 95 + new.txt + f0.txt change
+    total = int(subprocess.run(["git", "-C", str(repo), "show", "--format=", "--numstat", sha], capture_output=True,
+                               text=True).stdout.count("\n"))
+    assert len(c["files"]) == 300 and c["files_total"] == total > 300
+    add = sum(int(l.split("\t")[0]) for l in subprocess.run(["git", "-C", str(repo), "show", "--format=", "--numstat", sha],
+              capture_output=True, text=True).stdout.splitlines() if l)
+    assert c["additions"] == add and c["additions"] > sum(f["additions"] for f in c["files"])
+    assert c["deletions"] == 1                               # f0.txt: "1" -> "changed" is not a removal-only change
+
+
 def test_unknown_user_home_is_a_git_error(client, org):
     # Path.expanduser raises RuntimeError for a ~user that does not exist: the usual 400, not a 500
     r = client.get("/api/git/graph", params={"repo": "~nosuchuser-mx-test/repo"})
