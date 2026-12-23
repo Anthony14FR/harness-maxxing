@@ -423,3 +423,10 @@ def test_wrong_link_codes_sent_at_once_are_capped(env, monkeypatch):
     assert len([a for a in compared if a.decode() != real]) <= mcore.LINK_MISSES
     assert store.pending_link("discord") is None
     assert store.settings("discord")["owners"] in ([], ["attX"])
+
+
+def test_fenced_code_under_a_list_item_may_be_indented_by_four_or_more():
+    md = "10. Step\n    ```bash\n    echo **x** _a_\n    ```\n    after"
+    assert mfmt.convert(md, "markdown") == "10. Step\n```bash\necho **x** _a_\n```\n    after"
+    # no list before: four spaces make an indented code block, not a fence (unchanged)
+    assert mfmt.convert("text\n\n    ```bash\n    x\n    ```", "markdown") == "text\n\n    ```bash\n    x\n    ```"

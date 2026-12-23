@@ -26,6 +26,7 @@ def _u16(s: str) -> int:
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]{0,30})\s*$")
 # The closing "###" is stripped in code: a lazy group before "\s*#*\s*$" backtracks
 # cubically on a long run of spaces.
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^(\s*)(\d{1,3})[.)]\s+(.*)$")
@@ -177,6 +178,7 @@ def blocks(md: str) -> list[Block]:
     lines = md.replace("\r\n", "\n").split("\n")
     i, n = 0, len(lines)
     para: list[str] = []
+    in_list = False  # a list item came before: a fence under it may be indented by 4 or more
 
     def flush() -> None:
         if para:
@@ -186,6 +188,11 @@ def blocks(md: str) -> list[Block]:
     while i < n:
         ln = lines[i]
         fm = _FENCE.match(ln)
+        indent = len(ln) - len(ln.lstrip(" "))
+        if not fm and in_list and indent > 3:
+            fm = _FENCE.match(ln.lstrip())
+        else:
+            indent = min(indent, 3) if fm else 0
         if fm:
             flush()
             fence, lang = fm.group(1), fm.group(2)
@@ -193,7 +200,7 @@ def blocks(md: str) -> list[Block]:
             body: list[str] = []
             while j < n and not (lines[j].strip().startswith(fence[0] * len(fence))
                                  and lines[j].strip().strip(fence[0]) == ""):
-                body.append(lines[j])
+                body.append(lines[j][min(indent, len(lines[j]) - len(lines[j].lstrip(" "))):])
                 j += 1
             out.append(("code", (lang, "\n".join(body))))
             i = j + 1
@@ -219,6 +226,10 @@ def blocks(md: str) -> list[Block]:
         if not ln.strip():
             flush()
         else:
+            if _LIST_ITEM.match(ln):
+                in_list = True
+            elif not ln[0].isspace():
+                in_list = False
             para.append(ln)
         i += 1
     flush()
