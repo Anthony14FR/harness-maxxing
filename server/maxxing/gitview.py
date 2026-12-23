@@ -209,7 +209,7 @@ def summary(repo: Path) -> dict:
             if e.code != "git_timeout":
                 raise
             st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
-        lines = st.splitlines()
+        lines = st.split("\n")                # not splitlines(): U+2028 or U+0085 in a file name is not a line end
         head = lines[0][3:] if lines and lines[0].startswith("## ") else ""
         m = re.match(r"(?:No commits yet on |Initial commit on )?([^.\s]+(?:\.[^.\s]+)*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$", head)
         if head.startswith("HEAD (no branch)"):
@@ -514,7 +514,7 @@ def commit(path: str, sha: str) -> dict:
     raw = _git(repo, *(a for a in show if a != "--numstat"), "--raw", "--no-renames", sha)
     small = raw.count("\n") <= RENAMES_MAX_FILES  # rename detection pairs every file: only on a commit of normal size
     stat = _git(repo, *show, "-M" if small else "--no-renames", sha)
-    for ln in stat.splitlines():
+    for ln in stat.split("\n"):                    # not splitlines(): U+2028 or U+0085 in a file name is not a line end
         cols = ln.split("\t")
         if len(cols) == 3:
             add, rem, name = cols

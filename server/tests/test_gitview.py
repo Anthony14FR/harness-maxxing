@@ -624,6 +624,22 @@ def test_summary_falls_back_to_grouped_untracked_when_the_full_listing_times_out
     assert not s["error"] and s["untracked"] == 2           # new.txt and the posts folder
 
 
+def test_unicode_line_separators_in_a_file_name_do_not_split_it(repo):
+    names = ["guide\u2028texte.txt", "guide\u0085texte2.txt"]
+    for n in names:
+        (repo / n).write_text("x")
+    gitview.clear_cache()
+    assert gitview.summary(repo)["untracked"] == 3          # new.txt + the two files
+    _git(repo, "add", *names)
+    _git(repo, "commit", "-qm", "odd names")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert sorted(f["path"] for f in gitview.commit(str(repo), sha)["files"]) == sorted(names)
+    (repo / names[0]).write_text("y")
+    gitview.clear_cache()
+    s = gitview.summary(repo)
+    assert s["changed"] == 2 and s["untracked"] == 1        # f0.txt and the one edited file
+
+
 def test_unknown_user_home_is_a_git_error(client, org):
     # Path.expanduser raises RuntimeError for a ~user that does not exist: the usual 400, not a 500
     r = client.get("/api/git/graph", params={"repo": "~nosuchuser-mx-test/repo"})
