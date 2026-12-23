@@ -1997,8 +1997,9 @@ def to_trash(paths: list[str], item: Path) -> None:
         log.exception("agent state not moved to the Trash (%s)", item)
 
 
-def from_trash(box: Path, old_prefix: str, new_prefix: str) -> None:
-    """A Trash item came back as `new_prefix` (was `old_prefix`): its agents get their thread, state and cron jobs."""
+def from_trash(box: Path, old_prefix: str, new_prefix: str) -> int:
+    """A Trash item came back as `new_prefix` (was `old_prefix`): its agents get their thread, state and cron jobs.
+    Returns the number of cron jobs that could not come back."""
     d = config.state_dir("agents")
     for f in sorted([*box.glob("*__*__*.json*"), *box.glob("*__*__*.roles"), *box.glob("*__*__*.reviews")]):
         key, _, ext = f.name.partition(".")
@@ -2015,25 +2016,73 @@ def from_trash(box: Path, old_prefix: str, new_prefix: str) -> None:
                 from . import agent_reviews
                 agent_reviews.agent_back(new)           # its waiting requests are in Notifications again
     try:
-        from . import crons
-        data = config.read_json(box / "crons.json", {}) or {}
-        versions = data.get("versions") or {}           # the exact copy archived with the folder (older items: the latest)
-        archive = crons.deleted_jobs()
-        for cid in data.get("jobs") or []:
-            ver = versions.get(cid)
-            arch = next((x["job"] for x in archive
-                         if x["job"]["id"] == cid and (not ver or crons.job_version(x["job"]) == ver)), None)
-            tp = str((arch or {}).get("topic_path") or "")
-            if not crons.under(tp, old_prefix):         # another folder's copy: never started again here
-                continue
-            try:
-                crons.restore_job(str(cid), new_prefix + tp[len(old_prefix):], ver)
-            except crons.CronError:
-                pass                                    # still there, or no longer in the archive
+        left = _restore_jobs(box, old_prefix, new_prefix)
     except Exception:
         log.exception("agent cron jobs not restored (%s)", new_prefix)
-    shutil.rmtree(box, ignore_errors=True)
+        left = {}
+    if left:
+        _keep_jobs(box, left, old_prefix, new_prefix)   # the Trash lists them: put back once what stopped them is fixed
+    else:
+        shutil.rmtree(box, ignore_errors=True)
     _invalidate()
+    return len(left)
+
+
+def _restore_jobs(box: Path, old_prefix: str, new_prefix: str) -> dict[str, str]:
+    """Put back the cron jobs a Trash box holds (their copy archived with the folder, in the folder's new place).
+    Returns those that could not come back (id -> their new topic path, "" when it is not known): a job that is already
+    there is no failure, an unreadable jobs.json or crontab, or a copy that is missing, is."""
+    from . import crons
+    data = config.read_json(box / "crons.json", {}) or {}
+    versions, paths = data.get("versions") or {}, data.get("paths") or {}   # the exact copy; where a retry puts it
+    archive = crons.deleted_jobs()
+    left: dict[str, str] = {}
+    for cid in data.get("jobs") or []:
+        ver, tp = versions.get(cid), paths.get(cid)
+        if tp is None:
+            arch = next((x["job"] for x in archive
+                         if x["job"]["id"] == cid and (not ver or crons.job_version(x["job"]) == ver)), {})
+            old = str(arch.get("topic_path") or "")
+            if not crons.under(old, old_prefix):        # missing, or another folder's copy: never started again here
+                left[cid] = ""
+                continue
+            tp = new_prefix + old[len(old_prefix):]
+        try:
+            crons.restore_job(str(cid), tp, ver)
+        except crons.CronError as e:
+            if e.code != "exists":
+                left[cid] = tp
+        except Exception:
+            log.exception("cron job %s not restored", cid)
+            left[cid] = tp
+    return left
+
+
+def _keep_jobs(box: Path, left: dict[str, str], old_prefix: str, new_prefix: str) -> None:
+    """Leave only the jobs that did not come back in the Trash box, as an item of its own ("tasks")."""
+    data = config.read_json(box / "crons.json", {}) or {}
+    try:
+        for f in box.iterdir():
+            if f.name != "crons.json":
+                f.unlink()
+        config.write_json(box / "crons.json", {
+            "jobs": list(left), "versions": {c: v for c, v in (data.get("versions") or {}).items() if c in left},
+            "paths": {c: p for c, p in left.items() if p}, "from": old_prefix, "to": new_prefix})
+        config.write_json(box.with_name(box.name + ".json"),
+                          {"original": box.name, "at": time.time(), "kind": "tasks", "path": "",
+                           "title": "Tasks left after a restore"})
+    except OSError:
+        log.exception("tasks left in %s", box)
+
+
+def retry_jobs(box: Path) -> int:
+    """Try again the jobs a restore left in the Trash (`_keep_jobs`): how many are still left."""
+    data = config.read_json(box / "crons.json", {}) or {}
+    old, new = str(data.get("from") or ""), str(data.get("to") or "")
+    left = _restore_jobs(box, old, new)
+    if left:
+        _keep_jobs(box, left, old, new)
+    return len(left)
 
 
 def _remap_chains(old_prefix: str, new_prefix: str) -> None:

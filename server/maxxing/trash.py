@@ -459,6 +459,18 @@ def restore(item_id: str) -> dict[str, Any]:
                 log.exception("attachments of %s not restored", sid)
         bus.invalidate("sessions", "workspace", "trash")
         return {"ok": True, "kind": kind, "restored_to": path, "sessions": n}
+    if kind == "tasks":                                     # cron jobs a restore could not bring back (agents.from_trash)
+        from . import agents
+        with _restore_lock:
+            if not p.is_dir():
+                raise TrashError(404, "not_found", "This item is no longer in the trash")
+            left = agents.retry_jobs(p)
+            if left:
+                raise TrashError(409, "not_restorable", f"{left} scheduled task(s) cannot be put back yet: "
+                                 "repair jobs.json or the crontab (see Settings -> Cron), then try again")
+            _remove(p)
+        bus.invalidate("trash", "crons")
+        return {"ok": True, "kind": kind, "restored_to": "", "sessions": 0}
     original = Path(side["original"])
     try:
         if not original.is_absolute() or original.name in ("", ".", ".."):
@@ -499,11 +511,12 @@ def restore(item_id: str) -> dict[str, Any]:
         except ValueError:
             old = new = None
         n = _put_sessions(sess, old, new)
+    tasks_left = 0
     box = p.with_name(p.name + ".agents")             # the state of its agents (agents.to_trash)
     if box.is_dir():
         try:
             from . import agents
-            agents.from_trash(box, _ws_rel(original), _ws_rel(dest))
+            tasks_left = agents.from_trash(box, _ws_rel(original), _ws_rel(dest))
         except (ValueError, OSError):                       # its crons, thread and state stay in the box
             log.exception("agents of %s not restored (state left in %s)", dest, box)
     p.with_name(p.name + ".json").unlink(missing_ok=True)   # last: what is left without it is purged as orphans
@@ -526,7 +539,7 @@ def restore(item_id: str) -> dict[str, Any]:
         except (ValueError, AttributeError):
             log.warning("restored %s: workspace change not announced", dest, exc_info=True)
     bus.invalidate("files", "workspace", "sessions", "trash")
-    return {"ok": True, "kind": kind, "restored_to": _rel(str(dest)), "sessions": n}
+    return {"ok": True, "kind": kind, "restored_to": _rel(str(dest)), "sessions": n, "tasks_left": tasks_left}
 
 
 def delete(item_id: str) -> None:

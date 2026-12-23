@@ -83,3 +83,22 @@ def test_a_restore_brings_back_the_archived_copy_of_its_own_folder(client, topic
     assert client.post(f"/api/trash/{item['id']}/restore").json()["ok"]
     back = crons.list_jobs()                            # the copy deleted with the folder, still paused, in its new place
     assert [(j["id"], j["prompt"], j["enabled"], j["topic_path"]) for j in back] == [(cid, "x", False, f"{topic}-restored")]
+
+
+def test_tasks_that_could_not_come_back_stay_in_the_trash_until_a_retry(client, topic, mx):
+    cid = _job(topic, "a")
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    client.post("/api/workspace/projects/acme/topics", json={"name": "blog"})      # the name is taken: blog-restored
+    good = crons.jobs_path().read_text()
+    crons.jobs_path().write_text("{")                   # jobs.json cannot be read
+    topic_item = next(i for i in client.get("/api/trash").json()["items"] if i["kind"] == "topic")
+    r = client.post(f"/api/trash/{topic_item['id']}/restore").json()
+    assert r["ok"] and r["restored_to"] == f"{topic}-restored" and r["tasks_left"] == 1
+    left = [i for i in client.get("/api/trash").json()["items"] if i["kind"] == "tasks"]
+    assert len(left) == 1 and left[0]["name"] and cid not in crons.jobs_path().read_text()
+    assert client.post(f"/api/trash/{left[0]['id']}/restore").status_code == 409     # still unreadable: kept
+    assert len([i for i in client.get("/api/trash").json()["items"] if i["kind"] == "tasks"]) == 1
+    crons.jobs_path().write_text(good)                  # repaired: the retry puts it where the folder is now
+    assert client.post(f"/api/trash/{left[0]['id']}/restore").json()["ok"]
+    assert [(j["id"], j["topic_path"]) for j in crons.list_jobs()] == [(cid, f"{topic}-restored")]
+    assert not [i for i in client.get("/api/trash").json()["items"] if i["kind"] == "tasks"]
