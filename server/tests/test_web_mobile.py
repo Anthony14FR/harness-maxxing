@@ -587,6 +587,8 @@ def test_the_sha_link_of_a_commit_row_is_big_enough_to_tap_where_it_shows():
     assert link and "pointer-coarse:min-h-10" in link[1]
     # a tall link must be a flex box, and only at the width where the id shows (idCls hides it below)
     assert "md:pointer-coarse:inline-flex" in link[1] and "sm:pointer-coarse:inline-flex" in link[1]
+
+
 def _read(*p: str) -> str:
     return WEB.joinpath(*p).read_text(encoding="utf-8")
 
@@ -640,3 +642,22 @@ def test_the_notifications_page_links_to_its_settings_on_a_phone():
     src = _read("pages", "feed", "index.tsx")
     gear = re.search(r"<Button[^\n]*navigate\('/settings/feed'\)[^\n]*>", src)
     assert gear and "hidden" not in gear[0]
+
+
+def test_a_dialog_width_applies_to_the_desktop_layout_only():
+    """The touch layout (md is off) shows every dialog as a full-width sheet: a width kept by sm:max-w-* or max-w-*
+    left it glued to the left on a tablet or a phone on its side."""
+    bad = []
+    for f in WEB.rglob("*.tsx"):
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if "<DialogContent" in line and re.search(r'["\s](sm:)?max-w-(?!none)', line):
+                bad.append(f"{f.relative_to(WEB)}:{n}")
+    assert not bad, bad
+
+
+def test_a_long_extension_id_wraps_inside_its_card_in_settings_pages():
+    src = (WEB / "pages" / "settings" / "sections" / "Extensions.tsx").read_text(encoding="utf-8")
+    row = src[src.index('<div className="grid min-w-0 flex-1 gap-1">'):src.index("<InstalledFrom")]
+    assert 'className="flex min-w-0 flex-wrap items-center gap-2"' in row    # the grid column may shrink below its content
+    assert re.search(r'<span className="[^"]*\bbreak-words\b[^"]*">\{x\.name\}', row)
+    assert re.search(r'<span className="[^"]*\bbreak-all\b[^"]*">\s*\{x\.id\}', row)    # 48 letters with no space

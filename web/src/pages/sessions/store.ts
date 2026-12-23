@@ -73,6 +73,21 @@ function detach(cols: Col[], key: string): Col[] {
   return out
 }
 
+/** `key` moved to just left / right of `target` in the flat order of the tab bar, as its own column: a stack that the
+ *  new place falls inside is split there (the session after it is no longer under what came before). */
+export function moveTabCols(cols: Col[], key: string, target: string, side: 'left' | 'right'): Col[] | null {
+  const c = cols.find((x) => x.key === key)
+  if (!c || key === target) return null
+  const out = detach(cols, key)
+  const ti = out.findIndex((x) => x.key === target)
+  if (ti < 0) return null
+  const at = side === 'left' ? ti : ti + 1
+  const { below: _b, ...moved } = c
+  out.splice(at, 0, moved as Col)
+  if (out[at + 1]?.below) out[at + 1] = (({ below: _x, ...r }) => r as Col)(out[at + 1])
+  return normalizeCols(out)
+}
+
 /** When the other sessions leave and only a stack of two is left, the two go side by side, each on half of the
  *  strip (left = the top one): a stack is there to fit more sessions, not to keep two of them small. */
 export function sideBySide(before: Col[], after: Col[], widths: Record<string, number>): { cols: Col[]; widths: Record<string, number> } {
@@ -190,6 +205,8 @@ type State = {
   move: (key: string, toIndex: number) => void
   /** Put `key` in its own strip column just left or right of the strip column holding `target`. */
   moveBeside: (key: string, target: string, side: 'left' | 'right') => void
+  /** Tab bar: `key` just left or right of the tab `target`, splitting a stack there (see `moveTabCols`). */
+  moveTab: (key: string, target: string, side: 'left' | 'right') => void
   /** One strip column to the left / right (out of its pair first when it is stacked). */
   shift: (key: string, dir: -1 | 1) => void
   setWidth: (key: string, w: number | null) => void
@@ -339,6 +356,11 @@ export const useSessionsUI = create<State>()(
           const { below: _b, ...moved } = c
           cols.splice(side === 'left' ? start : end + 1, 0, moved as Col)
           return { cols: normalizeCols(cols) }
+        }),
+      moveTab: (key, target, side) =>
+        set((s) => {
+          const cols = moveTabCols(s.cols, key, target, side)
+          return cols ? { cols } : s
         }),
       shift: (key, dir) => {
         const cols = get().cols

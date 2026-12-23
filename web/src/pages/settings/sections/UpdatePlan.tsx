@@ -4,12 +4,13 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowUpCircle, Bot, CheckCircle2, CircleAlert, CircleCheck, CircleDashed, PackageCheck, ShieldCheck, Wrench } from 'lucide-react'
-import { usePreflight, useUpdateAssist, useUpdateFix, useVerifyUpdate } from '@/lib/queries'
+import { usePreflight, useRefreshPreflight, useUpdateAssist, useUpdateFix, useVerifyUpdate } from '@/lib/queries'
 import type { Preflight, PreflightCustom, Session, VersionInfo } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { Button, Spinner, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
+import { currentReport, planVerdict, planView } from '@/lib/updateState'
 
 const sessionHref = (s: Session) => `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`
 
@@ -39,8 +40,9 @@ function customLine(c: PreflightCustom, t: ReturnType<typeof useT>) {
 export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate: () => void; updating: boolean }) {
   const t = useT()
   const navigate = useNavigate()
-  const pf = usePreflight(true, v.latest_commit)
+  const pf = usePreflight(true, v.latest_commit, v.commit)
   const assist = useUpdateAssist()
+  const recheck = useRefreshPreflight()
   const p: Preflight | undefined = pf.data
   const startAssist = () =>
     assist.mutate(undefined, {
@@ -48,14 +50,15 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
       onError: () => toast.error(t('update.assistFailed')),
     })
 
-  if (pf.isPending)
+  const view = planView(p, pf.isError, pf.isPending)
+  if (view.kind === 'loading')
     return (
       <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="preflight-loading">
         <Spinner className="size-3.5" /> {t('update.checking')}
       </p>
     )
   // preflight unavailable (no git clone, offline...): the plain button, as before
-  if (!p || pf.isError || !p.ok)
+  if (view.kind === 'plain' || !p)
     return (
       <div>
         <Button loading={updating} onClick={onUpdate}>
@@ -64,13 +67,15 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
       </div>
     )
   const mine = p.customs.length + (p.unsaved.length ? 1 : 0)
-  const adapt = p.verdict === 'adapt'
+  const verdict = planVerdict(p)
+  const adapt = verdict === 'adapt'
+  const unverified = verdict === 'unverified'
   return (
     <div className="grid gap-3" data-testid="preflight" data-verdict={p.verdict}>
-      <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-lg border p-3.5', adapt ? 'border-warning/40 bg-warning/5' : 'bg-fill-1')}>
+      <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-lg border p-3.5', adapt || unverified ? 'border-warning/40 bg-warning/5' : 'bg-fill-1')}>
         <div className="flex items-center gap-2 text-sm font-medium">
-          {adapt ? <Wrench className="size-4 text-warning" /> : <ShieldCheck className="size-4 text-success" />}
-          {adapt ? t('update.adaptTitle') : mine ? t('update.simpleTitleCustoms', { count: mine }) : t('update.simpleTitle')}
+          {adapt || unverified ? <Wrench className="size-4 text-warning" /> : <ShieldCheck className="size-4 text-success" />}
+          {adapt ? t('update.adaptTitle') : unverified ? t('update.unverifiedTitle') : mine ? t('update.simpleTitleCustoms', { count: mine }) : t('update.simpleTitle')}
         </div>
         {(p.customs.length > 0 || p.unsaved.length > 0 || p.web_changes.length > 0 || !!p.ui_build || p.extensions.length > 0 || p.notes.length > 0) && (
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -101,7 +106,8 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
             {p.notes.length > 0 && <Row tone="info">{t('update.notes', { count: p.notes.length })}</Row>}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">{adapt ? t('update.adaptDesc') : t('update.simpleDesc')}</p>
+        {view.delayed && <p className="text-xs text-warning" data-testid="preflight-delayed">{t('update.checkDelayed')}</p>}
+        <p className="text-xs text-muted-foreground">{adapt ? t('update.adaptDesc') : unverified ? t('update.unverifiedDesc') : t('update.simpleDesc')}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         {adapt ? (
@@ -111,6 +117,11 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
         ) : (
           <Button loading={updating} onClick={onUpdate}>
             <ArrowUpCircle /> {t('system.update')}
+          </Button>
+        )}
+        {unverified && (
+          <Button variant="outline" loading={recheck.isPending} onClick={() => recheck.mutate()} data-testid="preflight-retry">
+            {t('common.retry')}
           </Button>
         )}
       </div>
@@ -124,7 +135,7 @@ export function UpdateReportView({ v }: { v: VersionInfo }) {
   const navigate = useNavigate()
   const fix = useUpdateFix()
   const verify = useVerifyUpdate()
-  const r = v.report
+  const r = currentReport(v)   // the report of an older version says nothing about this one
   const notes = v.after?.notes_session && v.after.to === v.version ? v.after : null
   const recheck = (
     <Button
@@ -151,7 +162,7 @@ export function UpdateReportView({ v }: { v: VersionInfo }) {
           {t('update.problemsDesc')}
         </Callout>
       )}
-      {r?.ok && r.version === v.version && (
+      {r?.ok && (
         <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground" data-testid="update-verified">
           <PackageCheck className="size-3.5 text-success" /> {t('update.verified')}
           {recheck}

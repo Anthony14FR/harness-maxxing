@@ -585,3 +585,116 @@ def test_a_saved_web_source_with_an_accent_is_seen_as_web(code):
     customs.save("accent", why="test")
     assert customs.list_customs()[0]["files"] == ["web/src/café.tsx"]
     assert webbuild.customized_files() == ["web/src/café.tsx"]
+
+
+def test_web_files_with_quotes_spaces_and_accents_are_seen_as_web(code):
+    """git escapes a quote in a path even with core.quotePath=false ("web/public/Color \\"blue\\".txt"): the
+    customization then touched no web source and the build was skipped."""
+    from maxxing import webbuild
+    pub = code["clone"] / "web" / "public"
+    pub.mkdir(parents=True)
+    names = ['Color "blue".txt', "café au lait.txt", "plain.txt"]
+    for n in names:
+        (pub / n).write_text("x\n")
+    customs.save("odd names", why="test")
+    want = sorted("web/public/" + n for n in names)
+    assert sorted(customs.list_customs()[0]["files"]) == want
+    assert webbuild.customized_files() == want
+
+
+def test_the_preview_shows_the_subject_of_each_patch_as_git_mailinfo_reads_it(code, tmp_path):
+    """An accented subject came out as MIME words and a long one was cut at its first line."""
+    clone, ws = code["clone"], code["ws"]
+    titles = ["Short one", "Modifier la catégorie des écrans", "Raise the limit of every list on the home page in the long form of the title"]
+    for i, title in enumerate(titles):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(title, why="test")
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)              # the patches stay, the code does not have them
+    shown = [it["title"] for it in customs.preview()]
+    want = []
+    for p in sorted((ws / "customizations").glob("*.patch")):
+        r = subprocess.run(["git", "mailinfo", str(tmp_path / "m"), str(tmp_path / "p")], stdin=p.open("rb"),
+                           capture_output=True, text=True, encoding="utf-8")
+        want.append(next(l for l in r.stdout.splitlines() if l.startswith("Subject:")).removeprefix("Subject:").strip())
+    assert shown == want and len(shown) == 3
+    assert any("é" in t for t in shown) and any(len(t) > 72 for t in shown)
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3])
+def test_an_export_stopped_while_publishing_keeps_the_patches_the_code_does_not_have(code, monkeypatch, fail_at):
+    """After a restore on a new machine the patches exist only as files: a full disk at the first (or a later) file
+    of the new set erased all of them (the old ones were removed first, the new ones deleted on the error)."""
+    from pathlib import Path
+    clone, ws = code["clone"], code["ws"]
+    for i in range(3):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(f"Extra {i}", why="test")
+    ids = sorted(it["id"] for it in customs.list_customs())
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)              # restore not run yet: only the files have them
+    real, calls = Path.replace, []
+
+    def replace(self, target):
+        if self.suffix == ".patch":
+            calls.append(1)
+            if len(calls) == fail_at:
+                raise OSError(28, "No space left on device")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError):
+        customs.export()
+    monkeypatch.setattr(Path, "replace", real)
+    pdir = ws / "customizations"
+    assert sorted(customs._patch_id(p) for p in pdir.glob("*.patch")) == ids
+    assert [it["title"] for it in customs.preview()] == ["custom: Extra 0", "custom: Extra 1", "custom: Extra 2"]
+    assert not list(pdir.glob(".old-*")) and not list(pdir.glob(".new-*"))
+    assert customs.restore()["applied"] == 3
+
+
+def test_patches_left_in_the_old_set_by_a_stopped_process_come_back(code):
+    clone, ws = code["clone"], code["ws"]
+    for i in range(2):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(f"Extra {i}", why="test")
+    ids = sorted(it["id"] for it in customs.list_customs())
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)
+    pdir = ws / "customizations"
+    old = pdir / ".old-crashed"
+    old.mkdir()
+    for p in pdir.glob("*.patch"):                                        # the process stopped after moving the old set
+        p.rename(old / p.name)
+    customs.export()
+    assert sorted(customs._patch_id(p) for p in pdir.glob("*.patch")) == ids and not old.exists()
+
+
+def test_simultaneous_version_cards_share_one_git_inventory(code, monkeypatch):
+    import threading
+    import time as _time
+
+    from maxxing.api import system as system_api
+    system_api._ver.update(at=_time.time(), busy=False)            # no remote check here
+    system_api.invalidate_version()
+    calls = []
+    real = customs.list_customs
+
+    def slow(branch=None, **kw):
+        calls.append(1)
+        _time.sleep(0.2)
+        return real(branch, **kw)
+
+    monkeypatch.setattr(customs, "list_customs", slow)
+    out, errors = [], []
+
+    def read():
+        try:
+            out.append(system_api.version_info()["commit"])
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=read) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert not errors and len(out) == 8 and len(set(out)) == 1
+    assert len(calls) == 1                                         # eight readers, one inventory
+    system_api.version_info(refresh=True)                          # an explicit refresh still recomputes
+    assert len(calls) == 2

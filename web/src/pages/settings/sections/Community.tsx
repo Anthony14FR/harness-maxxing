@@ -117,7 +117,7 @@ function InstallDialog({ listing, onClose }: { listing: Listing; onClose: () => 
   const danger = r?.counts.danger ?? 0
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="md:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{listing.title}</DialogTitle>
           <DialogDescription>{t('pkg.reportDesc', { commit: listing.sha.slice(0, 12) })}</DialogDescription>

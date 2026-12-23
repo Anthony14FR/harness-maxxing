@@ -250,11 +250,19 @@ def create_agent(body: AgentIn):
         return agents.create(body.topic_path, body.name, fields)
 
 
+def _for_caller(request: Request, a: dict) -> dict:
+    """An app key reads an agent without the addresses of its webhooks: an unsigned one is called by its address
+    alone, and revoking the app must not leave it that way in."""
+    if getattr(request.state, "app_id", None) and a.get("webhooks"):
+        return {**a, "webhooks": [{k: v for k, v in h.items() if k != "url"} for h in a["webhooks"]]}
+    return a
+
+
 @router.get("/{project}/{topic}/{name}")
-def get_agent(project: str, topic: str, name: str):
+def get_agent(project: str, topic: str, name: str, request: Request):
     with _errors():
         a = agents.get(agents.agent_path(project, topic, name))
-    return {**a, "crons": agents.cron_jobs(a["path"])}
+    return _for_caller(request, {**a, "crons": agents.cron_jobs(a["path"])})
 
 
 @router.get("/{project}/{topic}/{name}/check")
@@ -279,7 +287,7 @@ def update_agent(project: str, topic: str, name: str, body: AgentIn, request: Re
     if getattr(request.state, "app_id", None) and body.model_fields_set != {"enabled"}:
         raise HTTPException(403, detail={"error": "app_scope", "message": "An app can only switch an agent on or off"})
     with _errors():
-        return agents.update(agents.agent_path(project, topic, name), _fields(body))
+        return _for_caller(request, agents.update(agents.agent_path(project, topic, name), _fields(body)))
 
 
 @router.delete("/{project}/{topic}/{name}")

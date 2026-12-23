@@ -142,12 +142,13 @@ export function useNav(): NavItem[] {
 
 /** The sidebar: the pages in the user's order, the pinned extension pages (its Extensions folder), then the `end`
  *  items (Settings). */
-export function useNavEntries(): { pages: NavItem[]; pins: PinnedPage[]; end: NavItem[] } {
+export function useNavEntries(): { pages: NavItem[]; all: string[]; pins: PinnedPage[]; end: NavItem[] } {
   const { pages, order, hidden, added } = usePages()
   const pins = usePinnedPages()
   // a page unpinned in the Apps panel leaves the bar (the panel, the palette and the shortcuts still open it);
   // Settings keeps its button in the last line, and is a row of the list too once added in the Apps panel
-  return { pages: orderPages(pages, order, added).filter((p) => !hidden.includes(p.to)), pins, end: pages.filter((n) => n.group !== 'main') }
+  const all = orderPages(pages, order, added)
+  return { pages: all.filter((p) => !hidden.includes(p.to)), all: all.map((p) => p.to), pins, end: pages.filter((n) => n.group !== 'main') }
 }
 
 /** The sidebar entries that carry a counter badge, in the order of Settings -> Features -> Badges. */

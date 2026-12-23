@@ -114,8 +114,8 @@ function RemoteImage({ src, alt }: { src: string; alt: string }) {
 type MarkdownProps = {
   children: string
   className?: string
-  /** Rewrite internal links (e.g. docs slugs). Return null to keep the default behaviour. */
-  onLink?: (href: string) => (() => void) | null
+  /** Rewrite internal links (e.g. docs slugs). Return null to keep the default behaviour; `handler.href`, when set, is the address kept in the link (copied, opened in a new tab) instead of the written one. */
+  onLink?: (href: string) => ((() => void) & { href?: string }) | null
   /** Extra component overrides. */
   components?: Components
   /** A picture of this site -> the URL to load at once, or null: it waits for a click like a remote one (default: all
@@ -159,7 +159,7 @@ export const Markdown = React.memo(function Markdown({ children, className, onLi
         if (handler)
           return (
             <a
-              href={href}
+              href={handler.href ?? href}
               title={file}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return

@@ -305,7 +305,7 @@ function Rename({ d, open, onOpenChange }: { d: Device; open: boolean; onOpenCha
   const submit = () => name.trim() && save.mutate({ id: d.id, name: name.trim() }, { onSuccess: () => onOpenChange(false) })
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="md:max-w-sm">
         <DialogHeader>
           <DialogTitle>{t('devices.rename.title')}</DialogTitle>
           <DialogDescription className="sr-only">{d.name}</DialogDescription>
@@ -448,7 +448,7 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
   )
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl" data-testid="devices-add-dialog">
+      <DialogContent className="md:max-w-xl" data-testid="devices-add-dialog">
         <DialogHeader>
           <DialogTitle>{t('devices.add')}</DialogTitle>
           <DialogDescription>{t('devices.add.desc')}</DialogDescription>

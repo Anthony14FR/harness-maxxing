@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from starlette import formparsers
@@ -155,3 +156,33 @@ class UploadGuard:
 async def _reply(scope, receive, send, status: int, error: str, message: str) -> None:
     await JSONResponse({"error": error, "message": message}, status_code=status,
                        headers={"Connection": "close"})(scope, receive, send)
+
+
+# ---- file names ---------------------------------------------------------------------------
+_NAME_BAD = set("\u2028\u2029\u061c\ufeff")        # line / paragraph separators and BOM: never in a name
+_NAME_JOIN = {"\u200c", "\u200d"}                    # Cf, but part of emoji sequences and Persian / Indic words
+
+
+def file_name(name: object, strict: bool = True) -> str:
+    """The name a received file is saved under (uploads, files from a Team peer): its base name, Unicode kept
+    (`Relev\u00e9.pdf`, `\u62a5\u544a.pdf`) and NFC-normalized (a macOS name arrives decomposed); control, line-separator and
+    format characters (bidi overrides) become `_`. `strict` (uploads) also replaces the ASCII characters that would break
+    a path quoted in a message or a Markdown link (quotes, backtick, brackets, `<>`, `*`, `?`...) and the dots and
+    spaces around the name, and writes every kind of space as a plain one. At most 120 characters and 200 bytes (a name holds 255, and "-N" may follow; CJK is 3
+    bytes a character), the extension kept."""
+    name = unicodedata.normalize("NFC", Path(str(name or "file")).name)
+    out = []
+    for c in name:
+        cat = unicodedata.category(c)
+        if strict and cat == "Zs":
+            c = " "                                    # a no-break space (macOS screenshots) is not retyped as such
+        bad = cat in ("Cc", "Cs", "Co") or c in _NAME_BAD or (cat == "Cf" and c not in _NAME_JOIN) or cat in ("Zl", "Zp")
+        out.append("_" if bad or (strict and c < "\x80" and not (c.isalnum() or c in "._ -")) else c)
+    name = "".join(out).strip(" ." if strict else None)
+    if len(name) > 120 or len(name.encode("utf-8", "replace")) > 200:
+        stem, dot, ext = name.rpartition(".")
+        ext = dot + ext if stem and len((dot + ext).encode("utf-8", "replace")) <= 20 else ""
+        room = 200 - len(ext.encode("utf-8", "replace"))
+        base = name[:len(name) - len(ext)].encode("utf-8", "replace")[:room].decode("utf-8", "ignore")
+        name = base[:120 - len(ext)].rstrip(" ." if strict else " ") + ext
+    return name if name.strip(" .") else "file"

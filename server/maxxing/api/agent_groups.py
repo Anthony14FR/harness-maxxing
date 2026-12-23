@@ -132,7 +132,7 @@ async def group_uploads(project: str, name: str, file: list[UploadFile] = File(.
     except SessionError as e:
         raise HTTPException(e.status, detail={"error": e.code, "message": str(e)}) from None
     from .. import attachments
-    saved = await asyncio.to_thread(save_uploads, file, folder)
+    saved = await asyncio.to_thread(save_uploads, file, folder, True)
     return {"files": await asyncio.to_thread(attachments.after_upload, saved)}
 
 

@@ -272,8 +272,28 @@ def _walk(v: Any, a: set, voice: set, depth: int = 0) -> None:
 _TEXT_PATH = re.compile(r"(/[^\s`'\"<>()\[\]]+/attachments/[^\s`'\"<>()\[\]]+)")
 
 
+# (the path starts right after the quote: the apostrophe of "l'ancien" opens nothing)
+_QUOTED = re.compile(r"`(/[^`\n]{1,1000})`|\"(/[^\"\n]{1,1000})\"|'(/[^'\n]{1,1000})'")
+_REFS_V = 2                                      # 2: a path with spaces, quoted or alone on its line, is read whole
+
+
+def _text_paths(text: str) -> set[str]:
+    """The attachment paths a message names: up to the next space, or whole (spaces included) when between quotes
+    or backticks, or alone on its line (alone or after the `>` of a quote). Linear in the text."""
+    found = {m.rstrip(".,;:!?") for m in _TEXT_PATH.findall(text)}
+    spans = [next(g for g in m.groups() if g is not None) for m in _QUOTED.finditer(text)]
+    for line in text.split("\n"):
+        spans.append(line.strip().removeprefix(">"))
+    for sp in spans:
+        sp = sp.strip()
+        i = sp.find("/attachments/")
+        if sp.startswith("/") and 0 < i < len(sp) - len("/attachments/"):
+            found.add(sp)
+    return found
+
+
 def _new_entry(ino: int) -> dict:
-    return {"ino": ino, "off": 0, "a": [], "v": [], "ok": {}, "pend": []}
+    return {"ino": ino, "off": 0, "a": [], "v": [], "ok": {}, "pend": [], "q": _REFS_V}
 
 
 def _scan_source(refs: dict, key: str, path: Path) -> None:
@@ -283,7 +303,8 @@ def _scan_source(refs: dict, key: str, path: Path) -> None:
     except OSError:
         return
     e = refs.get(key)
-    if not isinstance(e, dict) or e.get("ino") != st.st_ino or st.st_size < int(e.get("off") or 0):
+    if not isinstance(e, dict) or e.get("ino") != st.st_ino or e.get("q") != _REFS_V \
+            or st.st_size < int(e.get("off") or 0):
         e = _new_entry(st.st_ino)               # a new file, or rewritten (compacted): read from the start
     refs[key] = e
     off = int(e.get("off") or 0)
@@ -325,7 +346,7 @@ def _scan_source(refs: dict, key: str, path: Path) -> None:
                     _walk(ev, a, va)
                     voice |= va
                     if ev.get("type") == "mx_user" and isinstance(ev.get("text"), str):
-                        a |= {m.rstrip(".,;:!?") for m in _TEXT_PATH.findall(ev["text"][:200_000])}   # a quoted file
+                        a |= _text_paths(ev["text"][:200_000])   # a quoted file
                     if ev.get("type") == "mx_user":
                         pend = sorted(va)
                 off += end + 1
@@ -691,18 +712,49 @@ def _same_in(root: Path, new: Path, size: int, skip: set[str] = frozenset()) -> 
     return None
 
 
+_pending: dict[str, float] = {}       # saved by an upload route, not yet through `after_upload` (any request)
+_pending_lock = threading.Lock()
+PENDING_S = 3600                      # (one whose request died between the two calls is forgotten after that)
+
+
+def expect(path: str) -> None:
+    """A file just saved by an upload route that will call `after_upload` (`drop` on any other way out): the other
+    requests, sent in parallel, must not take it for a file that is already there."""
+    now = time.time()
+    with _pending_lock:
+        for p in [p for p, at in _pending.items() if now - at > PENDING_S]:
+            del _pending[p]
+        _pending[str(path)] = now
+
+
+def drop(paths) -> None:
+    with _pending_lock:
+        for p in paths:
+            _pending.pop(str(p), None)
+
+
 def after_upload(saved: list[dict]) -> list[dict]:
     """Files just saved by an upload route: one identical to a file of the same attachments folder is dropped for
     that file (its path returned instead, its date renewed: it was just sent again); each is recorded as an upload
     (the sweep and `discard` act only on those)."""
     now = time.time()
+    try:
+        return _after_upload(saved, now)
+    finally:
+        drop(str(d.get("path") or "") for d in saved)
+
+
+def _after_upload(saved: list[dict], now: float) -> list[dict]:
     out = []
-    waiting = {str(d.get("path") or "") for d in saved}       # files of this upload not checked yet
     with _state_lock:
+        with _pending_lock:                                   # (read under the lock: a parallel request already
+            waiting = set(_pending)                           # checked is a match, one still to check is not)
+        waiting |= {str(d.get("path") or "") for d in saved}
         st = _state()
         for d in saved:
             p = str(d.get("path") or "")
             waiting.discard(p)
+            drop([p])                                         # checked now: recorded below, a match for the others
             owner = owner_of(p)
             if owner is None:
                 out.append(d)
@@ -712,6 +764,9 @@ def after_upload(saved: list[dict]) -> list[dict]:
                 same = _same_in(root, Path(p), int(d.get("size") or os.lstat(p).st_size), waiting)
             except OSError:
                 same = None
+            with _pending_lock:
+                if same in _pending:                          # a request that began after the list was taken
+                    same = None
             if same and owner_of(same) is not None:
                 try:
                     os.utime(same, None, follow_symlinks=False)   # renewed first: on failure the new file stays
@@ -1247,19 +1302,23 @@ def due_bytes() -> int:
     now, big = time.time(), s["attachments_big_mb"] * MB
     slim = idx.get("slim") if isinstance(idx.get("slim"), dict) else {}
     total = 0
+    kept = st["kept"]
     for p, (size, mt, _owner) in files.items():
-        if p in ctx.held:
+        if p in ctx.held or p in kept:                  # (put back from the trash by hand: never aged again)
             continue
         kind, age = _kind(p, size, ctx, big), now - mt / 1e9
         if kind == "voice":
             at = ctx.voice_ok.get(p) if p in ctx.voice else mt / 1e9
             if at is not None and now - at >= s["attachments_voice_hours"] * 3600:
-                total += size
+                if p in ctx.voice or now - _since(p, mt) >= s["attachments_voice_hours"] * 3600:
+                    total += size
         elif kind == "big" and age >= s["attachments_big_days"] * 86400:
-            total += size
+            if now - _since(p, mt) >= s["attachments_big_days"] * 86400:    # (a stat only for a file old by its mtime)
+                total += size
         elif kind == "picture" and age >= s["attachments_image_hours"] * 3600 and size >= SLIM_MIN_BYTES:
             mark = slim.get(p)
-            if not (isinstance(mark, list) and mark[:2] == [size, mt]):
+            if not (isinstance(mark, list) and mark[:2] == [size, mt]) and \
+                    now - _since(p, mt) >= s["attachments_image_hours"] * 3600:
                 total += size // 2
     return total
 

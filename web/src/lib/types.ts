@@ -721,10 +721,11 @@ export type ImportResult = {
 }
 
 /* ---------------------------------------------------------------- Trash */
-export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'attachments' | 'previous_versions'
+export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'attachments' | 'previous_versions' | 'tasks'
 export type TrashItem = { id: string; kind: TrashKind; name: string; original: string; at: number; size: number; sessions: number; restorable: boolean }
 export type TrashList = { items: TrashItem[]; keep_days: number }
-export type TrashRestoreResult = { ok: boolean; kind: TrashKind; restored_to: string; sessions: number }
+/** tasks_left: scheduled tasks that could not come back (kept in the trash as a `tasks` item, to try again). */
+export type TrashRestoreResult = { ok: boolean; kind: TrashKind; restored_to: string; sessions: number; tasks_left?: number }
 export type InvalidatePayload = { topics: BusTopic[] }
 
 /* ---------------------------------------------------------------- Files */
@@ -1275,7 +1276,7 @@ export type VersionInfo = {
   /** Changes made to the product code on this server (kept as local commits, carried over by updates). */
   custom?: { count: number; titles: string[]; dirty: number; rebase: boolean }
   /** Last update stopped: customizations conflict, or the new version did not start (rolled back). */
-  pending?: { at: number; reason: 'conflict' | 'health' | 'dependencies' | string; target_version?: string; conflicts?: string[] } | null
+  pending?: { at: number; reason: 'conflict' | 'health' | 'dependencies' | string; target_version?: string; conflicts?: string[]; /** the old code could not be put back */ rollback_failed?: boolean } | null
   /** Installs from before 2.0.0a87 (code of a signed archive): `enabled` until they move to the git repository. */
   license?: { enabled: boolean; moved_to_git?: number | null; move_error?: string | null }
   /** Last verification (after an update, or on demand): extensions load, customization checks pass. */

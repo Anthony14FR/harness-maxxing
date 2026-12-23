@@ -470,8 +470,12 @@ def _within(real: str, root: str) -> bool:
         return False
 
 
-def _subdirs(d: str, base: str) -> list[str]:
-    """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files)."""
+def _subdirs(d: str, base: str, named: bool = False) -> list[str]:
+    """Sub-folders of `d`; a linked folder only when it points inside the workspace (as _file_stat does for files).
+    `named`: the folders are projects, topics or agents, named by the user (a project called build, a topic called
+    coverage): only the hidden ones are skipped there, not the build-artifact names of SKIP_DIRS."""
+    def skipped(n: str) -> bool:
+        return n.startswith(".") or (n in SKIP_DIRS and not named)
     try:
         out, root = [], os.path.realpath(base)
         real = os.path.realpath(d)
@@ -481,7 +485,7 @@ def _subdirs(d: str, base: str) -> list[str]:
         if os.path.islink(d) and any(n in SKIP_DIRS or n.startswith(".") for n in Path(os.path.relpath(real, root)).parts):
             return []
         for e in os.scandir(d):
-            if not e.is_dir(follow_symlinks=True) or e.name in SKIP_DIRS or e.name.startswith("."):
+            if not e.is_dir(follow_symlinks=True) or skipped(e.name):
                 continue
             if e.is_symlink():
                 real = os.path.realpath(e.path)
@@ -505,14 +509,14 @@ def _layout(base: str) -> tuple[list[str], list[tuple[str, set[str]]]]:
     its agents/ folder, every project without its topics/ folder, the root without projects/."""
     mem, buckets = [base], []
     projects = os.path.join(base, "projects")
-    for pdir in _subdirs(projects, base):
+    for pdir in _subdirs(projects, base, True):
         mem.append(pdir)
         tdir = os.path.join(pdir, "topics")
-        topics = _subdirs(tdir, base)
+        topics = _subdirs(tdir, base, True)
         mem += topics
         for t in topics:
             adir = os.path.join(t, "agents")
-            agents = _subdirs(adir, base)
+            agents = _subdirs(adir, base, True)
             mem += agents
             buckets += [(a, set()) for a in agents]
             buckets.append((t, {adir} if agents else set()))
@@ -607,11 +611,11 @@ def _index_tasks(con: sqlite3.Connection) -> None:
     row = con.execute("SELECT sig FROM src WHERE key='t:tasks'").fetchone()
     if row and row[0] == sig:
         return
-    con.execute("DELETE FROM items WHERE src='t:tasks'")
     try:
         data = tasks_api.load(copy_=False) if sig != "none" else {"tasks": []}   # read only: the shared cache
-    except Exception:                                        # corrupt file: keep nothing, retry later
-        data = {"tasks": []}
+    except Exception:                                        # one failed read: keep the indexed tasks and the old
+        return                                               # signature, so the next pass reads the file again
+    con.execute("DELETE FROM items WHERE src='t:tasks'")
     for t in data.get("tasks", []):
         if not isinstance(t, dict) or not t.get("id"):
             continue
@@ -790,10 +794,11 @@ def _excerpt(body: str, q: str, n_words: int) -> str:
 
 def search(q: str, kinds: list[str] | None = None, limit: int = 30,
            cancelled: Callable[[], bool] | None = None, *, loose: bool = False, not_session: str = "",
-           snippet: int = 16) -> dict:
+           snippet: int = 16, within: str = "") -> dict:
     """`cancelled`: True once nobody waits for the answer (the palette sent the next query): stops waiting for
     the reader and interrupts the query. `loose`: any word instead of all (fts_query_any); `not_session`: a session
-    left out (the one that asks); `snippet`: words shown around the hit (64 at most)."""
+    left out (the one that asks); `snippet`: words shown around the hit (64 at most); `within`: only the rows under this
+    workspace folder (relative, e.g. projects/<p>/topics/<t>, or absolute), filtered in SQL before the limit."""
     t0 = time.perf_counter()
     gone = cancelled or (lambda: False)
     match = fts_query_any(q) if loose else fts_query(q)
@@ -812,9 +817,21 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
             _lock.release()
     marks = ",".join("?" * len(wanted))
     from . import jarvis
+    folder = within.strip().strip("/")
+    ws = str(config.workspace()).strip("/")
+    if folder == ws or folder.startswith(ws + "/"):
+        folder = folder[len(ws):].strip("/")                 # absolute path of the workspace -> relative
+    where, where_args = "", ()
+    if folder:
+        esc = lambda x: x.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        forms = [folder, f"/{ws}/{folder}", f"/{folder}"]    # sessions: relative path; files and memory: absolute
+        where = " AND (" + " OR ".join(["items.path = ?", "items.path LIKE ? ESCAPE '\\'"] * len(forms)) + ")"
+        where_args = tuple(a for f in forms for a in (f, esc(f) + "/%"))
     # Jarvis's rows are left out in SQL: filtered after the LIMIT they would take the places of the visible ones
     skip = ("AND items.path != ? AND items.path NOT LIKE ? ESCAPE '\\'", (jarvis.PREFIX, jarvis.PREFIX + "/%")) \
         if jarvis.hides(jarvis.PREFIX) else ("", ())
+    if where:
+        skip = (skip[0] + where, (*skip[1], *where_args))
     if not_session:
         skip = (skip[0] + " AND NOT (items.kind = 'session' AND items.ref = ?)", (*skip[1], not_session))
     while not _rlock.acquire(timeout=0.05):                  # one reader: queries take turns
@@ -826,6 +843,10 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
         con = _reader()
         con.set_progress_handler(lambda: 1 if gone() else 0, 20_000)
         try:
+            # ONE read transaction (WAL snapshot) from the ranking to the titles: a refresh committing in between
+            # would give another row the id of the ranked one (snippets and titles of another task). Rolled back in
+            # the finally below whatever happens; in WAL it never blocks the indexer's writes.
+            con.execute("BEGIN")
             # only the RANK_MAX newest matching rows are ranked: the rowid of the oldest of them bounds the query
             # (a rowid range is cheap for FTS5; `rowid IN (...)` would run the match once per row)
             floor = con.execute(
@@ -870,6 +891,10 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
             raise
         finally:
             con.set_progress_handler(None, 0)
+            try:
+                con.rollback()                               # ends the read snapshot
+            except sqlite3.Error:
+                pass
     finally:
         _rlock.release()
     out = []

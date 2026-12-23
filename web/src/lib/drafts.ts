@@ -3,6 +3,7 @@
  *  the last prefill under `mx-prefilled:<key>`.
  *  Kept here, out of the sessions page, so signing out can clear it without loading that page. */
 import { api } from './api'
+import { moveStoredDrafts } from './draftMove'
 
 const PREFIXES = ['mx-draft:', 'mx-prefilled:', 'mx-mail-']
 const PARTS = ['', ':quotes', ':atts', ':out', ':qnotes', ':qfold']
@@ -82,6 +83,17 @@ export function pruneAgentDrafts(kind: 'agent' | 'group', paths: string[]) {
       if (!keep.has(path)) gone.add(path)
     }
     for (const path of gone) forgetDraft(agentDraftKey(kind, path))
+  } catch {
+    /* private mode */
+  }
+}
+
+/** A project or topic renamed from here (`from` -> `to`, e.g. `projects/a/topics/b`): the drafts of its agents and
+ *  groups follow, or the next list would take them for deleted ones. Another device's rename cannot be told from a
+ *  deletion. */
+export function moveAgentDrafts(from: string, to: string) {
+  try {
+    moveStoredDrafts(localStorage, from, to)
   } catch {
     /* private mode */
   }

@@ -911,13 +911,20 @@ def _delete(prefix: str, kind: str) -> None:
     from . import agents
     inside = agents.under(prefix) if kind in ("project", "topic") else [prefix] if kind == "agent" else []
     hooks = agents.hook_ids(inside)                 # read while their agent.json is still there
+    jobs = agents.job_ids(prefix)                   # the one list of cron jobs that goes to the Trash and is deleted
     dest = move_to_trash(root() / prefix, label=f"{kind}-{prefix.rsplit('/', 1)[-1]}", kind=kind)
+    try:
+        agents.drop_jobs(jobs, prefix, dest)        # its cron jobs: their ids to the Trash item, then deleted; all or none
+    except Exception as e:  # noqa: BLE001 - crontab / jobs.json not writable: the folder stays, the jobs keep running
+        log.exception("cron jobs of %s not deleted: nothing goes to the Trash", prefix)
+        _put_back(dest, root() / prefix)
+        raise WorkspaceError(500, "jobs_not_removed",
+                             f"Its scheduled tasks could not be removed, so nothing was deleted: {e}") from None
     from .sessions import service
     service.trash_sessions([s["id"] for s in sessions], dest.parent / (dest.name + ".sessions"))
-    whole = prefix if kind in ("project", "topic") else ""
-    agents.to_trash(inside, dest, whole)            # their thread, state and cron jobs go with them (back with a restore)
+    agents.to_trash(inside, dest)                   # their thread and state go with them (back with a restore)
     agents.drop_hooks(hooks)                        # their webhook URLs stop answering
-    if kind in ("project", "topic"):                # its cron jobs, its agents' jobs and Telegram threads go too
+    if kind in ("project", "topic"):                # its agents' Telegram threads and places go too
         agents.deleted_with(prefix, inside)
     if kind == "project":                           # its agent groups' conversations go to the Trash with it
         from . import agent_rooms
@@ -926,6 +933,19 @@ def _delete(prefix: str, kind: str) -> None:
         except OSError:
             log.exception("agent group rooms not moved (%s)", prefix)
     _changed("deleted", kind, prefix)
+
+
+def _put_back(dest: Path, src: Path) -> None:
+    """A delete that stopped after move_to_trash: the folder goes back where it was, its Trash item is dropped."""
+    from . import trash
+    try:
+        trash._move_back(dest, src)  # noqa: SLF001
+    except OSError:
+        log.exception("%s could not be put back from the Trash (%s)", src, dest)   # it stays there, restorable
+        return
+    dest.with_name(dest.name + ".json").unlink(missing_ok=True)
+    shutil.rmtree(dest.with_name(dest.name + ".agents"), ignore_errors=True)
+    bus.invalidate("trash")
 
 
 def move_to_trash(src: Path, label: str | None = None, kind: str | None = None) -> Path:

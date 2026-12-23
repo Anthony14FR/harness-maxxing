@@ -155,6 +155,23 @@ def test_every_allowed_route_exists(owner):
     assert not missing, missing
 
 
+def test_an_app_reads_an_agent_without_its_webhook_addresses(owner):
+    assert owner.post("/api/workspace/projects", json={"name": "acme"}).status_code == 200
+    assert owner.post("/api/workspace/projects/acme/topics", json={"name": "blog"}).status_code == 200
+    assert owner.put("/api/settings", json={"agents_page": True}).status_code == 200
+    assert owner.post("/api/agents", json={"topic_path": "projects/acme/topics/blog", "name": "helper"}).status_code < 300
+    assert owner.post("/api/agents/acme/blog/helper/webhook", json={"kind": "generic", "unsigned": True}).status_code < 300
+    url = "/api/agents/acme/blog/helper"
+    mine = owner.get(url).json()["webhooks"]
+    assert mine and "/api/hooks/" in mine[0]["url"]                      # the owner still sees it
+    _, tok = _app(owner)
+    c, h = _bare(owner), {"Authorization": f"Bearer {tok}"}
+    for r in (c.get(url, headers=h), c.patch(url, headers=h, json={"enabled": False})):
+        assert r.status_code == 200 and "/api/hooks/" not in r.text
+        assert [w["id"] for w in r.json()["webhooks"]] == [mine[0]["id"]]
+    assert "/api/hooks/" not in c.get("/api/agents", headers=h).text
+
+
 @pytest.mark.parametrize("extra", [{"prepare": "touch ran"}, {"copy_env": True}, {"remember": True}])
 def test_an_app_never_sets_how_a_copy_is_made(owner, extra):
     # `prepare` is a shell command the server runs: an app key has no terminal and changes no setting

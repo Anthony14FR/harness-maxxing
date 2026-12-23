@@ -5,7 +5,6 @@ import asyncio
 import json
 import mimetypes
 import os
-import re
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
@@ -512,16 +511,8 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
 
 
 # ---- uploads -------------------------------------------------------------------------------
-_SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
-
-
 def safe_name(name: str) -> str:
-    base = _SAFE.sub("_", Path(name or "file").name).strip(" .") or "file"
-    if len(base) <= 120:
-        return base
-    stem, dot, ext = base.rpartition(".")
-    ext = dot + ext if stem and len(ext) <= 20 else ""   # a long name keeps its extension (a .png stays an image)
-    return (base[:120 - len(ext)].rstrip(" .") or "file") + ext
+    return upload_limits.file_name(name)
 
 
 def unique_path(folder: Path, name: str) -> Path:
@@ -546,7 +537,7 @@ def reserve_path(folder: Path, name: str) -> tuple[Path, int]:
             n += 1
 
 
-def save_upload(up: UploadFile, folder: Path) -> dict:
+def save_upload(up: UploadFile, folder: Path, track: bool = False) -> dict:
     """Copy one spooled upload into `folder`: 413 over `upload_max_mb`, 507 when the copy would leave less
     than `upload_min_free_mb` free there (maxxing/uploads.py)."""
     size = up.size
@@ -558,6 +549,9 @@ def save_upload(up: UploadFile, folder: Path) -> dict:
     upload_limits.check_room(folder, size)
     max_b, _ = upload_limits.limits()
     dest, fd = reserve_path(folder, safe_name(up.filename or "file"))
+    if track:
+        from .. import attachments
+        attachments.expect(str(dest))                   # (until `after_upload`: a parallel request leaves it alone)
     try:
         with os.fdopen(fd, "wb") as out:
             done = 0
@@ -568,21 +562,27 @@ def save_upload(up: UploadFile, folder: Path) -> dict:
                 out.write(chunk)
     except BaseException:
         dest.unlink(missing_ok=True)                    # no half-written file left behind
+        if track:
+            from .. import attachments
+            attachments.drop([str(dest)])
         raise
     return {"path": str(dest), "name": dest.name, "size": dest.stat().st_size,
             "mime": up.content_type or mimetypes.guess_type(dest.name)[0] or "application/octet-stream"}
 
 
-def save_uploads(files: list[UploadFile], folder: Path) -> list[dict]:
+def save_uploads(files: list[UploadFile], folder: Path, track: bool = False) -> list[dict]:
     """All the files of one request, or none: a 413/507 on one removes those saved before it
     (a client retrying the request would otherwise get `f0-1.bin` next to the kept `f0.bin`)."""
     saved: list[dict] = []
     try:
         for up in files:
-            saved.append(save_upload(up, folder))
+            saved.append(save_upload(up, folder, track))
     except BaseException:
         for done in saved:
             Path(done["path"]).unlink(missing_ok=True)
+        if track:
+            from .. import attachments
+            attachments.drop(d["path"] for d in saved)
         raise
     return saved
 
@@ -591,5 +591,5 @@ def save_uploads(files: list[UploadFile], folder: Path) -> list[dict]:
 async def uploads(path: str = "", file: list[UploadFile] = File(...)):
     folder = await _call(service.uploads_dir, path.strip("/"))
     from .. import attachments
-    saved = await asyncio.to_thread(save_uploads, file, folder)
+    saved = await asyncio.to_thread(save_uploads, file, folder, True)
     return {"files": await asyncio.to_thread(attachments.after_upload, saved)}   # the same file twice: kept once

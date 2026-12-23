@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import os
 import threading
 import time
@@ -680,3 +681,103 @@ def test_a_container_folder_linked_to_a_hidden_folder_is_not_indexed(client, mx)
     search.refresh(True, True)
     hits = [r["path"] for r in _q(client, "zqxhiddenagent741")]
     assert len(hits) == 1 and hits[0].endswith("projects/p/topics/t/notes.md")
+
+
+def test_projects_and_topics_named_like_a_build_folder_are_searched(client, mx):
+    ws = config.workspace()
+    for p, t in (("build", "docs"), ("acme", "coverage"), ("acme", "docs")):
+        d = ws / "projects" / p / "topics" / t
+        d.mkdir(parents=True)
+        (d / "memory.md").write_text(f"remember zqxmem{p}{t}\n")
+        (d / "notes.md").write_text(f"note zqxnote{p}{t}\n")
+    art = ws / "projects" / "acme" / "topics" / "docs" / "build"
+    art.mkdir()
+    (art / "out.md").write_text("artifact zqxartifact\n")
+    search.refresh()
+    search.refresh()
+    for w in ("zqxmembuilddocs", "zqxnotebuilddocs", "zqxmemacmecoverage", "zqxnoteacmecoverage",
+              "zqxmemacmedocs", "zqxnoteacmedocs"):
+        assert _q(client, w), w
+    assert not _q(client, "zqxartifact")                          # a build folder inside a topic stays skipped
+
+
+def test_a_failed_read_of_the_tasks_is_retried_on_the_next_pass(client, mx, monkeypatch):
+    from maxxing.api import tasks as tasks_api
+    client.post("/api/tasks", json={"title": "Old zqxtitle"})
+    search.refresh()
+    assert _q(client, "zqxtitle")
+    tid = _q(client, "zqxtitle")[0]["id"]
+    assert client.patch(f"/api/tasks/{tid}", json={"title": "New zqxrenamed"}).status_code == 200
+    real, calls = tasks_api.load, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("one failed read")
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_api, "load", flaky)
+    search.refresh()
+    assert _q(client, "zqxtitle")                                 # the last indexed version is kept meanwhile
+    search.refresh()
+    assert [r["title"] for r in _q(client, "zqxrenamed")] == ["New zqxrenamed"]
+
+
+def test_a_refresh_during_a_search_does_not_mix_two_tasks(client, mx, monkeypatch):
+    for city in ("Tours", "Lyon"):                                # Lyon last: the highest rowid, reused below
+        client.post("/api/tasks", json={"title": f"{city} zqxfacture", "notes": f"facture de {city}"})
+    search.refresh()
+    real_reader = search._reader
+    done = []
+
+    class Wrap:
+        """Between the ranking and the reading of the texts: Lyon is deleted, another row takes its rowid."""
+        def __init__(self, con):
+            self.con = con
+
+        def execute(self, sql, *a):
+            if sql.lstrip().startswith("SELECT id, body FROM items") and not done:
+                done.append(1)
+                other = sqlite3.connect(search.db_path())
+                lyon = other.execute("SELECT id FROM items WHERE title LIKE 'Lyon%'").fetchone()[0]
+                other.execute("DELETE FROM items WHERE id = ?", (lyon,))
+                other.execute("INSERT INTO items(src, kind, ref, path, title, body, at) "
+                              "VALUES ('t:x','task','zz','','Other','facture de Tours zqxfacture', 1)")
+                other.commit()
+                other.close()
+            return self.con.execute(sql, *a)
+
+        def __getattr__(self, n):
+            return getattr(self.con, n)
+
+    monkeypatch.setattr(search, "_reader", lambda: Wrap(real_reader()))
+    res = search.search("zqxfacture")["results"]
+    monkeypatch.undo()
+    assert done
+    by = {r["title"].split()[0]: r for r in res}
+    assert "Lyon" in by["Lyon"]["snippet"] and "Tours" not in by["Lyon"]["snippet"]
+    assert "Tours" in by["Tours"]["snippet"]
+    assert not search._reader().in_transaction                    # the read transaction is closed
+
+
+def test_a_folder_search_keeps_its_only_hit_behind_better_ones_elsewhere(client, mx):
+    from maxxing import cmd_search
+    ws = config.workspace()
+    store = ws / "projects" / "acme" / "topics" / "store"
+    blog = ws / "projects" / "acme" / "topics" / "blog"
+    other = ws / "projects" / "acme" / "topics" / "blog_x"        # "_" must not act as a wildcard
+    for d in (store, blog, other):
+        d.mkdir(parents=True)
+    for i in range(48):
+        (store / f"n{i}.md").write_text("horizon " * 20 + f"store {i}\n")
+    (blog / "only.md").write_text("one note about the horizon\n")
+    (other / "near.md").write_text("horizon horizon horizon\n")
+    search.refresh()
+    rel = "projects/acme/topics/blog"
+    for within in (rel, str(ws / rel)):
+        for limit in (1, 8):
+            res, _ = cmd_search.find("horizon", ["file"], limit, within)
+            assert [r["title"] for r in res] == ["only.md"], (within, limit)
+    assert len(cmd_search.find("horizon", ["file"], 8)[0]) == 8   # without --in: unchanged
+    res, _ = cmd_search.find("horizon", ["file"], 5, "projects/acme/topics/bl_g")
+    assert res == []                                              # a wildcard character is literal

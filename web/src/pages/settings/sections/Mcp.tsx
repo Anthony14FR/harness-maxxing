@@ -158,7 +158,7 @@ function AddDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="md:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t('mcp.add')}</DialogTitle>
           <DialogDescription>{t('mcp.addDesc')}</DialogDescription>

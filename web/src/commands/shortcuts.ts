@@ -1,7 +1,7 @@
 // Global keyboard shortcuts. Listed in the help dialog (`?`). Pages can add their own with
 // useHotkey(); add them to PAGE_SHORTCUTS docs in DESIGN.md.
 import * as React from 'react'
-import { matchStep } from './hotkeyMatch'
+import { hotkeySeq } from './hotkeyMatch'
 
 function isEditable(el: EventTarget | null): boolean {
   const e = el as HTMLElement | null
@@ -28,30 +28,23 @@ export function useHotkey(combo: string, handler: (e: KeyboardEvent) => void, op
   React.useEffect(() => {
     if (!enabled) return
     const steps = combo.toLowerCase().split(' ')
-    let idx = 0
+    const seq = hotkeySeq(steps)
     let timer: ReturnType<typeof setTimeout> | undefined
-    const match = matchStep
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || !active.current()) return
+      if (e.isComposing || !active.current()) return
       const hasMod = steps[0].includes('mod+')
       if (!allowInInput && !hasMod && isEditable(e.target)) return
       if (e.repeat && !repeat) {
-        if (idx === steps.length - 1 && match(e, steps[idx])) e.preventDefault()   // still the shortcut's key
+        if (!e.defaultPrevented && seq.atLast(e)) e.preventDefault()   // still the shortcut's key
         return
       }
-      if (match(e, steps[idx])) {
-        if (idx === steps.length - 1) {
-          idx = 0
-          clearTimeout(timer)
-          e.preventDefault()
-          ref.current(e)
-        } else {
-          idx++
-          clearTimeout(timer)
-          timer = setTimeout(() => (idx = 0), 1000)
-        }
-      } else if (idx > 0) {
-        idx = 0
+      const r = seq.press(e)
+      clearTimeout(timer)
+      if (r === 'fire') {
+        e.preventDefault()
+        ref.current(e)
+      } else if (r === 'step') {
+        timer = setTimeout(() => seq.reset(), 1000)
       }
     }
     window.addEventListener('keydown', onKey)
