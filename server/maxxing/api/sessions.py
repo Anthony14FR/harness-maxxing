@@ -173,9 +173,13 @@ async def list_sessions(path: str | None = None, archived: int | None = Query(No
 
 
 @router.post("/sessions")
-async def create_session(body: CreateIn):
+async def create_session(body: CreateIn, request: Request):
     wt = None
     if body.worktree:
+        # the prepare command is a shell run by the server, outside any session: the owner's to set, not an app's
+        w = body.worktree
+        if getattr(request.state, "app_id", None) and (w.prepare is not None or w.copy_env is not None or w.remember):
+            raise HTTPException(403, detail={"error": "app_scope", "message": "An app cannot set how a copy is made"})
         wt = {"repo": body.worktree.repo, "base": body.worktree.base, "prepare": body.worktree.prepare,
               "copy_env": body.worktree.copy_env}
         if body.worktree.remember:

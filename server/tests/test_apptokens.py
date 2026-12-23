@@ -153,3 +153,12 @@ def test_every_allowed_route_exists(owner):
     routes = {(m.upper(), path) for path, ops in owner.app.openapi()["paths"].items() for m in ops}
     missing = [x for x in apptokens.ALLOWED if x not in routes]
     assert not missing, missing
+
+
+@pytest.mark.parametrize("extra", [{"prepare": "touch ran"}, {"copy_env": True}, {"remember": True}])
+def test_an_app_never_sets_how_a_copy_is_made(owner, extra):
+    # `prepare` is a shell command the server runs: an app key has no terminal and changes no setting
+    _, tok = _app(owner)
+    r = _bare(owner).post("/api/sessions", headers={"Authorization": f"Bearer {tok}"},
+                          json={"path": "projects/general/topics/inbox", "worktree": {"repo": "/nowhere", **extra}})
+    assert r.status_code == 403 and "app_scope" in r.text, r.text
