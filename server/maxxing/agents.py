@@ -2037,6 +2037,7 @@ def _restore_jobs(box: Path, old_prefix: str, new_prefix: str) -> dict[str, str]
     versions, paths = data.get("versions") or {}, data.get("paths") or {}   # the exact copy; where a retry puts it
     archive = crons.deleted_jobs()
     left: dict[str, str] = {}
+    todo: list[tuple[str, str, str | None]] = []
     for cid in data.get("jobs") or []:
         ver, tp = versions.get(cid), paths.get(cid)
         if tp is None:
@@ -2047,13 +2048,14 @@ def _restore_jobs(box: Path, old_prefix: str, new_prefix: str) -> dict[str, str]
                 left[cid] = ""
                 continue
             tp = new_prefix + old[len(old_prefix):]
-        try:
-            crons.restore_job(str(cid), tp, ver)
-        except crons.CronError as e:
-            if e.code != "exists":
-                left[cid] = tp
-        except Exception:
-            log.exception("cron job %s not restored", cid)
+        todo.append((str(cid), tp, ver))
+    try:                                                # one read of the archive, one write of the crontab
+        res = crons.restore_jobs(todo)
+    except Exception:
+        log.exception("cron jobs not restored")         # nothing was written: every one of them stays in the Trash
+        return {**left, **{cid: tp for cid, tp, _ in todo}}
+    for (cid, tp, _), err in zip(todo, res):
+        if err is not None and getattr(err, "code", "") != "exists":
             left[cid] = tp
     return left
 

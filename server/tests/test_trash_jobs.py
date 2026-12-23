@@ -102,3 +102,37 @@ def test_tasks_that_could_not_come_back_stay_in_the_trash_until_a_retry(client, 
     assert client.post(f"/api/trash/{left[0]['id']}/restore").json()["ok"]
     assert [(j["id"], j["topic_path"]) for j in crons.list_jobs()] == [(cid, f"{topic}-restored")]
     assert not [i for i in client.get("/api/trash").json()["items"] if i["kind"] == "tasks"]
+
+
+def test_a_restore_reads_the_archive_and_writes_the_crontab_once_whatever_the_number_of_tasks(client, topic, mx, monkeypatch):
+    for n in (10, 100):
+        ids = sorted(_job(topic, f"t{i}", enabled=False) for i in range(n))
+        assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+        reads, syncs = [], []
+        real_read, real_sync = crons.deleted_jobs, crons.sync_crontab
+        monkeypatch.setattr(crons, "deleted_jobs", lambda: reads.append(1) or real_read())
+        monkeypatch.setattr(crons, "sync_crontab", lambda jobs: syncs.append(1) or real_sync(jobs))
+        item = client.get("/api/trash").json()["items"][0]
+        assert client.post(f"/api/trash/{item['id']}/restore").json()["restored_to"] == topic
+        monkeypatch.setattr(crons, "deleted_jobs", real_read)
+        monkeypatch.setattr(crons, "sync_crontab", real_sync)
+        assert len(reads) <= 2 and len(syncs) == 1, (n, len(reads), len(syncs))
+        assert sorted(j["id"] for j in crons.list_jobs()) == ids
+        assert {j["topic_path"] for j in crons.list_jobs()} == {topic} and not any(j["enabled"] for j in crons.list_jobs())
+        for cid in ids:
+            crons.delete_job(cid)
+
+
+def test_a_crontab_that_cannot_be_written_mid_restore_loses_no_task(client, topic, mx):
+    ids = sorted(_job(topic, f"t{i}") for i in range(5))
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    block = mx["tmp"] / "crontab.tmp"
+    block.mkdir()                                       # the crontab cannot be written
+    topic_item = next(i for i in client.get("/api/trash").json()["items"] if i["kind"] == "topic")
+    r = client.post(f"/api/trash/{topic_item['id']}/restore").json()
+    assert r["ok"] and r["tasks_left"] == 5 and crons.list_jobs() == []
+    left = [i for i in client.get("/api/trash").json()["items"] if i["kind"] == "tasks"]
+    assert len(left) == 1
+    block.rmdir()                                       # written again: the retry brings all five back
+    assert client.post(f"/api/trash/{left[0]['id']}/restore").json()["ok"]
+    assert sorted(j["id"] for j in crons.list_jobs()) == ids
