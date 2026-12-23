@@ -3233,3 +3233,12 @@ def test_every_page_file_link_of_the_user_docs_points_to_a_page_and_a_heading_th
             elif anchor and anchor not in anchors(pages[target]):
                 bad.append(f"{name} -> {target}#{anchor}")
     assert not bad, bad
+
+
+def test_a_docs_link_to_a_page_file_keeps_the_canonical_address_for_a_copy_or_a_new_tab(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const s = new Set(['settings-and-keys', 'voice'])
+        const gone = []
+        const l = m.docLink('11-settings-and-keys.md#apps-panel', s, (to) => gone.push(to))
+        l()
+        return [l.href, gone, m.docLink('nope.md', s, () => {}), m.docLink('https://example.com/a.md', s, () => {})]""")
+    assert out == ["/docs/settings-and-keys#apps-panel", ["/docs/settings-and-keys#apps-panel"], None, None]

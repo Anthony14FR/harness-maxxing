@@ -10,6 +10,13 @@ export function docRoute(href: string, slugs: ReadonlySet<string>): string | nul
   return null
 }
 
+/** What a docs page gives the markdown for a link: the click (`go(route)`) and the canonical `href` the browser
+ *  keeps for a copied link or a click with Ctrl (the file name `11-settings-and-keys.md` is no address). */
+export function docLink(href: string, slugs: ReadonlySet<string>, go: (to: string) => void): (() => void) & { href: string } | null {
+  const to = docRoute(href, slugs)
+  return to ? Object.assign(() => go(to), { href: to }) : null
+}
+
 /** A heading's anchor, as GitHub writes it: `What a package does` -> `what-a-package-does`. */
 export function headingId(text: string): string {
   return text

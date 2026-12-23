@@ -5,7 +5,7 @@ import { BookOpen, FileQuestion, ListTree, Search } from 'lucide-react'
 import { useAllDocs, useDoc, useDocs } from '@/lib/queries'
 import type { DocMeta } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { docRoute, headingId, nodeText } from '@/lib/docsLinks'
+import { docLink, headingId, nodeText } from '@/lib/docsLinks'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Input, Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, Skeleton, SkeletonText } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -104,10 +104,7 @@ export default function DocsPage() {
   const [sheet, setSheet] = React.useState(false)
   const slugs = React.useMemo(() => new Set((docs ?? []).map((d) => d.slug)), [docs])
   const onLink = React.useCallback(
-    (href: string) => {
-      const to = docRoute(href, slugs)
-      return to ? () => navigate(to) : null
-    },
+    (href: string) => docLink(href, slugs, navigate),
     [navigate, slugs],
   )
   // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is there.
