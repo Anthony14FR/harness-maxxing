@@ -7,17 +7,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** Label → API slug: `^[a-z0-9][a-z0-9-]{0,47}$` (see API.md Workspace). */
-export function slugify(label: string): string {
-  return label
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48)
-    .replace(/-+$/g, '')
-}
+export { slugify } from './slug'
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,47}$/
 

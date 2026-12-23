@@ -2135,7 +2135,7 @@ def test_a_path_that_the_browser_reads_as_another_host_is_not_internal(tmp_path)
     out = _run_ts_stubbed(tmp_path, WEB / "lib" / "utils.ts", r"""
         return ['/tasks', '/sessions/x?y=1', '/\\example.org/login', '/\t/example.org', '//example.org', 'https://x.org', '']
           .map((p) => m.isInternalPath(p))""",
-                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "",
+                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "", "export { slugify } from './slug'\n": "",
                                 "import { twMerge } from 'tailwind-merge'\n": ""})
     assert out == [True, True, False, False, False, False, False]
 
@@ -3174,3 +3174,9 @@ def test_a_lone_carriage_return_is_said_before_the_editor_rewrites_it(tmp_path):
     view = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
     assert "mixedEol(base.content)" in view and "{dirty && mixed && (" in view
     assert "eolOf(value)" in (WEB / "features" / "files" / "CodeEditor.tsx").read_text(encoding="utf-8")
+
+
+def test_a_name_with_letters_that_have_no_accent_form_is_written_in_plain_letters(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "slug.ts", """return ['Œuvres', 'Straße', 'Łódź', 'Ørsted', 'Café Été', 'Æther Þor',
+        'Đà Nẵng', '  --Hello, World!  '].map(m.slugify)""")
+    assert out == ["oeuvres", "strasse", "lodz", "orsted", "cafe-ete", "aether-thor", "da-nang", "hello-world"]
