@@ -3441,3 +3441,19 @@ def test_the_palette_lists_every_active_page_extension_whether_pinned_or_not(tmp
                     {"id": "ceto", "name": "CETO", "to": "/x/ceto"}], []]
     palette = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
     assert "activePages(extList)" in palette and "navigate(x.to)" in palette
+
+
+def test_a_tab_dropped_between_two_stacked_sessions_lands_where_the_marker_was(tmp_path):
+    store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the strip helpers)
+    mod = tmp_path / "strip.ts"
+    mod.write_text("type Col = any\n" + store[store.index("export const MAX_STACK"):store.index("export const ROW_SPLIT_MIN")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const S = (spec) => spec.split(' ').map((k) => (k.endsWith('^') ? { key: k.slice(0, -1), below: true } : { key: k }))
+        const fmt = (cols) => cols.map((c) => c.key + (c.below ? '^' : '')).join(' ')
+        const go = (spec, key, target, side) => fmt(m.moveTabCols(S(spec), key, target, side))
+        return [go('a b c d', 'd', 'a', 'right'), go('a b^ c d', 'd', 'a', 'right'), go('a b^ c d', 'd', 'b', 'left'),
+                go('a b^ c d', 'd', 'b', 'right'), go('a b^ c^ d', 'c', 'a', 'right'), go('a b^ c d', 'a', 'c', 'right'),
+                m.moveTabCols(S('a b'), 'a', 'a', 'left')]""")
+    assert out == ["a d b c", "a d b c", "a d b c", "a b^ d c", "a c b d", "b c a d", None]

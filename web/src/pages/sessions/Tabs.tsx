@@ -248,7 +248,7 @@ function useTabDrag(bar: React.RefObject<HTMLDivElement | null>) {
       window.removeEventListener('touchmove', hold)
       if (active && ev?.type === 'pointerup') {
         const o = over(ev.clientX)
-        if (o) useSessionsUI.getState().moveBeside(key, o.key, o.side)
+        if (o) useSessionsUI.getState().moveTab(key, o.key, o.side)
       }
       setDrag(null)
       if (active) window.setTimeout(() => (justDragged.current = false), 0)
