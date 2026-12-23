@@ -37,7 +37,7 @@ _TASK = re.compile(r"^\[([ xX])\]\s+(.*)$")
 _URL_OK = re.compile(r"^(https?|tg|mailto):", re.I)
 _SLOT = re.compile(r"\x00(\d+)\x00")
 _CODE_SPAN = re.compile(r"(`+)(.+?)\1")
-_LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_LINK = re.compile(r"!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\)")
 _AUTOLINK = re.compile(r"<((?:https?|mailto):[^>\s\x00]+)>")
 _EMPHASIS = [(re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*"), r"<b>\1</b>"),
              (re.compile(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])"), r"<b>\1</b>"),
@@ -427,7 +427,7 @@ def tail(text: str, n: int) -> str:
 
 
 _MD_MARK = [
-    (re.compile(r"```[\w+#.-]*"), ""), (re.compile(r"!?\[([^\]\n]*)\]\([^)\s]+\)"), r"\1"),
+    (re.compile(r"```[\w+#.-]*"), ""), (re.compile(r"!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)"), r"\1"),
     (re.compile(r"^\s{0,3}#{1,6}\s+", re.M), ""), (re.compile(r"^\s{0,3}>\s?", re.M), ""),
     (re.compile(r"^\s*[-*+]\s+(\[[ xX]\]\s+)?", re.M), "• "), (re.compile(r"^\s*\|?\s*:?-{2,}[-:| ]*$", re.M), ""),
     (re.compile(r"\*\*|__|~~|`"), ""), (re.compile(r"(?<![\w*])\*(?=\S)|(?<=\S)\*(?![\w*])"), ""),
