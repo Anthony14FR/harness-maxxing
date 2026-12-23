@@ -213,15 +213,15 @@ def test_the_links_of_a_cut_turn_are_big_enough_to_tap():
 
 
 def test_the_name_of_a_source_keeps_room_next_to_its_buttons():
-    src = (WEB / "features" / "infra" / "Overview.tsx").read_text()
+    src = (WEB / "features" / "infra" / "Servers.tsx").read_text()
     block = re.search(r'<div className="([^"]*)">\s*<span className="truncate text-\[13px\] font-medium">\{title\}', src)
     assert block and "basis-40" in block[1].split()
 
 
-def test_the_counts_of_the_infra_matrix_are_big_enough_to_tap():
+def test_the_tabs_of_infra_are_big_enough_to_tap():
     src = (WEB / "features" / "infra" / "InfraPage.tsx").read_text()
-    count = re.search(r'onClick=\{\(\) => onPlace\(x, p\.key\)\}\s+className="([^"]*)"', src)
-    assert count and "pointer-coarse:min-h-10" in count[1].split()
+    tab = re.search(r"'(-mb-px flex h-10 [^']*)'", src)
+    assert tab and "pointer-coarse:h-11" in tab[1].split()
 
 
 def test_the_path_of_a_memory_file_takes_the_width_of_the_table():
@@ -430,8 +430,8 @@ def test_the_quote_button_is_big_enough_to_tap():
     assert "window.innerHeight - 56" in src and "window.innerHeight - m" in src   # kept whole on screen
 
 
-def test_the_open_url_link_of_the_infra_type_view_is_big_enough_to_tap():
-    src = (WEB / "features" / "infra" / "TypeView.tsx").read_text()
+def test_the_open_url_link_of_the_infra_list_is_big_enough_to_tap():
+    src = (WEB / "features" / "infra" / "ResourceList.tsx").read_text()
     link = re.search(r'target="_blank".{0,200}?className="([^"]*)"', src, re.S)
     assert link and "pointer-coarse:size-10" in link[1].split()
 
@@ -495,7 +495,7 @@ def test_a_long_dns_record_wraps_inside_the_domain_details():
 def test_the_url_of_a_site_is_cut_inside_the_details_card():
     # the list of URLs had an auto column: its truncate never shortened a long URL, the card overflowed
     src = (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text()
-    m = re.search(r'<ul className="([^"]*)">\s*\{r\.urls\.map', src)
+    m = re.search(r'<ul className="([^"]*)">\s*\{urls\.map', src)
     assert m and {"min-w-0", "grid-cols-[minmax(0,1fr)]"} <= set(m[1].split())
 
 
@@ -509,9 +509,10 @@ def test_the_linked_resources_stay_inside_their_card():
 
 
 def test_the_domains_tab_keeps_its_title_on_a_phone():
-    # "Add a domain" kept its label on a phone and squeezed the h1 of the Domains tab to nothing
-    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text()
-    assert re.search(r'data-testid="infra-add-domain">\s*<Plus /> <span className="max-\[429px\]:sr-only">\{t\(\'infra\.dom\.add\'\)\}</span>', src)
+    # "Add a domain" kept its label on a phone and squeezed the h1 of the Domains tab to nothing; the header's one
+    # New button (named after the tab: "New domain") keeps only its icon there
+    src = (WEB / "features" / "infra" / "InfraPage.tsx").read_text()
+    assert re.search(r'data-testid="infra-new"[^>]*>\s*<Plus /> <span className="max-\[429px\]:sr-only">', src)
 
 
 def test_the_file_viewer_header_keeps_room_for_the_file_name_on_a_phone():

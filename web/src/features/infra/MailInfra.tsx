@@ -1,16 +1,17 @@
-// Infra -> E-mail (tab `mail` of the Infra page, GET /api/infra/mail): view only. Grouped by domain then address:
+// Infra -> E-mail (tab `mail` of the Infra page, GET /api/infra/mail): the way to the mail server of this machine
+// (its page, /mail/server), then where every address comes from and goes, view only. Grouped by domain then address:
 // the chain of each address (contact@site -> Cloudflare / Hostinger -> a mailbox, ending in the E-mail page or not),
 // the mailboxes of the E-mail page with their last check, and the DNS health of every mail domain with what to fix.
 // Nothing is created or changed at a provider from here.
 import * as React from 'react'
-import { Link } from 'react-router'
-import { AlertTriangle, ArrowRight, Check, Inbox, KeyRound, Mail, Plus, RefreshCw, Settings2 } from 'lucide-react'
-import { useInfraMail, type InfraMailView, type MailDomainHealth, type MailProblem, type MailRoute } from '@/lib/queries/infraMail'
+import { Link, useLocation } from 'react-router'
+import { AlertTriangle, ArrowRight, Check, ChevronDown, Inbox, KeyRound, Mail, Plus, Server, Settings2 } from 'lucide-react'
+import { useInfraMail, useMailServer, type InfraMailbox, type InfraMailView, type MailDomainHealth, type MailProblem, type MailRoute } from '@/lib/queries/infraMail'
 import { errorMessage } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { tDyn, useLang, useT, type TFn, type TKey, type TVars } from '@/i18n'
-import { Badge, Button, EmptyState, Sensitive, Skeleton, StatusDot, toast, type DotTone } from '@/components/ui'
+import { Badge, Button, EmptyState, Sensitive, Skeleton, StatusDot, type DotTone } from '@/components/ui'
 
 const LEVEL_TONE: Record<MailProblem['level'], DotTone> = { error: 'error', warn: 'warn', info: 'info' }
 const LEVEL_RANK: Record<MailProblem['level'], number> = { error: 0, warn: 1, info: 2 }
@@ -41,7 +42,7 @@ function Sources({ v }: { v: InfraMailView }) {
     </span>
   )
   const connect = (key: string, name: string) => (
-    <Link key={key} to="/settings/keys" className="inline-flex items-center gap-1.5 rounded-full border border-dashed px-2.5 py-0.5 text-xs text-muted-foreground hover:bg-accent pointer-coarse:min-h-10">
+    <Link key={key} to={`/settings/keys?add=${key}`} state={{ connect: { label: name, from: '/infra?tab=mail' } }} className="inline-flex items-center gap-1.5 rounded-full border border-dashed px-2.5 py-0.5 text-xs text-muted-foreground hover:bg-accent pointer-coarse:min-h-10">
       <KeyRound className="size-3" /> {t('infra.connect', { name })}
     </Link>
   )
@@ -50,12 +51,12 @@ function Sources({ v }: { v: InfraMailView }) {
     <div className="flex flex-wrap items-center gap-2" data-testid="infra-mail-sources">
       {pill('page', v.mail_page ? 'ok' : 'idle', t('infra.mail.page'), t('infra.mail.nBoxes', { count: v.mailboxes.length }))}
       {!cf.connected
-        ? connect('cf', 'Cloudflare')
+        ? connect('CLOUDFLARE_API_TOKEN', 'Cloudflare')
         : cf.error
           ? pill('cf', 'error', 'Cloudflare', tDyn(t, `infra.why.${cf.error}`, cf.message || cf.error))
           : pill('cf', cf.missing_permission_zones ? 'warn' : 'ok', 'Cloudflare Email Routing', t('infra.mail.zonesOn', { on, count: cf.zones.length }))}
       {!hs.connected
-        ? connect('hs', 'Hostinger')
+        ? connect('HOSTINGER_API_TOKEN', 'Hostinger')
         : hs.error
           ? pill('hs', 'error', 'Hostinger', tDyn(t, `infra.why.${hs.error}`, hs.message || hs.error))
           : pill('hs', hs.orders.length ? 'ok' : 'idle', 'Hostinger Email', hs.orders.length ? t('infra.mail.nPlans', { count: hs.orders.length }) : t('infra.mail.noHostingerPlan'))}
@@ -81,9 +82,35 @@ function AddressLink({ address, account }: { address: string; account: string | 
   )
 }
 
-function RouteLine({ r }: { r: MailRoute }) {
+/** The last connection of the E-mail page to a mailbox. */
+function LastCheck({ b }: { b: InfraMailbox }) {
   const t = useT()
-  const via = r.via === 'cloudflare' ? 'Cloudflare' : 'Hostinger'
+  const lang = useLang()
+  const c = b.last_check
+  return (
+    <span className="ml-auto inline-flex items-center gap-1.5 text-xs">
+      {!c ? (
+        <span className="text-muted-foreground">{t('infra.mail.notChecked')}</span>
+      ) : c.ok ? (
+        <>
+          <StatusDot tone="ok" /> {t('infra.mail.checkOk', { when: fmtRelative(c.at, lang) })}
+        </>
+      ) : (
+        <>
+          <StatusDot tone="error" />
+          <span className="text-destructive">
+            {t('infra.mail.checkFailed', { when: fmtRelative(c.at, lang) })} <Sensitive>{c.error}</Sensitive>
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+/** `box`: the same address on the E-mail page (one line for both). */
+function RouteLine({ r, box }: { r: MailRoute; box?: InfraMailbox }) {
+  const t = useT()
+  const via = r.via === 'server' ? t('infra.thisServer') : r.via === 'cloudflare' ? 'Cloudflare' : 'Hostinger'
   return (
     <li className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[13px]', !r.enabled && 'opacity-60')} data-testid="infra-mail-route">
       <span className="font-medium break-all">
@@ -107,10 +134,11 @@ function RouteLine({ r }: { r: MailRoute }) {
             <Sensitive>{d.address}</Sensitive>
           </span>
           {d.verified === false && <Badge variant="warning">{t('infra.mail.notVerified')}</Badge>}
-          <AddressLink address={d.address} account={d.account} />
+          {(d.account || r.via !== 'server') && <AddressLink address={d.address} account={d.account} />}
         </span>
       ))}
       {!r.enabled && <Badge variant="muted">{t('infra.mail.off')}</Badge>}
+      {box && <LastCheck b={box} />}
     </li>
   )
 }
@@ -174,16 +202,19 @@ function Health({ h }: { h: MailDomainHealth }) {
 
 function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
   const t = useT()
-  const lang = useLang()
   const zone = v.cloudflare.zones.find((z) => z.name === domain)
   const order = v.hostinger.orders.find((o) => o.domain === domain)
   const routes = v.routes.filter((r) => r.domain === domain)
-  const boxes = v.mailboxes.filter((b) => b.domain === domain)
+  const boxOf = (r: MailRoute) => (r.kind === 'mailbox' ? v.mailboxes.find((b) => b.id === r.account) : undefined)
+  const inRoutes = new Set(routes.map((r) => boxOf(r)?.id))
+  const boxes = v.mailboxes.filter((b) => b.domain === domain && !inRoutes.has(b.id))
   const health = v.domains.find((d) => d.domain === domain)
   const bad = (health?.problems || []).filter((p) => p.level === 'error').length
   const warn = (health?.problems || []).filter((p) => p.level === 'warn').length
+  const noMail = !!health?.problems.some((p) => p.code === 'no_mail')
+  const [dns, setDns] = React.useState(bad + warn > 0)   // all well: one click away
   return (
-    <section className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border bg-card" data-testid="infra-mail-domain">
+    <section className="grid grid-cols-[minmax(0,1fr)] content-start overflow-hidden rounded-xl border bg-card" data-testid="infra-mail-domain">
       <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <Mail className="size-4 shrink-0 text-primary" />
         <h3 className="truncate text-sm font-semibold">
@@ -201,10 +232,17 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
             Hostinger · <Sensitive>{order.plan || order.status || ''}</Sensitive>
           </Badge>
         )}
-        {health && (
-          <span className={cn('ml-auto text-xs', bad ? 'text-destructive' : warn ? 'text-warning' : 'text-muted-foreground')}>
-            {bad ? t('infra.mail.nErrors', { count: bad }) : warn ? t('infra.mail.nWarnings', { count: warn }) : health.problems.some((p) => p.code === 'no_mail') ? '' : t('infra.mail.dnsOk')}
-          </span>
+        {health && !noMail && (
+          <button
+            type="button"
+            onClick={() => setDns(!dns)}
+            aria-expanded={dns}
+            className={cn('ml-auto inline-flex items-center gap-1 rounded text-xs hover:underline pointer-coarse:min-h-10', bad ? 'text-destructive' : warn ? 'text-warning' : 'text-muted-foreground')}
+            data-testid="infra-mail-dns"
+          >
+            {bad ? t('infra.mail.nErrors', { count: bad }) : warn ? t('infra.mail.nWarnings', { count: warn }) : t('infra.mail.dnsOk')}
+            <ChevronDown className={cn('size-3.5 transition-transform', dns && 'rotate-180')} />
+          </button>
         )}
       </header>
       {zone?.routing?.status && zone.routing.enabled && zone.routing.status !== 'ready' && (
@@ -214,9 +252,9 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
         <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">{t('infra.mail.rulesHidden')}</p>
       )}
       {(routes.length > 0 || boxes.length > 0) && (
-        <ul className="divide-y border-b">
+        <ul className="divide-y not-last:border-b">
           {routes.map((r, i) => (
-            <RouteLine key={`${r.via}-${r.kind}-${r.address}-${i}`} r={r} />
+            <RouteLine key={`${r.via}-${r.kind}-${r.address}-${i}`} r={r} box={boxOf(r)} />
           ))}
           {boxes.map((b) => (
             <li key={b.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[13px]" data-testid="infra-mail-box">
@@ -228,37 +266,67 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
               <span className="text-xs text-muted-foreground">
                 IMAP <Sensitive>{`${b.imap_host || ''}:${b.imap_port || ''}`}</Sensitive> · SMTP <Sensitive>{`${b.smtp_host || ''}:${b.smtp_port || ''}`}</Sensitive>
               </span>
-              <span className="ml-auto inline-flex items-center gap-1.5 text-xs">
-                {!b.last_check ? (
-                  <span className="text-muted-foreground">{t('infra.mail.notChecked')}</span>
-                ) : b.last_check.ok ? (
-                  <>
-                    <StatusDot tone="ok" /> {t('infra.mail.checkOk', { when: fmtRelative(b.last_check.at, lang) })}
-                  </>
-                ) : (
-                  <>
-                    <StatusDot tone="error" />
-                    <span className="text-destructive">
-                      {t('infra.mail.checkFailed', { when: fmtRelative(b.last_check.at, lang) })} <Sensitive>{b.last_check.error}</Sensitive>
-                    </span>
-                  </>
-                )}
-              </span>
+              <LastCheck b={b} />
             </li>
           ))}
         </ul>
       )}
       {!routes.length && !boxes.length && zone?.routing?.enabled && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.noRule')}</p>}
-      {health ? <Health h={health} /> : <p className="px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.publicDomain')}</p>}
+      {health ? (dns || noMail) && <Health h={health} /> : <p className="px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.publicDomain')}</p>}
     </section>
   )
 }
 
-export function MailInfra() {
+/** The mail server of this machine: running or not, how many mailboxes, and the way to its page. */
+function ServerLine({ count }: { count: number }) {
   const t = useT()
-  const lang = useLang()
-  const { data: v, isLoading, error, refresh, refreshing, refetch } = useInfraMail()
-  const doRefresh = () => refresh().catch((e) => toast.error(errorMessage(e)))
+  const { data: s } = useMailServer()
+  const here = useLocation()
+  const down = s?.installed ? Object.values(s.services).some((up) => !up) : false
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-3" data-testid="infra-mail-server">
+      <Server className="size-5 shrink-0 text-primary" />
+      <span className="grid min-w-0 flex-1 basis-56">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          {t('infra.mail.server')} {s?.installed && <StatusDot tone={down ? 'error' : 'ok'} />}
+        </span>
+        <span className="truncate text-[13px] text-muted-foreground">
+          {s?.installed ? (
+            <>
+              <Sensitive>{s.host}</Sensitive> · {t('infra.mail.nBoxes', { count })}
+            </>
+          ) : (
+            t('infra.mail.serverDesc')
+          )}
+        </span>
+      </span>
+      <Button variant={s?.installed ? 'outline' : 'default'} size="sm" asChild>
+        <Link to="/mail/server" state={{ from: here.pathname + here.search }} data-testid="infra-mail-server-open">
+          {t(s?.installed ? 'infra.mail.serverOpen' : 'infra.mail.serverSetup')}
+        </Link>
+      </Button>
+    </div>
+  )
+}
+
+/** What goes through one place: this server's mail server, Cloudflare's routing or Hostinger's mailboxes. */
+function viewAt(v: InfraMailView, at: string): InfraMailView {
+  const routes = v.routes.filter((r) => r.via === (at === 'local' ? 'server' : at))
+  return {
+    ...v,
+    routes,
+    mailboxes: v.mailboxes.filter((b) => routes.some((r) => r.account === b.id)),
+    domains: v.domains.filter((d) => routes.some((r) => r.domain === d.domain)),
+    cloudflare: at === 'cloudflare' ? v.cloudflare : { ...v.cloudflare, zones: [], missing_permission_zones: 0, addresses_fix: undefined },
+    hostinger: at === 'hostinger' ? v.hostinger : { ...v.hostinger, orders: [] },
+  }
+}
+
+/** `at`: the place picked in the sidebar (null: everywhere). */
+export function MailInfra({ at }: { at: string | null }) {
+  const t = useT()
+  const { data: whole, isLoading, error, refetch } = useInfraMail()
+  const v = whole && at ? viewAt(whole, at) : whole
 
   if (isLoading)
     return (
@@ -289,17 +357,8 @@ export function MailInfra() {
   const cards = domains.filter((d) => !quiet.includes(d)).sort((a, b) => Number(used(b)) - Number(used(a)) || a.localeCompare(b))
 
   return (
-    <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', refreshing && 'opacity-60')} data-testid="infra-mail">
-      <div className="flex flex-wrap items-center gap-2">
-        <Sources v={v} />
-        <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-          {v.generated_at && t('infra.updated', { when: fmtRelative(v.generated_at, lang) })}
-          <Button variant="outline" size="sm" loading={refreshing} onClick={doRefresh} data-testid="infra-mail-refresh">
-            <RefreshCw /> {t('infra.refresh')}
-          </Button>
-        </span>
-      </div>
-      <p className="text-[13px] text-muted-foreground">{t('infra.mail.hint')}</p>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-testid="infra-mail">
+      {(!at || at === 'local') && <ServerLine count={v.routes.filter((r) => r.via === 'server' && r.kind === 'mailbox').length} />}
       {!v.mail_page && (
         <Callout tone="warn">
           <span>{t('infra.mail.pageOff')}</span>
@@ -341,6 +400,7 @@ export function MailInfra() {
           {t('infra.mail.offZones', { count: offZones.length })} <Sensitive>{offZones.join(', ')}</Sensitive>
         </p>
       )}
+      {!at && <Sources v={v} />}
     </div>
   )
 }

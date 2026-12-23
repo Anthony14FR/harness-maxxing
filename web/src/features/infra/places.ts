@@ -1,8 +1,8 @@
-// Where each Infra resource runs, for the Infra page grouped by type then by place: this server and the other servers
-// first ("own"), then the hosted services ("hosted"). A domain's place is where it points (the place of its linked
-// sites, else the provider that hosts it), not where it was bought.
+// Where each Infra resource is, for the second-level sidebar of the page (PlaceNav) and the lines of its lists: this
+// server and the other servers first ("own"), then the hosted services ("hosted"). A line says where a domain points
+// (placeOf); the sidebar finds it at every place it depends on (placesOf): bought at Hostinger, pointing to a server.
 import { Cloud, CircleDashed, House, type LucideIcon, Server, ShoppingBag } from 'lucide-react'
-import type { InfraResource, InfraView } from '@/lib/types'
+import type { InfraResource, InfraSource, InfraView, KeyConnect } from '@/lib/types'
 import type { TFn } from '@/i18n'
 import { PLATFORMS, PROVIDER_NAMES, locationLabel, providerName } from './shared'
 
@@ -53,11 +53,48 @@ export function placeOf(r: InfraResource, byId: Map<string, InfraResource>): str
   return h === 'server' ? 'server' : 'none'
 }
 
-/** Other places a domain points to (after the first one). */
-export function otherPlaces(r: InfraResource, byId: Map<string, InfraResource>): string[] {
-  if (r.kind !== 'domain') return []
-  const first = placeOf(r, byId)
-  return [...new Set(r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'domain').map((x) => x!.location))].filter((l) => l !== first)
+/** Every place a resource belongs to: a domain where it is bought, where its DNS is and where it points. */
+export function placesOf(r: InfraResource, byId: Map<string, InfraResource>): string[] {
+  if (r.kind !== 'domain') return [r.location]
+  const d = r.details
+  const linked = r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'domain').map((x) => x!.location)
+  return [...new Set([r.location, d.registrar, d.dns, d.hosted_by === 'server' ? null : d.hosted_by, ...linked].filter((x): x is string => !!x))]
+}
+
+const ACCOUNTS = ['cloudflare', 'hostinger', ...PLATFORMS] as const
+
+/** The places of the sidebar: the servers, the connected accounts, and wherever something was found. "Elsewhere" is not
+ *  one (nothing to open there): its domains are under Everywhere. GitHub only with Pages sites: its key is there for
+ *  the Git page. */
+export function sidePlaces(v: InfraView, items: InfraResource[], t: TFn): Place[] {
+  const keys = new Set(['local', ...serverNames(v), ...ACCOUNTS.filter((id) => id !== 'github' && v.sources[id]?.connected), ...items.map((r) => r.location)])
+  keys.delete('other')
+  return [...keys].sort(byPlace).map((k) => placeInfo(k, v, t))
+}
+
+const OWN_ACCOUNTS: Record<string, { key: string; tokenUrl: string }> = {
+  cloudflare: { key: 'CLOUDFLARE_API_TOKEN', tokenUrl: 'https://dash.cloudflare.com/profile/api-tokens' },
+  hostinger: { key: 'HOSTINGER_API_TOKEN', tokenUrl: 'https://hpanel.hostinger.com/profile/api' },
+}
+export type Account = { id: (typeof ACCOUNTS)[number]; label: string; key: string; tokenUrl?: string; s?: InfraSource }
+/** The accounts Harness can read with a key, connected or not. */
+export const accountsOf = (v: InfraView): Account[] =>
+  ACCOUNTS.filter((id) => OWN_ACCOUNTS[id] || v.sources[id]).map((id) => {
+    const s = v.sources[id]
+    return { id, s, label: s?.label || PROVIDER_NAMES[id] || id, key: OWN_ACCOUNTS[id]?.key || s?.keys?.[0] || 'GITHUB_TOKEN', tokenUrl: OWN_ACCOUNTS[id]?.tokenUrl || s?.token_url }
+  })
+
+/** Connect an account = add its key: Settings -> Keys with the form open on the right name, and back here once saved
+ *  (Harness reads the account by itself, `infra.key_changed`). */
+export const connectTo = (a: Account): { to: string; state: { connect: KeyConnect } } => ({
+  to: `/settings/keys?add=${a.key}`,
+  state: { connect: { label: a.label, tokenUrl: a.tokenUrl, from: '/infra' } },
+})
+
+/** What an account cannot read (rights missing on its token), or its error. */
+export function accountTrouble(v: InfraView, id: string) {
+  const s = v.sources[id as (typeof ACCOUNTS)[number]]
+  return !!s?.connected && (!!s.error || Object.values(s.sections || {}).some((x) => x && x !== 'ok'))
 }
 
 /** this server, other servers, then the hosted services, "elsewhere" and "nowhere" last. */

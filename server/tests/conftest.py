@@ -78,6 +78,8 @@ def _never_the_real_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(cmd_core, "CADDY_ADMIN_DROPIN", fake / "caddy.service.d" / "harness-maxxing-admin.conf")
     monkeypatch.setattr(cmd_core, "FSTAB", fake / "fstab")
     monkeypatch.setenv("MAXXING_APPS_DIR", str(fake / "srv-apps"))             # Docker apps (infra/docker.py)
+    monkeypatch.setenv("MAXXING_SITES_DIR", str(fake / "srv-sites"))           # sites made by Infra (infra/hosting.py)
+    monkeypatch.setenv("MAXXING_INFRA_BACKUP_DIR", str(fake / "backups"))       # Infra backups (actions / backups.py)
     monkeypatch.setenv("MAXXING_DOCKER_BIN", str(fake / "no-docker"))
     monkeypatch.setenv("MAXXING_DOCKER_DAEMON_JSON", str(fake / "docker-daemon.json"))
     monkeypatch.setenv("MAXXING_MAILSERVER_DIR", str(fake / "mail-server"))       # the mail server (mailserver/)

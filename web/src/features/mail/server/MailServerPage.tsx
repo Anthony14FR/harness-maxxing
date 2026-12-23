@@ -3,7 +3,7 @@
 // (does mail arrive, does it leave), Domains (and their DNS), Mailboxes (each with the settings of a mail
 // app), Aliases & forwards, Settings (queue, certificate, a readable log). Server: server/maxxing/api/mailserver.py.
 import * as React from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDownLeft, ArrowLeft, ArrowUpRight, AtSign, Ban, ChevronDown, Clock, Eye, Globe, Inbox, KeyRound, Mail, MoreHorizontal, Plus,
@@ -42,13 +42,16 @@ export default function MailServerPage() {
   const st = useStatus()
   const s = st.data
   const [params, setParams] = useSearchParams()
+  // the page that opened this one (Infra -> E-mail), kept while the section changes; else the E-mail page
+  const { state } = useLocation()
+  const [from] = React.useState<string | null>(() => (typeof state?.from === 'string' ? state.from : null))
   const tab = params.get('tab') as Section
   const section: Section = SECTIONS.includes(tab) ? tab : 'server'
   const setSection = (id: Section) => setParams(id === 'server' ? {} : { tab: id }, { replace: true })
   const down = s?.installed ? Object.entries(s.services).filter(([, up]) => !up).map(([k]) => k) : []
   const header = (
     <PageHeader
-      leading={<Button variant="ghost" size="icon" asChild aria-label={t('mail.srv.back')}><Link to="/mail"><ArrowLeft /></Link></Button>}
+      leading={<Button variant="ghost" size="icon" asChild aria-label={t(from ? 'common.back' : 'mail.srv.back')}><Link to={from || '/mail'}><ArrowLeft /></Link></Button>}
       title={t('mail.srv.title')}
       description={s?.installed ? s.host : t('mail.srv.desc')}
       actions={s?.installed && (down.length ? <Badge variant="destructive">{t('mail.srv.down', { list: down.join(', ') })}</Badge> : <Badge variant="secondary">{t('mail.srv.running')}</Badge>)}

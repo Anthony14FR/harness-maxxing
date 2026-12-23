@@ -18,7 +18,7 @@ def _err(e: importer.ImportFailed) -> HTTPException:
 
 @router.get("/prompt")
 async def get_prompt(agent: str = "other"):
-    agent = agent if agent in importer.AGENTS else "other"
+    agent = importer.agent_id(agent)
     return {"agent": agent, "agents": list(importer.AGENTS), "prompt": importer.prompt(agent)}
 
 

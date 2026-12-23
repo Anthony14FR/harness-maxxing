@@ -1,21 +1,22 @@
-// The page of one resource of Infra (?id=<resource id>): it takes the place of the list, in the page, with the
-// same blocks for every type - Details (addresses and their checks, then the facts of the type), Manage (what can be
-// done on it here: a Docker app, a server, a domain), then on the side Linked to, Organize (project, hide, note)
-// and Ask Claude. Its head (back, name, status, links that leave Harness) sits under the page header, which stays Infra's.
+// The page of one resource of Infra (?id=<resource id>), in place of the lists: the page header carries its name, the way
+// back and the link that opens it. Same order for every type: its state and its buttons, then one line per subject.
 import * as React from 'react'
-import { Link, useNavigate } from 'react-router'
-import { ArrowLeft, ArrowUpRight, FolderGit2, Link2, ListChecks, MessageSquarePlus, Tags, Wrench } from 'lucide-react'
-import { useCreateSession, useInfraAnnotate, useWorkspace } from '@/lib/queries'
+import { Link } from 'react-router'
+import { ArrowUpRight, CloudUpload, FolderGit2, Link2, ListChecks, MessageSquarePlus, Settings2, Tags, Trash2 } from 'lucide-react'
+import { useInfraAnnotate } from '@/lib/queries'
 import type { InfraResource, InfraView } from '@/lib/types'
-import { errorMessage } from '@/lib/api'
 import { fmtBytes, fmtDate, fmtRelative } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { tDyn, useLang, useT, type TFn } from '@/i18n'
-import { Badge, Button, Card, Input, Select, Sensitive, StatusDot, Switch, Textarea, useMask, usePresentation } from '@/components/ui'
-import { KIND_ICON, STATUS_TONE, daysLeftShown, locationLabel, providerName, statusText } from './shared'
-import { PlaceName } from './TypeView'
-import { placeInfo } from './places'
+import { Button, Card, Input, Select, Sensitive, StatusDot, Switch, useMask, usePresentation } from '@/components/ui'
+import { Fold, KIND_ICON, STATUS_TONE, TAB_KINDS, daysLeftShown, locationLabel, providerName, statusText, type Tab } from './shared'
+import { PlaceName, frontsOf } from './ResourceList'
+import { Meters } from './Servers'
+import { placeInfo, placesOf } from './places'
 import { ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
-import { AppPanel } from './AppPanel'
+import { AppActions, AppFolds } from './AppPanel'
+import { AskClaude } from './AskClaude'
+import { Backups, DangerZone, LastActions, RemoteBackups, SiteActions, SiteFolds, hasSiteActions } from './HostingPanels'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 
 function KV({ k, children }: { k: React.ReactNode; children: React.ReactNode }) {
@@ -120,125 +121,37 @@ function Details({ r, t, lang, tz }: { r: InfraResource; t: TFn; lang: string; t
   )
 }
 
-/** One block of the page: a card with a titled head, the same for every type. */
-function Block({ icon: Icon, title, children, testid }: { icon: React.ComponentType<{ className?: string }>; title: React.ReactNode; children: React.ReactNode; testid?: string }) {
-  return (
-    <Card className="min-w-0" data-testid={testid}>
-      <h2 className="flex items-center gap-2 border-b px-4 py-2.5 text-[13px] font-medium">
-        <Icon className="size-4 text-muted-foreground" /> {title}
-      </h2>
-      <div className="grid min-w-0 gap-3 p-4">{children}</div>
-    </Card>
-  )
-}
-
-function AskClaude({ r }: { r: InfraResource }) {
-  const mask = useMask()
+/** Links that leave the page: its repositories (Git page), the dashboard of its provider. */
+function OutLinks({ r }: { r: InfraResource }) {
   const t = useT()
-  const navigate = useNavigate()
-  const { data: ws } = useWorkspace()
-  const create = useCreateSession()
-  const [q, setQ] = React.useState('')
-  const topics = (ws?.projects || []).flatMap((p) => p.topics.map((tp) => ({ project: p.name, path: tp.path, label: `${p.name}/${tp.name}` })))
-  const fallback = topics.find((tp) => tp.path.endsWith('/topics/inbox'))?.path || topics[0]?.path || ''
-  const [topic, setTopic] = React.useState(() => topics.find((tp) => tp.project === r.project)?.path || fallback)
-  React.useEffect(() => {
-    if (!topic && fallback) setTopic(topics.find((tp) => tp.project === r.project)?.path || fallback)
-  }, [topic, fallback, topics, r.project])
-  const send = () => {
-    const ctx = [
-      `Infra resource \`${r.id}\` (${r.kind} "${r.name}", ${locationLabel(r.location, t)}${r.urls[0] ? `, ${r.urls[0]}` : ''}).`,
-      `Status: ${r.status}${r.status_detail ? ` (${r.status_detail})` : ''}. Details: \`maxxing infra list --json\` (skill maxxing-infra).`,
-      '',
-      q.trim(),
-    ].join('\n')
-    create.mutate({ path: topic, title: `${r.name}`.slice(0, 60), message: ctx }, { onSuccess: (s) => navigate(`/sessions/${s.id}`) })
-  }
+  const mask = useMask()
+  const d = r.details
+  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter((x: { git?: string } | undefined) => x?.git) as { git: string; github: string | null; path?: string }[]
+  const dashboard = d.dashboard || d.hostinger_dashboard
+  if (!repos.length && !dashboard) return null
   return (
     <>
-      <Textarea value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('infra.askPlaceholder')} rows={3} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={topic || undefined} onValueChange={setTopic} options={topics.map((tp) => ({ value: tp.path, label: mask(tp.label) }))} className="h-8 w-auto max-w-56 text-xs" aria-label={t('infra.askTopic')} />
-        <Button size="sm" className="ml-auto" disabled={!q.trim() || !topic} loading={create.isPending} onClick={send}>
-          {t('infra.askSend')}
+      {repos.map((rp, i) => (
+        <Button key={i} variant="ghost" size="sm" asChild>
+          <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
+            <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
+          </Link>
         </Button>
-      </div>
-      {create.error && <p className="text-xs text-destructive">{errorMessage(create.error)}</p>}
+      ))}
+      {dashboard && (
+        <Button variant="ghost" size="sm" asChild>
+          <a href={dashboard} target="_blank" rel="noopener noreferrer">
+            {d.platform ? providerName(d.platform, t) : d.hostinger_dashboard && !d.dashboard ? 'Hostinger' : 'Cloudflare'} <ArrowUpRight />
+          </a>
+        </Button>
+      )}
     </>
   )
 }
 
-/** The status line under the name: status, place, type. */
-function StatusLine({ r, v }: { r: InfraResource; v: InfraView }) {
-  const t = useT()
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <StatusDot tone={STATUS_TONE[r.status]} />
-      <span>{statusText(r, t)}</span>
-      <span>·</span>
-      <PlaceName p={placeInfo(r.location, v, t)} />
-      <span>·</span>
-      <span>{tDyn(t, `infra.kind.${r.kind}`, r.kind)}</span>
-      {r.declared && <Badge variant="muted">{t('infra.declared')}</Badge>}
-    </span>
-  )
-}
-
-/** The head of the resource, at the top of the page body (the page header stays Infra's): back to the list, its name,
- *  its status, the links that leave Harness. */
-function DetailHead({ r, v, onBack, backLabel }: { r: InfraResource; v: InfraView; onBack: () => void; backLabel: string }) {
-  const t = useT()
-  const mask = useMask()
-  const hide = usePresentation()
-  const d = r.details
-  const repos = [d.repo, ...(d.services || []).map((s: { repo?: unknown }) => s.repo)].filter((x: { git?: string } | undefined) => x?.git) as { git: string; github: string | null; path?: string }[]
-  const dashboard = d.dashboard || d.hostinger_dashboard
-  const Icon = KIND_ICON[r.kind]
-  return (
-    <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 lg:col-span-2" data-testid="infra-detail-head">
-      <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label={backLabel} title={backLabel} className="-ml-1 mt-0.5 pointer-coarse:size-10" data-testid="infra-back">
-        <ArrowLeft />
-      </Button>
-      <div className="grid min-w-0 flex-1 gap-1">
-        <h2 className="flex min-w-0 items-center gap-2 text-lg font-semibold tracking-tight">
-          <Icon className="size-5 shrink-0 text-primary" />
-          <span className="truncate">
-            <Sensitive length={14}>{r.name}</Sensitive>
-          </span>
-        </h2>
-        <div className="text-[13px] text-muted-foreground">
-          <StatusLine r={r} v={v} />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
-        {repos.map((rp, i) => (
-          <Button key={i} variant="outline" size="sm" asChild>
-            <Link to={`/git?repo=${encodeURIComponent(rp.git)}`}>
-              <FolderGit2 /> {mask(rp.github || rp.path?.split('/').pop() || '')}
-            </Link>
-          </Button>
-        ))}
-        {dashboard && (
-          <Button variant="outline" size="sm" asChild>
-            <a href={dashboard} target="_blank" rel="noopener noreferrer">
-              {d.platform ? providerName(d.platform, t) : d.hostinger_dashboard && !d.dashboard ? 'Hostinger' : 'Cloudflare'} <ArrowUpRight />
-            </a>
-          </Button>
-        )}
-        {r.urls[0] && !hide && (
-          <Button size="sm" asChild data-testid="infra-open-url">
-            <a href={r.urls[0]} target="_blank" rel="noopener noreferrer">
-              {t('infra.openSite')} <ArrowUpRight />
-            </a>
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** The body of the page of a resource. */
-export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects }: { r: InfraResource; v: InfraView; byId: Map<string, InfraResource>; onOpen: (id: string) => void; onBack: () => void; backLabel: string; projects: string[] }) {
+/** The page of one resource: at the top what it is, whether it works and its buttons; under it, one line per subject
+ *  (logs, backups, details...) that opens on a click. */
+export function ResourceDetail({ r, v, all, byId, onOpen, onBack, onPlace, projects }: { r: InfraResource; v: InfraView; all: InfraResource[]; byId: Map<string, InfraResource>; onOpen: (id: string) => void; onBack: () => void; onPlace: (tab: Tab, at: string) => void; projects: string[] }) {
   const t = useT()
   const hide = usePresentation()
   const mask = useMask()
@@ -255,58 +168,93 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
     el?.scrollTo({ top: 0 })
   }, [r.id])
   const d = r.details
-  const links = r.links.map((id) => byId.get(id)).filter(Boolean) as InfraResource[]
-  const manage =
-    r.kind === 'app' ? (
-      <AppPanel r={r} />
-    ) : r.kind === 'server' && (d.not_connected || (d.server && r.location !== 'local')) ? (
-      <>
-        {d.not_connected && <ConnectVps r={r} />}
-        {d.server && r.location !== 'local' && <ServerSettings r={r} />}
-      </>
-    ) : r.kind === 'domain' && d.added ? (
-      <RemoveDomain name={r.name} />
-    ) : null
+  const fronts = frontsOf(r, byId)
+  const urls = [...r.urls, ...fronts.flatMap((x) => x.urls)]
+  const checks = [d.checks, ...fronts.map((x) => x.details.checks)].flat().filter(Boolean) as { url: string; code?: number; ms?: number; status: string }[]
+  const server = r.kind === 'server'
+  const loc = server ? (d.this ? 'local' : d.server) : null
+  // a server is linked to all it runs: its counts say it, and open the lists; the others say where they run at the top
+  const links = server ? [] : (r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'server') as InfraResource[])
+  const here = loc ? all.filter((x) => x.location === loc && !x.hidden && !x.details.system) : []
+  const actions =
+    r.kind === 'app' ? <AppActions r={r} />
+    : hasSiteActions(r) ? <SiteActions r={r} />
+    : server && d.not_connected ? <ConnectVps r={r} />
+    : null
   // a plain function (no hooks): null when the type has no facts to show
   const facts = Details({ r, t, lang, tz })
+  const down = r.status === 'down' || r.status === 'warn'
   return (
-    <div ref={root} className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]" data-testid="infra-detail">
-      <DetailHead r={r} v={v} onBack={onBack} backLabel={backLabel} />
-      {r.missing && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[13px] lg:col-span-2">{t('infra.missingHint')}</p>}
-      <div className="grid min-w-0 gap-4">
-        <Block icon={ListChecks} title={t('infra.sec.details')}>
-          {r.urls.length > 0 && !hide && (
-            <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
-              {r.urls.map((u) => {
-                const c = (d.checks || []).find((x: { url: string }) => x.url === u)
-                return (
-                  <li key={u}>
-                    <a href={u} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1.5 text-sm text-primary hover:underline pointer-coarse:min-h-10">
-                      {c && <StatusDot tone={STATUS_TONE[c.status as 'ok']} />}
-                      <span className="truncate">{u}</span> <ArrowUpRight className="size-3.5 shrink-0" />
-                      {c?.code && (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {c.code} · {c.ms} ms
-                        </span>
-                      )}
-                    </a>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {facts}
-          {!facts && !(r.urls.length > 0 && !hide) && <p className="text-[13px] text-muted-foreground">{t('infra.sec.nothing')}</p>}
-        </Block>
-        {manage && (
-          <Block icon={Wrench} title={t('infra.sec.manage')} testid="infra-manage">
-            {manage}
-          </Block>
+    <div ref={root} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" data-testid="infra-detail">
+      {r.missing && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[13px]">{t('infra.missingHint')}</p>}
+      <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-4" data-testid="infra-detail-head">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <StatusDot tone={STATUS_TONE[r.status]} />
+          <span className={cn('font-medium', down && (r.status === 'down' ? 'text-destructive' : 'text-warning'))}>{r.status === 'ok' ? t('infra.works') : statusText(r, t)}</span>
+          <span className="text-muted-foreground">
+            · {tDyn(t, `infra.kind.${r.kind}`, r.kind)}
+            {!server && (
+              <>
+                {' '}· <PlaceName p={placeInfo(r.location, v, t)} />
+              </>
+            )}
+          </span>
+          <span className="ml-auto flex flex-wrap items-center">
+            <OutLinks r={r} />
+          </span>
+        </div>
+        {urls.length > 0 && !hide && (
+          <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+            {urls.map((u) => {
+              const c = checks.find((x) => x.url === u)
+              return (
+                <li key={u}>
+                  <a href={u} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1.5 text-sm text-primary hover:underline pointer-coarse:min-h-10">
+                    <span className="truncate">{u}</span> <ArrowUpRight className="size-3.5 shrink-0" />
+                    {c?.code && c.status !== 'ok' && <span className="shrink-0 text-xs text-muted-foreground">HTTP {c.code}</span>}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </div>
-      <div className="grid min-w-0 gap-4">
+        {server && <Meters d={d} />}
+        {here.length > 0 && loc && (
+          <div className="flex flex-wrap gap-2">
+            {(['sites', 'data', 'domains'] as const).map((x) => {
+              const n = x === 'domains' ? all.filter((o) => o.kind === 'domain' && placesOf(o, byId).includes(loc)).length : here.filter((o) => TAB_KINDS[x].includes(o.kind)).length
+              return n ? (
+                <Button key={x} variant="outline" size="sm" onClick={() => onPlace(x, loc)}>
+                  {t(`infra.tab.${x}`)} <span className="text-muted-foreground tabular-nums">{n}</span>
+                </Button>
+              ) : null
+            })}
+          </div>
+        )}
+        {actions}
+      </Card>
+      <Card className="min-w-0 divide-y overflow-hidden">
+        {r.kind === 'app' && <AppFolds r={r} />}
+        {r.kind === 'site' && <SiteFolds r={r} />}
+        <Backups r={r} onServer={() => onOpen('server:local')} />
+        {server && d.this && (
+          <Fold icon={CloudUpload} title={t('infra.bk.remoteTitle')}>
+            <RemoteBackups />
+          </Fold>
+        )}
+        {server && d.this && <LastActions onOpen={(id) => byId.has(id) && onOpen(id)} />}
+        {server && d.server && r.location !== 'local' && (
+          <Fold icon={Settings2} title={t('infra.app.settings')}>
+            <ServerSettings r={r} />
+          </Fold>
+        )}
+        {facts && (
+          <Fold icon={ListChecks} title={t('infra.sec.details')} defaultOpen={!actions && r.kind !== 'database' && !server}>
+            {facts}
+          </Fold>
+        )}
         {links.length > 0 && (
-          <Block icon={Link2} title={t('infra.linked')}>
+          <Fold icon={Link2} title={t('infra.linked')} hint={hide ? links.length : links.map((l) => l.name).join(', ')}>
             <ul className="-mx-1.5 -my-1 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
               {links.map((l) => {
                 const LIcon = KIND_ICON[l.kind]
@@ -318,17 +266,15 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
                       <span className="truncate">
                         <Sensitive length={12}>{l.name}</Sensitive>
                       </span>
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                        <PlaceName p={placeInfo(l.location, v, t)} />
-                      </span>
+                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{tDyn(t, `infra.kind.${l.kind}`, l.kind)}</span>
                     </button>
                   </li>
                 )
               })}
             </ul>
-          </Block>
+          </Fold>
         )}
-        <Block icon={Tags} title={t('infra.sec.organize')}>
+        <Fold icon={Tags} title={t('infra.sec.organize')} hint={r.project ? mask(r.project) : r.hidden ? t('infra.hidden') : ''}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">{t('infra.project')}</span>
             <Select
@@ -351,14 +297,25 @@ export function ResourceDetail({ r, v, byId, onOpen, onBack, backLabel, projects
             placeholder={t('infra.notePlaceholder')}
             className="h-8 text-xs"
           />
-          <p className="font-mono text-[11px] break-all text-muted-foreground">
-            <Sensitive length={20}>{r.id}</Sensitive>
-          </p>
-        </Block>
-        <Block icon={MessageSquarePlus} title={t('infra.ask')}>
-          <AskClaude key={r.id} r={r} />
-        </Block>
-      </div>
+        </Fold>
+        <Fold icon={MessageSquarePlus} title={t('infra.ask')}>
+          <AskClaude
+            key={r.id}
+            project={r.project}
+            title={r.name}
+            context={[
+              `Infra resource \`${r.id}\` (${r.kind} "${r.name}", ${locationLabel(r.location, t)}${r.urls[0] ? `, ${r.urls[0]}` : ''}).`,
+              `Status: ${r.status}${r.status_detail ? ` (${r.status_detail})` : ''}. Details: \`maxxing infra list --json\` (skill maxxing-infra).`,
+            ].join('\n')}
+          />
+        </Fold>
+        {r.kind === 'domain' && d.added && (
+          <Fold icon={Trash2} title={t('infra.dom.remove')}>
+            <RemoveDomain name={r.name} />
+          </Fold>
+        )}
+        <DangerZone key={r.id} r={r} onGone={onBack} />
+      </Card>
     </div>
   )
 }
