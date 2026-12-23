@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from . import bus, config, teampeer, workspace_time
+from . import bus, config, teampeer, uploads, workspace_time
 
 log = logging.getLogger(__name__)
 
@@ -864,7 +864,6 @@ def _attach(paths: list[str]) -> list[dict]:
         if not src.is_file():
             raise TeamError(400, "bad_file", f"No such file: {raw}")
     from fastapi import HTTPException
-    from . import uploads
     from .api.sessions import reserve_path
     try:                                           # the limits of the Team page: upload_max_mb and the free space
         sizes = [src.stat().st_size for src in srcs]
@@ -917,19 +916,8 @@ def send_to(to: str, text: str, files: list[str] | None = None) -> dict:
 
 
 # ---- events from the other servers ---------------------------------------------------------------------------
-_NAME_BAD = set("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u2028\u2029\u061c\ufeff")
-
-
 def _safe_name(name: str) -> str:
-    name = Path(str(name or "file")).name
-    name = "".join("_" if unicodedata.category(c) == "Cc" or c in _NAME_BAD else c for c in name).strip()
-    if len(name) > 120 or len(name.encode("utf-8", "replace")) > 200:   # a file name holds 255 bytes (CJK: 3 each)
-        stem, dot, ext = name.rpartition(".")
-        ext = dot + ext if stem and len((dot + ext).encode("utf-8", "replace")) <= 20 else ""
-        room = 200 - len(ext.encode("utf-8", "replace"))
-        base = name[:len(name) - len(ext)].encode("utf-8", "replace")[:room].decode("utf-8", "ignore")
-        name = base[:120 - len(ext)] + ext
-    return name if name and name not in (".", "..") else "file"
+    return uploads.file_name(name, strict=False)
 
 
 def _find_msg(chat: dict, mid: str, who: str) -> dict | None:

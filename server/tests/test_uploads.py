@@ -160,3 +160,28 @@ def test_a_long_upload_name_keeps_its_extension():
     assert long.endswith(".png") and len(long) == 120
     assert safe_name("b" * 115 + "   " + "c" * 50 + ".jpg") == "b" * 115 + ".jpg"     # no space before the dot
     assert safe_name("photo.png") == "photo.png" and safe_name("x" * 130) == "x" * 120
+
+
+def test_an_upload_name_keeps_its_accents_and_scripts(tmp_path):
+    import os
+    from maxxing.api.sessions import reserve_path, safe_name
+    assert safe_name("Relev\u00e9 de compte.pdf") == "Relev\u00e9 de compte.pdf"
+    assert safe_name("\u62a5\u544a.pdf") == "\u62a5\u544a.pdf" and safe_name("\u8acb\u6c42\u66f8.pdf") == "\u8acb\u6c42\u66f8.pdf"
+    assert safe_name("\u041e\u0442\u0447\u0451\u0442 \u0437\u0430 \u043c\u0430\u0440\u0442.docx") == "\u041e\u0442\u0447\u0451\u0442 \u0437\u0430 \u043c\u0430\u0440\u0442.docx"
+    assert safe_name("Capture 12.30\u202fPM.png") == "Capture 12.30 PM.png"          # a macOS screenshot
+    assert safe_name("cafe\u0301.txt") == "caf\u00e9.txt"                            # a decomposed (macOS) name, NFC
+    for raw in ("\u6587" * 100 + ".pdf", "\u00e9" * 300 + ".png", "\U0001f525" * 120 + ".png"):
+        name = safe_name(raw)
+        assert len(name.encode()) <= 200 and len(name) <= 120 and name.endswith((".pdf", ".png"))
+        _, fd = reserve_path(tmp_path, name)
+        os.close(fd)
+        _, fd = reserve_path(tmp_path, name)                                         # "-1" still fits in 255 bytes
+        os.close(fd)
+
+
+def test_an_upload_name_still_drops_what_breaks_a_path(tmp_path):
+    from maxxing.api.sessions import safe_name
+    assert safe_name("a`b'c\"d[e](f)<g>*h?.png") == "a_b_c_d_e__f__g__h_.png"
+    assert safe_name("../../etc/pa\nss\u202etxt.exe") == "pa_ss_txt.exe"
+    assert safe_name("\u202e\u2066\u200b.pdf") == "___.pdf" and safe_name("  ..  ") == "file"
+    assert safe_name(".\u00e9t\u00e9. ") == "\u00e9t\u00e9"
