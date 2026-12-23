@@ -3193,3 +3193,36 @@ def test_a_webhook_body_is_indented_without_changing_its_numbers(tmp_path):
     assert out[1] == '{\n  "p": 10.00,\n  "s": "a,b:{c}\\"d",\n  "n": [\n    1,\n    2\n  ]\n}'
     assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "é"\n}'   # plain JSON: as before
     assert out[3] == "not json {1}" and out[4] == ""
+
+
+def test_a_docs_link_to_a_page_file_opens_that_page_and_keeps_its_anchor(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const s = new Set(['voice', 'sessions', 'welcome'])
+        return [['18-voice.md#x', '04-sessions.md', './04-sessions.md#layout', 'nope.md', '99-nope.md#a', 'voice',
+                 '/docs/voice#x', '/docs/voice.md', 'https://example.com/a.md', 'mailto:a@b.c']
+                  .map((h) => m.docRoute(h, s)),
+                ['Layout', 'What a package does (before it is installed)', 'Café  1/2', 'a_b-c'].map(m.headingId)]""")
+    assert out[0] == ["/docs/voice#x", "/docs/sessions", "/docs/sessions#layout", None, None, "/docs/voice",
+                      "/docs/voice#x", "/docs/voice", None, None]
+    assert out[1] == ["layout", "what-a-package-does-before-it-is-installed", "café--12", "a_b-c"]
+
+
+def test_every_page_file_link_of_the_user_docs_points_to_a_page_and_a_heading_that_exist():
+    docs = Path(__file__).resolve().parents[2] / "docs" / "user"
+    pages = {p.name: p.read_text(encoding="utf-8") for p in docs.glob("*.md")}
+
+    def anchors(text: str) -> set[str]:
+        out, fenced = set(), False
+        for line in text.splitlines():
+            fenced ^= line.startswith("```")
+            if not fenced and (h := re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)):
+                out.add(re.sub(r"[^\w\s-]", "", h.group(1).lower()).replace(" ", "-"))
+        return out
+
+    bad = []
+    for name, text in pages.items():
+        for target, anchor in re.findall(r"\]\((?:\./)?(\d+-[a-z0-9-]+\.md)(?:#([^)]*))?\)", text):
+            if target not in pages:
+                bad.append(f"{name} -> {target}")
+            elif anchor and anchor not in anchors(pages[target]):
+                bad.append(f"{name} -> {target}#{anchor}")
+    assert not bad, bad

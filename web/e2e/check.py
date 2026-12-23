@@ -286,6 +286,23 @@ def j_not_found(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_docs_links(r: Run) -> None:
+    """A link to another docs page (`NN-slug.md#heading`) opens it and scrolls to the heading."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    r.go(pg, "/docs/getting-started")
+    link = pg.locator("article a", has_text="Telegram").first
+    link.wait_for()
+    link.click()
+    pg.wait_for_function("() => location.pathname === '/docs/telegram' && location.hash === '#threads'")
+    pg.wait_for_selector("article h2#threads")
+    r.settle(pg)
+    if not pg.evaluate("() => { const b = document.getElementById('threads').getBoundingClientRect();"
+                       " return b.top >= 0 && b.top < innerHeight }"):
+        raise Failure("the heading the link points to is not in view")
+    r.healthy(pg)
+
+
 def j_setup(r: Run) -> None:
     """A server without a password sends every address to the setup form."""
     r.mock.scenario("setup")
@@ -932,7 +949,7 @@ def j_rename_long(r: Run) -> None:
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
-    "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "setup": j_setup, "login": j_login,
+    "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "docs-links": j_docs_links, "setup": j_setup, "login": j_login,
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
