@@ -3242,3 +3242,13 @@ def test_a_docs_link_to_a_page_file_keeps_the_canonical_address_for_a_copy_or_a_
         l()
         return [l.href, gone, m.docLink('nope.md', s, () => {}), m.docLink('https://example.com/a.md', s, () => {})]""")
     assert out == ["/docs/settings-and-keys#apps-panel", ["/docs/settings-and-keys#apps-panel"], None, None]
+
+
+def test_a_claude_job_turned_into_a_command_in_the_editor_sends_no_topic_nor_prompt(tmp_path):
+    out = _run_ts(tmp_path, SCHEDULE, """const f = {kind: 'shell', command: 'ls', retries: 1, topic_path: 'projects/a/topics/b', prompt: 'p',
+          model: 'm', reuse_session: true, permission_mode: 'bypass', budget: '2', check: 'x', fallback: 'codex'}
+        return [m.kindFields(f), m.kindFields({...f, kind: 'claude'})]""")
+    assert out[0] == {"command": "ls", "retries": 1, "topic_path": "", "prompt": "", "model": "", "reuse_session": False,
+                      "permission_mode": "", "budget_usd": 0, "check": "", "fallback": []}
+    assert out[1]["topic_path"] == "projects/a/topics/b" and out[1]["command"] == "" and out[1]["fallback"] == ["codex"]
+    assert out[1]["budget_usd"] == 2

@@ -130,3 +130,34 @@ export function defaultOnceAt(tz?: string, now = Date.now() / 1000): string {
   const start = Math.floor(soon / 60) * 60
   return inputInZone(minute === 0 && start === soon ? soon : start + (60 - minute) * 60, tz)
 }
+
+/** The fields of a saved job that depend on its kind. Those of the other kind are cleared explicitly: a shell job
+ *  converted from a Claude job must not keep its topic (the trash then treats it as a task of that topic). */
+export function kindFields<P extends string>(f: {
+  kind: string
+  command: string
+  retries: number
+  topic_path: string | null
+  prompt: string
+  model: string
+  reuse_session: boolean
+  permission_mode: P
+  budget: string
+  check: string
+  fallback: string
+}) {
+  if (f.kind === 'shell')
+    return { command: f.command, retries: f.retries, topic_path: '', prompt: '', model: '', reuse_session: false, permission_mode: '' as P | '', budget_usd: 0, check: '', fallback: [] as string[] }
+  return {
+    command: '',
+    retries: 0,
+    topic_path: f.topic_path || '',
+    prompt: f.prompt,
+    model: f.model,
+    reuse_session: f.reuse_session,
+    permission_mode: f.permission_mode,
+    budget_usd: f.budget.trim() ? Number(f.budget) : 0,
+    check: f.check.trim(),
+    fallback: f.fallback.split(',').map((x) => x.trim()).filter(Boolean),
+  }
+}
