@@ -279,7 +279,8 @@ def configure(repo: str, tok: str, create: bool = False) -> dict:
                 shutil.rmtree(_wc(), ignore_errors=True)       # new repo -> fresh working copy
     except BackupError as e:
         return {"ok": False, "private": True, "error": str(e)}
-    sched = ensure_schedule()
+    with _schedule_lock:
+        sched = ensure_schedule(resume=True)
     bus.invalidate("backup", "crons")
     out: dict[str, Any] = {"ok": True, "private": True, "created": created}
     if sched.get("error"):
@@ -302,18 +303,30 @@ def forget() -> None:
 # =============================================================================================
 # Scheduling (managed cron job)
 # =============================================================================================
-def ensure_schedule() -> dict:
-    """Create/update the "Memory backup" shell cron job running `maxxing backup run`."""
+_schedule_lock = config.ProcessLock("backup-schedule")
+
+
+def ensure_schedule(*, schedule: str | None = None, resume: bool = False) -> dict:
+    """Create/update the "Memory backup" shell cron job running `maxxing backup run`.
+    `resume` turns a paused job back on (a repository was just connected)."""
     from . import crons
     s = _settings()
-    fields = {"name": CRON_NAME, "schedule": s.get("schedule") or "40 4 * * *", "kind": "shell",
+    fields = {"name": CRON_NAME, "schedule": schedule or s.get("schedule") or "40 4 * * *", "kind": "shell",
               "command": f"{crons.maxxing_bin()} backup run", "notify": "failure", "timeout_s": 1800,
               "enabled": bool(s.get("repo"))}
     try:
         job = _find_job(crons)
+        if job and s.get("repo") and not resume:
+            # Saving settings is not a request to resume a paused job.
+            fields.pop("enabled")
         job = crons.update_job(job["id"], fields) if job else crons.create_job(fields)
-        if job:
+        if not job:
+            return {"error": "The backup job no longer exists."}
+        # Cron has committed the change. The id is only a shortcut for _find_job.
+        try:
             _update_state(cron_id=job["id"])
+        except OSError as e:
+            log.warning("could not record the backup job id: %s", e)
         return {"job": job}
     except Exception as e:
         log.warning("could not schedule the backup: %s", e)
@@ -384,14 +397,26 @@ def update_settings(schedule: str | None = None, include: list[str] | None = Non
         changes["schedule"] = clean_schedule(schedule)
     if include is not None:
         changes["include"] = clean_include(include)
-    if changes:
-        with config._lock:                                          # noqa: SLF001 - lists must be replaced
-            cfg = config.load_config()
-            cfg["backup"].update(changes)
-            config.save_config(cfg)
-        if "schedule" in changes and _settings().get("repo"):
-            ensure_schedule()
-        bus.invalidate("backup")
+    if not changes:
+        return
+    # Serialize saves without holding the config lock while cron installs the job.
+    with _schedule_lock:
+        reschedule = "schedule" in changes and bool(_settings().get("repo"))
+        if reschedule:
+            result = ensure_schedule(schedule=changes["schedule"])
+            if "error" in result:
+                raise BackupError("Could not apply the backup schedule. Check Crons and try again.",
+                                  "schedule_failed")
+        try:
+            with config._lock:                                      # noqa: SLF001 - lists must be replaced
+                cfg = config.load_config()
+                cfg["backup"].update(changes)
+                config.save_config(cfg)
+        except Exception:
+            if reschedule:
+                ensure_schedule()  # best effort: put back the time still on disk
+            raise
+    bus.invalidate("backup")
 
 
 # =============================================================================================

@@ -7,6 +7,10 @@ Your CLAUDE.md and memory.md files are the most valuable part of the installatio
 decisions, preferences and context. The backup pushes them every day to a **private GitHub
 repository**, with full history.
 
+If you pause **Memory backup** in Crons, saving a new time or changing the files to back up
+leaves it paused. Turn the job back on in Crons when you want backups to resume. Connecting a
+repository also turns it back on.
+
 ```mermaid
 ---
 config:
@@ -62,7 +66,8 @@ credentials, logs, `attachments/`, `.git`, `node_modules`, virtual environments,
 3. Click **Back up now** and check the commit on GitHub.
 
 A daily job **Memory backup** is created (default 04:40). Change the schedule and the whitelist in
-Settings -> Backup.
+Settings -> Backup. If the system cannot install the new schedule, the previous time and file list
+stay in place. Check the scheduled job in Crons and try saving again.
 
 ## Restore
 
