@@ -355,3 +355,47 @@ def test_the_markdown_cleanup_stays_linear_on_hostile_text():
         t0 = time.time()
         tts.spoken_text(hostile)
         assert time.time() - t0 < 3, hostile[:12]
+
+
+def test_the_piper_usage_counts_only_the_characters_the_voice_read(tmp_path, monkeypatch):
+    import json
+    import pytest
+    from types import SimpleNamespace
+    monkeypatch.setattr(tts, "root", lambda: tmp_path / "tts")
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    py = tts.root() / "venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    vid = next(iter(tts.VOICES))
+    monkeypatch.setattr(tts, "pick_voice", lambda *a, **k: vid)
+    monkeypatch.setattr(tts, "voice_file", lambda v: tmp_path / "m.onnx")
+    seen = []
+    from maxxing import local_models_usage
+    monkeypatch.setattr(local_models_usage, "record", lambda *a, **k: seen.append((k["ok"], k["chars"])))
+
+    class Worker:
+        fail = False
+
+        def __init__(self):
+            self.stdin = self.stdout = self
+
+        def write(self, request):
+            self.request = json.loads(request)
+
+        def flush(self):
+            pass
+
+        def readline(self):
+            if self.fail:
+                return '{"ok": false, "error": "failed"}\n'
+            (tmp_path / self.request["out"].rsplit("/", 1)[1]).touch()
+            return '{"ok": true, "seconds": 1}\n'
+    w = Worker()
+    monkeypatch.setattr(tts, "_get_worker", lambda: w)
+    monkeypatch.setattr(tts, "select", SimpleNamespace(select=lambda r, x, y, t: (r, x, y)))
+    tts.synth("Read me please")
+    tts.synth("Read      me      please")
+    w.fail = True
+    with pytest.raises(tts.TTSError):
+        tts.synth("Read me please")
+    assert seen == [(True, 14), (True, 14), (False, 0)]

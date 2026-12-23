@@ -469,7 +469,7 @@ def synth(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str 
     try:
         out = _synth(text, vid, speed)
     except TTSError:
-        _count(text, t0, 0, ok=False)
+        _count("", t0, 0, ok=False)               # nothing was read
         raise
     _count(text, t0, out["seconds"])
     return out
@@ -479,7 +479,7 @@ def _count(text: str, t0: float, seconds: float, ok: bool = True) -> None:
     """A reading aloud by Piper, for the Usage tab of the Local models page (local_models_usage)."""
     from . import local_models_usage
     local_models_usage.record("harness/piper", ok=ok, ms=(time.time() - t0) * 1000, audio_s=seconds or 0,
-                              chars=len(text[:MAX_CHARS]))
+                              chars=len(" ".join(text[:MAX_CHARS].split())))
 
 
 def _synth(text: str, vid: str, speed: float) -> dict:
