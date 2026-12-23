@@ -1,5 +1,0 @@
-<<<<<<<< d09478cc1aa376c753468b5f9b29bc86411ec72e:web/dist/assets/harnessTopic--9OhbI6B.js
-import{Fo as e}from"./queries-jBPc86AJ.js";var t=`projects/system/topics/harness`,n=[t,`projects/system/topics/update`,`projects/system/topics/extensions`,`projects/general/topics/inbox`];function r(){let{data:r}=e();return function(e){let r=(e?.projects??[]).flatMap(e=>e.topics.map(e=>e.path));return r.length?n.find(e=>r.includes(e))??r.find(e=>e.endsWith(`/topics/inbox`))??r[0]:t}(r)}export{r as t};
-========
-import{Fo as e}from"./queries-C29rrTXP.js";var t=`projects/system/topics/harness`,n=[t,`projects/system/topics/update`,`projects/system/topics/extensions`,`projects/general/topics/inbox`];function r(){let{data:r}=e();return function(e){let r=(e?.projects??[]).flatMap(e=>e.topics.map(e=>e.path));return r.length?n.find(e=>r.includes(e))??r.find(e=>e.endsWith(`/topics/inbox`))??r[0]:t}(r)}export{r as t};
->>>>>>>> 74669b8d7a318f6d04367fd5928912809fe9f203:web/dist/assets/harnessTopic-zcfyrc9N.js
