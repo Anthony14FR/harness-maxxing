@@ -172,3 +172,21 @@ def test_save_writes_by_blocks_and_keeps_the_cap(tmp_path, monkeypatch):
     with pytest.raises(ChannelError):
         run(go(50))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["f.bin"]       # no part file left
+
+
+def test_only_a_connection_never_made_is_transient(monkeypatch):
+    import asyncio
+    import httpx
+    from maxxing.messaging import net
+    from maxxing.messaging.base import ChannelError
+
+    async def go(exc):
+        class C:
+            async def request(self, *a, **kw):
+                raise exc
+        try:
+            await net.request(C(), "GET", "http://x", who="App")
+        except ChannelError as e:
+            return e.transient
+    assert asyncio.run(go(httpx.ConnectError("no"))) is True
+    assert asyncio.run(go(httpx.ReadTimeout("slow"))) is False       # it may have arrived: never sent again

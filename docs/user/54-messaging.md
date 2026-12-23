@@ -51,6 +51,10 @@ the home conversation.
 Simple mode) gets "✅ title - preview" with a link to the web UI. In Mirror mode, the copies are silent unless the
 session has Notify on. A turn that came from the app itself, or from a scheduled job, is never copied back.
 
+**Long answers.** An answer is sent in several messages. A part that fails because the app is briefly unavailable
+(connection never made, Discord 502/503/504) is sent again twice at most; a part the app refused is never sent again. If it
+still fails after the first part went out, the conversation gets a short note that the rest is in Harness.
+
 ### What a session becomes in each app
 
 | App | Option *Session places* | A session is | Closing it | At most |

@@ -351,7 +351,8 @@ class DiscordChannel(Channel):
             msg = BAD_TOKEN
         elif r.status_code == 403:
             msg = f"Discord: missing permission ({msg}). Invite the bot again with the invite link of Settings."
-        err = ChannelError(msg if msg.startswith("Discord") else f"Discord: {msg}", code)
+        err = ChannelError(msg if msg.startswith("Discord") else f"Discord: {msg}", code,
+                           transient=r.status_code in (502, 503, 504))
         err.discord = int(body.get("code") or 0) if isinstance(body, dict) and str(body.get("code") or "").isdigit() \
             else 0                                      # type: ignore[attr-defined]
         raise err

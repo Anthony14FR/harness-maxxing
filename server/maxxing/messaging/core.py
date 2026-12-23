@@ -43,6 +43,7 @@ from .sync import Sync, places_on
 from .texts import w
 
 log = logging.getLogger("maxxing.messaging")
+SEND_RETRIES = (1.0, 3.0)      # waits before the retries of a part that failed on a transient error (never a refusal)
 
 LAST_WAIT = 2 * 3600          # a message without reply continues the last session written to this long ago at most
 TYPING_EVERY = 4.0
@@ -286,7 +287,7 @@ class Core:
                     parts += mfmt.split(extra, ch.caps.max_chars)
             buttons = None
         out: list[Sent] = []
-        k = 0
+        k = tried = 0
         while k < len(parts):
             p, last = parts[k], k == len(parts) - 1
             try:
@@ -300,7 +301,15 @@ class Core:
                         chat, thread, reply_to = new[0], new[1], None   # of them again, in the new one
                         out, k = [], 0
                         continue
+                if e.transient and tried < len(SEND_RETRIES):
+                    log.info("messaging %s send failed (%s), again in %.0f s", ch.id, e, SEND_RETRIES[tried])
+                    await asyncio.sleep(SEND_RETRIES[tried])
+                    tried += 1
+                    continue
                 log.warning("messaging %s send refused: %s", ch.id, e)
+                if out and e.transient:                # the start went out and looks like a whole answer: say so
+                    with contextlib.suppress(Exception):
+                        await ch.send(chat, w("cut", _lang()), thread=thread, silent=silent, incoming=incoming)
                 break
             except Exception:  # noqa: BLE001
                 log.exception("messaging %s send failed", ch.id)
@@ -308,6 +317,7 @@ class Core:
             if s is not None:
                 out.append(s)
             k += 1
+            tried = 0
         if bind and out:
             await _remember(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
         if choice:
