@@ -4511,3 +4511,23 @@ def test_a_refused_upload_leaves_no_folder_in_uploads(monkeypatch, tmp_path):
     assert e.value.status == 413
     pool_mod.unstage(b, [ok])
     assert list((b.run / "uploads").iterdir()) == []
+
+
+def test_the_tools_move_only_the_windows_of_their_own_tabs():
+    import asyncio
+    from maxxing.browser.view import View
+    navs = {"mine": "A", "other": "B"}
+    v = View("A", lambda info: navs.get(str(info.get("targetId"))))
+    resize = {"id": 20, "method": "Browser.setWindowBounds", "params": {"windowId": 5, "bounds": {"width": 500}}}
+    assert v.outgoing({"id": 1, "method": "Browser.getWindowForTarget", "params": {"targetId": "other"}})
+    assert v.outgoing(resize)                                           # a window nobody gave: refused
+    assert v.outgoing({"id": 2, "method": "Browser.getWindowForTarget", "params": {"targetId": "mine"}}) is None
+    out, _ = asyncio.run(v.incoming({"id": 2, "result": {"windowId": 5, "bounds": {}}}))
+    assert out["result"]["windowId"] == 5
+    assert v.outgoing(resize) is None                                   # the window of one of its own tabs
+    for method in ("Browser.getWindowBounds", "Browser.setContentsSize"):
+        assert v.outgoing({"id": 21, "method": method, "params": {"windowId": 5}}) is None
+        assert v.outgoing({"id": 22, "method": method, "params": {"windowId": 6}})
+    assert v.outgoing({"id": 23, "method": "Browser.setWindowBounds", "params": {"windowId": True}})
+    # through a session of its own page, no targetId: the page of that session
+    assert v.outgoing({"id": 24, "method": "Browser.getWindowForTarget", "params": {}}) is None
