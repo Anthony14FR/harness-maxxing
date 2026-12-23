@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `backup.ensure_schedule()` leaves `enabled` to the existing job when a repository is configured. Saving the form used to resume a paused job even if only the file list changed. Tests cover both an unchanged time and a new time, then an explicit resume.
 - Names of vault keys in answers: `features/keys/KeyName.tsx` (`KEY_PARTS`, a Markdown `code` override used by session answers, side questions and `AnswerText` of agents). Inline code shaped like an upper-case name reads `GET /api/secrets` (names, no values) and, when the vault has it, opens `KeyCard` (lazy), which calls `/api/secrets/{name}/reveal` on the click only and keeps the value out of the query cache. `useHideSecret` (30 s, tab left) is shared with Settings -> Keys. No server change.
 - `telegram/format.py::_FENCE` accepts any info string after the fence (no backtick after ```` ``` ````, as CommonMark). The language is the first word when it looks like one (`_FENCE_LANG`, 30 characters at most); the rest is not shown. The HTML flavour of `messaging/format.py` follows.
 - `prwatch.events()` stores `updated` only once comments, reviews and line comments are all read: a `GitError` in between left the new `updated_at` in `prwatch.json`, so they were not read again until the pull request moved.

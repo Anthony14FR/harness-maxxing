@@ -7,6 +7,9 @@ Your CLAUDE.md and memory.md files are the most valuable part of the installatio
 decisions, preferences and context. The backup pushes them every day to a **private GitHub
 repository**, with full history.
 
+If you pause **Memory backup** in Crons, saving a new time or changing the files to back up
+leaves it paused. Turn the job back on in Crons when you want backups to resume.
+
 ```mermaid
 ---
 config:

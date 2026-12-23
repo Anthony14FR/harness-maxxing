@@ -311,6 +311,9 @@ def ensure_schedule() -> dict:
               "enabled": bool(s.get("repo"))}
     try:
         job = _find_job(crons)
+        if job and s.get("repo"):
+            # Saving settings is not a request to resume a paused job.
+            fields.pop("enabled")
         job = crons.update_job(job["id"], fields) if job else crons.create_job(fields)
         if job:
             _update_state(cron_id=job["id"])

@@ -307,6 +307,28 @@ def test_configure_creates_private_repo(gh, ws):
     assert r["ok"] and ("POST", "/orgs/acme-org/repos") in [(c[0], c[1]) for c in gh.calls]
 
 
+@pytest.mark.parametrize("schedule", ["40 4 * * *", "15 3 * * *"])
+async def test_saving_backup_settings_keeps_a_paused_job_off(gh, ws, schedule):
+    gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    cid = backup._find_job(crons)["id"]
+    assert crons.get_job(cid)["enabled"]
+    crons.update_job(cid, {"enabled": False})
+    assert cid not in crons.read_crontab()
+
+    # The form sends the time even when only the file list changed.
+    app = bare_app(backup_api.router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        data = {"schedule": schedule, "include": ["notes/**"]}
+        assert (await c.put("/api/backup/settings", json=data)).json()["ok"]
+    job = crons.get_job(cid)
+    assert job["enabled"] is False
+    assert job["schedule"] == schedule and backup.status()["include"] == data["include"]
+    assert cid not in crons.read_crontab()
+    crons.update_job(cid, {"enabled": True})
+    assert any(schedule in line and cid in line for line in crons.read_crontab().splitlines())
+
+
 def test_schedule_job_created(gh, ws, mx_state):
     crons = pytest.importorskip("maxxing.crons")
     gh.add_repo(REPO)
