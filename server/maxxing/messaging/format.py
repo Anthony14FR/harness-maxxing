@@ -164,21 +164,25 @@ def split(text: str, limit: int) -> list[str]:
         return [text] if text else []
     out: list[str] = []
     cur: list[str] = []
-    size, in_code = 0, False
+    size, in_code, opener = 0, False, "```"
     lim = max(50, limit - 8)                     # room to close / reopen a code block
 
     def flush(reopen: bool) -> None:
         nonlocal cur, size
+        fresh = reopen and bool(cur) and cur[-1] == opener
+        if fresh:
+            cur.pop()                            # the block was just opened: it moves to the next message whole
         if cur:
             body = "\n".join(cur)
-            if reopen:
+            if reopen and not fresh:
                 body += "\n```"
             out.append(body.strip())
-        cur = ["```"] if reopen else []
-        size = 4 if reopen else 0
+        cur = [opener] if reopen else []
+        size = len(opener) + 1 if reopen else 0
 
     for ln in text.split("\n"):
-        pieces = [ln[k:k + lim] for k in range(0, len(ln), lim)] or [""]
+        w = lim - len(opener) - 1 if in_code else lim      # a block reopened with its first line must fit too
+        pieces = [ln[k:k + w] for k in range(0, len(ln), w)] or [""]
         for p in pieces:
             if size + len(p) + 1 > lim:
                 flush(in_code)
@@ -186,6 +190,7 @@ def split(text: str, limit: int) -> list[str]:
             size += len(p) + 1
         if ln.strip().startswith("```"):
             in_code = not in_code
+            opener = ln.strip() if in_code and len(ln.strip()) <= 20 else "```"
         elif not ln.strip() and not in_code and size > lim * 0.6:
             flush(False)                          # a paragraph boundary late in the message: a natural cut
     flush(False)

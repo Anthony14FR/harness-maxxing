@@ -425,6 +425,14 @@ def test_wrong_link_codes_sent_at_once_are_capped(env, monkeypatch):
     assert store.settings("discord")["owners"] in ([], ["attX"])
 
 
+def test_a_very_long_code_line_never_leaves_an_empty_block_behind():
+    code = "a" * 2500
+    parts = mfmt.split(mfmt.convert(f"intro\n\n```py\n{code}\n```", "markdown"), 2000)
+    assert parts[0] == "intro" and all(len(p) <= 2000 for p in parts)
+    assert not any(p.replace("```py", "").replace("```", "").strip() == "" for p in parts)
+    assert parts[1].startswith("```py\n") and "".join(parts).count("a") == 2500
+
+
 def test_fenced_code_under_a_list_item_may_be_indented_by_four_or_more():
     md = "10. Step\n    ```bash\n    echo **x** _a_\n    ```\n    after"
     assert mfmt.convert(md, "markdown") == "10. Step\n```bash\necho **x** _a_\n```\n    after"
