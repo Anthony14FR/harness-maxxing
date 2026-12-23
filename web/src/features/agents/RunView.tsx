@@ -13,6 +13,7 @@ import type { Col } from '@/pages/sessions/store'
 import { sessionsUrl } from '@/pages/sessions/util'
 import { AgentAvatarIcon } from './Avatar'
 import { ContinueButton, agoText } from './parts'
+import { runSeenRequest } from './runSeen'
 
 export function RunView() {
   const t = useT()
@@ -27,9 +28,11 @@ export function RunView() {
   const seenMutate = seen.mutate
   const unread = a?.thread_unread || 0
   const errs = a ? (a.alerts || 0) + (a.last_run?.kind === 'result' && a.last_run.ok === false && !a.failed_seen ? 1 : 0) : 0   // its errors too, as on its page
+  const sessionPath = session?.path
   React.useEffect(() => {
-    if (unread > 0 || errs > 0) seenMutate({ path, errors: errs > 0 })
-  }, [unread, errs, path, seenMutate])
+    const req = runSeenRequest(sessionPath, path, unread, errs)
+    if (req) seenMutate(req)
+  }, [sessionPath, unread, errs, path, seenMutate])
   // Not a run of this agent (an old link, a session moved away): open it where it lives.
   if (session && session.path !== path) return <Navigate to={sessionsUrl(session)} replace />
 

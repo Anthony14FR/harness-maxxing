@@ -3328,3 +3328,15 @@ def test_renaming_a_topic_or_project_moves_the_drafts_of_its_agents_and_groups(t
         "mx-draft:group:projects/q/groups/g": "group text",
         "mx-draft:s_123": "a session",
     }
+
+
+def test_opening_a_run_reads_the_alerts_only_once_the_session_is_known_to_be_the_agents(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "runSeen.ts", """
+        const a = 'projects/p/topics/t/agents/bot'
+        return [m.runSeenRequest(undefined, a, 2, 1),
+                m.runSeenRequest('projects/p/topics/other', a, 2, 1),
+                m.runSeenRequest(a, a, 2, 1),
+                m.runSeenRequest(a, a, 2, 0),
+                m.runSeenRequest(a, a, 0, 0)]""")
+    a = "projects/p/topics/t/agents/bot"
+    assert out == [None, None, {"path": a, "errors": True}, {"path": a, "errors": False}, None]
