@@ -51,7 +51,7 @@ async def shutdown() -> None:
 
 @router.get("")
 async def search(request: Request, q: str = "", kinds: str = "", limit: int = Query(30, ge=1, le=100)):
-    wanted = [k for k in kinds.split(",") if k] or list(engine.KINDS)
+    wanted = [k.strip() for k in kinds.split(",") if k.strip()] or list(engine.KINDS)
     from .. import agents
     if not agents.feature_on():                  # Agents off: no group conversations in the results
         wanted = [k for k in wanted if k != "group"]

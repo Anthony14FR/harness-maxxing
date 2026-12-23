@@ -832,3 +832,16 @@ def test_session_search_excerpt_is_centered_on_the_matched_word(client, mx):
         assert "échéancier" in cmd_search._in_session(q, sid, 1)[0]["text"], q
     for q in ("ALPHA-403?", "ALPHA-403"):
         assert "ALPHA-403" in cmd_search._in_session(q, sid, 1)[0]["text"], q
+
+
+def test_search_api_kinds_ignore_spaces_around_the_names(client, mx):
+    ws = config.workspace()
+    (ws / "memory.md").write_text("# Global\n- le bouvreuil niche ici\n")
+    (ws / "notes.md").write_text("un bouvreuil dans la note\n")
+    search.refresh()
+    def got(kinds):
+        return {x["kind"] for x in client.get("/api/search", params={"q": "bouvreuil", "kinds": kinds}).json()["results"]}
+    want = got("memory,file")
+    assert want == {"memory", "file"}
+    for k in ("memory, file", "file, memory", "memory , file"):
+        assert got(k) == want, k
