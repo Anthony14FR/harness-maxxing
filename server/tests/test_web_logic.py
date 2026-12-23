@@ -814,6 +814,34 @@ def test_rows_that_left_a_list_without_an_exit_animation_are_forgotten(tmp_path)
     assert out == [1, 0, [False]]                         # one key kept, nothing animated
 
 
+def test_unreadable_local_preferences_do_not_drop_the_auth_answer_of_the_first_page(tmp_path):
+    """index.html starts /api/auth/state; a storage that throws or a truncated mx-ui must not turn the answer into null
+    (the bundle would ask again, and "Server unreachable" if the network dropped meanwhile)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    html = (WEB.parent / "index.html").read_text(encoding="utf-8")
+    code = html[html.index("window.__mxAuth = fetch("):html.index("return null; });", html.index("window.__mxAuth = fetch(")) + len("return null; });")]
+    (tmp_path / "main.mjs").write_text("""
+const answer = { authenticated: true, look: { theme: 'dark', accent: 'blue', tint: 'x' } }
+const out = {}
+for (const mode of ['ok', 'refused', 'truncated']) {
+  const root = { classList: { toggle() {} }, dataset: {} }
+  globalThis.window = {}
+  globalThis.document = { documentElement: root }
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.fetch = async () => ({ ok: true, json: async () => answer })
+  globalThis.localStorage = { getItem: () => { if (mode === 'refused') throw new Error('denied'); return mode === 'truncated' ? '{"state":{"th' : '{}' } }
+  new Function(%s)()
+  out[mode] = [(await window.__mxAuth) === answer, root.dataset.accent ?? null]
+}
+console.log(JSON.stringify(out))
+""" % json.dumps(code), encoding="utf-8")
+    r = subprocess.run([node, "main.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"ok": [True, "blue"], "refused": [True, None], "truncated": [True, None]}
+
+
 def test_media_positions_of_two_tabs_are_merged_not_erased(tmp_path):
     out = _run_ts_stubbed(tmp_path, WEB / "features/files/mediaMemory.ts", """
       const b = await load('?tab-b')

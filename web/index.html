@@ -77,16 +77,19 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (a) {
               // A browser that never picked a theme shows the server's look at once (mirrors Root.tsx adoptLook).
-              var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
-              var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
-              var l = a && a.look;
-              if (l && !own) {
-                var r = document.documentElement;
-                r.classList.toggle('dark', l.theme === 'dark' || (l.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches));
-                r.dataset.accent = l.accent;
-                r.dataset.tint = l.tint;
-                if (window.mxAccent) window.mxAccent(l.accent);
-              }
+              // Unreadable preferences must not drop the answer: only the look is skipped.
+              try {
+                var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
+                var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
+                var l = a && a.look;
+                if (l && !own) {
+                  var r = document.documentElement;
+                  r.classList.toggle('dark', l.theme === 'dark' || (l.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches));
+                  r.dataset.accent = l.accent;
+                  r.dataset.tint = l.tint;
+                  if (window.mxAccent) window.mxAccent(l.accent);
+                }
+              } catch (e) {}
               return a;
             })
             .catch(function () { return null; });
