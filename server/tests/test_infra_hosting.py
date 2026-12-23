@@ -251,6 +251,25 @@ def test_the_old_nightly_job_moves_to_the_new_command(org):
 
 
 # ---- off the server ------------------------------------------------------------------------------------------------
+def test_a_postgres_restore_gets_the_backup_as_its_input(on, monkeypatch):
+    # pg_restore runs as `postgres`, who cannot enter the backup folder (root's, 0700): a path there is refused
+    seen = {}
+
+    def run(args, **kw):
+        if "pg_dump" in args:
+            kw["stdout"].write(b"PGDMP shop")
+            return subprocess.CompletedProcess(args, 0, stderr=b"")
+        seen.update(args=args, data=kw["stdin"].read())
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    rid = "db:local:postgres:native:shop"
+    name = backups.backup(rid, print)["file"].rsplit("/", 1)[1]
+    assert backups.restore(rid, name, print)["restored"] == name
+    assert seen["data"] == b"PGDMP shop" and "--dbname=shop" in seen["args"]
+    assert not [a for a in seen["args"] if str(actions.backup_dir()) in a]
+
+
 def test_backups_go_to_a_remote_bucket_signed_v4(on, monkeypatch, tmp_path):
     for k, v in (("ACCESS_KEY_ID", "AKID"), ("SECRET_ACCESS_KEY", "SECRET"), ("ENDPOINT", "https://s3.example.com"),
                  ("BUCKET", "keep"), ("REGION", "auto")):
