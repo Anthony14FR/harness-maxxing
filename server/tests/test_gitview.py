@@ -598,6 +598,32 @@ def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch
     assert [f["path"] for f in small["files"]] == ["f1.txt => moved.txt"]
 
 
+
+def test_summary_counts_every_untracked_file_not_one_per_folder(repo):
+    (repo / "posts").mkdir()
+    for i in range(7):
+        (repo / "posts" / f"p{i}.md").write_text("x")
+    (repo / ".gitignore").write_text("*.log\n")
+    (repo / "posts" / "a.log").write_text("ignored")
+    gitview.clear_cache()
+    assert gitview.summary(repo)["untracked"] == 9          # new.txt, .gitignore and the seven posts
+
+
+def test_summary_falls_back_to_grouped_untracked_when_the_full_listing_times_out(repo, monkeypatch):
+    (repo / "posts").mkdir()
+    for i in range(3):
+        (repo / "posts" / f"p{i}.md").write_text("x")
+    real = gitview._git
+
+    def slow(r, *args, **kw):
+        if "--untracked-files=all" in args:
+            raise gitview.GitError(504, "git_timeout", "too slow")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(gitview, "_git", slow)
+    s = gitview.summary(repo)
+    assert not s["error"] and s["untracked"] == 2           # new.txt and the posts folder
+
+
 def test_unknown_user_home_is_a_git_error(client, org):
     # Path.expanduser raises RuntimeError for a ~user that does not exist: the usual 400, not a 500
     r = client.get("/api/git/graph", params={"repo": "~nosuchuser-mx-test/repo"})

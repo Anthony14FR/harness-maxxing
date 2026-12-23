@@ -203,7 +203,12 @@ def summary(repo: Path) -> dict:
                            "behind": 0, "changed": 0, "untracked": 0, "last_commit": None, "last_subject": "",
                            "remote": None, "github": None, "error": None}
     try:
-        st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+        try:                       # every untracked file, not one per folder; a huge untracked tree falls back to grouped
+            st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=all")
+        except GitError as e:
+            if e.code != "git_timeout":
+                raise
+            st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
         lines = st.splitlines()
         head = lines[0][3:] if lines and lines[0].startswith("## ") else ""
         m = re.match(r"(?:No commits yet on |Initial commit on )?([^.\s]+(?:\.[^.\s]+)*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$", head)

@@ -17,8 +17,8 @@ export function CommitDetail({ repo, sha, url, className }: { repo: string; sha:
   if (isLoading) return <Skeleton className={cn('h-28 rounded-lg', className)} />
   if (error || !data) return <p className={cn('text-[13px] text-destructive', className)}>{errorMessage(error)}</p>
   const [title, ...body] = data.message.split('\n')
-  const add = data.files.reduce((n, f) => n + (f.additions || 0), 0)
-  const del = data.files.reduce((n, f) => n + (f.deletions || 0), 0)
+  const add = data.additions ?? data.files.reduce((n, f) => n + (f.additions || 0), 0)
+  const del = data.deletions ?? data.files.reduce((n, f) => n + (f.deletions || 0), 0)
   const link = data.url || url
   return (
     <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border bg-card p-3 text-[13px]', className)} data-testid="git-commit">
