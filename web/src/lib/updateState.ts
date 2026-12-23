@@ -7,3 +7,8 @@ export function planView(data: Preflight | undefined, isError: boolean, isPendin
   if (!data || !data.ok) return { kind: 'plain' as const, delayed: false }
   return { kind: 'plan' as const, delayed: isError }
 }
+/** 'unverified': a customization could not be simulated, so nothing is promised about the update. */
+export function planVerdict(p: Pick<Preflight, 'verdict' | 'customs'>): 'adapt' | 'unverified' | 'simple' {
+  if (p.verdict === 'adapt') return 'adapt'
+  return p.customs.some((c) => c.status === 'unknown') ? 'unverified' : 'simple'
+}

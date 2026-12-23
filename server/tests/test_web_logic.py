@@ -3499,3 +3499,11 @@ def test_a_failed_recheck_keeps_the_last_valid_update_plan_on_screen(tmp_path):
                 m.planView(undefined, false, true)]""")
     assert [o["kind"] for o in out] == ["plan", "plan", "plain", "loading"]
     assert [o["delayed"] for o in out] == [True, False, False, False]
+
+
+def test_only_a_finished_simulation_announces_a_compatible_update(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const ok = { verdict: 'simple', customs: [{ status: 'ok' }, { status: 'review' }] }
+        return [m.planVerdict(ok), m.planVerdict({ verdict: 'simple', customs: [{ status: 'ok' }, { status: 'unknown' }] }),
+                m.planVerdict({ verdict: 'adapt', customs: [{ status: 'unknown' }] })]""")
+    assert out == ["simple", "unverified", "adapt"]

@@ -2108,6 +2108,8 @@ export const en = {
   'system.pendingRolledBackDesc': 'The new version did not start, so the previous one was restored automatically - nothing lost. Ask Harness in the system project (topic harness) to look into it.',
   'system.askClaude': 'Ask Harness',
   'update.checkDelayed': "The last check failed, so this is the previous answer. Harness will ask again.",
+  'update.unverifiedTitle': "Update check not finished",
+  'update.unverifiedDesc': "At least one of your changes could not be simulated on a copy, so nothing is promised yet. Retry the check before updating.",
   'update.checking': "Checking what this update changes on your server…",
   'update.simpleTitle': "Ready to update",
   'update.simpleTitleCustoms': "Compatible: your {count} changes carry over",

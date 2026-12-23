@@ -2092,6 +2092,8 @@ export const fr: Record<keyof typeof en, string> = {
   'system.pendingRolledBackDesc': 'La nouvelle version n’a pas démarré : l’ancienne a été remise automatiquement, rien n’est perdu. Demandez à Harness dans le projet system (topic harness) de regarder.',
   'system.askClaude': 'Demander à Harness',
   'update.checkDelayed': "La dernière vérification a échoué : voici la réponse précédente. Harness redemandera.",
+  'update.unverifiedTitle': "Vérification non terminée",
+  'update.unverifiedDesc': "Au moins un de vos changements n’a pas pu être simulé sur une copie : rien n’est promis pour l’instant. Relancez la vérification avant de mettre à jour.",
   'update.checking': "Vérification de ce que cette mise à jour change sur votre serveur…",
   'update.simpleTitle': "Prêt à mettre à jour",
   'update.simpleTitleCustoms': "Compatible : vos {count} modifications sont conservées",

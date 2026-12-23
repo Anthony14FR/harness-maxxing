@@ -157,6 +157,14 @@ export function usePreflight(enabled: boolean, target?: string | null) {
     retry: false,
   })
 }
+/** Simulate the update again now (a check that could not run is not kept as the answer). */
+export function useRefreshPreflight() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.get<Preflight>('/api/system/update/preflight', { refresh: 1 }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.system.preflight }),
+  })
+}
 /** Open the Harness session that adapts this server's changes, then updates. */
 export function useUpdateAssist() {
   return useMut(() => api.post<{ session: Session }>('/api/system/update/assist'))
