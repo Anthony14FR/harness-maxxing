@@ -3106,3 +3106,13 @@ def test_a_team_message_never_delivered_is_not_shown_as_delivered():
     i = chat.index("m.undelivered?.length")                           # its own mark, apart from the clock of `pending`
     assert "team.undelivered" in chat[i:i + 400] and "m.undelivered.map" in chat[i:i + 400]
     assert "team.undelivered" in (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+
+
+def test_a_chart_scale_keeps_a_value_that_is_a_power_of_ten_even_when_tiny(tmp_path):
+    """10 ** -4 is 0.00009999999999999999: the top of 0.0001 doubled and the ticks carried float noise."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const bad = []
+        for (let k = -20; k <= 22; k++) { const v = Number(`1e${k}`); if (m.niceMax(v) !== v) bad.push(k) }
+        return [bad, m.chartScale([0.0001], 100), m.niceMax(0.00035), m.niceMax(3), m.niceMax(70)]""")
+    assert out == [[], {"min": 0, "max": 0.0001, "ticks": [0, 0.00005, 0.0001]}, 0.0005, 5, 100]
+

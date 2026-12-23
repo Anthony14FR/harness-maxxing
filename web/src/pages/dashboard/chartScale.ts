@@ -1,7 +1,7 @@
 /** The value scale of a dashboard chart (charts.tsx): a round top, and a bottom under 0 only for real negatives. */
 export function niceMax(v: number) {
   if (v <= 0) return 1
-  const p = 10 ** Math.floor(Math.log10(v))
+  const p = Number(`1e${Math.floor(Math.log10(v))}`) // 10 ** -4 is 0.00009999999999999999: the text is exact
   const n = v / p
   const r = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p
   // the ends of the float range: 1.7e308 rounds up to Infinity, 5e-324 has a power of ten of 0: the value itself
