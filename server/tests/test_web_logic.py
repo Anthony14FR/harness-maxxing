@@ -3457,3 +3457,17 @@ def test_a_tab_dropped_between_two_stacked_sessions_lands_where_the_marker_was(t
                 go('a b^ c d', 'd', 'b', 'right'), go('a b^ c^ d', 'c', 'a', 'right'), go('a b^ c d', 'a', 'c', 'right'),
                 m.moveTabCols(S('a b'), 'a', 'a', 'left')]""")
     assert out == ["a d b c", "a d b c", "a d b c", "a b^ d c", "a c b d", "b c a d", None]
+
+
+def test_the_docs_search_cleans_each_page_once_not_on_every_key(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """
+        const real = String.prototype.replace
+        let n = 0
+        String.prototype.replace = function (...a) { n++; return real.apply(this, a) }
+        const md = '# Title\\n\\nSome `code` and **bold** text about GITHUB_TOKEN.\\n'
+        const run = (q) => { n = 0; const r = m.snippet(md, q); return [r && r.match, n] }
+        const first = run('bold'), second = run('bold t'), third = run('github_token')
+        const other = (n = 0, m.snippet(md + 'more', 'more'), n)
+        String.prototype.replace = real
+        return [first[0], first[1] > 0, second, third, other > 0]""")
+    assert out == ["bold", True, ["bold t", 0], ["GITHUB_TOKEN", 0], True]

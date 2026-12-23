@@ -33,14 +33,25 @@ export function nodeText(n: { value?: unknown; children?: unknown[] } | undefine
   return (n.children ?? []).map((c) => nodeText(c as { value?: unknown; children?: unknown[] })).join('')
 }
 
-/** The search hit of `q` in a page: the text around it (Markdown marks removed, names like GITHUB_TOKEN or --flag kept), or null. */
-export function snippet(md: string, q: string) {
+/** A page's text for the search (Markdown marks removed, names like GITHUB_TOKEN or --flag kept); kept per page text, as each key typed searches every page. */
+const cleaned = new Map<string, string>()
+function plainText(md: string): string {
+  const hit = cleaned.get(md)
+  if (hit !== undefined) return hit
   const text = md
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#>*`|[\]()]+/g, ' ')
     .replace(/(?<!\w)_+|_+(?!\w)/g, ' ')
     .replace(/(^|\s)-+(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
+  if (cleaned.size >= 200) cleaned.clear()
+  cleaned.set(md, text)
+  return text
+}
+
+/** The search hit of `q` in a page: the text around it, or null. */
+export function snippet(md: string, q: string) {
+  const text = plainText(md)
   const i = text.toLowerCase().indexOf(q.toLowerCase())
   if (i < 0) return null
   const s = Math.max(0, i - 40)
