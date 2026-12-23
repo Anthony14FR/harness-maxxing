@@ -1,6 +1,7 @@
 """The hosting panel of Infra (infra/hosting.py, backups.py, jobs.py, catalog.py): create, change, back up and remove
 on this server, with fake docker / caddy / git binaries - never the real system."""
 import json
+import os
 import stat
 import subprocess
 import tarfile
@@ -328,6 +329,33 @@ def test_api_create_follow_and_remove(client, fake_caddy):
 def test_the_api_is_closed_while_infra_is_off(client):
     r = client.post("/api/infra/hosting/create", json={"kind": "site", "name": "notes", "source": "empty"})
     assert r.status_code == 409 and r.json()["error"] == "disabled"
+
+
+def test_restoring_the_oldest_backup_does_not_remove_it(on, fake_caddy):
+    # the backup of the current state is one more file: the rotation removed the oldest, the very one to restore
+    rid = hosting.start_create("site", {"name": "diary", "source": "empty"}, sync=True)["result"]["id"]
+    page = hosting.sites_root() / "diary" / "index.html"
+    for i in range(actions.KEEP_BACKUPS):
+        page.write_text(f"day {i}")
+        f = backups.backup(rid, print, stamp=f"2026120{i + 1}-0330")["file"]
+        os.utime(f, (1000 + i, 1000 + i))
+    oldest = backups.listing(rid)["files"][-1]["name"]
+    backups.restore(rid, oldest, print)
+    assert page.read_text() == "day 0"
+    assert oldest in [f["name"] for f in backups.listing(rid)["files"]]
+    assert not [p.name for p in actions.backup_dir().iterdir() if p.name.startswith(".")]
+    backups.backup(rid, print)                              # the next one brings the list back to its size
+    assert len(backups.listing(rid)["files"]) == actions.KEEP_BACKUPS
+
+
+def test_a_failed_backup_before_a_restore_leaves_the_copies_alone(on, fake_caddy, monkeypatch):
+    rid = hosting.start_create("site", {"name": "diary", "source": "empty"}, sync=True)["result"]["id"]
+    name = backups.backup(rid, print)["file"].rsplit("/", 1)[1]
+    monkeypatch.setattr(backups, "_tar", lambda *a: {"ok": False, "file": None, "size": None, "error": "disk full"})
+    with pytest.raises(ActionError) as e:
+        backups.restore(rid, name, print)
+    assert e.value.code == "backup_failed"
+    assert [p.name for p in actions.backup_dir().iterdir()] == [name]
 
 
 def test_stat_mode_of_backups_is_private(on, fake_caddy):
