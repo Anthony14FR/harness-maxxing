@@ -1681,10 +1681,11 @@ def _claude_turn(job: dict, auto: bool = False) -> dict:
                 m = config.read_json(smap_path, {}) or {}
                 m[job["id"]] = sid
                 config.write_json(smap_path, m)
-    if job.get("fallback") and not agents.is_agent_path(job["topic_path"]):   # (an agent's runs: the agent's chain)
-        # its own engine fallback chain (fallback.py), read at the end of each turn
+    if not agents.is_agent_path(job["topic_path"]):               # (an agent's runs: the agent's chain)
+        # its own engine fallback chain (fallback.py), read at the end of each turn; written even when empty, so a
+        # chain removed from the job does not live on in a reused session ([] falls back to the server's setting)
         with contextlib.suppress(Exception):
-            store.update(sid, fallback=list(job["fallback"]))
+            store.update(sid, fallback=list(job.get("fallback") or []))
     res = service.wait_turn(sid, timeout + 60)                    # the Session
     ok = res.get("state") == "idle" and not res.get("error")
     if ok:
