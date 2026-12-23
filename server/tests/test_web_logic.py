@@ -3481,3 +3481,11 @@ def test_a_link_to_a_heading_waits_for_the_page_to_be_on_screen(tmp_path):
     src = (WEB / "pages" / "docs" / "index.tsx").read_text(encoding="utf-8")
     effect = src[src.index("anchorId(hash, shown)"):]
     assert "}, [hash, shown])" in effect[:400]
+def test_the_restart_watch_gives_up_on_a_timer_not_on_an_answer(tmp_path):
+    watch = WEB / "pages" / "settings" / "sections" / "restartWatch.ts"
+    out = _run_ts(tmp_path, watch, "return [m.restartTimeLeft(1000, 1000), m.restartTimeLeft(1000, 11000), "
+                  "m.restartTimeLeft(1000, 1000 + 900000), m.restartTimeLeft(1000, 1000 + 960000), m.restartTimeLeft(5000, 1000)]")
+    assert out == [900000, 890000, 0, 0, 900000]
+    card = (WEB / "pages" / "settings" / "sections" / "VersionCard.tsx").read_text(encoding="utf-8")
+    assert "setTimeout(" in card and "restartTimeLeft(start.current" in card
+    assert "Date.now() - start.current > UPDATE_TIMEOUT_MS" not in card     # the old check, reached only on an answer
