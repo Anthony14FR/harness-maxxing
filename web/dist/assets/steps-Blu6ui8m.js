@@ -1,1 +1,0 @@
-import{yt as e}from"./index-CS1X8OPB.js";var t=e=>e.mobile||e.pathname===`/sessions`?null:`/sessions`,n=t=>n=>{n.mobile&&e.getState().setPanel(t)};export{t as n,n as t};
