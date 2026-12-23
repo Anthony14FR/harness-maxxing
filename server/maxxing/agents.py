@@ -1909,14 +1909,11 @@ def job_ids(prefix: str) -> list[str]:
 
 
 def drop_jobs(ids: list[str], prefix: str) -> None:
-    """Delete these jobs (kept in the cron archive) as long as they are still in `prefix`."""
-    if not ids:
-        return
-    try:
+    """Delete these jobs (kept in the cron archive) as long as they are still in `prefix`: all of them or, when the
+    crontab or jobs.json cannot be written, none (raises)."""
+    if ids:
         from . import crons
         crons.remove_under(ids, prefix)
-    except Exception:
-        log.exception("could not delete the cron jobs of %s", prefix)
 
 
 def _drop_triggers(paths: list[str]) -> None:

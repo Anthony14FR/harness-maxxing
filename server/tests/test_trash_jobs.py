@@ -1,11 +1,7 @@
 """Scheduled tasks and the Trash: what goes with a deleted agent / topic / project, and what comes back."""
 from __future__ import annotations
 
-import shutil
-
 from maxxing import crons, workspace
-
-from conftest import wait_idle  # noqa: F401
 
 
 def _job(path: str, name: str = "t", **kw) -> str:
@@ -38,3 +34,16 @@ def test_a_task_of_the_topic_that_replaced_it_is_not_deleted_with_the_old_one(cl
     item = client.get("/api/trash").json()["items"][0]
     assert client.post(f"/api/trash/{item['id']}/restore").json()["restored_to"] == f"{topic}-restored"
     assert {j["id"]: j["topic_path"] for j in crons.list_jobs()} == {made[0]: topic, a: f"{topic}-restored"}
+
+
+def test_a_topic_stays_when_its_tasks_cannot_be_removed(client, topic, mx):
+    ids = [_job(topic, "a"), _job(topic, "b")]
+    block = mx["tmp"] / "crontab.tmp"
+    block.mkdir()                                       # the crontab cannot be written
+    r = client.delete("/api/workspace/projects/acme/topics/blog")
+    assert r.status_code == 500 and "scheduled tasks could not be removed" in r.text
+    assert (mx["ws"] / topic).is_dir() and client.get("/api/trash").json()["items"] == []
+    assert sorted(j["id"] for j in crons.list_jobs(topic)) == sorted(ids)
+    block.rmdir()                                       # written again: the same delete goes through
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    assert crons.list_jobs(topic) == []
