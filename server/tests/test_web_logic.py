@@ -731,7 +731,13 @@ def test_the_team_chat_name_keeps_its_room_next_to_the_header_buttons():
     assert "newChat('max-xl:sr-only')" in page and "max-xl:sr-only\">{t('team.toBubble')}" in page
 
 
-REACT_STUB = """export function useRef(v) { return { current: v } }
+REACT_STUB = """const slot = (init) => { const R = globalThis.__R, k = R.i++; if (!(k in R.s)) R.s[k] = init(); return [R, k] }
+export function useRef(v) { if (!globalThis.__R) return { current: v }; const [R, k] = slot(() => ({ current: v })); return R.s[k] }
+export function useState(v) {                      // a real slot per call when a test sets globalThis.__R
+  if (!globalThis.__R) return [typeof v === 'function' ? v() : v, () => {}]
+  const [R, k] = slot(() => (typeof v === 'function' ? v() : v))
+  return [R.s[k], (n) => { R.s[k] = typeof n === 'function' ? n(R.s[k]) : n }]
+}
 export function useEffect(f) { f() }
 export function useLayoutEffect(f) { f() }
 export function createContext(v) { return { value: v } }
@@ -793,6 +799,19 @@ def test_a_row_back_before_its_exit_ends_is_shown_again(tmp_path):
       return [out, el.inert, el.style.position, el.style.pointerEvents, el.style.width, cancelled]""",
                           prelude="globalThis.window = { matchMedia: () => ({ matches: false }) }\n")
     assert out == [{"inert": True, "position": "absolute"}, False, "relative", "", "", True]
+
+
+def test_rows_that_left_a_list_without_an_exit_animation_are_forgotten(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib/presence.ts", """
+      const R = globalThis.__R = { i: 0, s: {} }
+      const show = (items, ms) => { let o; for (let n = 0; n < 2; n++) { R.i = 0; o = m.usePresence(items, (x) => x, ms) } return o }
+      show(['a'], 0)
+      for (let i = 0; i < 2000; i++) show(['row' + i], 0)       // a filter replacing the row at each key
+      const hidden = show([], 0), back = show(['row1999'], 0)
+      const remembered = Object.values(R.s).map((v) => v.current).find((v) => v instanceof Map)       // the first Map ref: the keys shown once
+      return [remembered.size, hidden.length, back.map((r) => r.appear)]""",
+                          prelude="globalThis.window = { matchMedia: () => ({ matches: false }) }\n")
+    assert out == [1, 0, [False]]                         # one key kept, nothing animated
 
 
 def test_media_positions_of_two_tabs_are_merged_not_erased(tmp_path):
@@ -3138,8 +3157,7 @@ def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tm
 
 
 def test_a_touch_cancelled_by_the_system_sends_no_click_to_the_live_browser(tmp_path):
-    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useState(v) { return [v, () => {}] }
-export function useCallback(f) { return f }
+    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useCallback(f) { return f }
 """, encoding="utf-8")
     src = WEB / "features" / "browser" / "useLiveTouch.ts"
     out = _run_ts_stubbed(tmp_path, src, """
