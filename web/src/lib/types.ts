@@ -721,10 +721,11 @@ export type ImportResult = {
 }
 
 /* ---------------------------------------------------------------- Trash */
-export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'attachments' | 'previous_versions'
+export type TrashKind = 'file' | 'folder' | 'topic' | 'project' | 'session' | 'attachments' | 'previous_versions' | 'tasks'
 export type TrashItem = { id: string; kind: TrashKind; name: string; original: string; at: number; size: number; sessions: number; restorable: boolean }
 export type TrashList = { items: TrashItem[]; keep_days: number }
-export type TrashRestoreResult = { ok: boolean; kind: TrashKind; restored_to: string; sessions: number }
+/** tasks_left: scheduled tasks that could not come back (kept in the trash as a `tasks` item, to try again). */
+export type TrashRestoreResult = { ok: boolean; kind: TrashKind; restored_to: string; sessions: number; tasks_left?: number }
 export type InvalidatePayload = { topics: BusTopic[] }
 
 /* ---------------------------------------------------------------- Files */

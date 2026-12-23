@@ -1,4 +1,4 @@
-import { File, Folder, FolderKanban, History, MessageSquare, Paperclip, RotateCcw, Trash2 } from 'lucide-react'
+import { CalendarClock, File, Folder, FolderKanban, History, MessageSquare, Paperclip, RotateCcw, Trash2 } from 'lucide-react'
 import { useSaveSettings, useSettings, useTrash, useTrashDelete, useTrashEmpty, useTrashRestore } from '@/lib/queries'
 import { useLang, useT } from '@/i18n'
 import type { TrashItem, TrashKind } from '@/lib/types'
@@ -9,6 +9,7 @@ import { SettingsCard, SectionStack } from './ui'
 
 const ICON: Record<TrashKind, typeof File> = {
   file: File, folder: Folder, topic: FolderKanban, project: FolderKanban, session: MessageSquare, attachments: Paperclip, previous_versions: History,
+  tasks: CalendarClock,
 }
 
 function Row({ it }: { it: TrashItem }) {
@@ -22,7 +23,9 @@ function Row({ it }: { it: TrashItem }) {
     try {
       const r = await restore.mutateAsync(it.id)
       // The row is removed by invalidation; this notification must survive its unmount.
-      toast.success(t('trash.restored', { path: mask(r.restored_to || t('trash.root'), 10) }))
+      if (r.kind === 'tasks') toast.success(t('trash.tasksRestored'))
+      else toast.success(t('trash.restored', { path: mask(r.restored_to || t('trash.root'), 10) }))
+      if (r.tasks_left) toast.error(t('trash.tasksLeft', { count: r.tasks_left }))
     } catch { /* useMut already reports the error. */ }
   }
   const deleteIt = async () => {
