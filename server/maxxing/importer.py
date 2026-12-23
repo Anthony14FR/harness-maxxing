@@ -1,4 +1,4 @@
-"""Import the memory of another agent (Hermes, Claude Code, OpenClaw...) from a zip.
+"""Import the memory of another agent (Hermes, Claude Code, OpenClaw, Codex, Timon...) from a zip.
 
 The user copies PROMPT (or `prompt(agent)`) into their old agent, which builds this tree and zips it:
 
@@ -47,7 +47,8 @@ FOLDER_SETTINGS = {".maxxing.json", ".order.json"}
 MEMORY_NAMES = {"memory.md", "MEMORY.md", "USER.md", "user.md"}
 UPLOAD_TTL = 24 * 3600
 
-AGENTS = ("hermes", "claude-code", "openclaw", "other")
+AGENTS = ("hermes", "claude-code", "openclaw", "codex", "cursor", "grok-bot", "openbot", "timon", "orca", "mercury",
+          "other")
 HINTS = {
     "hermes": "You are Hermes Agent: everything is in ~/.hermes/ (or ~/.hermes/profiles/<name>/ when I use a "
               "profile). Read SOUL.md, memories/MEMORY.md and memories/USER.md, the skills written for me in "
@@ -60,6 +61,37 @@ HINTS = {
                 "USER.md, IDENTITY.md, TOOLS.md, HEARTBEAT.md, MEMORY.md, memory/*.md, skills/), the skills I "
                 "added in ~/.openclaw/skills/ and my scheduled jobs (they are not in the workspace: list them "
                 "with your cron tool or `openclaw cron list`). Never copy openclaw.json or credentials/.",
+    "codex": "You are Codex: read ~/.codex/AGENTS.md and the AGENTS.md of my project folders, your memories "
+             "(~/.codex/memories/ when it exists), my skills (~/.codex/skills/ and ~/.agents/skills/, not the hidden .system "
+             "folder) and what our past sessions say about my projects. Never copy auth.json or config.toml.",
+    "cursor": "You are Cursor: read ~/.cursor/AGENTS.md, ~/.cursor/rules/, my skills in ~/.cursor/skills/, and in "
+              "each project folder AGENTS.md, .cursorrules, .cursor/rules/ and .cursor/skills/. Add the User Rules "
+              "you were given in this conversation: they are kept in the settings, not in a file. Drop the header "
+              "of the .mdc files. Never copy mcp.json or cli-config.json.",
+    "grok-bot": "You are a Grok Bot: nothing of this is in files, so write down what you see of yourself - your "
+                "role and instructions, what you remember about me, your skills and your routines (instruction, "
+                "schedule, time zone, active or paused; for a routine started by an event, say which one). Do the "
+                "same for my other Bots and groups if you can see them; otherwise tell me to send this message to "
+                "each of them. Build the zip on your own computer and attach it to this conversation.",
+    "openbot": "You are an OpenBot agent: read AGENTS.md or CLAUDE.md, .agents/skills/ and .claude/skills/ in your "
+               "folder and in the folder of each other agent (~/OpenBot/Agents/<id>/). The descriptions, memories "
+               "and routines are in openbot.db (~/Library/Application Support/OpenBot, ~/.config/OpenBot or "
+               "%APPDATA%\\OpenBot): copy it to a temporary file, read only the copy, then delete it. Never copy "
+               "the env or headers of an MCP server.",
+    "timon": "You are an agent of Timon: its data folder is closed to you, so read through your Timon tools or the "
+             "`timon` command - `timon project list`, `timon agent doc list <agent>` then `timon agent doc get "
+             "<agent> <file>` (SOUL.md, directives.md...), `timon memory rule list`, `timon memory show "
+             "<project|agent> <id>`, `timon skill list` then `timon skill get <id>`, `timon project-todo list` and "
+             "`timon routine list`. Use `timon secret list` for names only. If one of them is refused, go on and "
+             "tell me which.",
+    "orca": "You are a bot of Orca: read your home folder - SOUL.md, MEMORY.md, memory/ and the abilities in "
+            "skills/ (.claude/skills/ and .agents/skills/ for an older bot) - and your automations (`orca "
+            "automations list --json`). You only know yourself: tell me to send this message to each of my other "
+            "bots.",
+    "mercury": "You are Mercury: read ~/.mercury/soul/*.md, my skills in ~/.mercury/skills/, "
+               "~/.mercury/schedules.yaml, the persona.md of each bot in ~/.mercury/bots/ and everything your Second "
+               "Brain holds about me and my projects (use your memory tools). Never copy .env, mercury.yaml or "
+               "permissions.yaml.",
     "other": "Read every place where you keep memory, notes, instructions, skills and scheduled jobs.",
 }
 

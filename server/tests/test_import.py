@@ -42,7 +42,8 @@ EXPORT = {
 
 def test_prompt(client):
     r = client.get("/api/import/prompt", params={"agent": "hermes"}).json()
-    assert r["agent"] == "hermes" and set(r["agents"]) == {"hermes", "claude-code", "openclaw", "other"}
+    assert r["agent"] == "hermes" and set(r["agents"]) == {
+        "hermes", "claude-code", "openclaw", "codex", "cursor", "grok-bot", "openbot", "timon", "orca", "mercury", "other"}
     assert "~/.hermes/" in r["prompt"] and "projects/<project>/topics/<topic>/memory.md" in r["prompt"]
     assert "NEVER write a secret value" in r["prompt"]
     # where Hermes really keeps things, and what a good export needs whatever the agent
@@ -50,6 +51,12 @@ def test_prompt(client):
     assert "in the language I use with you" in r["prompt"] and "python3 -m zipfile -c" in r["prompt"]
     claw = client.get("/api/import/prompt", params={"agent": "openclaw"}).json()["prompt"]
     assert all(x in claw for x in ("TOOLS.md", "openclaw cron list", "Never copy openclaw.json"))
+    where = {"codex": "~/.codex/memories/", "cursor": "~/.cursor/rules/", "grok-bot": "attach it to this conversation",
+             "openbot": "%APPDATA%\\OpenBot", "timon": "timon memory rule list", "orca": "orca automations list",
+             "mercury": "~/.mercury/schedules.yaml"}
+    for agent, text in where.items():                    # each its own hint, never the one of "other"
+        r = client.get("/api/import/prompt", params={"agent": agent}).json()
+        assert r["agent"] == agent and text in r["prompt"]
     assert client.get("/api/import/prompt", params={"agent": "nope"}).json()["agent"] == "other"
 
 

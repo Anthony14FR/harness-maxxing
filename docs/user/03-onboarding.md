@@ -24,7 +24,7 @@ every step also exists in Settings.
    beta engine, install it, connect it (its subscription, or **Paste a key** next to its provider), then **Switch all of Harness to …**; the step
    then shows that engine instead. If another engine was chosen in the installer, the step is already named after
    it (**Connect Codex**...), and the same block brings you back to Claude Code. See [Engines](engines).
-4. **Import** (optional) – coming from another agent (Hermes, Claude Code, OpenClaw…)? Copy the
+4. **Import** (optional) – coming from another agent (Hermes, Claude Code, OpenClaw, Codex, Cursor, Timon…)? Copy the
    prompt into it, drop the zip it makes: your projects, topics, memory and skills arrive, and
    Claude finishes the job (tasks, scheduled jobs, keys to add). See [Import](import).
 5. **Your projects** – a starter project `general` with a topic `inbox` already exists;

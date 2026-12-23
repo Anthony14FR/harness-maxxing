@@ -12,7 +12,8 @@ def _configure(p) -> None:
     p.add_argument("zip", nargs="?", help="the zip made by the old agent (see --prompt)")
     p.add_argument("--dry-run", action="store_true", help="only show what would be imported")
     p.add_argument("--prompt", nargs="?", const="other", metavar="AGENT",
-                   help="print the prompt to give the old agent (hermes, claude-code, openclaw, other)")
+                   help="print the prompt to give the old agent (hermes, claude-code, openclaw, codex, cursor, "
+                        "grok-bot, openbot, timon, orca, mercury, other)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
 
 
