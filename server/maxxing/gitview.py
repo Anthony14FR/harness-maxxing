@@ -26,7 +26,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from typing import Any
 
 import httpx
@@ -755,15 +755,27 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
     limit = max(1, min(MAX_LIMIT, int(limit or DEFAULT_LIMIT)))
     info = _gh_repo(full, f"/repos/{full}")
     default = info.get("default_branch") or "main"
-    all_b = _gh_repo(full, f"/repos/{full}/branches", {"per_page": 100})
+    all_b: list = []
+    for page in range(1, 6):                              # 100 a page, 500 branches at most
+        batch = _gh_repo(full, f"/repos/{full}/branches", {"per_page": 100, "page": page})
+        all_b += batch if isinstance(batch, list) else []
+        if not isinstance(batch, list) or len(batch) < 100:
+            break
     heads = {b["name"]: b["commit"]["sha"] for b in all_b}
     if branches:
+        for b in (x.strip() for x in branches):           # a branch past the pages read: ask for it by name
+            if b and b not in heads and len(all_b) >= 500:
+                try:
+                    one = _gh_repo(full, f"/repos/{full}/branches/{quote(b, safe='/')}")
+                    heads[b] = one["commit"]["sha"]
+                except (GitError, KeyError, TypeError):
+                    pass
         wanted = [b for b in (x.strip() for x in branches) if b in heads]
         if not wanted:
             raise GitError(404, "no_branch", f"none of these branches exist: {', '.join(branches)}")
+        wanted = wanted[: max_branches + 1]
     else:
-        wanted = [default] + [b for b in heads if b != default]
-    wanted = wanted[: max_branches + 1]
+        wanted = ([default] + [b for b in heads if b != default])[: max_branches + 1]
 
     deeper = []                                           # the default branch has more history than what was read
 

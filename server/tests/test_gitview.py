@@ -320,6 +320,29 @@ def test_github_graph_of_one_named_branch_honours_the_limit(monkeypatch):
     assert len(gitview.github_graph("acme/site", 500, ["dev"])["commits"]) == 250
 
 
+def test_github_graph_finds_a_branch_past_the_first_hundred(monkeypatch):
+    """102 branches: the branch list is read page by page, so the last one is found and counted; an absent one is a 404."""
+    names = [f"b{i:03d}" for i in range(101)] + ["stage"]
+    tips = {n: {"sha": f"{i + 1:040x}", "parents": [], "commit": {"message": n, "author": {"name": "Ann", "date": "2026-10-01T10:00:00Z"}}}
+            for i, n in enumerate(names)}
+    pages = []
+
+    def gh(full, path, params=None):
+        if path.endswith("/branches"):
+            pages.append(params["page"])
+            per, page = params["per_page"], params["page"]
+            return [{"name": n, "commit": {"sha": tips[n]["sha"]}} for n in names[(page - 1) * per: page * per]]
+        if path.endswith("/commits"):
+            return [tips[params["sha"]]]
+        return {"name": "site", "default_branch": "b000"}
+    monkeypatch.setattr(gitview, "_gh_repo", gh)
+    g = gitview.github_graph("acme/site", 200, ["stage"])
+    assert [c["subject"] for c in g["commits"]] == ["stage"] and g["repo"]["branches"] == 102 and pages == [1, 2]
+    with pytest.raises(gitview.GitError) as e:
+        gitview.github_graph("acme/site", 200, ["nope"])
+    assert e.value.code == "no_branch"
+
+
 def test_github_odd_answers(org, monkeypatch):
     """A rate limit is not "not found", a broken answer costs one key, not the whole page."""
     import httpx
