@@ -1,4 +1,4 @@
-"""Docker apps on this server, the standard way (`maxxing infra docker|app`, skill `maxxing-infra`, Infra -> Docker).
+"""Docker apps on this server, the standard way (`maxxing infra docker|app`, skill `maxxing-infra`, Infra -> Apps).
 
 No catalogue: Claude writes the compose file of an app from its official docs, this module checks it against fixed
 rules, puts it in its own folder and starts it; Caddy gives it an HTTPS address.
@@ -411,10 +411,11 @@ def _harness_host() -> str | None:
 
 def app_add(name: str, compose: str, host: str | None = None, port: int | None = None, project: str | None = None,
             env: dict[str, str] | None = None, secrets_: list[str] | None = None, allow_socket: bool = False,
-            wait: int = 120) -> dict:
+            wait: int = 120, owners: dict[str, int] | None = None, source: str | None = None) -> dict:
     """Check the compose file, write <apps dir>/<name>/, start it, wait for its port, give it its Caddy site
     (host = its own address; none = reachable only from the server). env: plain values for .env; secrets_: names
-    of values generated here, kept in the vault as APP_<NAME>_<KEY> and written only to .env."""
+    of values generated here, kept in the vault as APP_<NAME>_<KEY> and written only to .env. owners: data folders
+    (relative, under data/) created for an image that runs as a user {path: uid}; source: the catalogue entry."""
     from . import caddy, registry
     if not NAME_RE.match(name or ""):
         raise ActionError("app names use a-z, 0-9 and -, start with a letter (2-31 characters)", "invalid_name")
@@ -452,6 +453,12 @@ def app_add(name: str, compose: str, host: str | None = None, port: int | None =
     d.mkdir(parents=True)
     try:
         (d / "data").mkdir()
+        for rel, uid in (owners or {}).items():
+            sub = (d / rel).resolve()
+            if not sub.is_relative_to((d / "data").resolve()) or not isinstance(uid, int) or uid < 0:
+                raise ActionError(f"data folder {rel}: must be under data/", "invalid_compose")
+            sub.mkdir(parents=True, exist_ok=True)
+            os.chown(sub, uid, uid)
         (d / "compose.yaml").write_text("# written by `maxxing infra app add` - rules: maxxing-infra skill\n"
                                         + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
         envf = d / ".env"
@@ -479,7 +486,7 @@ def app_add(name: str, compose: str, host: str | None = None, port: int | None =
         raise
     images = {svc: s.get("image") for svc, s in doc["services"].items()}
     meta = {"name": name, "created": int(time.time()), "images": images, "port": port, "host": host,
-            "project": project, "vault_keys": keys, "page": None}
+            "project": project, "vault_keys": keys, "page": None, "source": source}
     _save_meta(name, meta)
     up = _wait_port(port, wait) if port else True
     url = None
@@ -500,7 +507,8 @@ def _declare(name: str, meta: dict) -> None:
     registry.declare(f"app:local:{name}", kind="app", name=name, server="local", project=meta.get("project"),
                      urls=[meta["url"]] if meta.get("url") else [], vault_keys=meta.get("vault_keys") or None,
                      recipe={"type": "docker-app", "dir": str(apps_dir() / name), "port": meta.get("port"),
-                             "host": meta.get("host"), "page": meta.get("page"), "url": meta.get("url")})
+                             "host": meta.get("host"), "page": meta.get("page"), "url": meta.get("url"),
+                             "source": meta.get("source"), "stopped": bool(meta.get("stopped"))})
 
 
 def _declared_ports(skip: str) -> set[int]:
@@ -631,6 +639,11 @@ def app_action(name: str, verb: str) -> dict:
     code, out, err = _compose(name, *args, timeout=300)
     if code != 0:
         raise ActionError(f"{verb} failed: " + _err(out, err), f"{verb}_failed")
+    meta = _meta(name)
+    if bool(meta.get("stopped")) != (verb == "stop"):    # stopped on purpose: no "Down" alert for it
+        meta["stopped"] = verb == "stop"
+        _save_meta(name, meta)
+        _declare(name, meta)
     return app_status(name)
 
 

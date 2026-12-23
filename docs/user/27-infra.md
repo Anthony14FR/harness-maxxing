@@ -1,11 +1,15 @@
 ---
 section: Using Harness Maxxing
 ---
-# Infra: sites, databases, buckets, domains, servers
+# Infra: sites, apps, databases, buckets, domains, servers
 
-The **Infra page** answers "where is what, and is it working?": every site, database, bucket, domain and server -
+The **Infra page** answers "where is what, and is it working?": every site, app, database, bucket, domain and server -
 on this server, on your other servers, on Cloudflare and on Hostinger - with its status, its links (this domain ->
 this server -> this site -> this app -> this repository) and the Harness project it belongs to.
+
+On **this server** it is also a simple hosting panel, like cPanel or Coolify: **New** puts a site online, installs
+an app in one click, creates a database or a bucket; the page of each one deploys, updates, backs up, restores or
+removes it. Everything can be done from the page or by asking Claude, the result is the same.
 
 It is **off by default**: turn it on in **Settings -> Features -> Infra**. An **Infra** entry appears in the
 sidebar (shortcut G then I).
@@ -17,40 +21,51 @@ sidebar (shortcut G then I).
    its git repository.
 2. **It watches it for you**: every address is checked (does it answer, is its certificate valid), so are domain
    expiry dates and disk space, every 15 minutes (`infra_refresh_min`) or when you click **Refresh**. A problem goes
-   to the top of the page and to your notifications, once per incident.
-3. **You create by asking Claude**: "put this folder online", "create a database for my app"... Claude follows the
-   standard recipes (below) and the result appears on the page.
+   to the top of its list and to your notifications, once per incident.
+3. **You create and manage, by hand or by asking Claude**: the **New** button and the buttons of each resource
+   (see [Hosting on this server](#hosting-on-this-server)), or in plain words to Claude ("put this folder online",
+   "install n8n"). Both follow the same standard recipes, and the result appears on the page.
 
-The page itself never changes your sites or databases; the only thing it does on its own is connecting a server
-(see [Other servers](#other-servers)). To change something, ask Claude: each line has an **Ask Claude** box.
+Only what runs on **this server** can be changed from the page. Your other servers, Cloudflare and Hostinger are read
+only (connecting a server is the one exception, see [Other servers](#other-servers)); to change something there, use
+the **Ask Claude** box of its page.
 
 ## The page
 
-A list in the second bar next to the sidebar (see [Sessions](04-sessions.md#layout); under **☰** at the top left on a phone)
-starts with **Overview** and **To look at**, then lists **what you host** - Sites, Databases, Buckets, Domains, E-mail -
-with how many of each and what is down, then **where it runs**: Servers & services. Search, filter by project and
-show hidden lines (eye button) on every tab except E-mail.
+Five tabs at the top, each one a single list. What needs a look comes first (**To look at**: down or to check, with the
+reason), then the rest. A red or orange number on a tab says how many of its lines need a look.
 
-- **Overview**: a "How it works" box (with a link to this page) (close it with ×, bring it back with **How it works**
-  at the top right), the list **To look at**, a table **Where everything runs** (one line per type, one column per
-  place: this server, your other servers, then each service such as Cloudflare or Vercel; a number opens that type
-  filtered on that place), and **What Harness reads**: each source with what it gives and, when something is
-  missing, the next step (**Add the key ...**, **Add these rights** for a Cloudflare token that cannot read
-  everything, **Connect** for a VPS not read yet).
-- **To look at**: everything down or to check, in one list.
-- **Sites, Databases, Buckets, Domains**: one block per place, **your servers** first (this server, then the others),
-  then **hosted elsewhere** (Cloudflare, Vercel, Supabase...). A thin bar under the title shows how the type is
-  spread across places; the chips above the blocks show a single place. A domain counts where it points: the place
-  of the site it serves, otherwise its host, otherwise "Points nowhere". **Domains -> Add a domain** watches a domain
-  from any registrar.
-- **Servers & services**: one card per server with its address, its system, memory / disk / CPU in use and how many
-  sites, databases and buckets run on it, then what Harness reads.
-- **E-mail**: where your addresses come from (see [E-mail](#e-mail) below).
-- Click any line to open its page, in place of the list (the arrow at the top left goes back). Every type has the
-  same blocks: **Details** (its addresses with the result of their checks, then what Harness knows about it), **Manage**
-  (what you can do on it from here: a Docker app, a connected server, a domain you added), **Linked to**, **Organize**
-  (project, note, hide) and **Ask Claude**. Above them: its name, its status and the buttons that leave Harness:
-  **Open**, its repository (Git page), its Cloudflare / Hostinger dashboard.
+- **Sites & apps** (where the page opens): the sites and the Docker apps, wherever they run - this server, your other
+  servers, Cloudflare, Vercel... An app and the address in front of it are one line. The arrow at the end of a line
+  opens the site.
+- **Data**: databases, then file storage (S3 buckets).
+- **Domains**: when each one expires, where it was bought, who serves its DNS. **Add a domain** follows a domain of any
+  registrar.
+- **E-mail**: the mail server of this machine ([Mail server](32-mail.md#your-own-mail-server)), then where each of your
+  addresses comes from (see [E-mail](#e-mail) below).
+- **Servers**: one card per server (memory, disk, processor, how much runs on it), then the **connected accounts**
+  (Cloudflare, Hostinger, Vercel...), with a button for each one you can still connect.
+
+**Choose the place.** As soon as you have more than this server (another server, Cloudflare, Hostinger, Vercel...), a list
+opens on the left: **All**, **My servers**, **Hosting accounts**, each with how much it holds and a red or orange dot when
+something there needs a look. Pick one and every tab shows only that place, until you pick another; a tab with nothing
+there is not shown. A domain is in every place it depends on: where it was bought, where its DNS is and where it points
+(a domain bought at Hostinger for a site of your server is in both). **Connect** adds a server or an account: pick Hostinger, Vercel...,
+the form of its key opens with a button to create it, and once it is saved you come back here and the account appears by
+itself. **Another service** saves the key of anything else for Claude; Infra only lists the accounts it can read (next
+section). On a phone, the list opens with **☰**.
+
+Search and the filter by project show when there is something to filter. The **⋯** menu shows the hidden and system lines, and this
+page of the documentation.
+
+**New** (top right) creates what the tab holds: a site or an app, a database or a storage space, a domain to follow, a
+server to connect. It always creates on **this server**, whatever the place chosen on the left.
+
+Click a line to open its page; the arrow at the top left goes back. Every page has the same order: its state, its
+address and its buttons (**Restart**, **Stop**, **Update**, **Deploy now**...), then one line per subject that opens on
+a click - **Logs**, **Settings**, **Deployment**, **Backups**, **Details** (what Harness knows about it), **Linked to**,
+**Project and note** (also: hide it), **Ask Claude**, **Remove**. Only the lines that apply are there.
+
 - **Presentation mode** (eye at the bottom of the sidebar, or Shift+P) blurs names, addresses, server names, projects, details
   and notes on this page too.
 
@@ -97,7 +112,7 @@ seen on a real account: if a line shows an error, ask Claude from that line (it 
 - **Domains**: nothing is needed. Add the domain in **Domains -> Add a domain** (or ask Claude "watch the domain
   example.com"): its registrar, expiry date, DNS provider and host are read from public information, and it is
   linked to your server when it points to it. Alerts before expiry work the same.
-- **A server** (OVH, DigitalOcean, Hetzner, Scaleway...): **Add a server**, it is read over SSH like any other.
+- **A server** (OVH, DigitalOcean, Hetzner, Scaleway...): **Servers -> Connect a server**, it is read over SSH like any other.
 - **A platform** (Render, Railway, Fly.io, Firebase, AWS...): its sites still show through their domains (the page
   says who hosts each address). Full support is planned provider by provider.
 
@@ -108,9 +123,9 @@ seen on a real account: if a line shows an error, ask Claude from that line (it 
   nothing is tried blindly). Otherwise open it and click **Connect**: Harness adds its own key
   (`harness-maxxing@<this server>`) to the VPS' `root` account through your Hostinger key, then reads it. That is the
   only change the Infra page makes on a provider; you can remove the key in hPanel -> VPS -> SSH keys.
-- **Any other server**: **Add a server** (top of the page) with its address, SSH user and port. If none of this
-  server's keys is accepted there, the window gives you one line to run on that server, then **Try again**.
-- On the page of a connected server (block **Manage**): change the **name shown** (the internal name, used in links, never changes) or
+- **Any other server**: **Servers -> Connect a server** with its address, SSH user and port. If none of this
+  server's keys is accepted there, the page gives you one line to run on that server, then **Try again**.
+- On the page of a connected server (line **Settings**): change the **name shown** (the internal name, used in links, never changes) or
   **Disconnect** it (nothing changes on the server).
 - From the terminal: `maxxing infra server connect <IP or Hostinger VPS id>`, `server rename NAME "Label"`.
 
@@ -144,43 +159,86 @@ goes with each turn.
 and back up, a certificate expiring within 14 days, a domain expiring within 30 then 7 days (when not
 auto-renewed).
 
-## Create things on this server
+## Hosting on this server
 
-Ask Claude in plain words; it follows a fixed recipe (skill `maxxing-infra`, command `maxxing infra`) so everything
-is done the same way, checked before it is applied, and appears on the page:
+**New** on **Sites & apps** asks what you want to put online: a site or a ready-made app, one tile each. Click it, give a
+name and an address (one click on a suggestion such as `blog.example.com`, built on your own domains), and create it.
+What has a good default (project, branch, build command) waits under **Options**. The action runs in the background and
+its progress shows in place of the form; you can leave the page, **Last actions** on the page of **This server** keeps
+it. When it is done, **Open it** shows the new resource. Anything else: **Something else?** hands it to Claude.
 
-- **"Put this folder online"** -> `https://<your Harness address>/<name>/`, at once, no DNS. These pages run
-  **isolated** (sandboxed): they can never touch Harness or your session (an app behind such a path never receives
-  your Harness cookie and cannot set one; hidden files like `.env` or `.git` are never served; the workspace root,
-  the code, the state folder and `.ssh` cannot be published). Perfect for pages, demos, reports, static
-  sites. An app with a login, a cart or cookies needs its **own address** (`shop.example.com`): Claude advises it,
-  and creates the DNS record on Cloudflare when the key allows it.
-- **"Create a database for my app"** -> PostgreSQL (installed the first time, reachable from this server only), one
-  database and one user per app, its address stored in **Keys** (`DB_<NAME>_URL`), **backed up every night**
-  (job "Infra: database backups", 7 copies kept in `/var/backups/maxxing-db`).
-- **"Create a bucket"** -> S3 storage on this server (Garage), its keys in **Keys** (`S3_<NAME>_...`), optionally
-  public at `https://<your Harness address>/<name>/`. Files stay on this disk: for big public files Cloudflare R2 is
-  often better, Claude says so.
-- **"Install Uptime Kuma"** (or n8n, Umami, Vaultwarden, any open source app published as a Docker image) ->
-  Claude reads the app's official docs and writes its compose file; Harness checks it against fixed rules before
-  anything runs, puts it in `/srv/apps/<name>/` and starts it, then gives it its own HTTPS address (see
-  [Docker apps](#docker-apps)). Docker is installed the first time, after you say yes.
-- **"Add my other server 203.0.113.7"** -> Claude connects it (`maxxing infra server connect`); if it does not
-  accept a key of this server yet, Claude tells you the line to run there.
+- **Site**, from:
+  - **a blank site**: `/srv/sites/<name>/` with a first page; put your files there (Files page, Claude, SFTP);
+  - **a Git repository**: cloned into `/srv/sites/<name>/`, built with your command (`npm ci && npm run build`)
+    and its folder published (`dist`, `build`...), both under **Options**. On its page: **Deploy now**, and in
+    **Deployment** the branch, the build command and **Deploy on each push** (a GitHub webhook, shown once with its secret to paste in GitHub: repository ->
+    Settings -> Webhooks);
+  - **an existing folder** of this server, or **an app already running** (it listens on a port of `127.0.0.1`).
 
-## Docker apps
+  Its address: on the address of Harness (`https://<your Harness address>/<name>/`, no DNS, sandboxed: see below) or
+  its own address (`blog.example.com`, with the DNS record created on Cloudflare when the domain is there and the key
+  may). A site served by a service of this server (systemd) gets its **Logs** and **Restart** on its page.
+- **App**: one click on an app of the catalogue - **n8n, Uptime Kuma, Vaultwarden, Umami, Gitea, WordPress, Ghost,
+  Nextcloud, Memos, Metabase** - or **your compose file** (any app with a Docker image). Docker is installed the
+  first time. Its passwords are generated and kept in **Keys**. See [Apps](#apps).
+- **Database** (tab **Data**): PostgreSQL (installed the first time, reachable from this server only), one database and one user,
+  its address in **Keys** (`DB_<NAME>_URL`); or the **SQLite file** of an app, to see it here and back it up.
+- **File storage**: an S3 bucket on this server (Garage, installed the first time), its keys in **Keys** (`S3_<NAME>_...`),
+  optionally public at `https://<your Harness address>/<name>/`. For big public files Cloudflare R2 is often better.
+- **E-mail address**: the [mail server page](32-mail.md#your-own-mail-server), opened by **Manage** in the tab **E-mail**.
 
-The **Docker** section lists every container of this server (and of your other servers), grouped by app (one compose
-project = one app), with its state, its image and the memory it uses. An app installed by Harness
-(`maxxing infra app add`) also gets buttons in the **Manage** block of its page:
+The same in plain words to Claude ("put this folder online", "install Plausible on stats.example.com", "create a
+database for my app"): it follows the same recipe (skill `maxxing-infra`, command `maxxing infra`), checked before it
+is applied, and the result appears on the page.
 
-- **Start**, **Stop**, **Restart**, and **Logs** (the last lines, shown in the page and refreshed while they are open);
-- **Create a page**: the app shows inside Harness, as a page of the sidebar (an extension named `app-<name>`, which you
+**Sites on the address of Harness** run **isolated** (sandboxed): they can never touch Harness or your session (an app
+behind such a path never receives your Harness cookie and cannot set one; hidden files like `.env` or `.git` are never
+served; the workspace root, the code, the state folder and `.ssh` cannot be published). Perfect for pages, demos,
+reports, static sites. An app with a login, a cart or cookies needs its **own address**.
+
+### Backups
+
+The page of a database, of a site made here or of an app made here has a **Backups** line:
+
+- **Back up now**, and the list of copies kept (7 per resource, in `/var/backups/maxxing-db`, readable by root only);
+- **Restore** a copy: you type its name to confirm, the current state is backed up first, then the database, the
+  file or the folder is replaced (an app is stopped, restored, started again);
+- **every night** at 3:30 (job "Infra: backups"): every database and every site made here; an app when you switch on
+  **Every night** (it stops for the time of the copy, so that its own database files are consistent).
+
+**Off the server**: backups on this server are lost with it. On **This server**'s page, **Backups off the server**
+sends each new backup to a bucket elsewhere too (Cloudflare R2 or any S3), under `harness-backups/<server name>/`:
+add its keys in **Settings -> Keys** as `S3_<NAME>_ACCESS_KEY_ID`, `S3_<NAME>_SECRET_ACCESS_KEY`, `S3_<NAME>_ENDPOINT`,
+`S3_<NAME>_BUCKET` (and `S3_<NAME>_REGION`), pick it, **Test**, **Save**. A bucket of this same server is refused. Old
+copies there are not removed: set a lifecycle rule on the bucket (for example "delete after 30 days"). A failed
+backup or copy is in your notifications.
+
+### Remove
+
+**Remove** (at the bottom of the page of what Infra made here) says what goes, and you type the name to confirm. A
+backup is made first, and nothing is removed when it fails. A site keeps its folder and an app keeps its folder (data,
+settings) unless you tick **Also delete its data**; a PostgreSQL database is dropped with its user and its address in
+Keys (its backups stay); a SQLite file is only forgotten; a bucket must be empty.
+
+## Apps
+
+**Sites & apps** also lists every container of this server (and of your other servers), grouped by app (one compose
+project = one app). Its page shows its image and the memory it uses (**Details**). An app installed by Harness (**New**,
+or `maxxing infra app add`) also gets:
+
+- **Start**, **Stop**, **Restart**, and **Logs** (the last lines, shown in the page and refreshed while they are open).
+  An app you stopped raises no alert; one that stops by itself does ("Down: …" in your notifications);
+- **Update**: pulls the newest build of the same version (the catalogue follows a major version: `n8nio/n8n:2`,
+  `ghost:6-alpine`) and restarts it;
+- **Settings**: its variables (`.env`), saved then the app restarted; the generated passwords stay in Keys and are not
+  shown;
+- **Page in Harness**: the app shows inside Harness, as a page of the sidebar (an extension named `app-<name>`, which you
   can pin, rename or remove like any other). Harness tells the app's address that Harness may show it. Some apps still
   refuse to be shown inside another page, and a sign-in inside the page only works when the app and Harness share the
   same domain (`kuma.example.com` and `ui.example.com`): the page always has an **Open in a tab** button.
 
-The rules every app follows (Claude adapts the app's own compose file to them, the check refuses what breaks them):
+The rules every app follows (the catalogue already does; Claude adapts another app's compose file; the check refuses
+what breaks them):
 
 - **No port open to the internet**: the app listens on `127.0.0.1` only; it is reached through its HTTPS address
   (Caddy). This holds even though Docker bypasses the `ufw` firewall.
@@ -191,9 +249,8 @@ The rules every app follows (Claude adapts the app's own compose file to them, t
 - **No access to the rest of the server**: no host network, no privileged container, no devices, no system folder,
   and not the Docker socket unless you agree (`--allow-socket`: it gives the app full control of the server).
 
-Removing an app (`maxxing infra app remove NAME`) stops it and removes its address and its page; its folder stays
-until you ask for `--purge`. Containers that Harness did not install are shown read-only: ask Claude to take one over
-the standard way to get the buttons.
+Containers that Harness did not install are shown read-only: ask Claude to take one over the standard way to get the
+buttons.
 
 ## In conversations
 
@@ -212,8 +269,11 @@ Lines: `site`, `database`, `bucket`, `domain`, `server`, `worker`, `pages`, `id`
 ## E-mail
 
 The **E-mail** tab shows, domain by domain, where each address comes from and where its mail goes. It only reads:
-nothing is created or changed at your providers.
+nothing is created or changed at your providers. At its top, the mail server of this machine and its number of
+mailboxes: **Manage** (or **Set up**) opens its page ([Mail server](32-mail.md#your-own-mail-server)).
 
+- **This server**: every mailbox, alias and catch-all already made on the mail server of this machine (the
+  `postmaster@` and `abuse@` aliases it makes by itself are not listed).
 - **Mailboxes of the E-mail page**: address, IMAP / SMTP servers, last check (OK or the error, and when). Click one to
   open it on the E-mail page.
 - **Cloudflare Email Routing**: for each zone, whether routing is on, and its rules: `contact@example.com -> you@gmail.com`,
@@ -222,7 +282,7 @@ nothing is created or changed at your providers.
   plan" when there is none).
 - **The chain**: each forward ends with **in the E-mail page** when the destination is one of your mailboxes there,
   else with **Add to the E-mail page**.
-- **DNS health** of every domain that receives mail: MX, SPF (one record, under 10 lookups), DKIM (looked up on a few
+- **DNS health** of every domain that receives mail (folded when all is well: click **DNS OK**): MX, SPF (one record, under 10 lookups), DKIM (looked up on a few
   common selectors), DMARC (its policy), each problem with what to change, for example "No DMARC record: add a TXT
   record `_dmarc.example.com` `v=DMARC1; p=none; rua=mailto:you@example.com`". A subdomain without its own record
   follows the policy of its parent domain (its `sp=` when it has one): Harness says so, never suggests `p=none` there
@@ -244,8 +304,10 @@ when they are on the E-mail page.
 ## Terminal
 
 `maxxing infra status`, `maxxing infra list [--kind site] [--json]`, `maxxing infra refresh`, and the recipes:
-`site add|remove|list`, `reserved` (the names a site cannot take), `db install|create|sqlite|backup`, `bucket install|create`, `server connect|add|rename|remove|list`,
-`domain add|remove|list`,
+`site add (--dir|--port|--new|--git URL [--branch --build --output])|deploy|remove|list`, `reserved` (the names a site
+cannot take), `db install|create|sqlite|backup|remove`, `bucket install|create|remove`,
+`app catalog|add (--from ID|--compose FILE)|update|start|stop|restart|logs|page|remove`,
+`backup run|now|list|restore|nightly|remote`, `server connect|add|rename|remove|list`, `domain add|remove|list`,
 `annotate`, and `maxxing infra mail [--refresh] [--json]` (the E-mail tab). See `maxxing infra --help` and the CLI reference.
 
 ## Safety of `infra.json`

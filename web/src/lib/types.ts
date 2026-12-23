@@ -689,7 +689,7 @@ export type WebhookRow = { id: number; at: number; call: string; data: unknown; 
 export type WebhookData = { rows: WebhookRow[]; stats: WebhookDataStats }
 
 /* ---------------------------------------------------------------- Import */
-export type ImportAgent = 'hermes' | 'claude-code' | 'openclaw' | 'other'
+export type ImportAgent = 'hermes' | 'claude-code' | 'openclaw' | 'codex' | 'cursor' | 'grok-bot' | 'openbot' | 'orca' | 'mercury' | 'other'
 type ImportTopic = { name: string; source: string; files: number; exists: boolean }
 type ImportProject = { name: string; exists: boolean; topics: ImportTopic[] }
 export type ImportPlan = {
@@ -1601,6 +1601,8 @@ export type InfraResource = {
   declared: boolean
   missing: boolean
 }
+/** What the page that asks for a key tells the form of Settings -> Keys (`?add=<NAME>`, router state `connect`). */
+export type KeyConnect = { label: string; tokenUrl?: string; from: string }
 export type InfraSource = {
   connected: boolean
   key: string | null

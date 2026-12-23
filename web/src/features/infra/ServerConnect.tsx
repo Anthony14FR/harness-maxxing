@@ -8,7 +8,7 @@ import type { InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { useT } from '@/i18n'
 import {
-  Button, CopyButton, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input, confirm, useMask, usePresentation,
+  Button, CopyButton, FormField, Input, confirm, useMask, usePresentation,
 } from '@/components/ui'
 
 function PasteKey({ out }: { out: InfraConnectOut }) {
@@ -91,103 +91,65 @@ export function ServerSettings({ r }: { r: InfraResource }) {
 }
 
 /** Page action: connect any server by address. */
-export function AddServer() {
+/** Infra -> New -> Server: connect any server by address (a Hostinger VPS connects from its card). */
+export function ServerForm({ onDone }: { onDone: (name?: string) => void }) {
   const t = useT()
-  const [open, setOpen] = React.useState(false)
   const [f, setF] = React.useState({ host: '', user: 'root', port: '22', label: '' })
   const connect = useInfraConnect()
   const out = connect.data
-  const close = () => {
-    setOpen(false)
-    connect.reset()
-    setF({ host: '', user: 'root', port: '22', label: '' })
-  }
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port: Number(f.port) || 22, label: f.label.trim() }, { onSuccess: (o) => o.connected && close() })
+    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port: Number(f.port) || 22, label: f.label.trim() }, { onSuccess: (o) => o.connected && onDone(o.name) })
   }
   return (
-    <>
-      <Button size="sm" onClick={() => setOpen(true)} data-testid="infra-add-server">
-        <Plus /> <span className="max-[429px]:sr-only">{t('infra.srv.add')}</span>
+    <form onSubmit={submit} className="grid gap-3" data-testid="infra-add-server">
+      <p className="text-[13px] text-muted-foreground">{t('infra.srv.addDesc')}</p>
+      <FormField label={t('infra.srv.host')}>
+        <Input value={f.host} onChange={(e) => setF({ ...f, host: e.target.value })} placeholder="203.0.113.10" autoFocus required />
+      </FormField>
+      <div className="grid grid-cols-[1fr_96px] gap-2">
+        <FormField label={t('infra.srv.user')}>
+          <Input value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
+        </FormField>
+        <FormField label={t('infra.srv.port')}>
+          <Input value={f.port} onChange={(e) => setF({ ...f, port: e.target.value.replace(/\D/g, '') })} inputMode="numeric" />
+        </FormField>
+      </div>
+      <FormField label={t('infra.srv.label')}>
+        <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('infra.srv.labelPlaceholder')} />
+      </FormField>
+      {out && !out.connected && <PasteKey out={out} />}
+      {connect.error && <p className="text-xs text-destructive">{errorMessage(connect.error)}</p>}
+      <Button type="submit" className="justify-self-start" loading={connect.isPending} disabled={!f.host.trim()}>
+        <Plug /> {out && !out.connected ? t('infra.srv.retry') : t('infra.srv.connect')}
       </Button>
-      <Dialog open={open} onOpenChange={(o) => !o && close()}>
-        <DialogContent>
-          <form onSubmit={submit} className="grid gap-3">
-            <DialogHeader>
-              <DialogTitle>{t('infra.srv.addTitle')}</DialogTitle>
-              <DialogDescription>{t('infra.srv.addDesc')}</DialogDescription>
-            </DialogHeader>
-            <FormField label={t('infra.srv.host')}>
-              <Input value={f.host} onChange={(e) => setF({ ...f, host: e.target.value })} placeholder="203.0.113.10" autoFocus required />
-            </FormField>
-            <div className="grid grid-cols-[1fr_96px] gap-2">
-              <FormField label={t('infra.srv.user')}>
-                <Input value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
-              </FormField>
-              <FormField label={t('infra.srv.port')}>
-                <Input value={f.port} onChange={(e) => setF({ ...f, port: e.target.value.replace(/\D/g, '') })} inputMode="numeric" />
-              </FormField>
-            </div>
-            <FormField label={t('infra.srv.label')}>
-              <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('infra.srv.labelPlaceholder')} />
-            </FormField>
-            {out && !out.connected && <PasteKey out={out} />}
-            {connect.error && <p className="text-xs text-destructive">{errorMessage(connect.error)}</p>}
-            <DialogFooter>
-              <Button type="submit" loading={connect.isPending} disabled={!f.host.trim()}>
-                {out && !out.connected ? t('infra.srv.retry') : t('infra.srv.connect')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+    </form>
   )
 }
 
-/** Domains tab: watch a domain from any registrar (public DNS + RDAP, no key). */
-export function AddDomain() {
+/** Infra -> New -> Domain: watch a domain from any registrar (public DNS + RDAP, no key). */
+export function DomainForm({ onDone }: { onDone: (name: string) => void }) {
   const t = useT()
-  const [open, setOpen] = React.useState(false)
   const [name, setName] = React.useState('')
   const add = useInfraDomainAdd()
-  const close = () => {
-    setOpen(false)
-    setName('')
-    add.reset()
-  }
   return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="infra-add-domain">
-        <Plus /> <span className="max-[429px]:sr-only">{t('infra.dom.add')}</span>
+    <form
+      className="grid gap-3"
+      data-testid="infra-add-domain"
+      onSubmit={(e) => {
+        e.preventDefault()
+        add.mutate({ name: name.trim() }, { onSuccess: (o) => onDone(o.name) })
+      }}
+    >
+      <p className="text-[13px] text-muted-foreground">{t('infra.dom.addDesc')}</p>
+      <FormField label={t('infra.dom.name')}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="example.com" autoFocus required />
+      </FormField>
+      {add.error && <p className="text-xs text-destructive">{errorMessage(add.error)}</p>}
+      <Button type="submit" className="justify-self-start" loading={add.isPending} disabled={!name.trim()}>
+        <Plus /> {t('infra.dom.add')}
       </Button>
-      <Dialog open={open} onOpenChange={(o) => !o && close()}>
-        <DialogContent>
-          <form
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              add.mutate({ name: name.trim() }, { onSuccess: close })
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>{t('infra.dom.add')}</DialogTitle>
-              <DialogDescription>{t('infra.dom.addDesc')}</DialogDescription>
-            </DialogHeader>
-            <FormField label={t('infra.dom.name')}>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="example.com" autoFocus required />
-            </FormField>
-            {add.error && <p className="text-xs text-destructive">{errorMessage(add.error)}</p>}
-            <DialogFooter>
-              <Button type="submit" loading={add.isPending} disabled={!name.trim()}>
-                {t('infra.dom.add')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+    </form>
   )
 }
 

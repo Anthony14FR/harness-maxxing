@@ -64,8 +64,8 @@
   "why": "The health check names the two variables that sign Claude Code in from the environment. To go through the driver's account()."
  },
  "server/maxxing/importer.py": {
-  "n": 2,
-  "why": "Not the engine: `claude-code` is one of the agents whose memory can be IMPORTED (Settings -> Import), not the engine that runs."
+  "n": 8,
+  "why": "Not the engine: `claude-code` and `codex` are agents whose memory can be IMPORTED (Settings -> Import), not the engine that runs."
  },
  "server/maxxing/jarvis.py": {
   "n": 1,
@@ -104,16 +104,16 @@
   "why": "Not the engine: `claude` is the stored name of a prompt job's kind."
  },
  "web/src/features/import/ImportWizard.tsx": {
-  "n": 1,
-  "why": "Not the engine: `claude-code` is one of the agents whose memory can be imported."
+  "n": 2,
+  "why": "Not the engine: `claude-code` and `codex` are agents whose memory can be imported."
  },
  "web/src/lib/queries/keys.ts": {
   "n": 1,
   "why": "Not the engine: the query key of the Claude account page's status."
  },
  "web/src/lib/types.ts": {
-  "n": 3,
-  "why": "Rule tools saved before kinds existed are still read, and `claude-code` as an agent to import from."
+  "n": 4,
+  "why": "Rule tools saved before kinds existed are still read, and `claude-code` and `codex` as agents to import from."
  },
  "web/src/pages/onboarding/index.tsx": {
   "n": 1,
