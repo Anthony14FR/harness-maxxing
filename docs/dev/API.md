@@ -442,7 +442,7 @@ health problems itself every 60 s (not `cron_failed` nor
 ## Backup
 | GET | `/api/backup` | – | `{configured, repo, private:bool\|null, schedule, include:[glob], always:[glob], last:{at, ok, commit, files, error}\|null}` (`always` = CLAUDE.md/memory.md globs, always included) |
 | POST | `/api/backup/config` | `{repo:"owner/name", token, create?:bool}` | verifies access/private/push (creates the private repo if asked; token may be omitted to keep the stored one) → `{ok, private, created?, warning?, error?}`; on success creates/updates the "Memory backup" cron job; `ok:false` while a backup or restore runs |
-| PUT | `/api/backup/settings` | `{schedule?, include?}` | `{ok}` |
+| PUT | `/api/backup/settings` | `{schedule?, include?}` | `{ok}` on success. Invalid input: `400`. If cron refuses the update: `503 schedule_failed`, neither setting is saved. |
 | POST | `/api/backup/run` | – | `{ok, commit, files, changed?, error?, code?, leaks?:[{file, kinds}]}` (`code`: `secret_found`, `public_repo`, `not_configured`, `git_failed`…; `409 busy`) |
 | GET | `/api/backup/history?limit=100` | – | `[{at, ok, commit, files, changed, error, code?, duration_s}]` newest first |
 | POST | `/api/backup/restore` | `{ref?}` | restores whitelisted files (current files saved to trash first) + cron jobs + server-independent settings → `{ok, files, restored:[path], unchanged, skipped:[path], crons:bool, crons_error?, mcp:int, held:{crons, extensions, hooks, mcp, review, outside?}, trash}` (`crons_error`: the jobs or the crontab could not be put back) (local MCP servers and new jobs/extension code are held, see Backup docs) · `409 not_configured\|empty\|busy` |
