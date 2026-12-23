@@ -43,7 +43,7 @@ import { ReadinessLine } from './AgentReadiness'
 import { ProfileHead } from './Appearance'
 import { AgentsOff, ContinueButton, costLine, reasonText, useAgentsOn } from './parts'
 import { CutNote, WaitingNote } from './CutNote'
-import { ApprovalLine, ThreadApprovalBody, useAgentBrowserAsks, useThreadApprovals } from './approvals'
+import { ApprovalLine, ThreadApprovalBody, useAgentApprovals, useAgentBrowserAsks, useThreadApprovals } from './approvals'
 import { BrowserWindow } from '@/features/browser/BrowserWindow'
 import { bringBackDraft, insertAtCaret, useAttachments, useDraftText, withQuote } from './attach'
 import { agentDraftKey } from '@/lib/drafts'
@@ -63,6 +63,7 @@ import { useSessionLog } from '@/pages/sessions/log'
 import type { VoiceMeta } from '@/features/voice/meta'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { dayLabel } from '@/lib/workspaceTime'
+import { sessionWaits } from './waiting'
 
 /** The memory is the agent's own writing: no picture of this site loads without a click (Markdown localImage). */
 const clickToLoad = () => null
@@ -854,7 +855,7 @@ function LiveTurn({ agent: a, sid, chat, onWrite }: { agent: AgentDetail; sid: s
   const t = useT()
   const log = useSessionLog(sid)
   const stop = useStopSession()
-  const waiting = (a.waiting || 0) > 0
+  const waiting = sessionWaits(useAgentApprovals(a.path), sid)
   // its browser waits for the owner (ask_human: a captcha, a sign-in...): said first, with the browser's window
   const browserAsk = useAgentBrowserAsks(a.path).find((x) => x.session === sid)
   const [win, setWin] = React.useState(false)

@@ -3340,3 +3340,10 @@ def test_opening_a_run_reads_the_alerts_only_once_the_session_is_known_to_be_the
                 m.runSeenRequest(a, a, 0, 0)]""")
     a = "projects/p/topics/t/agents/bot"
     assert out == [None, None, {"path": a, "errors": True}, {"path": a, "errors": False}, None]
+
+
+def test_a_run_waits_only_for_a_request_of_its_own_session(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "waiting.ts", """
+        const old = [{ session: 's_old' }]
+        return [m.sessionWaits([], 's_new'), m.sessionWaits(old, 's_new'), m.sessionWaits([...old, { session: 's_new' }], 's_new')]""")
+    assert out == [False, False, True]
