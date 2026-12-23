@@ -12,6 +12,8 @@ type TouchZoomHandlers = {
   /** `scale` = distance between the fingers / distance at the start; `mid` = their midpoint now (client px). */
   pinch?: (scale: number, mid: Pt) => void
   pinchEnd?: (mid: Pt) => void
+  /** A third finger replaced one of the pair: anchor again on the midpoint of the new pair (client px). */
+  pinchRepair?: (mid: Pt) => void
   /** One finger moved by (dx, dy). Return true when it was used (the browser then does not scroll). */
   pan?: (dx: number, dy: number) => boolean
   /** The panning finger left, at (vx, vy) px/ms. */
@@ -109,8 +111,13 @@ export function useTouchZoom(ref: React.RefObject<HTMLElement | null>, handlers:
       else if (pinch) {
         // A third finger was down and one of the pair left: the new pair goes on from the scale reached.
         const [a, b] = [e.touches[0], e.touches[1]]
+        if (frame) {
+          cancelAnimationFrame(frame)
+          flush()
+        }
         pinch.d0 = dist(a, b) / pinch.scale
         pinch.mid = midOf(a, b)
+        h.current.pinchRepair?.(pinch.mid)
       }
       if (e.touches.length === 1) {
         // One finger stays after a pinch: it pans from where it is (never a tap).
