@@ -1202,6 +1202,38 @@ def test_the_live_view_keeps_the_size_of_the_viewer_still_watching():
     asyncio.run(run())
 
 
+def test_a_new_viewer_gets_no_picture_of_a_closed_or_hidden_tab():
+    from maxxing.browser import live
+
+    class FakeCdp:
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        w.pages["T1"] = {"url": "https://bank.example/", "title": "", "at": 1.0}
+        sc = w.screen("me")
+        sc.front = "T1"
+        sc.frame, sc.frame_of = b"OLDTAB", "T1"
+        w.pages["T2"] = {"url": "https://b.example/", "title": "", "at": 2.0}
+        sc.front = "T2"                                          # another tab came in front
+        got = []
+
+        async def send(d):
+            got.append(d)
+        await w.watch(1, "me", send)
+        assert got == []
+        await w.unwatch(1)
+        sc.front = "T1"
+        sc.frame, sc.frame_of = b"BANK", "T1"
+        await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T1"}})
+        assert sc.frame is None and sc.frame_of is None
+        await w.watch(2, "me", send)
+        assert got == []
+    asyncio.run(run())
+
+
 # ---- exits ---------------------------------------------------------------------------------------------------------
 def test_exits_keep_their_secret_in_the_vault(mx):
     from maxxing import browser, config, vault

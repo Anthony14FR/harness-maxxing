@@ -234,6 +234,8 @@ class Watcher:
             self.pages.pop(tid, None)
             self.sessions.pop(tid, None)
             for sc in self.screens.values():
+                if sc.frame_of == tid:              # never show the picture of a closed tab
+                    sc.frame = sc.frame_of = None
                 if sc.front == tid:
                     if sc.casting == tid:
                         sc.casting = None
@@ -464,7 +466,7 @@ class Watcher:
             with contextlib.suppress(Exception):
                 await self.cdp.call("Target.activateTarget", {"targetId": sc.front}, timeout=5)
         await self._restart_cast(sc)
-        if sc.frame:
+        if sc.frame and sc.frame_of == sc.front:
             sc.inflight[vid] = 1
             await send(sc.frame)
         await self._state()
