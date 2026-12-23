@@ -111,6 +111,7 @@ def test_preview_then_import_into_an_existing_workspace(client, mx):
     # aside files + report, and the prompt to finish with Claude
     folder = ws / res["folder"]
     assert (folder / "tasks.md").exists() and (folder / "IMPORT_REPORT.md").exists()
+    assert "stays off here" in res["finish_prompt"] and "maxxing-mcp" in res["finish_prompt"]   # what the export now says
     assert "tasks.json" in res["finish_prompt"] and res["report"] in res["finish_prompt"]
     tree = client.get("/api/workspace/tree").json()
     assert "projects/coffee-shop/topics/blog" in [t["path"] for pr in tree["projects"] for t in pr["topics"]]

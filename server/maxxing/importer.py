@@ -798,8 +798,10 @@ fix anything contradictory, keep it concise. The sections titled "## Imported" w
 already had content.
 2. tasks.md (if present in {folder}): create the open tasks in tasks.json (skill maxxing-tasks).
 3. crons.md (if present): propose each recurring job as a scheduled job (skill maxxing-cron) - ask me before \
-creating or enabling any.
-4. SECRETS.md (if present): list the keys I need to add in Settings -> Keys (never ask me to paste them here).
+creating or enabling any. One that was paused there stays off here, and a change I had asked for that was never made \
+is settled with me first.
+4. SECRETS.md (if present): list the keys I need to add in Settings -> Keys (never ask me to paste them here), and \
+the connected services (MCP servers) I may want to connect again (skill maxxing-mcp) - ask me before adding any.
 5. Tell me in a few lines what was imported and what is left for me to do."""
 
 

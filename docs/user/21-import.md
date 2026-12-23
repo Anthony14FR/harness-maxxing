@@ -18,7 +18,7 @@ harness-maxxing-export/
   projects/<project>/CLAUDE.md, memory.md        what the project is / its facts and decisions
   projects/<project>/topics/<topic>/CLAUDE.md, memory.md, useful files
   skills/<skill>/SKILL.md                        reusable procedures
-  tasks.md, crons.md, SECRETS.md                 to-dos, recurring jobs, names of the keys you use
+  tasks.md, crons.md, SECRETS.md                 to-dos, recurring jobs, names of your keys and connected services
 ```
 
 The prompt tells it where to look (Hermes: `~/.hermes/` with its memories, skills and cron jobs; OpenClaw:
@@ -61,7 +61,8 @@ files kept aside for Claude, and files refused. Press **Import**.
 
 **Let Harness finish the import** opens a session (in `general/inbox`) where Claude reads the report,
 tidies the imported memory, creates your tasks, proposes your recurring jobs (and asks before
-creating them) and lists the keys to add. During the onboarding it starts by itself.
+creating them; one paused in the old agent stays off) and lists the keys to add and the MCP servers to
+connect again. During the onboarding it starts by itself.
 
 ## From the terminal
 
