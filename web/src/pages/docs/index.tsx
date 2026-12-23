@@ -1,10 +1,11 @@
 // /docs and /docs/:slug — in-app documentation: left index (sections) + search (titles, then full text).
 import * as React from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { BookOpen, FileQuestion, ListTree, Search } from 'lucide-react'
 import { useAllDocs, useDoc, useDocs } from '@/lib/queries'
 import type { DocMeta } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { docRoute, headingId, nodeText } from '@/lib/docsLinks'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Input, Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, Skeleton, SkeletonText } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -88,6 +89,12 @@ function DocIndex({ docs, current, onPick }: { docs: DocMeta[]; current?: string
   )
 }
 
+const heading = (Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') =>
+  function Heading({ node, children }: { node?: unknown; children?: React.ReactNode }) {
+    return <Tag id={headingId(nodeText(node as Parameters<typeof nodeText>[0]))}>{children}</Tag>
+  }
+const HEADINGS = { h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'), h5: heading('h5'), h6: heading('h6') }
+
 export default function DocsPage() {
   const t = useT()
   const navigate = useNavigate()
@@ -95,16 +102,26 @@ export default function DocsPage() {
   const { data: docs, isLoading } = useDocs()
   const { data: page, isLoading: pageLoading, isError } = useDoc(slug)
   const [sheet, setSheet] = React.useState(false)
+  const slugs = React.useMemo(() => new Set((docs ?? []).map((d) => d.slug)), [docs])
   const onLink = React.useCallback(
     (href: string) => {
-      if (/^[a-z0-9-]+(#.*)?$/i.test(href) || href.startsWith('/docs/')) {
-        const s = href.replace(/^\/docs\//, '').replace(/#.*$/, '').replace(/\.md$/, '')
-        return () => navigate(`/docs/${s}`)
-      }
-      return null
+      const to = docRoute(href, slugs)
+      return to ? () => navigate(to) : null
     },
-    [navigate],
+    [navigate, slugs],
   )
+  // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is there.
+  const { hash } = useLocation()
+  React.useEffect(() => {
+    if (!hash || !page) return
+    let id = hash.slice(1)
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      /* a stray % in the address: taken as written */
+    }
+    document.getElementById(id)?.scrollIntoView()
+  }, [hash, page])
   if (!slug && docs?.length) {
     const first = groupDocs(docs)[0].docs[0]
     return <Navigate to={`/docs/${first.slug}`} replace />
@@ -137,7 +154,7 @@ export default function DocsPage() {
           ) : !docs?.length ? (
             <EmptyState icon={BookOpen} title={t('docs.empty')} />
           ) : page ? (
-            <Markdown className="max-w-3xl animate-in text-[15px]" onLink={onLink}>
+            <Markdown className="max-w-3xl animate-in text-[15px]" onLink={onLink} components={HEADINGS}>
               {page.markdown}
             </Markdown>
           ) : null}

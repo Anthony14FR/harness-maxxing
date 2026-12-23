@@ -192,3 +192,16 @@ def test_a_local_package_keeps_the_execute_bits_of_its_scripts(tmp_path):
     with community.snapshot(src) as (root, _):
         assert (root / "run.sh").stat().st_mode & 0o111 == 0o111
         assert (root / "notes.md").stat().st_mode & 0o111 == 0
+
+
+def test_installing_the_same_package_again_gives_its_scripts_their_execute_bits(tmp_path):
+    src, dest = tmp_path / "pkg", tmp_path / "ext" / "pkg"
+    src.mkdir()
+    (src / "run.sh").write_text("#!/bin/sh\necho hi\n")
+    (src / "run.sh").chmod(0o644)
+    community._swap(src, dest, False)
+    assert (dest / "run.sh").stat().st_mode & 0o111 == 0
+    (dest / ".venv").mkdir()                                     # kept in place
+    (src / "run.sh").chmod(0o755)
+    community._swap(src, dest, True)
+    assert (dest / "run.sh").stat().st_mode & 0o777 == 0o755 and (dest / ".venv").is_dir()

@@ -30,6 +30,7 @@ import {
 import { useLang, useT, type TKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { fmtDate, fmtDuration, fmtRelative } from '@/lib/format'
+import { prettyJson } from '@/lib/prettyJson'
 import {
   AGENT_PATH_RE,
   useDeleteHook,
@@ -561,13 +562,6 @@ function CallList({ hook, now }: { hook: Webhook; now: number }) {
   )
 }
 
-const pretty = (s: string) => {
-  try {
-    return JSON.stringify(JSON.parse(s), null, 2)
-  } catch {
-    return s
-  }
-}
 const sizeOf = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} kB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 
 function CallDialog({ hook, call, onClose }: { hook: Webhook; call: string; onClose: () => void }) {
@@ -657,7 +651,7 @@ function CallDialog({ hook, call, onClose }: { hook: Webhook; call: string; onCl
                 </ul>
               </div>
             )}
-            {c.body != null && c.body !== '' && <Block title={c.body_truncated ? t('webhooks.field.bodyCut') : t('webhooks.field.body')} code={pretty(c.body)} />}
+            {c.body != null && c.body !== '' && <Block title={c.body_truncated ? t('webhooks.field.bodyCut') : t('webhooks.field.body')} code={prettyJson(c.body)} />}
             {c.output && <Block title={t('webhooks.field.output')} code={c.output} />}
           </div>
         )}

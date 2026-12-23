@@ -90,7 +90,7 @@ def test_entries_of_several_lines_are_not_taken_for_a_cut_journal(monkeypatch):
     assert logsearch.search(["claude-maxxing"])["truncated"]
 
 
-def test_long_lines_are_cut_before_masking_and_lines_below_the_level_are_not_masked(monkeypatch):
+def test_long_lines_are_masked_before_the_cut_and_entries_below_the_level_are_not_masked(monkeypatch):
     from maxxing import logs
     key = "sk-ant-api03-" + "k" * 40
     long_line = "x" * 3950 + " " + key + " " + "y" * 44_000                        # the key ends past LINE_MAX
@@ -101,4 +101,12 @@ def test_long_lines_are_cut_before_masking_and_lines_below_the_level_are_not_mas
     monkeypatch.setattr(logs, "redact", lambda t: masked.append(len(t)) or real(t))
     r = logsearch.search(["x"], level="error")
     assert r["matched"] == 1 and "sk-ant-api03-<redacted>" in r["rows"][0]["text"] and "kkkk" not in r["rows"][0]["text"]
-    assert len(masked) == 1 and masked[0] <= logsearch.LINE_MAX + 256
+    assert len(masked) == 1 and masked[0] <= logsearch.MESSAGE_MAX
+
+
+def test_a_private_key_over_several_lines_is_masked_whole():
+    key = "-----BEGIN PRIVATE KEY-----\nMIIFAKEFAKEFAKE\nQRSTUVWXYZfakefake\n-----END PRIVATE KEY-----"
+    rows = logsearch.parse(_j("failed\n" + key + "\nafter"))
+    text = "\n".join(r["text"] for r in rows)
+    assert "FAKEFAKE" not in text and "fakefake" not in text and "END PRIVATE" not in text
+    assert text.startswith("failed") and text.endswith("after")

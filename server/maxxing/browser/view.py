@@ -7,7 +7,8 @@ The tools speak DevTools to the whole browser (Puppeteer: target discovery + aut
     session is dropped; frames and workers are seen only through a page of theirs; service and shared workers (one
     for every page of an origin, whatever its navigator) are never shown, like another navigator's tab;
   - the list of targets they ask for (Target.getTargets) keeps only theirs;
-  - commands naming another navigator's tab are refused; a new tab (Target.createTarget) is made by the server in
+  - commands naming another navigator's tab are refused (Browser.getWindowForTarget too), and so is a command on a
+    window the tools were not given by Browser.getWindowForTarget for a tab of theirs; a new tab (Target.createTarget) is made by the server in
     their navigator, in a window of its own (pool.create), and its id is answered.
 A page's navigator comes from the tabs registry (a page Chromium opens learns it there: its opener, else the claim of
 whoever asked for it). It also follows which page each DevTools session drives (`page`), for the person's hand.
@@ -19,6 +20,7 @@ from typing import Awaitable, Callable
 FRAMES = {"iframe", "worker", "webview", "auction_worklet", "shared_storage_worklet"}   # seen through their page only
 WORKERS = {"service_worker", "shared_worker", "background_page"}   # shared by the pages of an origin: never shown
 TAB_WAIT = 2.0                      # a new tab: wait this long to learn the page it holds (the watcher attaches to it)
+WINDOW_COMMANDS = ("Browser.setWindowBounds", "Browser.getWindowBounds", "Browser.setContentsSize")   # take a windowId
 OWN_IDS = 1_000_000_000            # ids of the commands the relay sends itself (their answers are dropped)
 
 
@@ -33,6 +35,7 @@ class View:
         self.nav, self.nav_of, self.page_of, self.create, self.on_use = nav, nav_of, page_of, create, on_use
         self.sessions: dict[str, str] = {}      # sessionId -> the tab / page targetId it belongs to ("" = the browser)
         self.asked: dict[int, dict] = {}        # command id -> the command (to read its answer)
+        self.windows: set[int] = set()          # windowIds given for this navigator's tabs (Browser.getWindowForTarget)
         self.seen: set[str] = set()             # targets shown to the tools (theirs)
         self.hidden: set[str] = set()           # targets of other navigators
         self.hidden_sessions: set[str] = set()
@@ -89,7 +92,10 @@ class View:
                 infos = [i for i in res.get("targetInfos") or [] if isinstance(i, dict)]
                 keep = [i for i in infos if i.get("type") not in FRAMES and await self.visible(i)]
                 return {**m, "result": {**res, "targetInfos": keep}}, []
-            if asked and res.get("sessionId"):
+            if asked and asked["method"] == "Browser.getWindowForTarget":
+                if type(res.get("windowId")) is int:
+                    self.windows.add(res["windowId"])
+            elif asked and res.get("sessionId"):
                 self.sessions[str(res["sessionId"])] = str(asked["params"].get("targetId") or "")
             return m, []
         method = m.get("method")
@@ -137,7 +143,7 @@ class View:
         if sid and sid in self.hidden_sessions:
             return "This tab belongs to another browser."
         params = cmd.get("params") if isinstance(cmd.get("params"), dict) else {}
-        if method.startswith("Target.") and params.get("targetId") and not self.allowed(str(params["targetId"])):
+        if (method.startswith("Target.") or method == "Browser.getWindowForTarget") and params.get("targetId") and not self.allowed(str(params["targetId"])):
             return "This tab belongs to another browser: use the tabs of yours (list_pages) or open one (new_page)."
         if sid and self.on_use:
             page = self.page(str(sid))
@@ -149,7 +155,10 @@ class View:
         if mid in self.asked:
             # its answer would take the place of the one awaited (a list of targets would then go out unfiltered)
             return "A command with this id is still waiting for its answer."
-        if method in ("Target.attachToTarget", "Target.attachToBrowserTarget", "Target.getTargets"):
+        if method in WINDOW_COMMANDS and not (type(params.get("windowId")) is int and params["windowId"] in self.windows):
+            return "This window belongs to another browser, or was not given for one of your tabs."
+        if method in ("Target.attachToTarget", "Target.attachToBrowserTarget", "Target.getTargets",
+                      "Browser.getWindowForTarget"):
             self.asked[mid] = {"method": method, "params": params}
         return None
 

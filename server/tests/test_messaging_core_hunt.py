@@ -10,7 +10,7 @@ import pytest
 from maxxing import twofactor
 from maxxing.messaging import core as mcore
 from maxxing.messaging import notify, store
-from maxxing.messaging.base import Button, Caps, Incoming
+from maxxing.messaging.base import Button, Caps, ChannelError, Incoming
 
 from test_messaging_core import Fake, FakeService, run
 
@@ -292,3 +292,46 @@ def test_conversation_locks_go_away_once_unused(env):
     import gc
     gc.collect()
     assert len(c._lanes) == 0
+
+
+def _flaky(ch, fail_at: set[int], **err):
+    """ch.send fails with ChannelError on the given call numbers (1-based); returns the list of texts it received."""
+    got: list[str] = []
+    real = ch.send
+
+    async def send(chat, text, **kw):
+        got.append(text)
+        if len(got) in fail_at:
+            raise ChannelError("Discord: HTTP 503", **err)
+        return await real(chat, text, **kw)
+    ch.send = send
+    return got
+
+
+def _long(ch, monkeypatch):
+    ch.caps = Caps(buttons=0, max_chars=100)
+    monkeypatch.setattr(mcore, "SEND_RETRIES", (0, 0))
+    return "\n\n".join(f"paragraph {k} " + "x" * 80 for k in range(4))
+
+
+def test_a_part_that_failed_on_a_transient_error_is_sent_again(env, monkeypatch):
+    c, ch, _ = env
+    text = _long(ch, monkeypatch)
+    got = _flaky(ch, {2}, code="error", transient=True)
+    sent = run(c.say(ch, "dm1", text))
+    assert len(sent) == 4 and len(got) == 5 and got[1] == got[2]     # the 2nd part twice, the others once
+
+
+def test_a_refused_part_is_never_sent_again(env, monkeypatch):
+    c, ch, _ = env
+    text = _long(ch, monkeypatch)
+    got = _flaky(ch, {2}, code="forbidden")
+    assert len(run(c.say(ch, "dm1", text))) == 1 and len(got) == 2
+
+
+def test_a_part_that_keeps_failing_stops_after_the_retries_and_says_the_rest_is_in_harness(env, monkeypatch):
+    c, ch, _ = env
+    text = _long(ch, monkeypatch)
+    got = _flaky(ch, {2, 3, 4}, code="error", transient=True)
+    assert len(run(c.say(ch, "dm1", text))) == 1
+    assert len(got) == 5 and "Harness" in got[-1] and ch.sent[-1]["text"] == got[-1]

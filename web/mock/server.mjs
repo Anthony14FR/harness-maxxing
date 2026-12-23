@@ -958,7 +958,7 @@ Harness Maxxing runs **Claude Code** on your server and gives you a web UI, a Te
 1. Connect Claude (Settings → Engine → Claude Code). A long-lived token from §claude setup-token§ is the easiest.
 2. Create a project and a first topic.
 3. Open the topic and start a [session](sessions).
-4. Optionally link [Telegram](telegram) to talk to the same sessions from your phone.
+4. Optionally link [Telegram](05-telegram.md#threads) to talk to the same sessions from your phone.
 
 ## How memory is loaded
 
@@ -1513,6 +1513,22 @@ R('POST', '/api/sessions/open', ({ body }) => {
   bus('open_sessions')
   return openShared
 })
+// MCP servers (api/mcp.py): connecting one takes 2.5 s to answer; "alpha" refuses the code, "gamma" accepts it, "beta" is left alone
+const MCP_SERVERS = ['alpha', 'beta', 'gamma'].map((name) => ({
+  id: `user:${name}`, name, scope: 'user', where: { rel: null, project: null, topic: null, exists: true, path: null }, type: 'http', url: `https://${name}.example.com/mcp`,
+  literal_secret: false, keys: [], state: 'needs_auth', detail: null,
+}))
+R('GET', '/api/mcp', () => ({ servers: MCP_SERVERS, checking: false, checked_at: null, config_file: '~/.claude.json', auto: false }))
+R('POST', '/api/mcp/login', ({ body }) => {
+  const s = MCP_SERVERS.find((x) => x.id === body.id) || fail(404, 'not_found', 'Unknown server')
+  return { login: `login-${s.name}`, url: `https://${s.name}.example.com/authorize?redirect_uri=${encodeURIComponent('http://localhost:45454/callback')}` }
+})
+R('POST', '/api/mcp/login/:login', async ({ params }) => {
+  await sleep(2500)
+  if (params.login === 'login-alpha') fail(400, 'bad_code', 'alpha: the code was refused')
+  return { ok: true, message: 'connected' }
+})
+R('DELETE', '/api/mcp/login/:login', () => ({ ok: true }))
 // the phones that get the notifications (webpush.py): one, so the per-session switch shows
 const PUSH_DEVICES = [{ id: 'demo-phone', label: 'Chrome · Android', at: Date.now() / 1000 - 86400 }]
 R('GET', '/api/push/devices', () => PUSH_DEVICES)

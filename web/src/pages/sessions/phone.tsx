@@ -257,6 +257,7 @@ export function usePager(track: React.RefObject<HTMLElement | null>, on: boolean
       }, ms)
     }
     const onStart = (e: TouchEvent) => {
+      if (g?.lock === 'x') settle(0, g.dx) // a second finger ends the drag: the pages go back to their places
       g = null
       if (settling || e.touches.length !== 1) return
       const x = e.touches[0].clientX

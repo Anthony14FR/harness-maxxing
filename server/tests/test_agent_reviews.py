@@ -240,3 +240,20 @@ def test_wrong_types_in_the_reviews_file_do_not_break_answer_or_cancel(client, t
         with pytest.raises(agents.AgentError):
             agent_reviews.answer(A, bad, 0)
     assert agent_reviews.cancel(A, rid)["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("whole", ["agent", "topic"])
+def test_a_waiting_request_survives_the_trash_and_its_card_comes_back(client, two, whole):
+    rid = agent_reviews.ask(A, "Is this cut ok?")["id"]
+    ev = feed.find(f"review:{rid}")
+    assert ev
+    url = "/api/agents/acme/blog/writer" if whole == "agent" else "/api/workspace/projects/acme/topics/blog"
+    assert client.delete(url).status_code == 200
+    assert feed.find(f"review:{rid}") is None
+    it = next(i for i in client.get("/api/trash").json()["items"] if i["kind"] == whole)
+    assert client.post(f"/api/trash/{it['id']}/restore").status_code == 200
+    back = client.get(f"{URL}/reviews").json()["reviews"]
+    assert [x["id"] for x in back] == [rid] and back[0]["status"] == "pending"
+    assert agents.status(A)["waiting"] == 1
+    assert feed.find(f"review:{rid}")                                  # the card with its buttons is back
+    assert client.post(f"{URL}/reviews/{rid}", json={"option": "Approve"}).status_code == 200

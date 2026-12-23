@@ -693,6 +693,22 @@ def _same_content(a: Path, b: Path) -> bool:
         return False
 
 
+def _copy_exec_bits(src: Path, dest: Path) -> None:
+    """The execute bits of the package's files, added to the installed files of the same name (never removed)."""
+    for f in src.rglob("*"):
+        try:
+            if f.is_symlink() or not f.is_file():
+                continue
+            target = dest / f.relative_to(src)
+            if target.is_symlink() or not target.is_file():
+                continue
+            have, want = target.stat().st_mode & 0o7777, f.stat().st_mode & 0o111
+            if want & ~have:
+                target.chmod(have | want)
+        except OSError:
+            continue
+
+
 def _swap(src: Path, dest: Path, force: bool) -> None:
     """Puts the checked copy at `dest` (a replaced folder leaves only once the new one is in place)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -704,6 +720,7 @@ def _swap(src: Path, dest: Path, force: bool) -> None:
             raise PackageError(f"{dest} is a link: remove it first")
         if dest.exists():
             if _same_content(dest, new):
+                _copy_exec_bits(new, dest)      # the hash ignores modes: a script made executable since stays so
                 return                          # same files: .git, node_modules, .venv kept there stay in place
             if not force:
                 raise PackageError(f"{dest.name} is already installed (--force replaces it)")

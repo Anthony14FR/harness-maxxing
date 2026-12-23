@@ -23,6 +23,7 @@ LEVELS = ("debug", "info", "warning", "error")
 SINCE = {"15m": 900, "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 SCAN_MAX = 20_000          # journal lines read for one search, the newest ones
 LINE_MAX = 4_000           # characters kept of one line
+MESSAGE_MAX = 64_000       # characters of one journal entry masked at once (a multi-line key needs its whole text)
 Q_MAX = 200
 _PREFIX = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)(?::\s+| [\w.]+: )")
 _NAMES = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 3}
@@ -69,7 +70,9 @@ def parse(out: str, floor: int = 0) -> list[dict]:
             at = int(ev.get("__REALTIME_TIMESTAMP")) / 1e6
         except (TypeError, ValueError):
             at = 0.0
-        for text in _text(ev.get("MESSAGE")).splitlines() or [""]:
+        msg = _text(ev.get("MESSAGE"))[:MESSAGE_MAX]
+        levels: list[int] = []
+        for text in msg.splitlines() or [""]:
             m = _PREFIX.match(text)
             if m:
                 level = _NAMES[m.group(1)]
@@ -78,11 +81,14 @@ def parse(out: str, floor: int = 0) -> list[dict]:
             else:
                 level = _priority(ev.get("PRIORITY"))
             prev_level, prev_unit = level, unit
-            if level < floor:
-                continue                                # below the level asked: never masked nor kept
-            # cut before masking (a journal line reaches 48 KB): the margin keeps a key across the cut recognised
-            rows.append({"at": at, "unit": unit, "level": LEVELS[level],
-                         "text": logs.redact(text[:LINE_MAX + 256])[:LINE_MAX]})
+            levels.append(level)
+        if max(levels) < floor:
+            continue                                    # below the level asked: never masked nor kept
+        # masked as a whole before it is cut into lines (a private key spans several), then each line is cut
+        for n, text in enumerate(logs.redact(msg).splitlines() or [""]):
+            level = levels[min(n, len(levels) - 1)]     # masking can fold lines together: the last level goes on
+            if level >= floor:
+                rows.append({"at": at, "unit": unit, "level": LEVELS[level], "text": text[:LINE_MAX]})
     return rows
 
 

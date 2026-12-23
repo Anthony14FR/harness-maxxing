@@ -62,7 +62,10 @@ async def request(client: httpx.AsyncClient, method: str, url: str, *, who: str,
         try:
             resp = await client.request(method, url, **kw)
         except (httpx.HTTPError, httpx.InvalidURL) as e:
-            raise ChannelError(f"{who} {unreachable[0]} ({type(e).__name__})", unreachable[1]) from None
+            # a connection never made: nothing was sent, so sending again cannot double the message
+            raise ChannelError(f"{who} {unreachable[0]} ({type(e).__name__})", unreachable[1],
+                               transient=isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+                               ) from None
         wait = limited(resp)
         if wait is None or attempt == tries - 1 or wait > max_wait:
             return resp

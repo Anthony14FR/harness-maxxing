@@ -1,0 +1,27 @@
+/** A link written in a docs page -> the route to open, or null (not ours). `slugs`: the pages that exist.
+ *  Accepts `voice`, `/docs/voice#x`, and the file links of docs/user: `18-voice.md#x`, `./18-voice.md`. */
+export function docRoute(href: string, slugs: ReadonlySet<string>): string | null {
+  const file = /^(?:\.\/)?(?:\d+-)?([a-z0-9-]+)\.md(#.*)?$/i.exec(href)
+  if (file) return slugs.has(file[1]) ? `/docs/${file[1]}${file[2] ?? ''}` : null
+  if (/^[a-z0-9-]+(#.*)?$/i.test(href) || href.startsWith('/docs/')) {
+    const m = /^(?:\/docs\/)?([^#]*)(#.*)?$/.exec(href)!
+    return `/docs/${m[1].replace(/\.md$/, '')}${m[2] ?? ''}`
+  }
+  return null
+}
+
+/** A heading's anchor, as GitHub writes it: `What a package does` -> `what-a-package-does`. */
+export function headingId(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s/g, '-')
+}
+
+/** The text of a markdown (hast) node. */
+export function nodeText(n: { value?: unknown; children?: unknown[] } | undefined): string {
+  if (!n) return ''
+  if (typeof n.value === 'string') return n.value
+  return (n.children ?? []).map((c) => nodeText(c as { value?: unknown; children?: unknown[] })).join('')
+}

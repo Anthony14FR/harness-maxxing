@@ -181,6 +181,12 @@ function Journal({ rows, onWatch }: { rows: BrowserSessionLine[]; onWatch: (r: B
                     {r.open && <span className={cn('size-1.5 shrink-0 rounded-full', r.turns ? 'animate-pulse bg-primary' : 'bg-success')} />}
                     <span className="truncate">{r.title || t('browser.temp.untitled')}</span>
                   </Link>
+                  {/* the last column is off the screen of a phone: its button comes under the title there */}
+                  {r.open && (
+                    <Button size="sm" variant="outline" className="mt-1.5 sm:hidden" onClick={() => onWatch(r)}>
+                      {t('browser.temp.watch')}
+                    </Button>
+                  )}
                 </td>
                 <td className={cn(cell, 'text-muted-foreground')}>{topic}</td>
                 <td className={cn(cell, 'max-w-72 truncate text-muted-foreground')} title={r.sites.join(', ')}>
@@ -191,7 +197,7 @@ function Journal({ rows, onWatch }: { rows: BrowserSessionLine[]; onWatch: (r: B
                 <td className={cn(cell, 'whitespace-nowrap text-muted-foreground')}>{r.actions ? `${min} min` : '—'}</td>
                 <td className={cn(cell, 'text-right')}>
                   {r.open && (
-                    <Button size="sm" variant="outline" className="h-7" onClick={() => onWatch(r)}>
+                    <Button size="sm" variant="outline" className="h-7 max-sm:hidden" onClick={() => onWatch(r)}>
                       {t('browser.temp.watch')}
                     </Button>
                   )}

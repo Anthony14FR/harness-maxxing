@@ -2135,7 +2135,7 @@ def test_a_path_that_the_browser_reads_as_another_host_is_not_internal(tmp_path)
     out = _run_ts_stubbed(tmp_path, WEB / "lib" / "utils.ts", r"""
         return ['/tasks', '/sessions/x?y=1', '/\\example.org/login', '/\t/example.org', '//example.org', 'https://x.org', '']
           .map((p) => m.isInternalPath(p))""",
-                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "",
+                          swap={"import { clsx, type ClassValue } from 'clsx'\n": "", "export { slugify } from './slug'\n": "",
                                 "import { twMerge } from 'tailwind-merge'\n": ""})
     assert out == [True, True, False, False, False, False, False]
 
@@ -3231,3 +3231,55 @@ def test_a_lone_carriage_return_is_said_before_the_editor_rewrites_it(tmp_path):
     view = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
     assert "mixedEol(base.content)" in view and "{dirty && mixed && (" in view
     assert "eolOf(value)" in (WEB / "features" / "files" / "CodeEditor.tsx").read_text(encoding="utf-8")
+
+
+def test_a_name_with_letters_that_have_no_accent_form_is_written_in_plain_letters(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "slug.ts", """return ['Œuvres', 'Straße', 'Łódź', 'Ørsted', 'Café Été', 'Æther Þor',
+        'Đà Nẵng', '  --Hello, World!  '].map(m.slugify)""")
+    assert out == ["oeuvres", "strasse", "lodz", "orsted", "cafe-ete", "aether-thor", "da-nang", "hello-world"]
+
+
+def test_a_webhook_body_is_indented_without_changing_its_numbers(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "prettyJson.ts", """return [
+        m.prettyJson('{"id": 1234567890123456789, "user": {"id": 7350012345678901234}, "e": {}, "l": []}'),
+        m.prettyJson('{"p": 10.00, "s": "a,b:{c}\\\\"d", "n": [1, 2]}'),
+        m.prettyJson('{"a":1,"b":[true,null],"c":"\\\\u00e9"}'),
+        m.prettyJson('not json {1}'), m.prettyJson('')]""")
+    assert out[0] == ('{\n  "id": 1234567890123456789,\n  "user": {\n    "id": 7350012345678901234\n  },\n'
+                      '  "e": {},\n  "l": []\n}')
+    assert out[1] == '{\n  "p": 10.00,\n  "s": "a,b:{c}\\"d",\n  "n": [\n    1,\n    2\n  ]\n}'
+    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "é"\n}'   # plain JSON: as before
+    assert out[3] == "not json {1}" and out[4] == ""
+
+
+def test_a_docs_link_to_a_page_file_opens_that_page_and_keeps_its_anchor(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const s = new Set(['voice', 'sessions', 'welcome'])
+        return [['18-voice.md#x', '04-sessions.md', './04-sessions.md#layout', 'nope.md', '99-nope.md#a', 'voice',
+                 '/docs/voice#x', '/docs/voice.md', 'https://example.com/a.md', 'mailto:a@b.c']
+                  .map((h) => m.docRoute(h, s)),
+                ['Layout', 'What a package does (before it is installed)', 'Café  1/2', 'a_b-c'].map(m.headingId)]""")
+    assert out[0] == ["/docs/voice#x", "/docs/sessions", "/docs/sessions#layout", None, None, "/docs/voice",
+                      "/docs/voice#x", "/docs/voice", None, None]
+    assert out[1] == ["layout", "what-a-package-does-before-it-is-installed", "café--12", "a_b-c"]
+
+
+def test_every_page_file_link_of_the_user_docs_points_to_a_page_and_a_heading_that_exist():
+    docs = Path(__file__).resolve().parents[2] / "docs" / "user"
+    pages = {p.name: p.read_text(encoding="utf-8") for p in docs.glob("*.md")}
+
+    def anchors(text: str) -> set[str]:
+        out, fenced = set(), False
+        for line in text.splitlines():
+            fenced ^= line.startswith("```")
+            if not fenced and (h := re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)):
+                out.add(re.sub(r"[^\w\s-]", "", h.group(1).lower()).replace(" ", "-"))
+        return out
+
+    bad = []
+    for name, text in pages.items():
+        for target, anchor in re.findall(r"\]\((?:\./)?(\d+-[a-z0-9-]+\.md)(?:#([^)]*))?\)", text):
+            if target not in pages:
+                bad.append(f"{name} -> {target}")
+            elif anchor and anchor not in anchors(pages[target]):
+                bad.append(f"{name} -> {target}#{anchor}")
+    assert not bad, bad

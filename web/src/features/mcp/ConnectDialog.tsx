@@ -45,6 +45,7 @@ export function ConnectDialog({ server, onClose }: { server: McpServer | null; o
     if (!server) return
     open.current = true
     setRedirect('')
+    setBusy(false)
     start(server.id)
     return () => {
       open.current = false
@@ -59,19 +60,24 @@ export function ConnectDialog({ server, onClose }: { server: McpServer | null; o
   const finish = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!login) return
+    // like start(): an answer that comes after the dialog closed (or opened for another server) is not for this screen
+    const g = gen.current
+    const name = server?.name || ''
     setBusy(true)
     setError(null)
     try {
       await mcpLoginFinish(login.login, redirect.trim())
+      toast.success(t('mcp.connected', { name }))
+      if (g !== gen.current) return
       current.current = null
-      toast.success(t('mcp.connected', { name: server?.name || '' }))
       onClose()
     } catch (err) {
+      if (g !== gen.current) return
       setError(errorMessage(err))
       current.current = null
       setLogin(null)
     } finally {
-      setBusy(false)
+      if (g === gen.current) setBusy(false)
     }
   }
   // The service sends the browser back to Claude Code's local callback (redirect_uri): shown as is in the picture.

@@ -103,11 +103,13 @@ class Field:
 
 class ChannelError(Exception):
     """A refusal of the platform the user can act on (bad token, missing permission...): shown as is.
-    code "thread_gone": the session place written to was deleted on the platform (the core opens a new one)."""
+    code "thread_gone": the session place written to was deleted on the platform (the core opens a new one).
+    `transient`: sending again may work (connection never made, gateway error 502-504); a refusal is never transient."""
 
-    def __init__(self, message: str, code: str = "error"):
+    def __init__(self, message: str, code: str = "error", transient: bool = False):
         super().__init__(message)
         self.code = code
+        self.transient = transient
 
 
 class Channel(abc.ABC):

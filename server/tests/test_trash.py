@@ -8,6 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
+import pytest
 from maxxing import config, trash
 
 from conftest import wait_idle
@@ -1044,3 +1045,23 @@ def test_trashing_sessions_holds_the_meta_lock(mx, monkeypatch):
     assert seen == [sid]                                   # the move ran under the session's lock
     assert not store.meta_path(sid).exists()               # and the session is gone
     assert (dest / f"{sid}.json").is_file()                # ...into the trash
+
+
+@pytest.mark.parametrize("kind", ["topic", "project"])
+def test_the_cron_jobs_of_a_deleted_topic_or_project_go_to_the_archive_and_come_back(client, topic, kind):
+    """A deleted topic's own jobs (and those of the project's topics) no longer fail every run: they are archived
+    like its agents' jobs and restored with the same id, enabled or paused as they were."""
+    from maxxing import crons
+    keep = crons.create_job({"name": "elsewhere", "kind": "shell", "command": "true", "schedule": "0 9 * * *"})
+    a = crons.create_job({"name": "watch", "kind": "claude", "prompt": "x", "topic_path": topic,
+                          "schedule": "0 8 * * *"})
+    b = crons.create_job({"name": "paused", "kind": "claude", "prompt": "x", "topic_path": topic,
+                          "schedule": "0 7 * * *", "enabled": False})
+    url = "/api/workspace/projects/acme" + ("/topics/blog" if kind == "topic" else "")
+    assert client.delete(url).status_code == 200
+    assert crons.get_job(a["id"]) is None and crons.get_job(b["id"]) is None and crons.get_job(keep["id"])
+    it = next(i for i in _items(client) if i["kind"] == kind)
+    assert client.post(f"/api/trash/{it['id']}/restore").status_code == 200
+    assert crons.get_job(a["id"])["enabled"] is True and crons.get_job(b["id"])["enabled"] is False
+    assert crons.get_job(a["id"])["topic_path"] == topic
+    assert not [p.name for p in config.state_dir("trash").iterdir() if p.name.endswith(".agents")]

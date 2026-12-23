@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent
@@ -283,6 +284,23 @@ def j_not_found(r: Run) -> None:
     pg.locator("main button").first.click()
     pg.wait_for_function("() => location.pathname === '/'")
     r.settle(pg)
+    r.healthy(pg)
+
+
+def j_docs_links(r: Run) -> None:
+    """A link to another docs page (`NN-slug.md#heading`) opens it and scrolls to the heading."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    r.go(pg, "/docs/getting-started")
+    link = pg.locator("article a", has_text="Telegram").first
+    link.wait_for()
+    link.click()
+    pg.wait_for_function("() => location.pathname === '/docs/telegram' && location.hash === '#threads'")
+    pg.wait_for_selector("article h2#threads")
+    r.settle(pg)
+    if not pg.evaluate("() => { const b = document.getElementById('threads').getBoundingClientRect();"
+                       " return b.top >= 0 && b.top < innerHeight }"):
+        raise Failure("the heading the link points to is not in view")
     r.healthy(pg)
 
 
@@ -941,15 +959,186 @@ def j_rename_long(r: Run) -> None:
     pg.keyboard.press("Escape")
     r.healthy(pg)
 
+def _browser_api(pg, exits: list[dict], temporary: list[dict] | None = None) -> None:
+    """Answers /api/browser/* of this page from memory (the mock has no Browser): the status, the profile `main`, and the
+    change of an exit - a password pasted in a proxy address goes to the vault, so the address comes back without it."""
+    profile = {"id": "main", "name": "", "exit": "direct", "on_exit_down": "wait", "project": ""}
+    state = {"state": "stopped", "started": None, "last_use": None, "stops_at": None, "profile": "main", "nav": None, "tabs": [],
+             "front": None, "page": None, "control": False, "control_by": None, "busy": False, "turns": [], "mem": 0,
+             "level": "", "bytes": 0, "blocked": [], "dialog": None, "chooser": None}
+    row = {**profile, "state": "stopped", "shown": "stream", "tabs": 0, "awake": 0, "mem": 0, "turns": 0, "control": False,
+           "asks": False, "has_data": False, "gone": False, "agents": 0}
+    status = {"feature": True, "navigators": [], "available": {"ok": True, "missing": []}, "vnc": {"ok": True, "missing": []},
+              "tools": {"tailscale": True, "wireguard": True}, "setup": {"running": False, "log": [], "error": None},
+              "profiles": [row], "exits": exits, "direct": {"test": None}, "asks": [], "waiting": [],
+              "settings": {"ask": True, "wait_min": 30, "downloads": False, "idle_min": 30, "tab_sleep_min": 20, "max_tabs": 8,
+                           "max_active_profiles": 2, "exit_wait_s": 180, "search": "google"},
+              "summary": {"running": [], "mem": 0, "turns": {}, "tabs": {}, "cap": 2, "server_used": 0, "server_total": 1, "level": "ok"}}
+    view = {"profile": profile, "browser": state, "gone": False, "agents": [], "person": [], "temporary": temporary or [],
+            "actions": [], "asks": []}
+
+    def handle(route) -> None:
+        req = route.request
+        path = urlsplit(req.url).path[len("/api/browser"):]
+        if req.method == "GET" and path == "":
+            return route.fulfill(json=status)
+        if req.method == "GET" and path == "/profiles/main":
+            return route.fulfill(json=view)
+        if req.method == "GET" and path == "/asks":
+            return route.fulfill(json={"asks": []})
+        if req.method == "PUT" and path.startswith("/exits/"):
+            exit_ = next((e for e in exits if e["id"] == path.split("/")[2]), None)
+            body = req.post_data_json or {}
+            m = re.match(r"^(\w+)://(?:([^:@/]*)(?::([^@/]*))?@)?(.*)$", body.get("url", ""))
+            if exit_ and m:
+                exit_.update(url=f"{m[1]}://{m[4]}", user=m[2] or body.get("user", ""), secret=bool(m[3] or body.get("secret")))
+            return route.fulfill(json=exit_ or {})
+        route.fulfill(status=404, json={"error": "not_found", "message": "not in this check"})
+
+    pg.route(re.compile(r"/api/browser(/|\?|$)"), handle)
+
+
+def j_browser_proxy(r: Run) -> None:
+    """Settings -> Browser -> a proxy: an address pasted with its password is saved, and the form then shows what the
+    server kept (the address without the password, the user)."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"browser_feature": True})
+    pg = r.page()
+    _browser_api(pg, [{"id": "px1", "name": "Proxy", "type": "proxy", "url": "socks5://h.example.net:1080", "user": "", "state": "up",
+                       "since": None, "error": "", "latency_ms": None, "test": None, "secret": False}])
+    r.go(pg, "/settings/browser?exit=px1")
+    form = pg.get_by_test_id("browser-proxy-form")
+    form.wait_for()
+    form.locator("#px-url").fill("socks5://moi:MotDePasse@h.example.net:1080")
+    with pg.expect_response(lambda x: x.request.method == "PUT" and "/exits/px1" in x.url):
+        form.get_by_role("button", name="Save", exact=True).click()
+    pg.wait_for_timeout(600)                              # the status is read again
+    url, user = form.locator("#px-url").input_value(), form.locator("#px-user").input_value()
+    if "MotDePasse" in url:
+        raise Failure(f"the password pasted in the address stays readable in the form after Save: {url!r}")
+    if user != "moi":
+        raise Failure(f"the user the server kept is not shown after Save: {user!r}")
+    if form.get_by_role("button", name="Save", exact=True).is_enabled():
+        raise Failure("Save stays active after the exit was saved")
+
+
+def j_browser_profile_phone(r: Run) -> None:
+    """Settings -> Browser -> a profile, on a small phone: the Watch button of a running session is on the screen, 40 px high."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"browser_feature": True})
+    pg = r.page(SMALL_PHONE)
+    now = int(time.time())
+    _browser_api(pg, [], [{"session": "s1", "title": "Research the competitors", "path": "projects/acme/topics/blog", "first": now - 600,
+                           "last": now - 60, "actions": 5, "sites": ["example.com", "example.org"], "open": True, "turns": 0}])
+    r.go(pg, "/settings/browser?profile=main")
+    watch = pg.get_by_test_id("browser-temporary").get_by_role("button", name="Watch")
+    watch.first.wait_for()
+    box = watch.first.bounding_box()
+    width = pg.evaluate("window.innerWidth")
+    if box["x"] + box["width"] > width + 1:
+        raise Failure(f"the Watch button of a running session ends at {box['x'] + box['width']:.0f} px on a {width} px screen")
+    if box["height"] < 39:
+        raise Failure(f"the Watch button is {box['height']:.0f} px high on a phone (40 at least)")
+
+
+def j_pager_two_fingers(r: Run) -> None:
+    """Phone, Zones: a second finger put down during the slide to the next session brings the pages back in place."""
+    r.mock.scenario("ready")
+    ids = [x["id"] for x in r.mock.call("GET", "/api/sessions")][:3]
+    r.mock.call("POST", "/api/sessions/open", {"open": ids, "tabs": False, "front": ids[0]})
+    pg = r.page(PHONE)
+    pg.add_init_script("if (!localStorage.getItem('mx-sessions')) localStorage.setItem('mx-sessions', JSON.stringify({ state: { tabs: false }, version: 2 }))")
+    r.go(pg, f"/sessions?session={ids[0]}")
+    pg.get_by_test_id("pager").wait_for()
+    pg.wait_for_function("() => document.querySelectorAll('[data-testid=pager] > [data-page]').length >= 2", timeout=8000)
+    # the start screen fades out over the page: a finger would land on it
+    pg.wait_for_function("() => document.elementFromPoint(250, 400)?.closest('[data-testid=pager]')", timeout=8000)
+    cdp = pg.context.new_cdp_session(pg)
+
+    def touch(kind: str, *points: tuple[int, int]) -> None:
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]})
+
+    page = pg.locator("[data-testid=pager] > [data-page='0']")
+    touch("touchStart", (250, 400))
+    for dx in range(10, 110, 10):
+        touch("touchMove", (250 - dx, 400))
+        pg.wait_for_timeout(30)
+    pg.wait_for_timeout(100)
+    if page.evaluate("e => e.getBoundingClientRect().left") > -50:
+        raise Failure("the drag did not move the session (the check could not set the gesture up)")
+    touch("touchStart", (150, 400), (60, 500))            # the second finger
+    touch("touchEnd")
+    pg.wait_for_timeout(1000)
+    left = page.evaluate("e => e.getBoundingClientRect().left")
+    if abs(left) > 2:
+        raise Failure(f"the session stays {left:.0f} px off its place after a second finger ended the drag")
+
+
+def j_mcp_race(r: Run) -> None:
+    """Settings -> MCP: the end of a connection closed meanwhile (it fails, or it works) does nothing to the window opened
+    for another server."""
+    r.mock.scenario("ready")
+    for first, outcome in (("alpha", "refused"), ("gamma", "connected")):
+        pg = r.page()
+        r.go(pg, "/settings/mcp")
+        dialog = pg.get_by_role("dialog")
+
+        def connect(name: str) -> None:
+            pg.locator("main li").filter(has_text=name).get_by_role("button", name="Connect", exact=True).click()
+            dialog.get_by_role("link", name="Open the sign-in page").wait_for()
+
+        connect(first)
+        dialog.locator("input").fill("http://localhost:45454/callback?code=abc&state=x")
+        dialog.get_by_role("button", name="Finish").click()   # the answer takes 2.5 s
+        pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        connect("beta")
+        pg.wait_for_timeout(3000)
+        if not dialog.count():
+            raise Failure(f"the window of beta closed when the connection of {first} ended ({outcome})")
+        if dialog.get_by_text("the code was refused").count():
+            raise Failure(f"the error of {first} is shown in the window of beta")
+        if not dialog.get_by_role("link", name="Open the sign-in page").count():
+            raise Failure(f"beta lost its sign-in link when the connection of {first} ended ({outcome})")
+
+
+def j_terminal_password(r: Run) -> None:
+    """Settings -> Features -> Code mode: the password typed is gone once the window is closed (Cancel or Escape)."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"code_mode": False})
+    pg = r.page()
+    r.go(pg, "/settings/features")
+    dialog = pg.get_by_role("dialog")
+    box = dialog.locator("input[type=password]")
+    for how in ("Cancel", "Escape"):
+        pg.locator("#ft-terminal").click()
+        box.wait_for()
+        box.fill("not-my-password")
+        if how == "Cancel":
+            dialog.get_by_role("button", name="Cancel").click()
+        else:
+            pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        pg.locator("#ft-terminal").click()
+        box.wait_for()
+        if box.input_value():
+            raise Failure(f"the password typed before {how} is still in the window when it opens again")
+        if dialog.get_by_role("button", name="Turn on").is_enabled():
+            raise Failure(f"Turn on is usable without a password after {how}")
+        pg.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
-    "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "setup": j_setup, "login": j_login,
+    "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "docs-links": j_docs_links, "setup": j_setup, "login": j_login,
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
     "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
+    "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
 
 

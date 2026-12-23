@@ -254,7 +254,8 @@ function ProxyForm({ exit }: { exit?: BrowserExit }) {
         e.preventDefault()
         const body = { url: v.url?.trim(), user: v.user?.trim(), ...(v.secret ? { secret: v.secret } : {}) }
         if (!exit) return save.mutate({ type: 'proxy', name: t('browser.exit.kind.proxy'), ...body }, { onSuccess: (x) => 'id' in x && nav(`/settings/browser?exit=${encodeURIComponent(x.id)}`) })
-        save.mutate({ id: exit.id, ...body }, { onSuccess: () => setV((x) => ({ ...x, secret: '' })) })
+        // the server keeps a password pasted in the address (and a user) in the vault: show what it kept
+        save.mutate({ id: exit.id, ...body }, { onSuccess: (x) => 'id' in x ? setV({ url: x.url || '', user: x.user || '', secret: '' }) : setV((y) => ({ ...y, secret: '' })) })
       }}
       data-testid="browser-proxy-form"
     >

@@ -24,13 +24,18 @@ export function TerminalSetting({ on }: { on: boolean }) {
     void qc.invalidateQueries({ queryKey: qk.settings })
     void qc.invalidateQueries({ queryKey: termKey })
   }
+  // the password typed is never kept once the window is closed
+  const close = () => {
+    setAsking(false)
+    setPw('')
+    setErr('')
+  }
   const enable = async () => {
     setBusy(true)
     setErr('')
     try {
       await termApi.enable(pw)
-      setAsking(false)
-      setPw('')
+      close()
       refresh()
     } catch (e) {
       setErr(isApiError(e, 'bad_password') ? t('term.badPassword') : errorMessage(e))
@@ -54,7 +59,7 @@ export function TerminalSetting({ on }: { on: boolean }) {
           />
         </span>
       </SettingRow>
-      <Dialog open={asking} onOpenChange={(o) => !o && setAsking(false)}>
+      <Dialog open={asking} onOpenChange={(o) => !o && close()}>
         <DialogContent className="sm:max-w-sm">
           <form
             onSubmit={(e) => {
@@ -70,7 +75,7 @@ export function TerminalSetting({ on }: { on: boolean }) {
             <Input type="password" autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={t('term.password')} aria-invalid={!!err} />
             {err && <p className="text-xs text-destructive">{err}</p>}
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setAsking(false)}>
+              <Button type="button" variant="ghost" onClick={close}>
                 {t('common.cancel')}
               </Button>
               <Button type="submit" loading={busy} disabled={!pw}>

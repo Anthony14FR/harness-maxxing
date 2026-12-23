@@ -1916,17 +1916,26 @@ def drop_hooks(ids: list[str]) -> None:
             feedhooks.remove(hid)
 
 
-def _drop_triggers(paths: list[str]) -> None:
-    """Deleted agents: their cron jobs are deleted (kept in the cron archive) and their Telegram threads dropped."""
-    if not paths:
-        return
+def _topic_job_ids(prefix: str) -> list[str]:
+    """Jobs of a topic / project going to the Trash (its own, not its agents': those follow the agents)."""
+    from . import crons
+    return [j["id"] for j in crons.list_jobs()
+            if (tp := str(j.get("topic_path") or "")) and (tp == prefix or tp.startswith(prefix + "/"))
+            and not is_agent_path(tp)]
+
+
+def _drop_triggers(paths: list[str], prefix: str = "") -> None:
+    """Deleted agents (and the topic / project `prefix` they were in): their cron jobs are deleted (kept in the cron
+    archive) and their Telegram threads dropped."""
     try:
         from . import crons
-        for j in crons.list_jobs():
-            if j.get("topic_path") in paths:
-                crons.delete_job(j["id"])
+        ids = [j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths]
+        for cid in [*ids, *(_topic_job_ids(prefix) if prefix else [])]:
+            crons.delete_job(cid)
     except Exception:
         log.exception("could not delete the cron jobs of %s", paths)
+    if not paths:
+        return
     try:                                                # their Telegram threads go with them
         from .telegram import gateway
         threads = gateway.agent_threads()
@@ -1951,8 +1960,9 @@ def under(prefix: str) -> list[str]:
 
 def deleted_with(prefix: str, paths: list[str]) -> None:
     """A project or topic went to the Trash with these agents: their cron jobs and Telegram threads go, their place
-    on the Agents page too (their thread, state and job ids went to the Trash item first: to_trash)."""
-    _drop_triggers(paths)
+    on the Agents page too (their thread, state and job ids went to the Trash item first: to_trash). The topic's own
+    cron jobs (and those of the project's topics) go with them."""
+    _drop_triggers(paths, prefix)
     try:
         f = _layout_file()
         if f.exists():
@@ -1974,11 +1984,18 @@ def deleted_with(prefix: str, paths: list[str]) -> None:
 TRASH_SUFFIX = ".agents"                               # <trash item>.agents/: the state of the agents it holds
 
 
-def to_trash(paths: list[str], item: Path) -> None:
-    """Agents going to the Trash in `item` (themselves, or with their topic / project): their thread and state
-    (<key>.json/.jsonl: results, Telegram replies...) go along, with the ids of their cron jobs, so a new agent of
-    the same name starts empty and a restore (from_trash) brings them back. Call before their jobs are dropped."""
-    if not paths:
+def to_trash(paths: list[str], item: Path, prefix: str = "") -> None:
+    """Agents going to the Trash in `item` (themselves, or with their topic / project `prefix`): their thread and state
+    (<key>.json/.jsonl: results, Telegram replies...) go along, with the ids of their cron jobs and of the topic's
+    own, so a new agent of the same name starts empty and a restore (from_trash) brings them back. Call before their
+    jobs are dropped."""
+    topic_jobs: list[str] = []
+    if prefix:
+        try:
+            topic_jobs = _topic_job_ids(prefix)
+        except Exception:
+            log.exception("cron jobs of %s not listed for the Trash", prefix)
+    if not paths and not topic_jobs:
         return
     box = item.with_name(item.name + TRASH_SUFFIX)
     try:
@@ -1994,7 +2011,7 @@ def to_trash(paths: list[str], item: Path) -> None:
         jobs = []
         try:
             from . import crons
-            jobs = [j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths]
+            jobs = [*(j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths), *topic_jobs]
         except Exception:
             log.exception("cron jobs of %s not listed for the Trash", paths)
         config.write_json(box / "crons.json", {"jobs": jobs})
@@ -2005,17 +2022,20 @@ def to_trash(paths: list[str], item: Path) -> None:
 def from_trash(box: Path, old_prefix: str, new_prefix: str) -> None:
     """A Trash item came back as `new_prefix` (was `old_prefix`): its agents get their thread, state and cron jobs."""
     d = config.state_dir("agents")
-    for f in sorted([*box.glob("*__*__*.json*"), *box.glob("*__*__*.roles")]):
+    for f in sorted([*box.glob("*__*__*.json*"), *box.glob("*__*__*.roles"), *box.glob("*__*__*.reviews")]):
         key, _, ext = f.name.partition(".")
         p = parse("projects/{}/topics/{}/agents/{}".format(*key.split("__"))) if key.count("__") == 2 else None
         old = agent_path(*p) if p else ""
         if not old or not (old == old_prefix or old.startswith(old_prefix + "/")) \
-                or ext not in ("json", "jsonl", "roles"):
+                or ext not in ("json", "jsonl", "reviews", "roles"):
             continue
         new = new_prefix + old[len(old_prefix):]
         if is_agent_path(new) and not _state_file(new, ext).exists():
             f.rename(d / f"{_key(new)}.{ext}")
             _invalidate_thread(new)
+            if ext == "reviews":
+                from . import agent_reviews
+                agent_reviews.agent_back(new)           # its waiting requests are in Notifications again
     try:
         from . import crons
         for cid in (config.read_json(box / "crons.json", {}) or {}).get("jobs") or []:

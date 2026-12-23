@@ -615,3 +615,14 @@ def test_a_slash_command_reaches_the_core_before_the_message_sent_after_it(ch, a
             await asyncio.sleep(0.01)
     run(go())
     assert [i.text for i in ch.core.received] == ["/new", "new work"]
+
+
+def test_a_gateway_error_is_transient_but_a_refusal_is_not(ch, api):
+    api.on("POST", "/channels/c1/messages", (503, {"message": "unavailable"}))
+    with pytest.raises(ChannelError) as e:
+        run(ch.send("c1", "x"))
+    assert e.value.transient is True
+    api.on("POST", "/channels/c1/messages", (400, {"message": "bad"}))
+    with pytest.raises(ChannelError) as e:
+        run(ch.send("c1", "x"))
+    assert e.value.transient is False
