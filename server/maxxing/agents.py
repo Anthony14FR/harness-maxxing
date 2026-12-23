@@ -1901,11 +1901,11 @@ def drop_hooks(ids: list[str]) -> None:
 
 
 def _topic_job_ids(prefix: str) -> list[str]:
-    """Jobs of a topic / project going to the Trash (its own, not its agents': those follow the agents)."""
+    """Jobs of a topic / project going to the Trash: its own and those of every folder below it, an agent's whose
+    files are gone included (there is no agent.json to find them by)."""
     from . import crons
     return [j["id"] for j in crons.list_jobs()
-            if (tp := str(j.get("topic_path") or "")) and (tp == prefix or tp.startswith(prefix + "/"))
-            and not is_agent_path(tp)]
+            if (tp := str(j.get("topic_path") or "")) and (tp == prefix or tp.startswith(prefix + "/"))]
 
 
 def _drop_triggers(paths: list[str], prefix: str = "") -> None:
@@ -1914,7 +1914,7 @@ def _drop_triggers(paths: list[str], prefix: str = "") -> None:
     try:
         from . import crons
         ids = [j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths]
-        for cid in [*ids, *(_topic_job_ids(prefix) if prefix else [])]:
+        for cid in dict.fromkeys([*ids, *(_topic_job_ids(prefix) if prefix else [])]):
             crons.delete_job(cid)
     except Exception:
         log.exception("could not delete the cron jobs of %s", paths)
@@ -1995,7 +1995,8 @@ def to_trash(paths: list[str], item: Path, prefix: str = "") -> None:
         jobs = []
         try:
             from . import crons
-            jobs = [*(j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths), *topic_jobs]
+            jobs = list(dict.fromkeys([*(j["id"] for j in crons.list_jobs() if j.get("topic_path") in paths),
+                                       *topic_jobs]))
         except Exception:
             log.exception("cron jobs of %s not listed for the Trash", paths)
         config.write_json(box / "crons.json", {"jobs": jobs})
