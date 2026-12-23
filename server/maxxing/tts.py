@@ -489,6 +489,8 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
         if end > len(head) // 2:
             head = head[:end]
     plain = spoken_text(head)
+    if not plain:                                         # only code and tables: nothing to say, no lone "…"
+        return [], False
     cut = len(plain) > limit or over
     plain = _cut(plain, limit, ragged=over) if cut else plain
     out: list[str] = []

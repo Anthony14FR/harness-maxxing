@@ -301,3 +301,9 @@ def test_a_reused_reading_lives_ten_more_minutes(tmp_path, monkeypatch):
     mtime = (tmp_path / "a.wav").stat().st_mtime
     assert base + 610 - mtime < tts.KEEP_S
     assert tts.say_cached("Hello there.", None, 1.0, "en") == {"file": "a.wav"}
+
+
+def test_code_only_answer_has_nothing_to_say_at_any_size():
+    for n in (100, 12001, 40000):
+        assert tts.chunks("```\n" + "x" * n + "\n```") == ([], False)
+    assert tts.chunks("Before.\n```\nx\n```\nAfter.")[0] == ["Before. After."]
