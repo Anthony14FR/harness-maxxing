@@ -207,9 +207,9 @@ def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = F
         if strict and (code != 1 or out.strip()):    # -q: a missing ref says nothing and exits 1
             raise CustomError(f"git rev-parse failed: {out.strip()[-300:]}")
         return []
-    # one git call for all of them (the files of each commit follow its \x1d); quotePath off: a path with an accent
-    # stays raw ("web/src/café.tsx", not "web/src/caf\\303\\251.tsx", which no longer starts with web/)
-    code, out = git("-c", "core.quotePath=false", "log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
+    # one git call for all of them (the files of each commit follow its \x1d); -z: the paths come raw, NUL-separated
+    # (an accent or a quote in "web/src/café.tsx" would else be escaped, and no longer start with web/)
+    code, out = git("log", "-z", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
     if code != 0:
         if strict:
             raise CustomError(f"git log failed: {out.strip()[-300:]}")
@@ -227,7 +227,7 @@ def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = F
         items.append({"id": cid, "title": subject.removeprefix(PREFIX).strip(),
                       "why": t.get("why", ""), "saved": t.get("saved", ""), "commit": sha,
                       "check": overrides.get(cid, t.get("check", "")),
-                      "files": [f for f in files.splitlines() if f.strip()]})
+                      "files": [f for f in files.removeprefix("\0").removeprefix("\n").split("\0") if f.strip()]})
     return items
 
 

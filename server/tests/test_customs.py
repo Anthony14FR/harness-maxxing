@@ -585,3 +585,18 @@ def test_a_saved_web_source_with_an_accent_is_seen_as_web(code):
     customs.save("accent", why="test")
     assert customs.list_customs()[0]["files"] == ["web/src/café.tsx"]
     assert webbuild.customized_files() == ["web/src/café.tsx"]
+
+
+def test_web_files_with_quotes_spaces_and_accents_are_seen_as_web(code):
+    """git escapes a quote in a path even with core.quotePath=false ("web/public/Color \\"blue\\".txt"): the
+    customization then touched no web source and the build was skipped."""
+    from maxxing import webbuild
+    pub = code["clone"] / "web" / "public"
+    pub.mkdir(parents=True)
+    names = ['Color "blue".txt', "café au lait.txt", "plain.txt"]
+    for n in names:
+        (pub / n).write_text("x\n")
+    customs.save("odd names", why="test")
+    want = sorted("web/public/" + n for n in names)
+    assert sorted(customs.list_customs()[0]["files"]) == want
+    assert webbuild.customized_files() == want
