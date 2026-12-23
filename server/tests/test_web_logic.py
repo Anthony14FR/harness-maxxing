@@ -3303,3 +3303,28 @@ def test_dragging_in_the_sidebar_keeps_the_slot_of_a_page_unpinned_from_it(tmp_p
         const panel = m.flat(m.reslot(layout, dragged))
         return [order, panel, m.slotOrder(full, ['/', '/sessions', '/files', '/other']), m.slotOrder(full, ['/files'])]""")
     assert out == [["/files", "/", "/sessions"], ["/files", "/", "/sessions"], ["/", "/sessions", "/files"], ["/files", "/sessions", "/"]]
+def test_renaming_a_topic_or_project_moves_the_drafts_of_its_agents_and_groups(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "draftMove.ts", """
+        const data = new Map()
+        const store = { get length() { return data.size }, key: (i) => [...data.keys()][i] ?? null,
+          getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, String(v)), removeItem: (k) => void data.delete(k) }
+        const a = 'projects/p/topics/old/agents/bot'
+        const files = JSON.stringify([{ path: '/ws/' + a + '/attachments/2026-12/note.txt' }])
+        data.set('mx-draft:agent:' + a, 'hello')
+        data.set('mx-draft:agent:' + a + ':atts', files)
+        data.set('mx-prefilled:agent:' + a, 'x')
+        data.set('mx-draft:agent:projects/p/topics/older/agents/bot', 'other topic')
+        data.set('mx-draft:group:projects/p/groups/g', 'group text')
+        data.set('mx-draft:s_123', 'a session')
+        m.moveStoredDrafts(store, 'projects/p/topics/old', 'projects/p/topics/new')
+        m.moveStoredDrafts(store, 'projects/p', 'projects/q')
+        return Object.fromEntries([...data].sort())""")
+    moved = "projects/q/topics/new/agents/bot"
+    assert out == {
+        "mx-draft:agent:projects/q/topics/older/agents/bot": "other topic",
+        "mx-draft:agent:" + moved: "hello",
+        "mx-draft:agent:" + moved + ":atts": '[{"path":"/ws/' + moved + '/attachments/2026-12/note.txt"}]',
+        "mx-prefilled:agent:" + moved: "x",
+        "mx-draft:group:projects/q/groups/g": "group text",
+        "mx-draft:s_123": "a session",
+    }

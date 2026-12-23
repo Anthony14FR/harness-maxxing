@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, seg } from '../api'
 import type { NameBody, Ok, PatchNameBody, Project, Topic, WorkspaceTree } from '../types'
+import { moveAgentDrafts } from '../drafts'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -24,6 +25,7 @@ export function useCreateProject() {
 export function usePatchProject() {
   return useMut(({ project, ...b }: PatchNameBody & { project: string }) => api.patch<Project>(`/api/workspace/projects/${seg(project)}`, b), {
     invalidate: [...inv, qk.sessions.all],
+    onSuccess: (r, { project }) => moveAgentDrafts(`projects/${project}`, `projects/${r.name}`),
   })
 }
 /** The sidebar color of a project ("hue/chroma", "" removes it): shown at once, only the workspace tree is fetched again. */
@@ -57,7 +59,10 @@ export function usePatchTopic() {
   return useMut(
     ({ project, topic, ...b }: PatchNameBody & { project: string; topic: string }) =>
       api.patch<Topic>(`/api/workspace/projects/${seg(project)}/topics/${seg(topic)}`, b),
-    { invalidate: [...inv, qk.sessions.all] },
+    {
+      invalidate: [...inv, qk.sessions.all],
+      onSuccess: (r, { project, topic }) => moveAgentDrafts(`projects/${project}/topics/${topic}`, `projects/${project}/topics/${r.name}`),
+    },
   )
 }
 export function useDeleteTopic() {
