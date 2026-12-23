@@ -12,6 +12,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **Agents on a phone: the list keeps the filter you picked** (*Active*, *To read*...) when you open an agent and come back to it.
 - **Notifications on a phone: the button to their settings is there**, next to *Mark all as read*. Both are plain icons, as in the Notifications panel of Home.
 - **A paused backup stays paused.** You can change the time or the file list without turning the job back on.
 - The sidebar quota rings now animate together when you switch sessions. The two time windows use distinct shades of your chosen accent.

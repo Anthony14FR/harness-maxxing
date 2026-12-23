@@ -399,8 +399,8 @@ def j_session_phone(r: Run) -> None:
 
 
 def j_agent_phone(r: Run) -> None:
-    """On a small phone the agent's name fits in its header, a tap on the avatar opens the profile, and the x of a
-    special character is big enough for a finger."""
+    """On a small phone the agent's name fits in its header, a tap on the avatar opens the profile, the x of a
+    special character is big enough for a finger, and the list keeps its state filter when an agent is opened from it."""
     r.mock.scenario("ready")
     pg = r.page(SMALL_PHONE)
     r.go(pg, "/agents/acme/blog/proofreader")
@@ -421,6 +421,18 @@ def j_agent_phone(r: Run) -> None:
     box = x.evaluate("e => { const b = e.getBoundingClientRect(); return [b.width, b.height] }")
     if min(box) < 32:
         raise Failure(f"the x deleting a special character is {box[0]:.0f}x{box[1]:.0f} px on a phone (32 at least)")
+    # the drawer takes the list away as it closes: the filter picked in it is still on when it opens again
+    r.go(pg, "/agents")
+    drawer = pg.get_by_role("dialog")
+    pg.get_by_role("button", name="Menu").first.click()
+    drawer.get_by_test_id("agents-filter-active").click()
+    drawer.locator('a[href^="/agents/acme/"]').first.click()
+    drawer.wait_for(state="hidden")
+    pg.get_by_role("button", name="Menu").first.click()
+    chip = drawer.get_by_test_id("agents-filter-active")
+    chip.wait_for()
+    if chip.get_attribute("aria-pressed") != "true":
+        raise Failure("on a phone the Agents list went back to All after an agent was opened from it")
 
 
 def j_palette(r: Run) -> None:

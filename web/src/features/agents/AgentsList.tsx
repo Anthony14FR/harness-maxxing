@@ -28,7 +28,7 @@ import { agentState, failedUnseen, type AgentState } from './agentState'
 export { agentState, failedUnseen, type AgentState }
 
 /** The state filter: waiting for you, to read, running, active (failed included), off. */
-type StateFilter = 'waiting' | 'unread' | 'running' | 'active' | 'off'
+export type StateFilter = 'waiting' | 'unread' | 'running' | 'active' | 'off'
 const STATE_GROUPS: { id: StateFilter; tone: DotTone; label: (t: TFn) => string; has: (s: AgentState) => boolean }[] = [
   { id: 'waiting', tone: 'warn', label: (t) => t('agents.side.waiting'), has: (s) => s === 'waiting' },
   { id: 'unread', tone: 'unread', label: (t) => t('agents.side.toRead'), has: (s) => s === 'unread' },
@@ -61,15 +61,15 @@ export function OfficeLink({ onNew }: { onNew?: () => void }) {
   )
 }
 
-/** `empty`: shown instead of the short "No agent yet" when there is no agent at all; `nav`: entries above the filter. */
-export function AgentsList({ empty, nav, query = '', className }: { empty?: React.ReactNode; nav?: React.ReactNode; query?: string; className?: string }) {
+/** `empty`: shown instead of the short "No agent yet" when there is no agent at all; `nav`: entries above the filter;
+ *  `filter`: the state picked, kept by the page. */
+export function AgentsList({ empty, nav, query = '', filter, onFilter, className }: { filter: StateFilter | null; onFilter: (f: StateFilter | null) => void; empty?: React.ReactNode; nav?: React.ReactNode; query?: string; className?: string }) {
   const t = useT()
   const mask = useMask()
   const { data, isLoading, error, refetch } = useAgents()
   const { data: ws } = useWorkspace()
   const { data: allGroups } = useAgentGroups()
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = React.useState<StateFilter | null>(null)
   // ?topic=<project>/<topic>: only the agents of that topic (the link from a topic's menu in Sessions).
   const onAgents = useLocation().pathname.startsWith('/agents')
   const topic = (onAgents && params.get('topic')) || ''
@@ -153,7 +153,7 @@ export function AgentsList({ empty, nav, query = '', className }: { empty?: Reac
           <ListChips<StateFilter | 'all'>
             label={t('agents.side.filter')}
             value={filter ?? 'all'}
-            onChange={(k) => setFilter(k === 'all' || k === filter ? null : k)}
+            onChange={(k) => onFilter(k === 'all' || k === filter ? null : k)}
             items={[
               { key: 'all', label: t('agents.side.all') },
               ...STATE_GROUPS.filter((g) => counts[g.id] > 0 || filter === g.id).map((g) => ({
