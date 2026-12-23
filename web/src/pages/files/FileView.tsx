@@ -32,6 +32,7 @@ import {
   usePresentation,
 } from '@/components/ui'
 import { basename, dirname, iconFor, isRendered, isTextDoc, isTextual, joinPath, kindOf, uniqueName } from '@/features/files/kinds'
+import { writeConfirmed } from '@/features/files/writeResult'
 import { mixedEol } from '@/features/files/lineEnds'
 import { ArchiveView, CsvView, FontView, HtmlView } from '@/features/files/rich'
 import { openFileViewer, useFileViewer } from '@/features/files/viewerStore'
@@ -129,6 +130,7 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
           content: text,
           ...(opts.as ? { create_only: true } : opts.force ? {} : { expected_mtime: b.mtime }),
         })
+        if (!writeConfirmed(r)) throw new Error('The server did not confirm that the file was saved.')
         if (!opts.as) {
           setBase({ content: text, mtime: r.mtime })
           setDiskChanged(false)

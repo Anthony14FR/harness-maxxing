@@ -3359,3 +3359,10 @@ def test_the_docs_search_finds_names_with_underscores_and_dashes(tmp_path):
         return [hit('GITHUB_TOKEN'), hit('RESTORE_FROM'), hit('--dry-run'), hit('soft'), hit('_soft'), m.snippet(md, 'absent'),
           m.snippet(md, 'Use').after.includes('---')]""")
     assert out == ["GITHUB_TOKEN", "RESTORE_FROM", "--dry-run", "soft", None, None, False]
+
+
+def test_a_write_answer_counts_only_with_the_servers_confirmation_and_the_new_date(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "writeResult.ts", """
+        return [{ok: true, mtime: 1.5e9}, '<html>proxy</html>', undefined, null, {}, {ok: true}, {ok: true, mtime: '12'},
+          {ok: false, mtime: 5}, {ok: true, mtime: NaN}].map(m.writeConfirmed)""")
+    assert out == [True, False, False, False, False, False, False, False, False]
