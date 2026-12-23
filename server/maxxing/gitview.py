@@ -376,12 +376,12 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
         prints = None
     if branches:
         # a branch or remote branch is found in the refs list; anything else (a tag, a sha, HEAD~2) asks git
-        known = set()
+        known = {}                  # short name -> full ref name (a tag may share the short name)
         for ln in (prints or "").splitlines():
             name = ln.rpartition(" ")[2]
             for pre in ("refs/heads/", "refs/remotes/"):
                 if name.startswith(pre):
-                    known.add(name[len(pre):])
+                    known[name[len(pre):]] = name
         refs = []
         for b in branches[:MAX_BRANCHES]:
             b = b.strip()
@@ -389,7 +389,7 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
                 continue
             for cand in (b, f"origin/{b}"):
                 if cand in known:
-                    refs.append(cand)
+                    refs.append(known[cand])
                     continue
                 if cand != b and prints is not None:    # origin/<b> is a remote branch or nothing
                     continue

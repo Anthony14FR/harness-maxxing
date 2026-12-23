@@ -542,6 +542,13 @@ def test_graph_puts_children_first_without_topo_order_and_is_cached_until_refs_m
     assert len(gitview.graph(str(repo), limit=2)["commits"]) == 2
 
 
+def test_a_branch_filter_reads_the_branch_not_a_tag_of_the_same_name(repo):
+    _git(repo, "tag", "release", "main~1")
+    _git(repo, "branch", "release", "main")
+    subjects = [c["subject"] for c in gitview.graph(str(repo), branches=["release"])["commits"]]
+    assert "merge login" in subjects and len(subjects) == 4
+
+
 def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch):
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 1)
     _git(repo, "mv", "f1.txt", "moved.txt")
