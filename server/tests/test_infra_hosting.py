@@ -1,7 +1,9 @@
 """The hosting panel of Infra (infra/hosting.py, backups.py, jobs.py, catalog.py): create, change, back up and remove
 on this server, with fake docker / caddy / git binaries - never the real system."""
+import contextlib
 import json
 import os
+import sqlite3
 import stat
 import subprocess
 import tarfile
@@ -275,6 +277,35 @@ def test_the_old_nightly_job_moves_to_the_new_command(org):
 
 
 # ---- off the server ------------------------------------------------------------------------------------------------
+def test_a_sqlite_restore_never_writes_through_a_link(on, tmp_path, monkeypatch):
+    # the app owns the folder of its database: what it puts under the temporary name is not a file to write into
+    bk = tmp_path / "bk"
+    bk.mkdir(mode=0o700)
+    monkeypatch.setattr(actions, "backup_dir", lambda: bk)
+    d = tmp_path / "app"
+    d.mkdir()
+    db, other = d / "app.db", tmp_path / "other"
+    with contextlib.closing(sqlite3.connect(db)) as c:
+        c.execute("CREATE TABLE t (x)")
+        c.execute("INSERT INTO t VALUES (1)")
+        c.commit()
+    db.chmod(0o640)
+    if os.geteuid() == 0:
+        os.chown(db, 1234, 1234)
+    owner = (db.stat().st_uid, db.stat().st_gid)
+    other.write_text("untouched")
+    rid = f"db:local:sqlite:{db}"
+    b = backups.backup(rid, print, upload=False)
+    (d / ".app.db.restore").symlink_to(other)
+    backups.restore(rid, os.path.basename(b["file"]), print)
+    assert other.read_text() == "untouched"
+    assert not db.is_symlink() and not (d / ".app.db.restore").is_symlink()
+    st = db.stat()
+    assert stat.S_IMODE(st.st_mode) == 0o640 and (st.st_uid, st.st_gid) == owner
+    with contextlib.closing(sqlite3.connect(db)) as c:
+        assert c.execute("SELECT x FROM t").fetchall() == [(1,)]
+
+
 def test_a_postgres_restore_gets_the_backup_as_its_input(on, monkeypatch):
     # pg_restore runs as `postgres`, who cannot enter the backup folder (root's, 0700): a path there is refused
     seen = {}

@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import tarfile
 import time
@@ -247,7 +248,14 @@ def restore(rid: str, name: str, log=print) -> dict:
     elif t["kind"] == "sqlite":
         dest = Path(t["path"])
         part = dest.with_name(f".{dest.name}.restore")
-        shutil.copy2(f, part)
+        st = dest.stat() if dest.exists() else None      # the copy is root's, 0600: its app could not open it
+        part.unlink(missing_ok=True)
+        # "x": a new file or nothing. The app can write this folder: never follow a link it put under that name
+        with open(f, "rb") as src, open(part, "xb", opener=lambda x, flags: os.open(x, flags, 0o600)) as out:
+            shutil.copyfileobj(src, out)
+            if st:
+                os.fchown(out.fileno(), st.st_uid, st.st_gid)
+                os.fchmod(out.fileno(), stat.S_IMODE(st.st_mode) & 0o777)
         os.replace(part, dest)
         for side in ("-wal", "-shm"):
             Path(str(dest) + side).unlink(missing_ok=True)
