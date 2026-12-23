@@ -3264,3 +3264,19 @@ def test_a_pin_change_waits_for_the_one_being_saved(tmp_path):
         m.pinPatch('/settings', true, ['/settings'], [], false), m.pinPatch('/settings', true, [], [], false)]""")
     assert out == [None, None, {"sidebar_hidden": ["/sessions"]}, {"sidebar_hidden": ["/files"]},
                    {"sidebar_added": []}, {"sidebar_added": ["/settings"]}]
+
+
+def test_a_saved_layout_keeps_the_place_of_the_apps_that_are_not_available_now(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const g = (id, kind, items) => ({id, title: id === 'features' || id === 'extensions' ? '' : id, kind, items})
+        const saved = [g('features', 'features', ['/files']), g('extensions', 'extensions', ['/x/b']),
+                       g('g1', 'extensions', ['/x/a', '/x/off', '/x/c', '/x/gone'])]
+        // the extensions still loading: only the pages exist, a new empty group is added
+        const loading = [g('features', 'features', ['/files']), g('extensions', 'extensions', []),
+                         g('g1', 'extensions', []), g('g2', 'features', [])]
+        // /x/off is switched off, /x/gone's group was deleted
+        const partial = [g('features', 'features', ['/files']), g('extensions', 'extensions', ['/x/b', '/x/c', '/x/a'])]
+        return [m.keepUnavailable(saved, loading).map((x) => [x.id, x.items]), m.keepUnavailable(saved, partial).map((x) => [x.id, x.items]),
+                m.keepUnavailable(undefined, partial).map((x) => x.items)]""")
+    assert out[0] == [["features", ["/files"]], ["extensions", ["/x/b"]], ["g1", ["/x/a", "/x/off", "/x/c", "/x/gone"]], ["g2", []]]
+    assert out[1] == [["features", ["/files"]], ["extensions", ["/x/b", "/x/c", "/x/a", "/x/off", "/x/gone"]]]
+    assert out[2] == [["/files"], ["/x/b", "/x/c", "/x/a"]]

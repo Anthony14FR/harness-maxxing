@@ -26,7 +26,7 @@ import { StatusBlock } from './HealthIndicator'
 import { HelpMenu } from './HelpMenu'
 import { UpdateIndicator } from './UpdateIndicator'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from './Sidebar'
-import { BASE, KINDS, flat, kindOf, moveApp, moveGroup, newGroupId, pinPatch, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
+import { BASE, KINDS, flat, keepUnavailable, kindOf, moveApp, moveGroup, newGroupId, pinPatch, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
 
 type Tile = {
   key: string
@@ -52,7 +52,10 @@ function useSaveLayout() {
   const save = useSaveSettings()
   const orderPins = useOrderPins()
   const { data: exts } = useExtensions()
-  return (l: AppGroup[], extra: Partial<Settings> = {}) => {
+  const { data: s } = useSettings()
+  return (shown: AppGroup[], extra: Partial<Settings> = {}) => {
+    // the apps that are not available right now keep their place in what is saved
+    const l = keepUnavailable(s?.apps_layout, shown)
     const all = flat(l)
     save.mutate({ ...extra, apps_layout: l, sidebar_order: all.filter((r) => !r.startsWith('/x/')) })
     const pinned = new Set((exts || []).filter((e) => e.pinned).map((e) => e.id))

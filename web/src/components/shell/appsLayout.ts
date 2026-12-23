@@ -90,3 +90,22 @@ export function pinPatch(route: string, optIn: boolean, added: string[], hidden:
   if (optIn) return { sidebar_added: added.includes(route) ? added.filter((r) => r !== route) : [...added, route] }
   return { sidebar_hidden: hidden.includes(route) ? hidden.filter((r) => r !== route) : [...hidden, route] }
 }
+
+/** `next` (a layout built from the apps available now) with the apps of the `saved` layout it lacks (an extension still
+ *  loading, switched off or in error) back in the place they held: in their group, after the app that preceded them,
+ *  or in their section's base group when their group is gone. Saving `next` as is would drop them to the root. */
+export function keepUnavailable(saved: AppGroup[] | undefined, next: AppGroup[]): AppGroup[] {
+  const placed = new Set(flat(next))
+  const out = next.map((g) => ({ ...g, items: [...g.items] }))
+  for (const g of saved || [])
+    g.items.forEach((r, i) => {
+      if (placed.has(r)) return
+      const own = out.find((x) => x.id === g.id && x.kind === kindOf(r))
+      const target = own || out.find((x) => x.id === BASE[kindOf(r)])
+      if (!target) return
+      const prev = own ? g.items.slice(0, i).reverse().find((p) => target.items.includes(p)) : undefined
+      target.items.splice(prev ? target.items.indexOf(prev) + 1 : own ? 0 : target.items.length, 0, r)
+      placed.add(r)
+    })
+  return out
+}
