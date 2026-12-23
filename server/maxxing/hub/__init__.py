@@ -139,9 +139,11 @@ def journal_tail(n: int = 100) -> list[dict]:
     if not f.exists():
         return []
     out = []
-    for line in f.read_text().splitlines()[-n:]:
+    for line in f.read_text(errors="replace").splitlines()[-n:]:      # a cut write may end in half a character
         with contextlib.suppress(ValueError):
-            out.append(json.loads(line))
+            e = json.loads(line)
+            if isinstance(e, dict):
+                out.append(e)
     return out[::-1]
 
 

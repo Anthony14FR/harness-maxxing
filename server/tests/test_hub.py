@@ -677,3 +677,9 @@ def test_svg_logo_filter_refuses_scripts_entities_and_outside_links(box, svg):
 def test_svg_logo_filter_accepts_an_ordinary_export(box, svg):
     hub.set_logo(svg.encode(), "svg")
     assert hub.logo_file()[1] == "image/svg+xml"
+
+
+def test_a_damaged_journal_still_lists_its_events(mx):
+    hub.root().mkdir(parents=True, exist_ok=True)
+    (hub.root() / "journal.jsonl").write_bytes(b'{"a":1}\n\xff\xfe\n3\nnull\n[1]\n"x"\n{"b":2}\n')
+    assert hub.journal_tail() == [{"b": 2}, {"a": 1}]
