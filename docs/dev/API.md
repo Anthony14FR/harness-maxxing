@@ -545,6 +545,18 @@ taken without being chosen).
 | PUT | `/api/providers/{id}` | `{key: "<vault entry>" \| ""}` | same as GET · `404 bad_provider` (unknown or a subscription), `400 no_key` (no such vault entry) |
 | PUT | `/api/providers/{pid}/alerts` | `{ref, currency, low, critical}` | `{ok}`: the low / critical alert levels of the balance of that provider's selected key · `400` invalid thresholds (critical must be below low), `409` the selected key changed |
 
+## Connected apps
+
+App tokens (`server/maxxing/apptokens.py`): `Authorization: Bearer hmx_app_<...>` instead of the cookie, without `X-Maxxing`, on the routes of `apptokens.ALLOWED` only (sessions, agents, approvals, feed, tasks, crons, `/api/stream`); any other route: `403 app_scope`; unknown or revoked token: `401 app_revoked`. A token never expires; revoking it closes its open streams. `POST /api/approvals/{id}` with `always` or `full` from an app: `403 app_scope`; `PATCH /api/agents/{project}/{topic}/{name}` with anything but `{enabled}`: `403 app_scope`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/apps` | – | `{apps: [{id, name, created, last_used, ip}]}` · cookie only |
+| POST | `/api/apps/invite` | `{name?}` | `{code, expires_at, expires_in}` one-time pairing code (15 min, one app) · cookie only, `429 too_many` |
+| PATCH | `/api/apps/{app_id}` | `{name}` | `{ok}` · cookie only, `404` |
+| DELETE | `/api/apps/{app_id}` | – | `{ok}` the token stops at once · cookie only, `404` |
+| POST | `/api/apps/pair` | `{code, name?}` | `{app_id, name, token}` (the token is shown only here) · public, `400 bad_code`, `410 expired`, `409 too_many`, `429` (20 wrong codes per client in 10 min) |
+
 ## Devices
 `maxxing/devices/` + `api/devices.py`, feature `devices_feature` (Settings -> Features, off by default). The person's
 computers and phones run Harness Link (`link/`, `android/`; contract `link/PROTOCOL.md`, v3) and connect OUT to this

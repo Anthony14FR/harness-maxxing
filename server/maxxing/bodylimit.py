@@ -3,7 +3,7 @@
 FastAPI reads (and parses) a JSON body BEFORE the route's dependencies run - the auth check included - so an
 anonymous client could make the server hold any amount of JSON in memory. `BodyLimit` is an ASGI middleware that
 decides from the headers alone, before a byte of the body is received:
-- a mutating request to a route that needs a session, without a valid cookie -> 401 `auth_required`;
+- a mutating request to a route that needs a session, without a valid cookie or app token -> 401 `auth_required`;
 - the public sign-in routes (/api/auth/*): the CSRF header is checked first (403 `csrf`), the body is capped at
   PUBLIC_MAX (a password, a setup token or a code: a few hundred bytes);
 - /api/hooks/<token> (public, the token is the permission): the hook's own cap (webhooks.py `max_mb`), else
@@ -39,7 +39,7 @@ UPLOADS = re.compile(r"^/api/(?:uploads|files/upload|import/upload|team/files|br
 
 
 def _public(path: str) -> bool:
-    # /api/devices/pair (pairing code) checks its own permission
+    # /api/devices/pair, /api/apps/pair (pairing code) check their own permission
     # /api/team-peer/* (other Harness servers) checks its own signatures
     # /api/browser/mcp/<session>, /api/devices/mcp/<session> (loopback + the turn's token: api/browser.py, api/devices.py)
     # /api/local-models/v1/* (the local models gateway: its API key, api/local_models.py)
@@ -47,7 +47,7 @@ def _public(path: str) -> bool:
     # /api/messaging/hook/<app> (the platform's signature), /api/messaging/relay (loopback + key: api/messaging.py)
     return path.startswith(("/api/auth/", "/api/hooks/", "/api/team-peer/", "/api/browser/mcp/", "/api/devices/mcp/",
                             "/api/local-models/v1/", "/api/messaging/hook/")) \
-        or path in ("/api/devices/pair", "/api/devices/render", "/api/messaging/relay")
+        or path in ("/api/devices/pair", "/api/apps/pair", "/api/devices/render", "/api/messaging/relay")
 
 
 def cap_for(method: str, path: str, authed: bool) -> int:
@@ -96,7 +96,11 @@ class BodyLimit:
             return await _reply(scope, receive, send, 403, "csrf", "Missing X-Maxxing header")
         from starlette.requests import Request
         from . import security
-        authed = security.is_authenticated(Request(scope))
+        req = Request(scope)
+        authed = security.is_authenticated(req)
+        if not authed and (tok := security.bearer(req)):      # an app token: its route list is checked by require_auth
+            from .apptokens import check
+            authed = check(tok) is not None
         if not authed and not _public(path):
             return await _reply(scope, receive, send, 401, "auth_required", "Sign in required")
         cap = cap_for(method, path, authed)

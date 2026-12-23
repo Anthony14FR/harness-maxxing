@@ -10,7 +10,7 @@ MODULES = ("cmd_core", "cmd_cron", "cmd_backup", "cmd_telegram", "cmd_messaging"
            "cmd_feed", "cmd_packs", "cmd_keys", "cmd_infra", "cmd_twofactor", "cmd_mcp", "cmd_deps", "cmd_agents",
            "cmd_proxy", "cmd_mail", "cmd_mailserver", "cmd_team", "cmd_browser", "cmd_devices", "cmd_engines",
            "cmd_local_models", "cmd_hub", "cmd_heavy", "cmd_jarvis", "cmd_topics", "cmd_webhooks", "cmd_themes",
-           "cmd_community")
+           "cmd_community", "cmd_apps")
 
 WHERE = {   # command -> the module that registers it (checked against the modules by a test)
     "init": "cmd_core", "doctor": "cmd_core", "update": "cmd_core", "status": "cmd_core", "harden": "cmd_core",
@@ -23,7 +23,7 @@ WHERE = {   # command -> the module that registers it (checked against the modul
     "proxy": "cmd_proxy", "mail": "cmd_mail", "mailserver": "cmd_mailserver", "team": "cmd_team",
     "browser": "cmd_browser", "devices": "cmd_devices", "engines": "cmd_engines", "local-models": "cmd_local_models",
     "hub": "cmd_hub", "managed": "cmd_hub", "heavy": "cmd_heavy", "jarvis": "cmd_jarvis", "topics": "cmd_topics",
-    "webhooks": "cmd_webhooks", "themes": "cmd_themes", "community": "cmd_community",
+    "webhooks": "cmd_webhooks", "themes": "cmd_themes", "community": "cmd_community", "apps": "cmd_apps",
 }
 
 _loaded: set[str] = set()

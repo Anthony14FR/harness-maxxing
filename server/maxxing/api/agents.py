@@ -11,7 +11,7 @@ import contextlib
 import logging
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import agents
@@ -274,7 +274,10 @@ def agent_media_roots(project: str, topic: str, name: str):
 
 
 @router.patch("/{project}/{topic}/{name}")
-def update_agent(project: str, topic: str, name: str, body: AgentIn):
+def update_agent(project: str, topic: str, name: str, body: AgentIn, request: Request):
+    # an app token switches an agent on or off, never changes what it is or may do
+    if getattr(request.state, "app_id", None) and body.model_fields_set != {"enabled"}:
+        raise HTTPException(403, detail={"error": "app_scope", "message": "An app can only switch an agent on or off"})
     with _errors():
         return agents.update(agents.agent_path(project, topic, name), _fields(body))
 

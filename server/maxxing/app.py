@@ -153,8 +153,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/stream", dependencies=[Depends(require_auth)])
     async def stream(request: Request):
-        from .security import COOKIE
-        cookie = request.cookies.get(COOKIE)
+        from .security import credential
+        cookie = credential(request)                  # the sign-in cookie, or an app token
         return streamcap.stream_response(cookie, lambda: bus.stream(cookie), media_type="text/event-stream",
                                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

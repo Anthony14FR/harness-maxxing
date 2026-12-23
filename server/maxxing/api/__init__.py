@@ -72,6 +72,7 @@ ROUTERS = [
     "mailserver",
     "browser",
     "devices",
+    "apps",
     "jarvis",
     "push",
 ]

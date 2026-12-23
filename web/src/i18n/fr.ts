@@ -962,6 +962,13 @@ export const fr: Record<keyof typeof en, string> = {
   'security.brDisconnect': "Déconnecter",
   'security.brOthers': "Déconnecter tous les autres",
   'security.brOthersDone': "Tous les autres navigateurs ont été déconnectés.",
+  'security.connAppsTitle': "Apps connectées",
+  'security.connAppsDesc': "Les apps qui utilisent ce Harness avec leur propre clé (un mod de jeu, un raccourci). Elles accèdent aux sessions, agents, approbations, tâches, notifications et tâches planifiées ; jamais aux fichiers, au terminal, aux clés ni aux réglages.",
+  'security.connAppsConnect': "Connecter une app",
+  'security.connAppsCodeHint': "Tapez ce code dans l'app · encore {min}:{sec}, une seule app",
+  'security.connAppsRevoke': "Révoquer",
+  'security.connAppsUsed': "Utilisée {when}",
+  'security.connAppsNever': "Jamais utilisée",
   'security.brLegacy': "Navigateurs connectés avant cette version",
   'security.brLegacyDesc': "Ils n'ont pas de ligne à eux : « Déconnecter tous les autres » les déconnecte.",
 

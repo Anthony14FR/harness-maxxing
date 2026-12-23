@@ -10,6 +10,7 @@ import { SettingRow } from '@/features/common'
 import { TwoFactorRow } from '@/features/auth/TwoFactorRow'
 import { TotpRow } from '@/features/auth/TotpRow'
 import { SignedInBrowsers } from '@/features/auth/SignedInBrowsers'
+import { ConnectedApps } from '@/features/auth/ConnectedApps'
 import { SecurityStatus } from '@/features/auth/SecurityStatus'
 import { SettingsCard, SectionStack } from './ui'
 import { ClaudeDefaults } from '@/features/claude/ClaudeDefaults'
@@ -104,6 +105,9 @@ export function SecuritySection() {
             </Button>
           </div>
         </div>
+      </SettingsCard>
+      <SettingsCard title={t('security.connAppsTitle')} description={t('security.connAppsDesc')}>
+        <ConnectedApps />
       </SettingsCard>
       <RunsCard />
     </SectionStack>

@@ -378,6 +378,17 @@ See [Harness Browser](33-browser.md).
 
 `ID` = the device's id (`dev_…`) or its name. An agent also needs the device in its own settings. See [Devices](34-devices.md).
 
+## Connected apps
+
+| Command | Purpose |
+|---|---|
+| `maxxing apps list [--json]` | apps connected with an app key, when each was last used |
+| `maxxing apps invite [--name NAME]` | a one-time code (15 minutes, one app) to type in the app |
+| `maxxing apps rename ID NAME` | rename a connected app |
+| `maxxing apps revoke ID` | its key stops working at once |
+
+See [Security](15-security.md#connected-apps-settings---security).
+
 ## Local models
 
 | Command | Purpose |

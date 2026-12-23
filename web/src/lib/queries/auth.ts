@@ -107,3 +107,20 @@ export function useLogout() {
 export function useChangePassword() {
   return useMut((b: ChangePasswordBody) => api.post<Ok>('/api/auth/password', b, { noAuthRedirect: true }), { invalidate: [browsersKey], errorToast: false })
 }
+
+// ---- connected apps (app tokens: a game mod, a shortcut, a script on another machine) ----
+export type ConnectedApp = { id: string; name: string; created: number; last_used: number | null; ip: string }
+export type AppInvite = { code: string; expires_at: number; expires_in: number }
+const appsKey = ['auth', 'apps'] as const
+
+export function useConnectedApps() {
+  return useQuery({ queryKey: appsKey, queryFn: () => api.get<{ apps: ConnectedApp[] }>('/api/apps') })
+}
+
+export function useAppInvite() {
+  return useMut((name: string) => api.post<AppInvite>('/api/apps/invite', { name }), { invalidate: [appsKey] })
+}
+
+export function useRevokeApp() {
+  return useMut((id: string) => api.del<Ok>(`/api/apps/${encodeURIComponent(id)}`), { invalidate: [appsKey] })
+}

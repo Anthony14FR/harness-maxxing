@@ -12,7 +12,7 @@ import asyncio
 import logging
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import approvals
@@ -38,9 +38,12 @@ async def list_pending(session: Optional[str] = Query(default=None, max_length=6
 
 
 @router.post("/{rid}")
-async def decide(rid: str, body: DecisionIn) -> dict:
+async def decide(rid: str, body: DecisionIn, request: Request) -> dict:
+    app = getattr(request.state, "app_id", None)       # an app token answers once, never widens a topic's rights
+    if app and (body.always or body.full):
+        raise HTTPException(403, detail={"error": "app_scope", "message": "An app can allow once, not always"})
     try:
-        return await asyncio.to_thread(approvals.decide, rid, body.decision, body.message or "", "web",
+        return await asyncio.to_thread(approvals.decide, rid, body.decision, body.message or "", "app" if app else "web",
                                        body.always, body.full, body.answers)
     except approvals.ApprovalError as e:
         raise HTTPException(e.status, detail={"error": e.code, "message": e.message}) from None

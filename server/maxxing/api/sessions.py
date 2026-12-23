@@ -393,7 +393,7 @@ def _page_forward(sid: str, offset: int) -> dict:
 @router.get("/sessions/{sid}/stream")
 async def stream(sid: str, request: Request, from_: int = Query(0, alias="from", ge=0)):
     _found(await _call(service.get_session, sid))
-    return streamcap.stream_response(request.cookies.get(security.COOKIE), lambda: _sse(sid, from_, request),
+    return streamcap.stream_response(security.credential(request), lambda: _sse(sid, from_, request),
                                      media_type="text/event-stream",
                                      headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
@@ -434,7 +434,7 @@ async def _sse(sid: str, offset: int, request: Request) -> AsyncIterator[str]:
     `reset` (then end of stream) when the log was rewritten under us: the client reloads the tail.
     A quiet tick is one stat of the log and of the meta file; events and the Session are only read when
     they changed (a running Session is re-read at least every POLL_IDLE_S: a dead runner is repaired there)."""
-    auth = security.StreamAuth(request.cookies.get(security.COOKIE))
+    auth = security.StreamAuth(security.credential(request))
     yield "retry: 3000\n\n"
     last_state = ""
     last_out = time.monotonic()

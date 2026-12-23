@@ -21,6 +21,8 @@
   and clients that keep failing never take the slot of a first try. A browser trusted by two-step sign-in and a
   client key that signed in within GOOD_KEEP_S (in memory) skip the global cap: the owner still gets in.
 - CSRF: non-GET requests must carry `X-Maxxing: 1` (a header a cross-site form cannot set).
+- App tokens (apptokens.py): `Authorization: Bearer hmx_app_...` passes `require_auth` on the routes of
+  apptokens.ALLOWED only, without the CSRF header; streams opened with one end when the app is revoked.
 - Streams (SSE) re-check their cookie (`StreamAuth`) before each batch they send: a sign-out, a password change,
   `sessions_not_before`, a disconnected browser or the cookie's expiry closes a stream already open. WebSockets
   (terminal, live views) do the same through `hold_socket`.
@@ -611,6 +613,9 @@ class StreamAuth:
             return st.st_ino, st.st_mtime_ns, st.st_size, 0, 0, 0
 
     def ok(self) -> bool:
+        if self.cookie and self.cookie.startswith("hmx_app_"):   # an app token: valid until its app is revoked
+            from .apptokens import check
+            return check(self.cookie) is not None
         ident = self._secrets_ident()
         now = time.monotonic()
         if ident is not None and ident == self._ident and now - self._at < self.RECHECK_S \
@@ -676,9 +681,46 @@ def is_authenticated(request: Request) -> bool:
     return cookie_valid(request.cookies.get(COOKIE))
 
 
+def bearer(request: Request) -> str | None:
+    """The app token of `Authorization: Bearer hmx_app_...`, or None."""
+    from .apptokens import PREFIX
+    auth = request.headers.get("authorization", "")
+    tok = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    return tok if tok.startswith(PREFIX) else None
+
+
+def credential(request: Request) -> str | None:
+    """What a stream re-checks while it runs: the sign-in cookie, else the app token of the request."""
+    value = request.cookies.get(COOKIE)
+    if value and cookie_valid(value):
+        return value
+    return bearer(request) or value
+
+
+async def _app_auth(request: Request) -> bool:
+    """An app token (apptokens.py) on a route of its list. No CSRF header: a browser never sends a Bearer by itself.
+    False = no app token; 401 revoked/unknown token; 403 a route outside the list."""
+    tok = bearer(request)
+    if tok is None:
+        return False
+    from . import apptokens
+    app = await asyncio.to_thread(apptokens.check, tok)
+    if app is None:
+        raise HTTPException(401, detail={"error": "app_revoked", "message": "This app token is unknown or revoked"})
+    route = getattr(request.scope.get("route"), "path", "")
+    if not apptokens.allowed(request.method, route):
+        raise HTTPException(403, detail={"error": "app_scope", "message": "An app token cannot use this route"})
+    request.state.app_id = app["id"]
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
+    await asyncio.to_thread(apptokens.touch, app["id"], ip)
+    return True
+
+
 async def require_auth(request: Request) -> None:
-    """Router dependency: authenticated + CSRF header on mutating methods."""
+    """Router dependency: authenticated + CSRF header on mutating methods (or an app token on its routes)."""
     if not is_authenticated(request):
+        if await _app_auth(request):
+            return
         raise HTTPException(401, detail={"error": "auth_required", "message": "Sign in required"})
     value = request.cookies.get(COOKIE)
     if _seen_due(value):

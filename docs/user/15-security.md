@@ -301,6 +301,27 @@ on, one line each, read from the same checks as `maxxing doctor`:
 
 A line that is not green says what to open or which command to run. The card only reads: it changes nothing.
 
+## Connected apps (Settings -> Security)
+
+An app outside the browser (a game mod, a phone shortcut, a script on another machine) can use this Harness with a key
+of its own instead of your password:
+
+1. **Settings -> Security -> Connected apps -> Connect an app** (or `maxxing apps invite`) shows a one-time code, valid
+   15 minutes, for one app.
+2. Type the code in the app: it sends it to `POST /api/apps/pair` with its name and gets its key (`hmx_app_...`), shown
+   only to it, once.
+3. The app sends `Authorization: Bearer <key>` with each request.
+
+What an app key reaches, and nothing else: the list of projects and topics, sessions (read, start one, write, stop a
+turn, live stream), agents (read, run, switch on or off), approvals (allow or deny once, never "always" nor full access), notifications,
+tasks and scheduled jobs (list, run). Never files, terminal, keys, settings, MCP servers, updates, or deleting
+anything. Writing to a session still runs Claude on this server with the rights of that topic: give a code only to an
+app you trust.
+
+A key does not expire. **Revoke** (or `maxxing apps revoke ID`) stops it at once, open streams included; the list shows
+when each app was last used and from which address. A wrong code is counted like a wrong password (20 in 10 minutes,
+then the address waits).
+
 ## Anthropic account
 
 Harness Maxxing runs the official Claude Code CLI with **your** account or API key on **your**

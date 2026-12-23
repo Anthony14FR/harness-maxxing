@@ -972,6 +972,13 @@ export const en = {
   'security.brDisconnect': "Disconnect",
   'security.brOthers': "Disconnect all the others",
   'security.brOthersDone': "Every other browser was signed out.",
+  'security.connAppsTitle': "Connected apps",
+  'security.connAppsDesc': "Apps that use this Harness with their own key (a game mod, a shortcut). They reach sessions, agents, approvals, tasks, notifications and scheduled jobs; never files, terminal, keys or settings.",
+  'security.connAppsConnect': "Connect an app",
+  'security.connAppsCodeHint': "Type this code in the app · {min}:{sec} left, one app",
+  'security.connAppsRevoke': "Revoke",
+  'security.connAppsUsed': "Used {when}",
+  'security.connAppsNever': "Never used",
   'security.brLegacy': "Browsers signed in before this version",
   'security.brLegacyDesc': "They have no line of their own: “Disconnect all the others” signs them out.",
 
