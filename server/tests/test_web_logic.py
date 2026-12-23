@@ -3191,8 +3191,15 @@ def test_a_webhook_body_is_indented_without_changing_its_numbers(tmp_path):
     assert out[0] == ('{\n  "id": 1234567890123456789,\n  "user": {\n    "id": 7350012345678901234\n  },\n'
                       '  "e": {},\n  "l": []\n}')
     assert out[1] == '{\n  "p": 10.00,\n  "s": "a,b:{c}\\"d",\n  "n": [\n    1,\n    2\n  ]\n}'
-    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "é"\n}'   # plain JSON: as before
+    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "\\u00e9"\n}'   # the text as written, escapes included
     assert out[3] == "not json {1}" and out[4] == ""
+
+
+def test_a_webhook_body_with_a_repeated_key_shows_every_value_in_order(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "prettyJson.ts", """return ['10.00', '10'].map((q) =>
+        m.prettyJson('{"order":42,"status":"pending","status":"paid","qty":' + q + '}'))""")
+    for q, text in zip(("10.00", "10"), out):
+        assert text == '{\n  "order": 42,\n  "status": "pending",\n  "status": "paid",\n  "qty": ' + q + '\n}'
 
 
 def test_a_docs_link_to_a_page_file_opens_that_page_and_keeps_its_anchor(tmp_path):
