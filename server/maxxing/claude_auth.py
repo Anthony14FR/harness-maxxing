@@ -132,10 +132,15 @@ def credentials() -> dict:
 
 
 def credentials_where() -> str | None:
-    """"keychain", "file", "damaged" (a file without a sign-in in it: empty, cut) or None: where the sign-in Claude
-    Code uses lives."""
-    if keychain_read():
-        return "keychain"
+    """"keychain", "file", "damaged" (a file that is no JSON object: empty, cut; or a bad sign-in) or None (nothing, or
+    a file with no sign-in, e.g. only MCP connections): where the sign-in Claude Code uses lives."""
+    kt = keychain_read()
+    if kt:
+        try:
+            d = json.loads(kt)
+        except (ValueError, RecursionError):
+            d = None
+        return None if isinstance(d, dict) and "claudeAiOauth" not in d else "keychain"   # (only MCP connections kept)
     f = credentials_file()
     if not f.is_file():
         return None
@@ -143,7 +148,11 @@ def credentials_where() -> str | None:
         d = json.loads(f.read_text())
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         d = None
-    return "file" if isinstance(d, dict) and isinstance(d.get("claudeAiOauth"), dict) else "damaged"
+    if not isinstance(d, dict):
+        return "damaged"
+    if "claudeAiOauth" not in d:
+        return None                                       # valid file of MCP connections only (token or key sign-in)
+    return "file" if isinstance(d["claudeAiOauth"], dict) else "damaged"
 
 
 class KeychainError(OSError):

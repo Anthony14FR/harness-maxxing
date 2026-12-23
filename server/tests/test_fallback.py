@@ -71,6 +71,20 @@ def test_a_cron_stopped_by_the_limit_carries_on_with_codex(client, topic, mx, cx
     assert config.load_config().get("engine", "claude-code") == "claude-code"     # Harness itself never switched
 
 
+def test_emptying_the_chain_of_a_job_that_reuses_its_session_stops_the_fallback(client, topic, mx, cx, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
+    _openai()
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": topic, "prompt": "Summarise HITLIMIT",
+                          "fallback": ["codex"], "reuse_session": True})
+    r = crons.run_job(j["id"], trigger="schedule")
+    assert r["ok"] and len(_calls(cx)) == 1
+    crons.update_job(j["id"], {"fallback": []})                 # the user removes it (cost, privacy)
+    r2 = crons.run_job(j["id"], trigger="schedule")
+    assert r2["session_id"] == r["session_id"]                  # the same session, its old copy of the chain cleared
+    assert len(_calls(cx)) == 1, "the turn still went to Codex"
+    assert not r2["ok"] and crons._read_retries().get(j["id"], {}).get("reason") == "limit"
+
+
 def test_no_chain_is_todays_behaviour(client, topic, mx, cx, monkeypatch):  # noqa: F811
     monkeypatch.setattr(crons, "tick_alive", lambda now=None: True)
     _openai()

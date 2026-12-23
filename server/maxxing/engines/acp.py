@@ -173,6 +173,7 @@ class Turn(helper.Turn):
         def hard() -> None:
             time.sleep(helper.GRACE_S)
             if p is not None and p.poll() is None:
+                self.reaped = True                  # our kill, not a crash: run_cli does not call it an error
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except OSError:

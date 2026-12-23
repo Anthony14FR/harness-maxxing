@@ -13,6 +13,7 @@ from ..telegram import format as tgfmt
 # the block patterns of the Telegram renderer when they are the same; ours where the text formats need others
 _BULLET, _TABLE_SEP, _QUOTE, _RULE = tgfmt._BULLET, tgfmt._TABLE_SEP, tgfmt._QUOTE, tgfmt._RULE   # noqa: SLF001
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 _TASK = re.compile(r"^\[([ xX])\]\s+")
 _LINK = re.compile(r"\[([^\]\n]{1,300})\]\((\S{1,2000}?)\)")
@@ -86,15 +87,27 @@ def convert(md: str, flavour: str) -> str:
     out: list[str] = []
     lines = md.split("\n")
     k, fence = 0, ""
+    in_list, deep = False, 0   # under a list item a fence may be indented by 4 or more (and its body too)
     while k < len(lines):
         ln = lines[k]
+        pad = len(ln) - len(ln.lstrip(" "))
+        if not fence:
+            if _LIST_ITEM.match(ln):
+                in_list = True
+            elif ln.strip() and not ln[0].isspace():
+                in_list = False
         m = _FENCE.match(ln)
+        if not m and pad > 3 and (in_list if not fence else pad <= deep + 3):
+            m = _FENCE.match(ln.lstrip(" "))
+            if m and not fence:
+                deep = pad
         if fence:
             if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not ln.strip()[len(m.group(1)):].strip():
-                fence = ""
+                fence, deep = "", 0
                 if flavour != "plain":
                     out.append("```")
             else:
+                ln = ln[min(deep, pad):]
                 if flavour != "plain" and ln.lstrip().startswith("```"):   # inside the ``` it is reopened as: no closer
                     cut = ln.index("`") + 1
                     ln = ln[:cut] + "\u200b" + ln[cut:]
@@ -151,21 +164,25 @@ def split(text: str, limit: int) -> list[str]:
         return [text] if text else []
     out: list[str] = []
     cur: list[str] = []
-    size, in_code = 0, False
+    size, in_code, opener = 0, False, "```"
     lim = max(50, limit - 8)                     # room to close / reopen a code block
 
     def flush(reopen: bool) -> None:
         nonlocal cur, size
+        fresh = reopen and bool(cur) and cur[-1] == opener
+        if fresh:
+            cur.pop()                            # the block was just opened: it moves to the next message whole
         if cur:
             body = "\n".join(cur)
-            if reopen:
+            if reopen and not fresh:
                 body += "\n```"
             out.append(body.strip())
-        cur = ["```"] if reopen else []
-        size = 4 if reopen else 0
+        cur = [opener] if reopen else []
+        size = len(opener) + 1 if reopen else 0
 
     for ln in text.split("\n"):
-        pieces = [ln[k:k + lim] for k in range(0, len(ln), lim)] or [""]
+        w = lim - len(opener) - 1 if in_code else lim      # a block reopened with its first line must fit too
+        pieces = [ln[k:k + w] for k in range(0, len(ln), w)] or [""]
         for p in pieces:
             if size + len(p) + 1 > lim:
                 flush(in_code)
@@ -173,6 +190,7 @@ def split(text: str, limit: int) -> list[str]:
             size += len(p) + 1
         if ln.strip().startswith("```"):
             in_code = not in_code
+            opener = ln.strip() if in_code and len(ln.strip()) <= 20 else "```"
         elif not ln.strip() and not in_code and size > lim * 0.6:
             flush(False)                          # a paragraph boundary late in the message: a natural cut
     flush(False)

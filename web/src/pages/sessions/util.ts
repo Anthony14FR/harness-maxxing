@@ -360,7 +360,12 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
         if (!/^`[^`\n]+`$/.test(part)) return part // a fence, an indented block, a multi-backtick span
         const inner = part.slice(1, -1)
         const hits = findPaths(inner, root)
-        if (hits.length === 1 && hits[0][0] === 0 && hits[0][1] === inner.length) return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
+        if (hits.length === 1 && hits[0][0] === 0 && hits[0][1] === inner.length) {
+          // already the text of a link, [`/root/a.md`](/root/a.md): a link inside a link would break it
+          const before = (parts[i - 1] ?? '').slice(-512)
+          if (isLinkLabelOrDefinition(before + part + (parts[i + 1] ?? '').slice(0, 512), before.length + 1, before.length + 1 + inner.length)) return part
+          return `[${part}](${FILE_HREF}${encodeURIComponent(inner)})`
+        }
         return part
       }
       return mapFileLinks(part, root, (plain, label) => linkBarePaths(plain, root, label), (path) => `](${FILE_HREF}${encodeURIComponent(path)})`)

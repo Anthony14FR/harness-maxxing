@@ -115,6 +115,16 @@ return [{json.dumps(cut)}.map((c) => [f(c) === c, m.mediaPaths(c, '/root'), m.ar
     assert out[1] == [["/root/a.md"], ["/root/a.md"], ["/root/dir"], ["/root/dir"], ["/root/dir"], ["/root/a.md"], ["/root/dir"]]
 
 
+def test_a_path_in_code_that_is_already_the_text_of_a_link_is_not_linked_again(tmp_path):
+    kept = ["[`/root/c.md`](/root/c.md)", "see [`/root/c.md`](https://x.dev) ok", "[`/root/c.md`][ref]\n\n[ref]: /root/c.md",
+            "[the file `/root/c.md`](/root/c.md)"]
+    linked = ["`/root/c.md`", "see `/root/c.md` and [x](y)", "[a] `/root/c.md`", "[a](x) `/root/c.md`", "[a]\n`/root/c.md`](x)"]
+    out = _links(tmp_path, f"return [{json.dumps(kept)}, {json.dumps(linked)}].map((l) => l.map((c) => m.linkifyMarkdown(c, '/root')))")
+    # (only the target of a link to a file is rewritten, for the viewer)
+    assert out[0] == [c.replace("](/root/c.md)", "](#mx-file=%2Froot%2Fc.md)") for c in kept]
+    assert all("[`/root/c.md`](#mx-file=%2Froot%2Fc.md)" in o for o in out[1]), out[1]
+
+
 def test_a_reference_definition_and_the_text_of_a_link_keep_their_path(tmp_path):
     cases = ["[ref]: /root/a.md", "see [x][ref]\n\n[ref]: /root/a.md \"t\"", "[see /root/a.md](https://x.dev)", "[/root/a.md][ref]",
              "[a] /root/b.md", "[a](x) /root/b.md"]

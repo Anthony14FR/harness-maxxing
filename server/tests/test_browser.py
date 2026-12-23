@@ -1176,6 +1176,98 @@ def test_the_live_view_lays_the_page_out_for_its_own_size():
     asyncio.run(run())
 
 
+def test_the_live_view_keeps_the_size_of_the_viewer_still_watching():
+    """A phone that leaves does not leave its small size on the page of the computer still watching."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            return {"windowId": 1} if method == "Browser.getWindowForTarget" else {}
+
+    async def run():
+        w = live.Watcher(None, "", lambda: None)
+        w.cdp = FakeCdp()
+        sc = w.screen("me")
+        sc.front = "T1"
+        for vid in (1, 2):
+            w.viewer_nav[vid] = "me"
+            sc.viewers[vid] = lambda d: None
+        await w.resize(1, 1900, 1000)
+        await w.resize(2, 400, 700)
+        assert sc.size == (400, 700)
+        await w.unwatch(2)
+        assert sc.size == (1900, 1000)
+        await w.unwatch(1)
+        assert sc.size == live.SIZE
+    asyncio.run(run())
+
+
+def test_a_new_viewer_gets_no_picture_of_a_closed_or_hidden_tab():
+    from maxxing.browser import live
+
+    class FakeCdp:
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            return {}
+
+    async def run():
+        w = live.Watcher(None, "")
+        w.cdp = FakeCdp()
+        w.pages["T1"] = {"url": "https://bank.example/", "title": "", "at": 1.0}
+        sc = w.screen("me")
+        sc.front = "T1"
+        sc.frame, sc.frame_of = b"OLDTAB", "T1"
+        w.pages["T2"] = {"url": "https://b.example/", "title": "", "at": 2.0}
+        sc.front = "T2"                                          # another tab came in front
+        got = []
+
+        async def send(d):
+            got.append(d)
+        await w.watch(1, "me", send)
+        assert got == []
+        await w.unwatch(1)
+        sc.front = "T1"
+        sc.frame, sc.frame_of = b"BANK", "T1"
+        await w._event({"method": "Target.targetDestroyed", "params": {"targetId": "T1"}})
+        assert sc.frame is None and sc.frame_of is None
+        await w.watch(2, "me", send)
+        assert got == []
+    asyncio.run(run())
+
+
+def test_setup_tools_never_keeps_a_half_copied_program(mx, tmp_path, monkeypatch):
+    import io
+    import tarfile
+    from maxxing import deps
+    from maxxing.browser import exits
+    tgz = tmp_path / "ts.tgz"
+    with tarfile.open(tgz, "w:gz") as t:
+        for n in ("tailscaled", "tailscale"):
+            data = n.encode() * 100
+            ti = tarfile.TarInfo(f"tailscale_x/{n}")
+            ti.size = len(data)
+            t.addfile(ti, io.BytesIO(data))
+    monkeypatch.setattr(deps, "fetch_verified",
+                        lambda url, sha, dest, **k: (Path(dest).write_bytes(tgz.read_bytes()), dest)[1])
+    monkeypatch.setattr(exits.shutil, "which", lambda n: None)
+    real, calls = exits.shutil.copyfileobj, []
+
+    def flaky(src, dst, *a):
+        calls.append(1)
+        if len(calls) == 2:
+            dst.write(b"half")
+            raise OSError("No space left on device")
+        return real(src, dst, *a)
+    monkeypatch.setattr(exits.shutil, "copyfileobj", flaky)
+    with pytest.raises(OSError):
+        exits.setup_tools(("tailscale",), log_line=lambda s: None)
+    assert exits.tailscale_bins() is None
+    monkeypatch.setattr(exits.shutil, "copyfileobj", real)
+    assert exits.setup_tools(("tailscale",), log_line=lambda s: None) == [f"Tailscale {exits.TAILSCALE_VERSION}"]
+    a, b = exits.tailscale_bins()
+    assert Path(a).read_bytes() == b"tailscaled" * 100 and Path(b).read_bytes() == b"tailscale" * 100
+    assert not list(Path(a).parent.glob("*.part"))
+
+
 # ---- exits ---------------------------------------------------------------------------------------------------------
 def test_exits_keep_their_secret_in_the_vault(mx):
     from maxxing import browser, config, vault

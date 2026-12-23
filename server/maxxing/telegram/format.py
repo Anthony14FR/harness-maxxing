@@ -28,6 +28,7 @@ _FENCE = re.compile(r"^\s{0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$")
 _FENCE_LANG = re.compile(r"\s*([\w+#.-]{1,30})(?=[\s{,]|$)")
 # The closing "###" is stripped in code: a lazy group before "\s*#*\s*$" backtracks
 # cubically on a long run of spaces.
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^(\s*)(\d{1,3})[.)]\s+(.*)$")
@@ -38,7 +39,7 @@ _TASK = re.compile(r"^\[([ xX])\]\s+(.*)$")
 _URL_OK = re.compile(r"^(https?|tg|mailto):", re.I)
 _SLOT = re.compile(r"\x00(\d+)\x00")
 _CODE_SPAN = re.compile(r"(`+)(.+?)\1")
-_LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_LINK = re.compile(r"!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\)")
 _AUTOLINK = re.compile(r"<((?:https?|mailto):[^>\s\x00]+)>")
 _EMPHASIS = [(re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*"), r"<b>\1</b>"),
              (re.compile(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])"), r"<b>\1</b>"),
@@ -179,6 +180,7 @@ def blocks(md: str) -> list[Block]:
     lines = md.replace("\r\n", "\n").split("\n")
     i, n = 0, len(lines)
     para: list[str] = []
+    in_list = False  # a list item came before: a fence under it may be indented by 4 or more
 
     def flush() -> None:
         if para:
@@ -188,6 +190,11 @@ def blocks(md: str) -> list[Block]:
     while i < n:
         ln = lines[i]
         fm = _FENCE.match(ln)
+        indent = len(ln) - len(ln.lstrip(" "))
+        if not fm and in_list and indent > 3:
+            fm = _FENCE.match(ln.lstrip())
+        else:
+            indent = min(indent, 3) if fm else 0
         if fm:
             flush()
             fence = fm.group(1) or fm.group(3)
@@ -197,7 +204,7 @@ def blocks(md: str) -> list[Block]:
             body: list[str] = []
             while j < n and not (lines[j].strip().startswith(fence[0] * len(fence))
                                  and lines[j].strip().strip(fence[0]) == ""):
-                body.append(lines[j])
+                body.append(lines[j][min(indent, len(lines[j]) - len(lines[j].lstrip(" "))):])
                 j += 1
             out.append(("code", (lang, "\n".join(body))))
             i = j + 1
@@ -223,6 +230,10 @@ def blocks(md: str) -> list[Block]:
         if not ln.strip():
             flush()
         else:
+            if _LIST_ITEM.match(ln):
+                in_list = True
+            elif not ln[0].isspace():
+                in_list = False
             para.append(ln)
         i += 1
     flush()
@@ -420,7 +431,7 @@ def tail(text: str, n: int) -> str:
 
 
 _MD_MARK = [
-    (re.compile(r"```[\w+#.-]*"), ""), (re.compile(r"!?\[([^\]\n]*)\]\([^)\s]+\)"), r"\1"),
+    (re.compile(r"```[\w+#.-]*"), ""), (re.compile(r"!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)"), r"\1"),
     (re.compile(r"^\s{0,3}#{1,6}\s+", re.M), ""), (re.compile(r"^\s{0,3}>\s?", re.M), ""),
     (re.compile(r"^\s*[-*+]\s+(\[[ xX]\]\s+)?", re.M), "• "), (re.compile(r"^\s*\|?\s*:?-{2,}[-:| ]*$", re.M), ""),
     (re.compile(r"\*\*|__|~~|`"), ""), (re.compile(r"(?<![\w*])\*(?=\S)|(?<=\S)\*(?![\w*])"), ""),

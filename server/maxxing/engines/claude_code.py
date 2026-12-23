@@ -61,13 +61,34 @@ def account_capture() -> dict | None:
     return {"kind": "file", "content": text} if isinstance(data, dict) and data.get("claudeAiOauth") else None
 
 
+def _with_live_mcp(content: str) -> str:
+    """`content` (a stored `claude login` file) carrying the `mcpOAuth` block of the live file, not its own."""
+    from maxxing import claude_auth
+    try:
+        data = _json.loads(content)
+    except (ValueError, RecursionError):
+        return content
+    if not isinstance(data, dict):
+        return content
+    live = claude_auth.credentials()
+    if not live and not claude_auth.credentials_text():
+        return content                                # no live file: the account's own block is all there is
+    if isinstance(live.get("mcpOAuth"), dict):
+        data["mcpOAuth"] = live["mcpOAuth"]
+    else:
+        data.pop("mcpOAuth", None)
+    return _json.dumps(data)
+
+
 def account_apply(cred: dict) -> None:
     from maxxing import claude_auth, config
     if cred.get("kind") == "token" and cred.get("token"):
         config.set_secrets({"claude_oauth_token": cred["token"], "anthropic_api_key": None})
     elif cred.get("kind") == "file" and cred.get("content"):
         try:
-            claude_auth.write_credentials(str(cred["content"]))  # where Claude Code reads it (Keychain on macOS)
+            # where Claude Code reads it (Keychain on macOS); the MCP connections live in the same file and are
+            # shared by every account (ENGINES.md "Accounts"): the live ones stay, never the stored copy's
+            claude_auth.write_credentials(_with_live_mcp(str(cred["content"])))
         except claude_auth.KeychainError as e:
             from .accounts import AccountError
             raise AccountError("invalid", str(e)) from None
@@ -103,8 +124,11 @@ def account_clear() -> None:
     """The last account was removed: sign out (token, key and the `claude login` file)."""
     from maxxing import claude_auth, config
     config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
+    mcp = claude_auth.credentials().get("mcpOAuth")    # shared by every account: signing out keeps them
     try:
         claude_auth.clear_credentials()
+        if isinstance(mcp, dict) and mcp:
+            claude_auth.write_credentials(_json.dumps({"mcpOAuth": mcp}))
     except claude_auth.KeychainError as e:
         from .accounts import AccountError
         raise AccountError("invalid", str(e)) from None

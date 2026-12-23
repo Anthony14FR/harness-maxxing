@@ -344,6 +344,18 @@ def wireproxy_bin() -> str | None:
     return str(p) if p.is_file() else shutil.which("wireproxy")
 
 
+def _install_file(src, dest: Path) -> None:
+    """Copy to a temporary name then rename: a copy that stops halfway never leaves a program that looks installed."""
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        with open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def setup_tools(kinds: tuple[str, ...] = ("tailscale", "wireguard"), log_line=print) -> list[str]:
     """Download (checked against a pinned hash) what the exits need: tailscale, wireproxy."""
     import tarfile
@@ -361,9 +373,8 @@ def setup_tools(kinds: tuple[str, ...] = ("tailscale", "wireguard"), log_line=pr
                     name = m.name.rsplit("/", 1)[-1]
                     if name in ("tailscale", "tailscaled") and m.isfile():
                         d.mkdir(parents=True, exist_ok=True)
-                        with t.extractfile(m) as src, open(d / name, "wb") as dst:  # type: ignore[union-attr]
-                            shutil.copyfileobj(src, dst)
-                        os.chmod(d / name, 0o755)
+                        with t.extractfile(m) as src:  # type: ignore[union-attr]
+                            _install_file(src, d / name)
         done.append(f"Tailscale {TAILSCALE_VERSION}")
     if "wireguard" in kinds and not wireproxy_bin():
         d = tools_dir() / f"wireproxy-{WIREPROXY_VERSION}"
@@ -374,9 +385,8 @@ def setup_tools(kinds: tuple[str, ...] = ("tailscale", "wireguard"), log_line=pr
             with tarfile.open(f) as t:
                 m = next(x for x in t.getmembers() if x.name.rsplit("/", 1)[-1] == "wireproxy" and x.isfile())
                 d.mkdir(parents=True, exist_ok=True)
-                with t.extractfile(m) as src, open(d / "wireproxy", "wb") as dst:  # type: ignore[union-attr]
-                    shutil.copyfileobj(src, dst)
-                os.chmod(d / "wireproxy", 0o755)
+                with t.extractfile(m) as src:  # type: ignore[union-attr]
+                    _install_file(src, d / "wireproxy")
         done.append(f"wireproxy {WIREPROXY_VERSION}")
     return done
 

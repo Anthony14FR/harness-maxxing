@@ -665,3 +665,26 @@ def test_a_write_into_an_unreadable_state_never_drops_the_linked_account(mx):
     ch._spawn = spawn
     run(ch._run_once())
     assert keys.exists() and ch.health()["state"] == "error"
+
+
+def test_a_signal_cli_that_stops_at_once_says_why_without_numbers(mx, monkeypatch):
+    monkeypatch.setattr(sig, "machine", lambda: "x86_64")
+    store.update("signal", enabled=True, options={"mode": "link"})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": ME, "aci": ACI, "mode": "link"}))
+    ch = sig.SignalChannel(FakeCore())
+
+    async def spawn():
+        proc = FakeProc()
+        proc.stderr = asyncio.StreamReader()
+        proc.stderr.feed_data(f"error while loading shared libraries: libz.so.1 for {ME} aci 11111111-2222-3333-4444-555555555555\n"
+                              .encode())
+        proc.stderr.feed_eof()
+        proc.end(127)
+        return proc
+    ch._spawn = spawn
+    ch._set_state("starting")
+    run(ch._run_once())
+    h = ch.health()
+    assert h["state"] == "starting" and h["error"].startswith("signal-cli stopped: ")
+    assert "libz.so.1" in h["error"] and ME not in h["error"] and ME[3:-2] not in h["error"]
+    assert "11111111-2222" not in h["error"]

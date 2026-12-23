@@ -253,3 +253,30 @@ def test_agent_message_counts_its_header_in_utf16(monkeypatch):
     monkeypatch.setattr(gateway, "_send_sync", lambda key, parts, *a, **k: got.append(parts) or True)
     gateway._agent_send_sync("projects/a/topics/b/agents/c", fmt.render("😀" * 2040), True)
     assert got and all(_u16(p) <= fmt.LIMIT for p in got[0])
+
+
+def test_a_fence_under_a_list_item_may_be_indented_by_four_or_more():
+    html = fmt.render("10. Step\n    ```bash\n    echo **x** _a_\n    ```\n    done", 4000)[0]
+    assert '<pre><code class="language-bash">echo **x** _a_</code></pre>' in html
+    nested = fmt.render("- a\n    - b\n        ```\n        $ ls  # **c**\n        ```", 4000)[0]
+    assert "<pre>$ ls  # **c**</pre>" in nested or "<pre><code>$ ls  # **c**</code></pre>" in nested
+    # no list before: four spaces stay what they were
+    assert "<pre" not in fmt.render("text\n\n    ```bash\n    x\n    ```", 4000)[0]
+
+
+def test_a_link_whose_address_has_parentheses_is_whole():
+    url = "https://en.wikipedia.org/wiki/Foo_(bar)"
+    html = fmt.render(f"See [Foo]({url}) now.", 4000)[0]
+    assert html == f'See <a href="{url}">Foo</a> now.'
+    assert fmt.preview(f"See [Foo]({url}) now.", 100) == "See Foo now."
+    assert fmt.render("[a](https://x.io/p) and (b)", 4000)[0] == '<a href="https://x.io/p">a</a> and (b)'
+
+
+def test_fence_and_link_patterns_stay_linear():
+    import time
+    t = time.time()
+    for md in ("[a](" + "(" * 100_000, "[a](" + "x(" * 50_000, "[a](" * 25_000):
+        fmt.render(md, 4000)
+        fmt.preview(md, 100)
+    fmt.render("- a\n" + "    - b\n" * 5000 + "    ```\n" * 5000, 4000)
+    assert time.time() - t < 5

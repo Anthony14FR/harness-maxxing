@@ -94,11 +94,13 @@ def test_the_keychain_wins_over_the_file(kc):
 def test_switching_account_writes_the_keychain(kc):
     kc.items["Claude Code-credentials"] = json.dumps(A)
     claude_code.account_apply({"kind": "file", "content": json.dumps(B)})
-    assert json.loads(kc.items["Claude Code-credentials"]) == B
+    assert json.loads(kc.items["Claude Code-credentials"]) == {**B, "mcpOAuth": A["mcpOAuth"]}   # the MCP sign-ins stay
     assert not claude_auth.credentials_file().exists()                # nothing else written
     assert claude_code.account_same(claude_code.account_capture(), {"kind": "file", "content": json.dumps(B)})
-    claude_code.account_clear()
-    assert kc.items == {} and claude_auth.auth_method()[0] is None
+    claude_code.account_clear()                                       # signed out, the MCP sign-ins kept
+    assert json.loads(kc.items["Claude Code-credentials"]) == {"mcpOAuth": A["mcpOAuth"]}
+    assert claude_auth.auth_method() == (None, "Not connected") and claude_code.account_capture() is None
+    assert [t["token"] for t in claude_mcp.oauth_tokens()] == ["m"]
 
 
 def test_a_keychain_that_refuses_falls_back_to_the_file(kc):
@@ -134,7 +136,7 @@ def test_a_refused_switch_removes_the_older_keychain_entry(kc):
     kc.refuse_writes = True
     claude_code.account_apply({"kind": "file", "content": json.dumps(B)})
     assert kc.items == {}                                             # A no longer hides the file
-    assert json.loads(claude_auth.credentials_text()) == B
+    assert json.loads(claude_auth.credentials_text()) == {**B, "mcpOAuth": A["mcpOAuth"]}
 
 
 def test_a_keychain_that_keeps_the_older_entry_makes_the_switch_fail(kc, monkeypatch):
