@@ -99,8 +99,19 @@ def dns(domain: str, host: str, ip: str | None, selector: str, dkim_key: str = "
             return {"ok": bool(a) and (ip is None or ip in a), "found": ", ".join(a)}
 
         def mx_rec() -> dict:
-            mx = sorted({m.split()[-1].rstrip(".").lower() for m in _q(c, domain, "MX")})
-            return {"ok": host in mx, "found": ", ".join(mx)}
+            recs: list[tuple[int, str]] = []
+            for m in _q(c, domain, "MX"):
+                parts = m.split()
+                try:
+                    recs.append((int(parts[0]) if len(parts) > 1 else 0, parts[-1].rstrip(".").lower()))
+                except (ValueError, IndexError):
+                    continue
+            mx = sorted({h for _, h in recs})
+            first = {h for p, h in recs if p == min(p for p, _ in recs)} if recs else set()
+            if host in first or host not in mx:
+                return {"ok": host in mx, "found": ", ".join(mx)}
+            # we are listed, but another server has the lower number: it still gets the mail
+            return {"ok": False, "found": ", ".join(f"{p} {h}" for p, h in sorted(set(recs)))}
 
         def spf_rec() -> dict:
             spf = [t for t in _txt(c, domain) if t.lower().startswith("v=spf1")]

@@ -200,6 +200,17 @@ def test_an_install_that_had_a_relay_sends_directly_again(ms):
     assert "relay" not in mailserver.status() and "relayhost" not in (system.CONF / "main.cf").read_text()
 
 
+def test_the_mx_check_follows_the_priority(monkeypatch):
+    def mx(*recs):
+        monkeypatch.setattr(checks, "_q", lambda c, name, rtype: list(recs) if rtype == "MX" else [])
+        return checks.dns("example.com", "mail.example.com", None, "mx1")["mx"]
+    other = mx("10 aspmx.l.google.com.", "20 mail.example.com.")           # Google still gets the mail
+    assert other["ok"] is False and "10 aspmx.l.google.com" in other["found"]
+    assert mx("10 mail.example.com.", "20 aspmx.l.google.com.")["ok"] is True
+    assert mx("10 mail.example.com.", "10 aspmx.l.google.com.")["ok"] is True
+    assert mx("20 aspmx.l.google.com.")["ok"] is False and mx()["ok"] is False
+
+
 def test_checks_are_kept_and_only_run_when_asked(ms, monkeypatch):
     mailserver.install("example.com")
     calls = []
