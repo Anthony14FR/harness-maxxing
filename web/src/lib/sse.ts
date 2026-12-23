@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { partialMatchKey, useQueryClient, type Query } from '@tanstack/react-query'
 import { BUS_KEYS, BUS_TURN_KEYS, LIVE_KEYS, busKeysOf, busSkips, liveStreams } from './queries/keys'
+import { streamLink } from './streamLink'
 import type { BusTopic, InvalidatePayload } from './types'
 import { checkForUpdate } from '@/pwa'
 
@@ -42,10 +43,8 @@ export function useEventSource(url: string | null | (() => string | null), handl
     }
     let es: EventSource | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
-    let attempt = 0
+    const link = streamLink()
     let stopped = false
-    let opened = false
-    let lostAt = 0 // when the open stream dropped (0 = not lost since the last open)
     const names = new Set<string>()
 
     const connect = () => {
@@ -53,7 +52,7 @@ export function useEventSource(url: string | null | (() => string | null), handl
       const u = urlRef.current
       const resolved = typeof u === 'function' ? u() : u
       if (!resolved) return
-      setStatus(attempt === 0 ? 'connecting' : 'reconnecting')
+      setStatus(link.attempt === 0 ? 'connecting' : 'reconnecting')
       es = new EventSource(resolved, { withCredentials: true })
       const dispatch = (ev: MessageEvent) => {
         const h = handlersRef.current[ev.type]
@@ -72,10 +71,8 @@ export function useEventSource(url: string | null | (() => string | null), handl
         es.addEventListener(n, dispatch as EventListener)
       }
       es.onopen = () => {
-        if (opened && attempt > 0) reconnectRef.current?.(lostAt ? Date.now() - lostAt : 0)
-        opened = true
-        lostAt = 0
-        attempt = 0
+        const down = link.opened(Date.now())
+        if (down !== null) reconnectRef.current?.(down)
         setStatus('open')
       }
       es.onerror = () => {
@@ -83,8 +80,7 @@ export function useEventSource(url: string | null | (() => string | null), handl
         es?.close()
         es = null
         if (stopped) return
-        if (!lostAt) lostAt = Date.now()
-        attempt++
+        const attempt = link.failed(Date.now())
         setStatus('reconnecting')
         const delay = Math.min(maxDelay, 500 * 2 ** Math.min(attempt, 6)) * (0.8 + Math.random() * 0.4)
         timer = setTimeout(connect, delay)

@@ -3400,3 +3400,16 @@ console.log(JSON.stringify(out))
         pytest.skip("this node cannot strip types")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [[401, {"error": "auth_required"}, [[401, {"error": "auth_required"}]]], [200, None, [[200, None]]]]
+
+
+def test_the_event_stream_catches_up_on_its_first_open_after_failures(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "streamLink.ts", """
+        const clean = m.streamLink().opened(1000)                     // first open, nothing failed: no catch-up
+        const a = m.streamLink()                                      // never opened before
+        const f = [a.failed(2000), a.failed(3000), a.failed(4000), a.failed(5000)]
+        const afterFailures = a.opened(20000)
+        const b = m.streamLink()
+        b.opened(0); b.failed(100); const dropped = b.opened(900)     // the ordinary reconnection
+        const c = m.streamLink(); c.failed(0); c.opened(1); const calm = c.opened(2)
+        return [clean, f, afterFailures, a.attempt, dropped, calm]""")
+    assert out == [None, [1, 2, 3, 4], 18000, 0, 800, None]
