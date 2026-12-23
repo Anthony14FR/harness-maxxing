@@ -8,7 +8,8 @@ decisions, preferences and context. The backup pushes them every day to a **priv
 repository**, with full history.
 
 If you pause **Memory backup** in Crons, saving a new time or changing the files to back up
-leaves it paused. Turn the job back on in Crons when you want backups to resume.
+leaves it paused. Turn the job back on in Crons when you want backups to resume. Connecting a
+repository also turns it back on.
 
 ```mermaid
 ---

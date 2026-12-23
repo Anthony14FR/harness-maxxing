@@ -280,7 +280,7 @@ def configure(repo: str, tok: str, create: bool = False) -> dict:
     except BackupError as e:
         return {"ok": False, "private": True, "error": str(e)}
     with _schedule_lock:
-        sched = ensure_schedule()
+        sched = ensure_schedule(resume=True)
     bus.invalidate("backup", "crons")
     out: dict[str, Any] = {"ok": True, "private": True, "created": created}
     if sched.get("error"):
@@ -306,8 +306,9 @@ def forget() -> None:
 _schedule_lock = config.ProcessLock("backup-schedule")
 
 
-def ensure_schedule(*, schedule: str | None = None) -> dict:
-    """Create/update the "Memory backup" shell cron job running `maxxing backup run`."""
+def ensure_schedule(*, schedule: str | None = None, resume: bool = False) -> dict:
+    """Create/update the "Memory backup" shell cron job running `maxxing backup run`.
+    `resume` turns a paused job back on (a repository was just connected)."""
     from . import crons
     s = _settings()
     fields = {"name": CRON_NAME, "schedule": schedule or s.get("schedule") or "40 4 * * *", "kind": "shell",
@@ -315,7 +316,7 @@ def ensure_schedule(*, schedule: str | None = None) -> dict:
               "enabled": bool(s.get("repo"))}
     try:
         job = _find_job(crons)
-        if job and s.get("repo"):
+        if job and s.get("repo") and not resume:
             # Saving settings is not a request to resume a paused job.
             fields.pop("enabled")
         job = crons.update_job(job["id"], fields) if job else crons.create_job(fields)

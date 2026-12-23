@@ -329,6 +329,17 @@ async def test_saving_backup_settings_keeps_a_paused_job_off(gh, ws, schedule):
     assert any(schedule in line and cid in line for line in crons.read_crontab().splitlines())
 
 
+def test_connecting_a_repository_resumes_a_paused_job(gh, ws):
+    gh.add_repo(REPO)
+    gh.add_repo("acme/other")
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    cid = backup._find_job(crons)["id"]
+    crons.update_job(cid, {"enabled": False})
+    assert backup.configure("acme/other", GH_TOKEN)["ok"]
+    assert crons.get_job(cid)["enabled"] is True
+    assert cid in crons.read_crontab()
+
+
 def test_schedule_job_created(gh, ws, mx_state):
     crons = pytest.importorskip("maxxing.crons")
     gh.add_repo(REPO)
