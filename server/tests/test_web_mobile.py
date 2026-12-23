@@ -633,3 +633,9 @@ def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
     assert "[data-active]" in eff and "scrollTo" in eff
     assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
     assert "behavior" not in eff                                                # instant: no smooth scroll to chase
+
+
+def test_the_notifications_page_links_to_its_settings_on_a_phone():
+    src = _read("pages", "feed", "index.tsx")
+    gear = re.search(r"<Button[^\n]*navigate\('/settings/feed'\)[^\n]*>", src)
+    assert gear and "hidden" not in gear[0]
