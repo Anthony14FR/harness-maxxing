@@ -372,7 +372,7 @@ def _github(p: dict, h: dict) -> Event | None:
         return f"GitHub connected: {repo or 'webhook'}", "", "success", "", did
     if ev == "push":
         commits = p.get("commits") or []
-        branch = str(p.get("ref", "")).rsplit("/", 1)[-1]
+        branch = str(p.get("ref", "")).removeprefix("refs/heads/").removeprefix("refs/tags/")
         first = (commits[0].get("message", "") if commits else "").splitlines()[0:1]
         return (f"{len(commits)} commit(s) to {branch} - {repo}", first[0] if first else "", "info",
                 p.get("compare", ""), did)
