@@ -40,7 +40,7 @@ function customLine(c: PreflightCustom, t: ReturnType<typeof useT>) {
 export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate: () => void; updating: boolean }) {
   const t = useT()
   const navigate = useNavigate()
-  const pf = usePreflight(true, v.latest_commit)
+  const pf = usePreflight(true, v.latest_commit, v.commit)
   const assist = useUpdateAssist()
   const recheck = useRefreshPreflight()
   const p: Preflight | undefined = pf.data

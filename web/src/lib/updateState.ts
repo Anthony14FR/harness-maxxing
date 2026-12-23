@@ -12,3 +12,5 @@ export function planVerdict(p: Pick<Preflight, 'verdict' | 'customs'>): 'adapt' 
   if (p.verdict === 'adapt') return 'adapt'
   return p.customs.some((c) => c.status === 'unknown') ? 'unverified' : 'simple'
 }
+/** The cache key of a plan: the remote target and the local revision (a saved customization moves it). */
+export const preflightKeyPart = (target?: string | null, local?: string | null) => `${target ?? ''}|${local ?? ''}`

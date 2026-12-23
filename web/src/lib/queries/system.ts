@@ -3,6 +3,7 @@ import { api, seg } from '../api'
 import type { AttachmentsInfo, Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, SubscriptionPlan, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
+import { preflightKeyPart } from '../updateState'
 
 /** Health is pushed by the bus ("health" topic) and also refreshed every 60 s as a safety net. */
 export const healthQuery = () => ({ queryKey: qk.health, queryFn: () => api.get<Health>('/api/system/health') })
@@ -69,7 +70,10 @@ export function useCheckVersion() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => api.get<VersionInfo>('/api/system/version', { refresh: 1 }),
-    onSuccess: (v) => qc.setQueryData(qk.system.version, v),
+    onSuccess: (v) => {
+      qc.setQueryData(qk.system.version, v)
+      void qc.invalidateQueries({ queryKey: qk.system.preflight })   // same target, but the local changes may have moved
+    },
   })
 }
 export function useChangelog(enabled = true) {
@@ -146,9 +150,9 @@ export function useAutoUpdate() {
 }
 
 /** What the next update does to this server (simulated server-side on a throw-away copy; cached there). */
-export function usePreflight(enabled: boolean, target?: string | null) {
+export function usePreflight(enabled: boolean, target?: string | null, local?: string | null) {
   return useQuery({
-    queryKey: [...qk.system.preflight, target ?? ''],
+    queryKey: [...qk.system.preflight, preflightKeyPart(target, local)],
     queryFn: () => api.get<Preflight>('/api/system/update/preflight'),
     enabled,
     staleTime: 60_000,

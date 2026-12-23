@@ -3507,3 +3507,12 @@ def test_only_a_finished_simulation_announces_a_compatible_update(tmp_path):
         return [m.planVerdict(ok), m.planVerdict({ verdict: 'simple', customs: [{ status: 'ok' }, { status: 'unknown' }] }),
                 m.planVerdict({ verdict: 'adapt', customs: [{ status: 'unknown' }] })]""")
     assert out == ["simple", "unverified", "adapt"]
+
+
+def test_the_update_plan_is_asked_again_when_the_local_revision_changes(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, "return [m.preflightKeyPart('t1', 'a'), m.preflightKeyPart('t1', 'b'), m.preflightKeyPart('t1', 'a')]")
+    assert out[0] != out[1] and out[0] == out[2]
+    src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+    check = src[src.index("export function useCheckVersion()"):src.index("export function useChangelog")]
+    assert "invalidateQueries({ queryKey: qk.system.preflight })" in check                 # the manual check drops the plan
+    assert "preflightKeyPart(target, local)" in src
