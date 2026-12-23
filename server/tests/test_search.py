@@ -119,6 +119,39 @@ def test_a_long_text_excerpt_shows_the_word_looked_for_not_a_short_one():
     assert "\x02le\x03" in search._excerpt("rien le reste", "le", 4)          # a short word alone is still found
 
 
+def test_a_sub_folder_of_agents_does_not_hide_the_files_next_to_it(client, mx):
+    ws = config.workspace()
+    agents = ws / "projects" / "p" / "topics" / "t" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "README.md").write_text("zqxagentsreadme771\n")
+    search.refresh(True, True)
+    assert len(_q(client, "zqxagentsreadme771")) == 1
+    (agents / "writer").mkdir()
+    (agents / "writer" / "notes.md").write_text("zqxwriter772\n")
+    search.refresh(True, True)
+    assert len(_q(client, "zqxagentsreadme771")) == 1 and len(_q(client, "zqxwriter772")) == 1
+
+
+def test_a_query_with_separate_accent_marks_finds_the_same_notes(client, mx):
+    ws = config.workspace()
+    (ws / "projects" / "p" / "topics" / "t").mkdir(parents=True)
+    (ws / "projects" / "p" / "topics" / "t" / "notes.md").write_text("la facture d'\u00e9lectricit\u00e9 de mars\n")
+    search.refresh(True, True)
+    decomposed = "e\u0301lectricite\u0301"
+    assert len(_q(client, "\u00e9lectricit\u00e9")) == 1
+    assert len(_q(client, decomposed)) == 1
+    assert search.fts_query(decomposed) == search.fts_query("\u00e9lectricit\u00e9")
+    assert search.fts_query_any(decomposed) == search.fts_query_any("\u00e9lectricit\u00e9")
+    assert "\x02\u00e9lectricit\u00e9\x03" in search._excerpt("la facture d'\u00e9lectricit\u00e9", decomposed, 8)
+
+
+def test_a_long_text_excerpt_follows_the_rules_of_the_search():
+    body = "le début depuis the client. " + "rien " * 30_000 + "livraison zanzibarite du mois de mai"
+    assert "\x02de\x03 mai" in search._excerpt(body, "de", 8) and "\x02depuis" not in search._excerpt(body, "de", 8)
+    out = search._excerpt(body, "the zanzibarite", 8, True)          # loose: "the" is too common to count
+    assert "\x02zanzibarite\x03" in out and "\x02the" not in out, out
+
+
 def test_query_parsing():
     assert search.fts_query("Fact  client!") == '"Fact"* "client"*'
     assert search.fts_query('a "b') == '"a" "b"'
@@ -781,3 +814,67 @@ def test_a_folder_search_keeps_its_only_hit_behind_better_ones_elsewhere(client,
     assert len(cmd_search.find("horizon", ["file"], 8)[0]) == 8   # without --in: unchanged
     res, _ = cmd_search.find("horizon", ["file"], 5, "projects/acme/topics/bl_g")
     assert res == []                                              # a wildcard character is literal
+
+
+def test_a_folder_given_with_dots_and_slashes_is_the_same_folder(client, mx):
+    from maxxing import cmd_search
+    ws = config.workspace()
+    d = ws / "projects" / "acme" / "topics" / "blog"
+    d.mkdir(parents=True)
+    (d / "test.md").write_text("an albatros over the sea\n")
+    search.refresh()
+    rel = "projects/acme/topics/blog"
+    for within in (rel, "./" + rel, "projects//acme/topics/./blog/", f"{ws}/./{rel}", f"{ws}//{rel}"):
+        res, _ = cmd_search.find("albatros", ["file"], 8, within)
+        assert [r["title"] for r in res] == ["test.md"], within
+    for root in (".", "./", str(ws), f"{ws}/."):
+        assert [r["title"] for r in cmd_search.find("albatros", ["file"], 8, root)[0]] == ["test.md"], root
+
+
+def _session_with_words():
+    return _session("projects/acme/topics/blog", "Pistache", [
+        ("user", "Le fournisseur Pistache prépare le dernier devis."),
+        ("user", "On parle d'IA ici."),
+        ("user", "Navette seule."),
+        ("user", "La navette verte arrive demain."),
+        ("user", "Le point précédent. " * 85 + "Mon échéancier vient de changer."),
+        ("user", "Le point précédent. " * 85 + "Voir ALPHA-403. fin")])
+
+
+def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    one = cmd_search._in_session("Pistache", sid, 1)
+    assert len(one) == 1 and "fournisseur" in one[0]["text"]       # not the empty title row
+
+
+def test_session_search_is_strict_first_and_keeps_short_words(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    assert any("IA" in h["text"] for h in cmd_search._in_session("IA", sid, 5))
+    assert "verte" in cmd_search._in_session("navette verte", sid, 1)[0]["text"]   # both words before "Navette" alone
+
+
+def test_session_search_excerpt_is_centered_on_the_matched_word(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    for q in ("echeancier", "échéancier"):
+        assert "échéancier" in cmd_search._in_session(q, sid, 1)[0]["text"], q
+    for q in ("ALPHA-403?", "ALPHA-403"):
+        assert "ALPHA-403" in cmd_search._in_session(q, sid, 1)[0]["text"], q
+
+
+def test_search_api_kinds_ignore_spaces_around_the_names(client, mx):
+    ws = config.workspace()
+    (ws / "memory.md").write_text("# Global\n- le bouvreuil niche ici\n")
+    (ws / "notes.md").write_text("un bouvreuil dans la note\n")
+    search.refresh()
+    def got(kinds):
+        return {x["kind"] for x in client.get("/api/search", params={"q": "bouvreuil", "kinds": kinds}).json()["results"]}
+    want = got("memory,file")
+    assert want == {"memory", "file"}
+    for k in ("memory, file", "file, memory", "memory , file"):
+        assert got(k) == want, k

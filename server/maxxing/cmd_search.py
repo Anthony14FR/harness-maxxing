@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import sys
 
 from . import cli, config
@@ -32,7 +33,10 @@ def _clean(s: str) -> str:
 
 def _rel(path: str) -> str:
     """A path relative to the workspace: sessions give "projects/<p>/topics/<t>", files and memories their full path."""
-    p, ws = path.strip("/"), str(config.workspace()).strip("/")
+    def norm(x: str) -> str:                                   # "./a//b/." -> "a/b"; the root (".", "/") -> ""
+        x = posixpath.normpath(x.strip()).strip("/") if x.strip() else ""
+        return "" if x == "." else x
+    p, ws = norm(path), norm(str(config.workspace()))
     return "" if p == ws else p[len(ws) + 1:] if p.startswith(ws + "/") else p
 
 
@@ -55,23 +59,25 @@ def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet:
 
 def _in_session(q: str, sid: str, limit: int) -> list[dict]:
     from . import search
-    match = search.fts_query_any(q)
-    if not match:
-        return []
     search.search(q, ["session"], 1)                           # brings the index up to date
     from . import jarvis
     like = sid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"   # the id's start, literally
-    rows = search._reader().execute(
-        "SELECT items.body, items.at, items.path FROM fts JOIN items ON items.id = fts.rowid WHERE fts MATCH ? "
-        "AND items.kind='session' AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?",
-        (match, like, limit)).fetchall()
-    words = [w.lower() for w in q.split() if len(w) > 2]
+    rows = []
+    for match in (search.fts_query(q), search.fts_query_any(q)):     # every word first, then any of them
+        if not match:
+            continue
+        # body != '': the title row of the session is no message; the highlight marks what the engine matched
+        rows = search._reader().execute(
+            "SELECT items.body, items.at, items.path, highlight(fts, 1, char(2), char(3)) FROM fts "
+            "JOIN items ON items.id = fts.rowid WHERE fts MATCH ? AND items.kind='session' AND items.body != '' "
+            "AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?", (match, like, limit)).fetchall()
+        if rows:
+            break
     out = []
-    for body, at, path in rows:
+    for body, at, path, marked in rows:
         if jarvis.hides(path):                                 # as `search`: Jarvis's sessions stay hidden
             continue
-        low = body.lower()
-        pos = min((low.find(w) for w in words if w in low), default=0)
+        pos = max(0, marked.find("\x02"))                      # the first match, as the engine found it
         a = max(0, pos - AROUND // 2)
         out.append({"at": at, "text": ("…" if a else "") + _clean(body[a:a + AROUND]) + ("…" if a + AROUND < len(body) else "")})
     return out

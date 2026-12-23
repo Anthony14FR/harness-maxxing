@@ -244,10 +244,11 @@ def start_install(voices: list[str] | None = None) -> dict:
 
 
 # ---- what is said --------------------------------------------------------------------------------------------
-_FENCE = re.compile(r"```.*?(?:```|$)", re.S)
+_FENCE = re.compile(r"```.*?(?:```|$)|(?m:^)[ ]{0,3}~{3,}(?!~)[^\n]*(?:\n.*?)?(?:(?m:^)[ ]{0,3}~{3,}[ \t]*(?m:$)|\Z)", re.S)
 _TABLE = re.compile(r"(?m)^[ \t]*\|.*\|[ \t]*$\n?")         # [ \t], not \s: \s crossed empty lines (O(n²))
-_IMG = re.compile(r"!\[[^][\n]{0,500}\]\([^()\n]{0,500}\)")    # no [ or ( inside: a run of them is not O(n²)
-_LINK = re.compile(r"\[([^][\n]{1,500})\]\([^()\n]{0,500}\)")
+_DEST = r"\((?:[^()\n]|\((?:[^()\n]|\([^()\n]{0,300}\)){0,60}\)){0,500}\)"          # a link address: balanced () up to three deep, bounded, so a run of ( is not O(n²)
+_IMG = re.compile(r"!\[[^][\n]{0,500}\]" + _DEST)         # no [ inside the label: a run of them is not O(n²)
+_LINK = re.compile(r"\[([^][\n]{1,500})\]" + _DEST)
 _URL = re.compile(r"https?://\S+")
 _PATH = re.compile(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@+-]+/)+[\w.@+-]*")
 _CODE = re.compile(r"`([^`\n]{1,40})`|`[^`\n]*`")
@@ -256,10 +257,60 @@ _EMPH = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)([^\n]{1,300}?)(?<=\S)\1")   # bound
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿️‍]")
 
 
+_LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]")
+_INDENT = re.compile(r"(?: {4}|\t)")
+
+
+def _is_delimiter(line: str) -> list[str] | None:
+    """The cells of a Markdown table delimiter row (`--|:-:`, outer pipes or not), else None."""
+    t = line.strip()
+    if "|" not in t or len(t) > 2000:
+        return None
+    cells = t.strip("|").split("|")
+    return cells if all(re.fullmatch(r"\s*:?-+:?\s*", c) for c in cells) else None
+
+
+def _drop_blocks(s: str) -> str:
+    """Indented code blocks and tables without outer pipes, which the page draws as code / tables (one pass)."""
+    lines = s.split("\n")
+    out: list[str] = []
+    prev_blank, in_code, in_list, i = True, False, False, 0
+    while i < len(lines):
+        ln = lines[i]
+        if not ln.strip():
+            out.append(ln)
+            prev_blank = True
+            i += 1
+            continue
+        if _INDENT.match(ln) and (prev_blank or in_code) and not in_list:
+            in_code = True                            # a code line (blank lines inside it stay blank)
+            prev_blank = False
+            i += 1
+            continue
+        in_code = False
+        cells = _is_delimiter(lines[i + 1]) if i + 1 < len(lines) and "|" in ln and len(ln) <= 2000 else None
+        if cells is not None and len(ln.strip().strip("|").split("|")) == len(cells):
+            i += 2                                    # header + delimiter, then the rows (lines with a pipe)
+            while i < len(lines) and "|" in lines[i]:
+                i += 1
+            out.append("")
+            prev_blank = True
+            continue
+        if _LIST_ITEM.match(ln):
+            in_list = True
+        elif not _INDENT.match(ln) and not ln.startswith((" ", "\t")):
+            in_list = False
+        out.append(ln)
+        prev_blank = False
+        i += 1
+    return "\n".join(out)
+
+
 def spoken_text(md: str) -> str:
     """Markdown answer -> plain sentences worth saying."""
     s = _FENCE.sub(" ", md or "")
     s = _TABLE.sub(" ", s)
+    s = _drop_blocks(s)
     s = _IMG.sub(" ", s)
     s = _LINK.sub(r"\1", s)
     s = _URL.sub(" ", s)
@@ -439,7 +490,10 @@ def _synth(text: str, vid: str, speed: float) -> dict:
     with _lock:
         _worker_used = time.time()
         for _ in (1, 2):                       # a dead worker is started again once
-            w = _get_worker()
+            try:
+                w = _get_worker()
+            except OSError as e:                     # no process left, no memory, no executable
+                raise TTSError(503, "tts_unavailable", f"The voice could not be started: {e}"[:300])
             try:
                 w.stdin.write(json.dumps(req) + "\n")  # type: ignore[union-attr]
                 w.stdin.flush()                      # type: ignore[union-attr]
@@ -489,6 +543,8 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
         if end > len(head) // 2:
             head = head[:end]
     plain = spoken_text(head)
+    if not plain:                                         # only code and tables: nothing to say, no lone "…"
+        return [], False
     cut = len(plain) > limit or over
     plain = _cut(plain, limit, ragged=over) if cut else plain
     out: list[str] = []

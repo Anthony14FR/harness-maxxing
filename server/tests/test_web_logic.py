@@ -1954,7 +1954,19 @@ def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):
         return [await m.play(a, 'refused', signal), await m.play(a, 'ok.wav', signal), made.length]""")
     assert out == ["NotAllowedError", None, 1]
     src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
-    assert "heard === 0) fail(" in src and "unlockedAudio()" in src
+    assert "'failed'" in src and "fail({ code: 'failed'" in src and "unlockedAudio()" in src
+
+
+def test_a_partial_listen_is_said_unless_it_was_stopped(tmp_path):
+    """A part that fails (503) or a stream cut short used to close the card without a word once one part was heard."""
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """
+        const o = (s) => m.listenOutcome({ parts: 3, said: 3, heard: 3, done: true, stopped: false, errored: false, ...s })
+        return [o({}), o({ heard: 2 }), o({ said: 1, heard: 1, done: false }), o({ said: 1, heard: 1 }), o({ done: false }),
+                o({ heard: 0 }), o({ heard: 1, stopped: true }), o({ said: 1, heard: 1, done: false, errored: true }),
+                o({ parts: undefined, said: 2, heard: 2 })]""")
+    assert out == ["ok", "incomplete", "incomplete", "incomplete", "incomplete", "failed", "ok", "ok", "ok"]
+    src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
+    assert "listenOutcome({" in src and "'listen.incomplete'" in src
 
 
 def test_a_chart_scale_stays_finite_at_the_ends_of_the_float_range(tmp_path):
@@ -3654,3 +3666,24 @@ def test_a_report_of_the_previous_version_is_hidden_until_the_new_one_arrives(tm
     assert out == [None, True, True, False, False, False]
     src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
     assert "awaitingReport(q.state.data, Date.now())" in src                               # the page asks again meanwhile
+
+
+PALETTE_VIEW = WEB / "components" / "shell" / "paletteView.ts"
+
+
+def test_the_palette_lists_only_results_of_the_text_in_the_field(tmp_path):
+    # the search answers for the text 200 ms ago: Enter right after a keystroke opened a session of the old query
+    out = _run_ts(tmp_path, PALETTE_VIEW, "return [m.settled('checkout', 'checkout '), m.settled('checkout', 'checkoutzzzzzz')]")
+    assert out == [True, False]
+    src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert "const live = settled(dq, q)" in src
+    assert "const found = live && asyncResults.q === dq" in src
+    assert "live && counts.q === dq" in src and "const ownN = live && asyncResults.q === dq" in src
+
+
+def test_the_palette_says_nothing_found_only_when_no_session_or_result_is_listed(tmp_path):
+    # cmdk does not count the force-mounted sessions and search results: "Nothing found." sat above a session
+    out = _run_ts(tmp_path, PALETTE_VIEW, "return [m.showEmpty(1, 0), m.showEmpty(0, 2), m.showEmpty(0, 0)]")
+    assert out == [False, False, True]
+    src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert re.search(r"showEmpty\(sessions\.length, Object\.keys\(asyncGroups\)\.length\) && \(\s*<Cmdk\.Empty", src)

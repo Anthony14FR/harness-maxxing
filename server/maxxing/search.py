@@ -39,6 +39,7 @@ import sqlite3
 import stat
 import threading
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 from typing import Callable
@@ -519,6 +520,8 @@ def _layout(base: str) -> tuple[list[str], list[tuple[str, set[str]]]]:
             agents = _subdirs(adir, base, True)
             mem += agents
             buckets += [(a, set()) for a in agents]
+            if agents:                                  # files directly under agents/ stay indexed
+                buckets.append((adir, set(agents)))
             buckets.append((t, {adir} if agents else set()))
         buckets.append((pdir, {tdir}))
     buckets.append((base, {projects}))
@@ -724,10 +727,15 @@ def optimize() -> None:
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
+def _words(q: str) -> list[str]:
+    """The words of a query, in NFC: accents written as separate marks (copied text) stay one word."""
+    return _WORD.findall(unicodedata.normalize("NFC", q or ""))
+
+
 def fts_query(q: str) -> str | None:
     """User text -> FTS5 query: every word is required, as a prefix when it has 3+ characters (a 2-letter
     prefix matches most of the index: "de", "th"...)."""
-    words = _WORD.findall(q or "")[:12]
+    words = _words(q)[:12]
     if not words:
         return None
     return " ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in words)
@@ -744,7 +752,7 @@ déjà maintenant aussi donc mais car""".split())
 def fts_query_any(q: str) -> str | None:
     """The loose query of recall (`maxxing search`): ANY word of 3+ characters, as a prefix. BM25 then puts first the
     rows that hold the most and the rarest of them, so one word too many no longer hides the answer."""
-    words = list(dict.fromkeys(w for w in _WORD.findall(q or "") if len(w) >= 3 and w.lower() not in _COMMON))[:16]
+    words = list(dict.fromkeys(w for w in _words(q) if len(w) >= 3 and w.lower() not in _COMMON))[:16]
     if not words:
         return None
     return " OR ".join(f'"{w}"*' for w in words)
@@ -766,15 +774,20 @@ def _reader() -> sqlite3.Connection:
 SNIPPET_SQL_MAX = 64 * 1024        # characters of a text above which its excerpt is cut in Python (_excerpt)
 
 
-def _excerpt(body: str, q: str, n_words: int) -> str:
-    """snippet() of FTS5 for a long text: about n_words words around the first word starting with a word of `q`,
-    the hit between \x02 and \x03; the start of the text when no word is found as written (accents...)."""
+def _excerpt(body: str, q: str, n_words: int, loose: bool = False) -> str:
+    """snippet() of FTS5 for a long text: about n_words words around the first word the search matched (the same
+    rules as fts_query / fts_query_any: a word of 1-2 letters whole, a longer one as a prefix), the hit between
+    \x02 and \x03; the start of the text when no word is found as written (accents...)."""
     hit = None
-    terms = list(dict.fromkeys(re.findall(r"\w+", q.lower())))
+    if loose:
+        found = [w for w in _words(q) if len(w) >= 3 and w.lower() not in _COMMON][:16]
+    else:
+        found = _words(q)[:12]
+    terms = list(dict.fromkeys(t.lower() for t in found))
     # words of 1-2 letters ("le", "a") only when the query has nothing else: they would win over the word looked for
     terms = [t for t in terms if len(t) >= 3] or terms
     for term in terms:
-        m = re.search(r"(?<!\w)" + re.escape(term) + r"\w*", body, re.IGNORECASE)
+        m = re.search(r"(?<!\w)" + re.escape(term) + (r"\w*" if len(term) >= 3 else r"(?!\w)"), body, re.IGNORECASE)
         if m and (hit is None or m.start() < hit.start()):
             hit = m
     if hit is None:
@@ -878,7 +891,7 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 f"""SELECT rowid, snippet(fts, 1, char(2), char(3), '…', {n_words}) FROM fts
                     WHERE fts MATCH ? AND rowid IN ({','.join('?' * len(small))})""",
                 (match, *small)).fetchall()) if small else {}
-            snips.update({i: _excerpt(b, q, n_words) for i, b in big.items()})
+            snips.update({i: _excerpt(b, q, n_words, loose) for i, b in big.items()})
             rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
                     for kind, ref, path, title, at, rid, score in best]
             untitled = [f"{r[0][0]}:{r[1]}" for r in rows if r[0] in ("session", "group") and not r[3]]

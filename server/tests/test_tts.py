@@ -301,3 +301,57 @@ def test_a_reused_reading_lives_ten_more_minutes(tmp_path, monkeypatch):
     mtime = (tmp_path / "a.wav").stat().st_mtime
     assert base + 610 - mtime < tts.KEEP_S
     assert tts.say_cached("Hello there.", None, 1.0, "en") == {"file": "a.wav"}
+
+
+def test_code_only_answer_has_nothing_to_say_at_any_size():
+    for n in (100, 12001, 40000):
+        assert tts.chunks("```\n" + "x" * n + "\n```") == ([], False)
+    assert tts.chunks("Before.\n```\nx\n```\nAfter.")[0] == ["Before. After."]
+
+
+def test_a_voice_that_cannot_start_is_an_unavailable_error_and_counted(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(tts, "root", lambda: tmp_path / "tts")
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    py = tts.root() / "venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    monkeypatch.setattr(tts, "pick_voice", lambda *a, **k: next(iter(tts.VOICES)))
+    monkeypatch.setattr(tts, "_worker", None)
+    seen = []
+    monkeypatch.setattr(tts, "_count", lambda text, t0, seconds, ok=True: seen.append(ok))
+
+    def boom(*a, **k):
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+    monkeypatch.setattr(tts.subprocess, "Popen", boom)
+    with pytest.raises(tts.TTSError) as e:
+        tts.synth("bonjour")
+    assert e.value.status == 503 and e.value.code == "tts_unavailable" and seen == [False]
+    assert tts._lock.acquire(timeout=1)
+    tts._lock.release()
+
+
+def test_forms_the_page_draws_as_code_or_a_table_are_not_read():
+    """Tilde fences, indented blocks and tables without outer pipes, like the backtick and piped forms."""
+    for block in ("~~~\nprint(7)\n~~~", "~~~py\nprint(7)\n\nprint(8)\n~~~", "    print(7)\n\n    print(8)", "\tprint(7)",
+                  "a | b\n-- | --\n1 | 2\n3 | 4", "```\nprint(7)\n```", "|a|b|\n|-|-|\n|1|2|"):
+        assert tts.spoken_text(f"Avant.\n\n{block}\n\nAprès.") == "Avant. Après.", block
+    # an indented line is not code in a paragraph, a list item, nor a table-less pipe line
+    assert tts.spoken_text("Avant.\n    suite.\nAprès.") == "Avant. suite. Après."
+    assert tts.spoken_text("- item\n\n    suite de l'item.\n\nAprès.") == "item. suite de l'item. Après."
+    assert tts.spoken_text("Use a | b to pipe.") == "Use a | b to pipe."
+
+
+def test_a_link_address_with_parentheses_keeps_its_label_and_the_punctuation():
+    assert tts.spoken_text("Passez par [le manuel](guide_(fr).html) pour réussir.") == "Passez par le manuel pour réussir."
+    assert tts.spoken_text("Le [manuel](https://exemple.net/nom_(film)), puis la suite.") == "Le manuel, puis la suite."
+    assert tts.spoken_text("Voir ![schéma](img_(1).png) ici.") == "Voir ici."
+
+
+def test_the_markdown_cleanup_stays_linear_on_hostile_text():
+    import time
+    for hostile in ("[a](" * 50000, "[a](" + "(x)" * 70000, "[a](" + "(" * 200000, "|" * 200000, "a|" * 100000 + "\n" + "-|" * 100000,
+                    "~" * 200000, "~~~a\n" * 40000, "    x\n" * 40000, "[a]((x)" * 30000):
+        t0 = time.time()
+        tts.spoken_text(hostile)
+        assert time.time() - t0 < 3, hostile[:12]
