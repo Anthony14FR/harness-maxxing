@@ -370,3 +370,32 @@ def test_download_keeps_file_name_and_refuses_bad_ref(ln, tmp_path):
     with pytest.raises(ChannelError):
         run(ch.download(FileIn(ref="m5"), tmp_path / "gone"))
     assert not (tmp_path / "gone").exists()
+
+
+@pytest.mark.parametrize("fail", [httpx.Response(500, json={"message": "oops"}), httpx.ConnectError("no route")])
+def test_reply_5xx_or_failed_connection_pushes_instead(ln, fail):
+    _, ch = ln
+    ch._quota_at = 10 ** 12
+
+    def h(req):
+        if req.url.path.endswith("/reply"):
+            if isinstance(fail, Exception):
+                raise fail
+            return fail
+        return httpx.Response(200, json={"sentMessages": [{"id": "p1"}]})
+    mock(ch, h)
+    inc = Incoming(chat="U111", user="U111", extra={"reply_token": "rt", "reply_at": time.time()})
+    assert run(ch.send("U111", "x", incoming=inc)).msg_id == "p1"
+    assert [r.url.path for r in ch.calls] == ["/v2/bot/message/reply", "/v2/bot/message/push"]
+
+
+def test_reply_read_timeout_is_not_pushed_twice(ln):
+    _, ch = ln
+
+    def h(req):
+        raise httpx.ReadTimeout("slow")
+    mock(ch, h)
+    inc = Incoming(chat="U111", user="U111", extra={"reply_token": "rt", "reply_at": time.time()})
+    with pytest.raises(ChannelError):
+        run(ch.send("U111", "x", incoming=inc))
+    assert [r.url.path for r in ch.calls] == ["/v2/bot/message/reply"]

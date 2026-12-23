@@ -60,6 +60,7 @@ RETRY_WAIT = 1.0                   # a push is tried again once after this (same
 QUOTA_EVERY = 600.0                # the quota is read again at most this often (after pushes)
 NAMES_KEEP = 500
 UNREACHABLE = ("did not answer", "unreachable")
+_NOT_SENT = ("ConnectError", "ConnectTimeout", "PoolTimeout")   # network errors before anything was sent
 _ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 QUOTA_MESSAGE = ("LINE refused the message: the monthly message limit of your LINE Official Account plan is reached. "
@@ -301,6 +302,8 @@ class LineChannel(Channel):
                                 "and set LINE up again.", "auth")
         if "reply token" in low:
             return ChannelError("LINE refused the reply token (expired or already used)", "reply_token")
+        if status >= 500:
+            return ChannelError(f"LINE: server error (HTTP {status})", "server_error")
         if status == 429:
             return ChannelError("LINE: too many requests, try again in a moment", "rate_limit")
         extra = f" ({'; '.join(d for d in details if d)[:200]})" if any(details) else ""
@@ -486,9 +489,12 @@ class LineChannel(Channel):
                                       json={"replyToken": tok, "messages": msgs, "notificationDisabled": silent})
                 return self._sent(got, chat)
             except ChannelError as e:
-                if e.code != "reply_token":
+                # a refused token, a 5xx or a connection that never opened: nothing reached the chat, push instead (a
+                # read timeout may have gone through: not here, a push would show the answer twice)
+                if e.code not in ("reply_token", "server_error") and not (
+                        e.code == "unreachable" and any(f"({t})" in str(e) for t in _NOT_SENT)):
                     raise
-                log.info("line: reply token refused, pushing instead")
+                log.info("line: reply failed (%s), pushing instead", e.code)
         try:
             got = await self._api("POST", "/v2/bot/message/push", retry_key=str(uuid.uuid4()),
                                   json={"to": chat, "messages": msgs, "notificationDisabled": silent})
