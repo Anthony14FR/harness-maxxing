@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+from types import SimpleNamespace
 
-from maxxing import config, customs, extensions, smartupdate
+import pytest
+
+from maxxing import config, customs, deps, extensions, smartupdate
 from test_cmd_core import _git, env, repos, run_cli  # noqa: F401  (fixtures)
 from test_customs import _head, _rewrite_upstream, _upstream_release, code  # noqa: F401  (fixture)
 
@@ -227,3 +230,29 @@ def test_automatic_update_ignores_a_rebuilt_web_ui_when_nothing_is_behind(code, 
     monkeypatch.setattr(auto_update, "pending_update", lambda: False)
     monkeypatch.setattr(auto_update, "start_assist", lambda rep: started.append(rep) or {"id": "s1"})
     assert auto_update.tick(lambda: started.append("spawn"), now=1000.0) == "up_to_date" and started == []
+
+
+def _page(d, js):
+    (d / "page.js").write_text(js)
+    return SimpleNamespace(id="notes", label=lambda: "Notes", type="page", enabled=True, error="", has_api=False,
+                           has_html=False, has_page=True, dir=d)
+
+
+@pytest.mark.skipif(not deps.node_bin(), reason="needs Node.js")
+def test_the_page_of_an_extension_is_checked_as_a_module(tmp_path):
+    good = smartupdate._check_extension(_page(tmp_path, "export function mount(el) {}\n"))
+    assert good["ok"], good["error"]
+    bad = smartupdate._check_extension(_page(tmp_path, "export function mount(el) {\n  const = ;\n}\n"))
+    assert not bad["ok"]
+    assert bad["error"].startswith("page.js:2") and "SyntaxError" in bad["error"].splitlines()[-1]
+
+
+def test_the_page_of_an_extension_is_checked_with_our_node(tmp_path, monkeypatch):
+    """An older Node.js of the system comes first on PATH: it is not the one Harness Maxxing uses."""
+    for name, code in (("ours", 0), ("system", 1)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "node").write_text(f"#!/bin/sh\ncat >/dev/null\nexit {code}\n")
+        (tmp_path / name / "node").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'system'}:/usr/bin:/bin")
+    monkeypatch.setattr(deps, "node_bin", lambda: tmp_path / "ours" / "node")
+    assert smartupdate._check_extension(_page(tmp_path, "export function mount(el) {}\n"))["ok"]
