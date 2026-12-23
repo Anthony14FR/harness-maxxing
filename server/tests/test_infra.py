@@ -1599,6 +1599,15 @@ def test_infra_json_resources_not_an_object_never_breaks_the_routes(org, client,
     assert client.get("/api/infra/remote", params={"path": "p/t"}).status_code == 200
 
 
+@pytest.mark.parametrize("bad", [5, True, "x", {"a": 1}])
+def test_infra_json_servers_or_domains_not_a_list_is_an_empty_list(org, bad):  # noqa: F811
+    registry.path().write_text(json.dumps({"version": 1, "servers": bad, "domains": bad}))
+    d = registry.load()
+    assert d["servers"] == [] and d["domains"] == []
+    registry.add_domain("a.com")                                  # the file can still be repaired through the CLI
+    assert registry.load()["domains"] == ["a.com"]
+
+
 def test_annotate_snapshot_with_a_non_object_resource(org, client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(infra, "refresh_in_background", lambda: True)
     config.update_config(infra_page=True)
