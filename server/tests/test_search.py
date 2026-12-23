@@ -796,3 +796,21 @@ def test_a_folder_given_with_dots_and_slashes_is_the_same_folder(client, mx):
         assert [r["title"] for r in res] == ["test.md"], within
     for root in (".", "./", str(ws), f"{ws}/."):
         assert [r["title"] for r in cmd_search.find("albatros", ["file"], 8, root)[0]] == ["test.md"], root
+
+
+def _session_with_words():
+    return _session("projects/acme/topics/blog", "Pistache", [
+        ("user", "Le fournisseur Pistache prépare le dernier devis."),
+        ("user", "On parle d'IA ici."),
+        ("user", "Navette seule."),
+        ("user", "La navette verte arrive demain."),
+        ("user", "Le point précédent. " * 85 + "Mon échéancier vient de changer."),
+        ("user", "Le point précédent. " * 85 + "Voir ALPHA-403. fin")])
+
+
+def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    one = cmd_search._in_session("Pistache", sid, 1)
+    assert len(one) == 1 and "fournisseur" in one[0]["text"]       # not the empty title row

@@ -67,7 +67,7 @@ def _in_session(q: str, sid: str, limit: int) -> list[dict]:
     like = sid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"   # the id's start, literally
     rows = search._reader().execute(
         "SELECT items.body, items.at, items.path FROM fts JOIN items ON items.id = fts.rowid WHERE fts MATCH ? "
-        "AND items.kind='session' AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?",
+        "AND items.kind='session' AND items.body != '' AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?",
         (match, like, limit)).fetchall()
     words = [w.lower() for w in q.split() if len(w) > 2]
     out = []
