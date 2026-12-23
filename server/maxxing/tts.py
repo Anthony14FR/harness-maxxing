@@ -439,7 +439,10 @@ def _synth(text: str, vid: str, speed: float) -> dict:
     with _lock:
         _worker_used = time.time()
         for _ in (1, 2):                       # a dead worker is started again once
-            w = _get_worker()
+            try:
+                w = _get_worker()
+            except OSError as e:                     # no process left, no memory, no executable
+                raise TTSError(503, "tts_unavailable", f"The voice could not be started: {e}"[:300])
             try:
                 w.stdin.write(json.dumps(req) + "\n")  # type: ignore[union-attr]
                 w.stdin.flush()                      # type: ignore[union-attr]

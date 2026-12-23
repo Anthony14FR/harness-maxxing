@@ -307,3 +307,25 @@ def test_code_only_answer_has_nothing_to_say_at_any_size():
     for n in (100, 12001, 40000):
         assert tts.chunks("```\n" + "x" * n + "\n```") == ([], False)
     assert tts.chunks("Before.\n```\nx\n```\nAfter.")[0] == ["Before. After."]
+
+
+def test_a_voice_that_cannot_start_is_an_unavailable_error_and_counted(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(tts, "root", lambda: tmp_path / "tts")
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    py = tts.root() / "venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    monkeypatch.setattr(tts, "pick_voice", lambda *a, **k: next(iter(tts.VOICES)))
+    monkeypatch.setattr(tts, "_worker", None)
+    seen = []
+    monkeypatch.setattr(tts, "_count", lambda text, t0, seconds, ok=True: seen.append(ok))
+
+    def boom(*a, **k):
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+    monkeypatch.setattr(tts.subprocess, "Popen", boom)
+    with pytest.raises(tts.TTSError) as e:
+        tts.synth("bonjour")
+    assert e.value.status == 503 and e.value.code == "tts_unavailable" and seen == [False]
+    assert tts._lock.acquire(timeout=1)
+    tts._lock.release()
