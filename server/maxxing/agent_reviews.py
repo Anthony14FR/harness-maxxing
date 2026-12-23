@@ -259,6 +259,22 @@ def agent_gone(path: str) -> None:
         log.exception("agent %s: reviews left in the feed", path)
 
 
+def agent_back(path: str) -> None:
+    """The agent came back from the Trash: its requests still waiting get their Notifications card again."""
+    try:
+        with _lock:
+            items = _load(path)
+            now = time.time()
+            for r in items:
+                if r.get("status") == "pending" and now <= float(r.get("expires") or 0):
+                    r["event"] = _feed_new(path, r)
+            _save(path, items)
+        from . import bus
+        bus.invalidate("agents", "feed")
+    except Exception:  # noqa: BLE001 - the restore goes on
+        log.exception("agent %s: reviews back in the feed", path)
+
+
 def pending_count(path: str) -> int:
     """Waiting requests (the agent's `waiting` count, like its approvals)."""
     try:

@@ -1989,17 +1989,20 @@ def to_trash(paths: list[str], item: Path) -> None:
 def from_trash(box: Path, old_prefix: str, new_prefix: str) -> None:
     """A Trash item came back as `new_prefix` (was `old_prefix`): its agents get their thread, state and cron jobs."""
     d = config.state_dir("agents")
-    for f in sorted([*box.glob("*__*__*.json*"), *box.glob("*__*__*.roles")]):
+    for f in sorted([*box.glob("*__*__*.json*"), *box.glob("*__*__*.roles"), *box.glob("*__*__*.reviews")]):
         key, _, ext = f.name.partition(".")
         p = parse("projects/{}/topics/{}/agents/{}".format(*key.split("__"))) if key.count("__") == 2 else None
         old = agent_path(*p) if p else ""
         if not old or not (old == old_prefix or old.startswith(old_prefix + "/")) \
-                or ext not in ("json", "jsonl", "roles"):
+                or ext not in ("json", "jsonl", "reviews", "roles"):
             continue
         new = new_prefix + old[len(old_prefix):]
         if is_agent_path(new) and not _state_file(new, ext).exists():
             f.rename(d / f"{_key(new)}.{ext}")
             _invalidate_thread(new)
+            if ext == "reviews":
+                from . import agent_reviews
+                agent_reviews.agent_back(new)           # its waiting requests are in Notifications again
     try:
         from . import crons
         for cid in (config.read_json(box / "crons.json", {}) or {}).get("jobs") or []:
