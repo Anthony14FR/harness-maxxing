@@ -491,6 +491,9 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
     cur = ""
     for sent in _sentence.split(plain):
         while len(sent) > CHUNK_CHARS * 1.5:              # a sentence without a stop: cut at a space
+            if cur:                                       # what came before is said first
+                out.append(cur)
+                cur = ""
             head = sent[:CHUNK_CHARS].rsplit(" ", 1)[0] if " " in sent[:CHUNK_CHARS] else sent[:CHUNK_CHARS]
             out.append(head)
             sent = sent[len(head):].lstrip()

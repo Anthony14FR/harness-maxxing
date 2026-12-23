@@ -261,3 +261,11 @@ def test_spoken_text_is_linear_on_blank_lines_and_brackets():
         tts.spoken_text(md)
         assert time.monotonic() - t0 < 0.05, md[:5]
     assert tts.spoken_text("A — b and [the doc](https://x.y/z) ![img](a.png)") == "A, b and the doc."
+
+
+def test_a_long_sentence_is_read_after_the_text_before_it():
+    md = "D'abord. Puis " + "mot " * 110 + "fin. Ensuite."
+    for limit in (1500, 6000):
+        parts, cut = tts.chunks(md, limit)
+        assert not cut
+        assert " ".join(parts).split() == tts.spoken_text(md).split()
