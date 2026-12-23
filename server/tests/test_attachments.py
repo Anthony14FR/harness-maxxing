@@ -552,3 +552,64 @@ def test_refs_read_before_the_spaces_fix_are_read_again(client, topic, mx):
     refs["s"]["a"], refs["s"]["off"] = [], os.path.getsize(store.log_path(s["id"]))
     attachments._scan_source(refs, "s", store.log_path(s["id"]))
     assert f in refs["s"]["a"]
+
+
+def _save_uploads(files, folder, track):
+    """What the upload routes do (the real save, then the pending set)."""
+    from maxxing.api import sessions
+    try:
+        return sessions.save_uploads(files, folder, track)
+    except TypeError:                                   # (before the pending set existed)
+        return sessions.save_uploads(files, folder)
+
+
+def test_two_identical_files_sent_in_parallel_keep_a_count_and_a_file(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    first = _up(client, topic, "old.pdf", b"other")
+    folder = Path(first).parent
+    mk = lambda n: [UploadFile(io.BytesIO(b"same pdf bytes"), size=14, filename=n, headers=None)]
+    a = save_uploads(mk("a.pdf"), folder, True)      # both saved before either is checked, as parallel requests
+    b = save_uploads(mk("b.pdf"), folder, True)
+    ra = attachments.after_upload(a)
+    rb = attachments.after_upload(b)
+    assert Path(ra[0]["path"]).exists() and Path(rb[0]["path"]).exists()
+    assert ra[0]["path"] == rb[0]["path"]
+    assert attachments._state()["uploads"][ra[0]["path"]][1] == 2     # shared by two uploads: a discard keeps it
+    assert attachments.discard([ra[0]["path"]]) == [] and Path(rb[0]["path"]).exists()
+    assert not attachments._pending
+
+
+def test_a_file_already_there_sent_twice_in_parallel_returns_paths_that_exist(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    old = _up(client, topic, "old.pdf", b"same pdf bytes")
+    folder = Path(old).parent
+    mk = lambda n: [UploadFile(io.BytesIO(b"same pdf bytes"), size=14, filename=n, headers=None)]
+    a = save_uploads(mk("n1.pdf"), folder, True)
+    b = save_uploads(mk("n2.pdf"), folder, True)
+    out = attachments.after_upload(a) + attachments.after_upload(b)
+    assert [Path(f["path"]).exists() for f in out] == [True, True]
+    assert attachments._state()["uploads"][old][1] == 3
+
+
+def test_the_pending_uploads_are_forgotten_on_every_way_out(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    folder = Path(_up(client, topic, "x.pdf", b"x")).parent
+    big = UploadFile(io.BytesIO(b"y" * 10), size=10, filename="y.pdf", headers=None)
+    class Boom(io.BytesIO):
+        def read(self, n=-1):
+            raise RuntimeError("client gone")
+    bad = UploadFile(Boom(b"z"), size=1, filename="z.pdf", headers=None)
+    with pytest.raises(RuntimeError):
+        save_uploads([big, bad], folder, True)             # the second fails: none stays, none pending
+    assert not attachments._pending
+    p = save_uploads([big], folder, True)
+    assert attachments._pending
+    with pytest.raises(ValueError):
+        attachments.after_upload([{**p[0], "size": "bad"}])     # an exception in the middle
+    assert not attachments._pending

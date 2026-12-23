@@ -712,18 +712,49 @@ def _same_in(root: Path, new: Path, size: int, skip: set[str] = frozenset()) -> 
     return None
 
 
+_pending: dict[str, float] = {}       # saved by an upload route, not yet through `after_upload` (any request)
+_pending_lock = threading.Lock()
+PENDING_S = 3600                      # (one whose request died between the two calls is forgotten after that)
+
+
+def expect(path: str) -> None:
+    """A file just saved by an upload route that will call `after_upload` (`drop` on any other way out): the other
+    requests, sent in parallel, must not take it for a file that is already there."""
+    now = time.time()
+    with _pending_lock:
+        for p in [p for p, at in _pending.items() if now - at > PENDING_S]:
+            del _pending[p]
+        _pending[str(path)] = now
+
+
+def drop(paths) -> None:
+    with _pending_lock:
+        for p in paths:
+            _pending.pop(str(p), None)
+
+
 def after_upload(saved: list[dict]) -> list[dict]:
     """Files just saved by an upload route: one identical to a file of the same attachments folder is dropped for
     that file (its path returned instead, its date renewed: it was just sent again); each is recorded as an upload
     (the sweep and `discard` act only on those)."""
     now = time.time()
+    try:
+        return _after_upload(saved, now)
+    finally:
+        drop(str(d.get("path") or "") for d in saved)
+
+
+def _after_upload(saved: list[dict], now: float) -> list[dict]:
     out = []
-    waiting = {str(d.get("path") or "") for d in saved}       # files of this upload not checked yet
     with _state_lock:
+        with _pending_lock:                                   # (read under the lock: a parallel request already
+            waiting = set(_pending)                           # checked is a match, one still to check is not)
+        waiting |= {str(d.get("path") or "") for d in saved}
         st = _state()
         for d in saved:
             p = str(d.get("path") or "")
             waiting.discard(p)
+            drop([p])                                         # checked now: recorded below, a match for the others
             owner = owner_of(p)
             if owner is None:
                 out.append(d)
@@ -733,6 +764,9 @@ def after_upload(saved: list[dict]) -> list[dict]:
                 same = _same_in(root, Path(p), int(d.get("size") or os.lstat(p).st_size), waiting)
             except OSError:
                 same = None
+            with _pending_lock:
+                if same in _pending:                          # a request that began after the list was taken
+                    same = None
             if same and owner_of(same) is not None:
                 try:
                     os.utime(same, None, follow_symlinks=False)   # renewed first: on failure the new file stays
