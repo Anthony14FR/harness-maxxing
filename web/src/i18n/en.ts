@@ -2107,6 +2107,7 @@ export const en = {
   'system.pendingRolledBack': 'Update {version} was rolled back',
   'system.pendingRolledBackDesc': 'The new version did not start, so the previous one was restored automatically - nothing lost. Ask Harness in the system project (topic harness) to look into it.',
   'system.askClaude': 'Ask Harness',
+  'update.checkDelayed': "The last check failed, so this is the previous answer. Harness will ask again.",
   'update.checking': "Checking what this update changes on your server…",
   'update.simpleTitle': "Ready to update",
   'update.simpleTitleCustoms': "Compatible: your {count} changes carry over",

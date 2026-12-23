@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { Button, Spinner, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
+import { planView } from '@/lib/updateState'
 
 const sessionHref = (s: Session) => `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`
 
@@ -48,14 +49,15 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
       onError: () => toast.error(t('update.assistFailed')),
     })
 
-  if (pf.isPending)
+  const view = planView(p, pf.isError, pf.isPending)
+  if (view.kind === 'loading')
     return (
       <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="preflight-loading">
         <Spinner className="size-3.5" /> {t('update.checking')}
       </p>
     )
   // preflight unavailable (no git clone, offline...): the plain button, as before
-  if (!p || pf.isError || !p.ok)
+  if (view.kind === 'plain' || !p)
     return (
       <div>
         <Button loading={updating} onClick={onUpdate}>
@@ -101,6 +103,7 @@ export function UpdatePlan({ v, onUpdate, updating }: { v: VersionInfo; onUpdate
             {p.notes.length > 0 && <Row tone="info">{t('update.notes', { count: p.notes.length })}</Row>}
           </ul>
         )}
+        {view.delayed && <p className="text-xs text-warning" data-testid="preflight-delayed">{t('update.checkDelayed')}</p>}
         <p className="text-xs text-muted-foreground">{adapt ? t('update.adaptDesc') : t('update.simpleDesc')}</p>
       </div>
       <div className="flex flex-wrap gap-2">

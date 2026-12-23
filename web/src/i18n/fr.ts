@@ -2091,6 +2091,7 @@ export const fr: Record<keyof typeof en, string> = {
   'system.pendingRolledBack': 'La mise à jour {version} a été annulée',
   'system.pendingRolledBackDesc': 'La nouvelle version n’a pas démarré : l’ancienne a été remise automatiquement, rien n’est perdu. Demandez à Harness dans le projet system (topic harness) de regarder.',
   'system.askClaude': 'Demander à Harness',
+  'update.checkDelayed': "La dernière vérification a échoué : voici la réponse précédente. Harness redemandera.",
   'update.checking': "Vérification de ce que cette mise à jour change sur votre serveur…",
   'update.simpleTitle': "Prêt à mettre à jour",
   'update.simpleTitleCustoms': "Compatible : vos {count} modifications sont conservées",

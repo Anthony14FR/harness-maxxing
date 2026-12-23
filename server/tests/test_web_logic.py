@@ -3489,3 +3489,13 @@ def test_the_restart_watch_gives_up_on_a_timer_not_on_an_answer(tmp_path):
     card = (WEB / "pages" / "settings" / "sections" / "VersionCard.tsx").read_text(encoding="utf-8")
     assert "setTimeout(" in card and "restartTimeLeft(start.current" in card
     assert "Date.now() - start.current > UPDATE_TIMEOUT_MS" not in card     # the old check, reached only on an answer
+UPDATE_STATE = WEB / "lib" / "updateState.ts"
+
+
+def test_a_failed_recheck_keeps_the_last_valid_update_plan_on_screen(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const plan = { ok: true, verdict: 'adapt', customs: [] }
+        return [m.planView(plan, true, false), m.planView(plan, false, false), m.planView(undefined, true, false),
+                m.planView(undefined, false, true)]""")
+    assert [o["kind"] for o in out] == ["plan", "plan", "plain", "loading"]
+    assert [o["delayed"] for o in out] == [True, False, False, False]
