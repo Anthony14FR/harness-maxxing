@@ -759,6 +759,23 @@ def test_a_nan_or_infinite_number_never_breaks_the_stored_data(client, body):
     assert client.get(f"/api/webhooks/{h['id']}/data?format=csv").status_code == 200
 
 
+def test_a_lone_surrogate_in_a_json_body_is_bad_json_not_a_500(client):
+    """json.loads takes "\\ud800" but payload.json cannot be written in UTF-8: UnicodeEncodeError, error 500
+    (and callers that retry on errors retried forever)."""
+    for body in (b'{"n": "a\\ud800b"}', b'{"a\\ud800": 1}'):
+        with pytest.raises(webhooks.WebhookError) as e:
+            webhooks.parse_payload("POST", "application/json", body, {}, None)
+        assert e.value.code == "bad_json"
+    assert webhooks.parse_payload("POST", "application/json", b'{"n": "\\ud83d\\ude00"}', {}, None) == {"n": "\U0001f600"}
+    for kind in ("store", "notify"):
+        h = client.post("/api/webhooks", json={"name": "s" + kind, "trigger": {"kind": "in", "unsigned": True},
+                                               "action": {"kind": kind}}).json()
+        r = client.post(f"/api/hooks/{_tok(h)}", content=b'{"n": "a\\ud800b"}',
+                        headers={"Content-Type": "application/json"})
+        assert r.status_code < 300                    # kept as text, like any body that is not JSON
+        _done(h["id"], r.json()["call"])
+
+
 def test_a_deeply_nested_json_body_is_refused_and_leaves_no_orphan_folder(mx, monkeypatch):
     """json.loads takes ~1000 levels but writing payload.json back failed (RecursionError): error 500, and the
     call folder (body, request.json) stayed on disk with no record, so the pruning never removed it."""

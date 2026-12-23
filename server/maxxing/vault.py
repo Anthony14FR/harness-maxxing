@@ -173,14 +173,16 @@ def set_check(name: str, command: str) -> None:
         config.set_secret("vault", vault)
 
 
-def record_check(name: str, command: str, ok: bool, out: str, at: float) -> bool:
-    """Store the result of a check (only if the key still has that command) -> stored."""
+def record_check(name: str, command: str, ok: bool, out: str, at: float, value: str | None = None) -> bool:
+    """Store the result of a check (only if the key still has that command, and that value when given) -> stored."""
     with config._lock:
         s = config.load_secrets()
         vault = s.get("vault") if isinstance(s.get("vault"), dict) else {}
         cur = vault.get(name)
         c = cur.get("check") if isinstance(cur, dict) else None
         if not isinstance(c, dict) or c.get("command") != command:
+            return False
+        if value is not None and cur.get("value") != value:       # replaced while the check ran
             return False
         cur["check"] = {"command": command, "at": at, "ok": bool(ok), "out": out}
         config.set_secret("vault", vault)

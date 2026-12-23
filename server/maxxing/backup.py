@@ -1000,9 +1000,11 @@ def _utf8(rel: str) -> bool:
     return True
 
 
-def _extract(wc: Path, rev: str, timeout: int = 300) -> tuple[dict[str, bytes], set[str]]:
+def _extract(wc: Path, rev: str, timeout: int = 300,
+             dropped: list[str] | None = None) -> tuple[dict[str, bytes], set[str]]:
     """The backup's files at `rev` and the names of those saved executable (git mode 100755). The archive is read as
-    git writes it (never held whole in memory): a file too large is skipped unread, the total stops it early."""
+    git writes it (never held whole in memory): a file too large is skipped unread, the total stops it early.
+    A name that is not UTF-8 is skipped and added to `dropped` (the restore says so)."""
     out: dict[str, bytes] = {}
     executables: set[str] = set()
     total = 0
@@ -1031,6 +1033,8 @@ def _extract(wc: Path, rev: str, timeout: int = 300) -> tuple[dict[str, bytes], 
                 with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
                     for m in tf:
                         rel = _safe_rel(m.name)
+                        if m.isfile() and rel is not None and not _utf8(rel) and dropped is not None:
+                            dropped.append(rel.encode("utf-8", "replace").decode())
                         if not m.isfile() or rel is None or not _utf8(rel) or m.size > MAX_FILE:   # a backup never has more
                             continue
                         total += m.size
@@ -1084,14 +1088,15 @@ def restore(ref: str | None = None, hold: bool | None = None) -> dict:
                 raise BackupError("The backup repository is empty.", "empty")
             if ref and git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=wc, check=False).returncode:
                 raise BackupError(f"Unknown revision {ref!r}.", "bad_ref")
-            files, executables = _extract(wc, rev)
-            return _apply(files, hold, executables)
+            dropped: list[str] = []
+            files, executables = _extract(wc, rev, dropped=dropped)
+            return _apply(files, hold, executables, dropped)
     except BackupError as e:
         return {"ok": False, "files": 0, "error": str(e), "code": e.code}
 
 
 def _apply(files: dict[str, bytes], hold: bool | None = None,
-           executables: set[str] | frozenset[str] = frozenset()) -> dict:
+           executables: set[str] | frozenset[str] = frozenset(), dropped: list[str] | None = None) -> dict:
     root = config.workspace()
     root.mkdir(parents=True, exist_ok=True)
     root = root.resolve()
@@ -1109,7 +1114,7 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
         hold = not _fresh_server()
     hooks_kept: dict[str, object] = {}
     rules_held: list[str] = []
-    skipped: list[str] = []
+    skipped: list[str] = list(dropped or [])
 
     def put(dest: Path, data: bytes, rel_trash: str, executable: bool = False) -> bool:
         nonlocal unchanged

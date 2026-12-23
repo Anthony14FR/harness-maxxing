@@ -160,6 +160,20 @@ def _first_today(key: str, day: str) -> bool:
         return True
 
 
+def _forget_today(key: str, day: str) -> None:
+    """`key` of _first_today whose notification could not be written: said again at the next check."""
+    p = config.state_dir() / "usage_alerts.json"
+    with _said_lock:
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(d, dict) and isinstance(d.get(day), list) and key in d[day]:
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps({day: [x for x in d[day] if x != key]}))
+            tmp.replace(p)
+
+
 def _spike(path: str, factor: float, now: float) -> None:
     from . import feed
     day = store.day_of(now)
@@ -178,16 +192,25 @@ def _spike(path: str, factor: float, now: float) -> None:
             return
         if not _first_today(f"spike:{path}", day):
             return
-        feed.post(f"{name} costs more than usual today",
-                  f"{spent:.2f} $ so far today, {times:.1f} times its usual day ({base:.2f} $, median of the last "
-                  f"{BASE_DAYS} days). Nothing is stopped: give it a daily budget in its settings if that is not "
-                  "expected.", "warning", "system", agents._page(path), dedupe=f"usage:spike:{day}:{path}",
-                  agent=path, actions=OPEN)
+        key = f"spike:{path}"
+        try:
+            feed.post(f"{name} costs more than usual today",
+                      f"{spent:.2f} $ so far today, {times:.1f} times its usual day ({base:.2f} $, median of the last "
+                      f"{BASE_DAYS} days). Nothing is stopped: give it a daily budget in its settings if that is not "
+                      "expected.", "warning", "system", agents._page(path), dedupe=f"usage:spike:{day}:{path}",
+                      agent=path, actions=OPEN)
+        except Exception:
+            _forget_today(key, day)                  # not said: said at the next check
+            raise
     elif _first_today("spike", day):
-        feed.post("Today costs more than usual",
-                  f"{spent:.2f} $ so far today, {times:.1f} times a usual day ({base:.2f} $, median of the last "
-                  f"{BASE_DAYS} days). Nothing is stopped: Settings -> Usage shows where it goes and sets a daily "
-                  "budget.", "warning", "system", URL, dedupe=f"usage:spike:{day}", actions=OPEN)
+        try:
+            feed.post("Today costs more than usual",
+                      f"{spent:.2f} $ so far today, {times:.1f} times a usual day ({base:.2f} $, median of the last "
+                      f"{BASE_DAYS} days). Nothing is stopped: Settings -> Usage shows where it goes and sets a daily "
+                      "budget.", "warning", "system", URL, dedupe=f"usage:spike:{day}", actions=OPEN)
+        except Exception:
+            _forget_today("spike", day)
+            raise
 
 
 # ---- one turn ------------------------------------------------------------------------------------------------

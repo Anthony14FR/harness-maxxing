@@ -922,6 +922,7 @@ def test_a_file_name_that_is_not_utf8_is_skipped_by_the_restore(gh, ws, mx_state
     assert r["ok"], r
     assert (ws / "memory.md").read_text() == "- pushed fact\n"
     assert not any(b"weird" in os.fsencode(p.name) for p in ws.iterdir())
+    assert r["skipped"] == ["weird?.sh"]                       # said, not lost in silence
 
 
 def test_a_backup_larger_than_the_restore_limit_is_refused(gh, ws, mx_state, monkeypatch):

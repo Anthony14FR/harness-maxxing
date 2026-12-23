@@ -197,8 +197,15 @@ def due(now: float | None = None) -> int:
                 if why != "gone":
                     _note(sid, why, "warn")
                 continue
-            service.send_message(sid, TEXT, source=SOURCE, ref=f"{REF}{int(e.get('attempt') or 1)}",
-                                 sender={"kind": "system", "title": "Usage limit"}, shown=SHOWN)
+            try:
+                service.send_message(sid, TEXT, source=SOURCE, ref=f"{REF}{int(e.get('attempt') or 1)}",
+                                     sender={"kind": "system", "title": "Usage limit"}, shown=SHOWN)
+            except KeyError:
+                raise
+            except Exception:  # noqa: BLE001 - never sent twice (paid), but the conversation says it did not start
+                _clear(sid)
+                _note(sid, "This turn could not start again by itself. Send a message to continue.", "warn")
+                raise
             n += 1
         except KeyError:                        # the session was deleted
             _waiting.discard(sid)

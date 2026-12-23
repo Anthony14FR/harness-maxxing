@@ -3139,3 +3139,71 @@ def test_a_team_message_never_delivered_is_not_shown_as_delivered():
     i = chat.index("m.undelivered?.length")                           # its own mark, apart from the clock of `pending`
     assert "team.undelivered" in chat[i:i + 400] and "m.undelivered.map" in chat[i:i + 400]
     assert "team.undelivered" in (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+
+
+def test_a_chart_scale_keeps_a_value_that_is_a_power_of_ten_even_when_tiny(tmp_path):
+    """10 ** -4 is 0.00009999999999999999: the top of 0.0001 doubled and the ticks carried float noise."""
+    out = _run_ts(tmp_path, WEB / "pages" / "dashboard" / "chartScale.ts", """
+        const bad = []
+        for (let k = -20; k <= 22; k++) { const v = Number(`1e${k}`); if (m.niceMax(v) !== v) bad.push(k) }
+        return [bad, m.chartScale([0.0001], 100), m.niceMax(0.00035), m.niceMax(3), m.niceMax(70)]""")
+    assert out == [[], {"min": 0, "max": 0.0001, "ticks": [0, 0.00005, 0.0001]}, 0.0005, 5, 100]
+
+
+def test_a_list_badge_initials_never_cut_an_emoji_in_half(tmp_path):
+    src = (WEB / "pages" / "dashboard" / "rich.tsx").read_text(encoding="utf-8")
+    m = re.search(r"^function initials\(.*?^}\n", src, re.S | re.M)
+    assert m, "initials() not found"
+    mod = tmp_path / "src.ts"
+    mod.write_text("export " + m.group(0), encoding="utf-8")
+    out = _run_ts(tmp_path, mod, """return ['😀 Smile', '𝒜cme beta', '😀', 'acme-corp', 'solo', '', 'a'].map(m.initials)""")
+    assert out == ["😀S", "𝒜B", "😀", "AC", "SO", "?", "A"]
+
+
+def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
+        const t = (c) => m.toolLabel('Bash', 'shell', { command: c }, (k, v) => k + JSON.stringify(v || {}), (p) => p).title
+        return ['cat "my file (1).txt"', 'grep -A 3 foo f.txt', 'rg -t py foo', 'grep -rn "a|b" src', 'cat a.txt && cat b.txt',
+                "grep 'x;y' f", 'ls | grep foo'].map(t)""")
+    assert out == ['tl.bash.read{"file":"my file (1).txt"}', 'tl.bash.search{"what":"foo"}', 'tl.bash.search{"what":"foo"}',
+                   'tl.bash.search{"what":"a|b"}', 'tl.bash.read{"file":"a.txt"}', 'tl.bash.search{"what":"x;y"}',
+                   'tl.bash.list{}']
+
+
+def test_a_touch_cancelled_by_the_system_sends_no_click_to_the_live_browser(tmp_path):
+    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useState(v) { return [v, () => {}] }
+export function useCallback(f) { return f }
+""", encoding="utf-8")
+    src = WEB / "features" / "browser" / "useLiveTouch.ts"
+    out = _run_ts_stubbed(tmp_path, src, """
+        const sent = []
+        const box = { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }
+        const h = {}
+        const pane = { current: { addEventListener: (n, f) => { h[n] = f }, removeEventListener() {}, getBoundingClientRect: () => box, clientWidth: 100, clientHeight: 100 } }
+        const img = { current: { getBoundingClientRect: () => box, style: {}, offsetLeft: 0, offsetTop: 0, offsetWidth: 100, offsetHeight: 100 } }
+        m.useLiveTouch(pane, img, (x) => sent.push(x), true)
+        const t = (i, x, y) => ({ identifier: i, clientX: x, clientY: y })
+        const ev = (touches) => ({ target: img.current, touches, preventDefault() {} })
+        const clicks = () => sent.filter((x) => x.t === 'mouse' && x.type === 'up').length
+        const run = (fingers, end) => {
+          const before = clicks()
+          h.touchstart(ev(fingers))
+          h[end](ev([]))
+          return clicks() - before
+        }
+        const one = [t(1, 50, 50)], two = [t(1, 30, 50), t(2, 70, 50)]
+        const res = [run(one, 'touchcancel'), run(two, 'touchcancel'), run(one, 'touchend')]
+        return res""", prelude="globalThis.setInterval = () => 0\nglobalThis.ResizeObserver = class { observe() {} disconnect() {} }\nglobalThis.requestAnimationFrame = () => 1\nglobalThis.cancelAnimationFrame = () => {}\n",
+        swap={"import * as React from 'react'": "import * as React from './react2.mjs'", "import './live-touch.css'\n": ""})
+    assert out == [0, 0, 1]
+
+
+def test_a_lone_carriage_return_is_said_before_the_editor_rewrites_it(tmp_path):
+    """CodeMirror cuts on a lone \\r too: such a file is written back with \\n (never all in \\r), and the viewer says so."""
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "lineEnds.ts", """
+        return ['a\\nb\\rc\\n', 'a\\rb\\nc\\n', 'a\\rb\\r\\nc', 'a\\r\\nb\\n', 'a\\r\\nb\\r\\n', '\\na\\n', 'a\\rb\\r', 'ab']
+          .map((v) => [m.eolOf(v), m.mixedEol(v)])""")
+    assert out == [["\n", True], ["\n", True], ["\r\n", True], ["\r\n", True], ["\r\n", False], ["\n", False], ["\r", False], ["", False]]
+    view = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
+    assert "mixedEol(base.content)" in view and "{dirty && mixed && (" in view
+    assert "eolOf(value)" in (WEB / "features" / "files" / "CodeEditor.tsx").read_text(encoding="utf-8")

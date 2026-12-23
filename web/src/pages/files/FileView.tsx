@@ -32,6 +32,7 @@ import {
   usePresentation,
 } from '@/components/ui'
 import { basename, dirname, iconFor, isRendered, isTextDoc, isTextual, joinPath, kindOf, uniqueName } from '@/features/files/kinds'
+import { mixedEol } from '@/features/files/lineEnds'
 import { ArchiveView, CsvView, FontView, HtmlView } from '@/features/files/rich'
 import { openFileViewer, useFileViewer } from '@/features/files/viewerStore'
 
@@ -84,8 +85,8 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
   const [params] = useSearchParams()
   const [mode, setMode] = React.useState<MdMode>(params.get('edit') === '1' ? 'edit' : 'preview')
   const dirty = !!base && doc !== base.content
-  // Windows and Unix line breaks in one file: the editor writes them all like the first one (CodeEditor eolOf)
-  const mixedEol = !!base && /\r\n/.test(base.content) && /(^|[^\r])\n/.test(base.content)
+  // several kinds of line breaks in one file: the editor writes them all the same way (lineEnds eolOf)
+  const mixed = React.useMemo(() => !!base && mixedEol(base.content), [base])
   const live = React.useRef({ doc, base, dirty, skipGuard: false })
   live.current = { ...live.current, doc, base, dirty }
 
@@ -437,7 +438,7 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
           {t('files.goneUnsaved')}
         </div>
       )}
-      {dirty && mixedEol && (
+      {dirty && mixed && (
         <div className="shrink-0 border-b bg-warning/10 px-4 py-2 text-[13px]" role="status" data-testid="file-mixed-eol">
           {t('doc.mixedEol')}
         </div>

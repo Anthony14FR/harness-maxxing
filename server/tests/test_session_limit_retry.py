@@ -79,6 +79,23 @@ def test_a_message_from_the_owner_while_the_retry_is_sent_cancels_it(client, top
     assert m["turns"] == 2 and m["last_turn"]["source"] == "web" and not m.get("queue") and not _plan(sid)
 
 
+def test_a_retry_that_could_not_be_sent_says_so_in_the_conversation(client, topic, monkeypatch):
+    """The conversation said "restarts at 4pm"; when the write failed it kept saying it, and nothing started."""
+    from maxxing.sessions import service
+    sid = _stopped(client, topic)
+    wait_idle(client, sid)
+    _due_now(sid)
+    before = len(_notes(client, sid))
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(service, "send_message", full)
+    assert limitretry.due() == 0
+    assert not _plan(sid) and sid not in limitretry._waiting
+    assert len(_notes(client, sid)) == before + 1 and "Send a message to continue" in _notes(client, sid)[-1]
+    assert limitretry.due() == 0                               # not sent again
+
+
 def _session(sid: str, refs: list[str], **extra) -> dict:
     at = store.read(sid)["last_turn"]["at"]
     return {"id": sid, "path": "projects/acme/topics/blog", "source": "web", "state": "error", "error": LIMIT,

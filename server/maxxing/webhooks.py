@@ -764,6 +764,10 @@ def parse_payload(method: str, content_type: str, body: bytes, query: dict, fiel
             raise _bad("bad_json", "The body is not valid JSON") from None
         if _too_deep(v):
             raise _bad("bad_json", f"The body is nested more than {JSON_DEPTH} levels deep")
+        try:
+            json.dumps(v, ensure_ascii=False).encode("utf-8")   # a lone \ud800 parses, but cannot be written back
+        except UnicodeEncodeError:
+            raise _bad("bad_json", "The body holds a lone surrogate (\\ud800)") from None
         return v
     if ct == "application/x-www-form-urlencoded":
         try:

@@ -202,6 +202,19 @@ def test_two_runs_of_a_failing_check_at_once_post_one_notification(client, mx, m
     assert [e["title"] for e in feed.list_events(source="keys")["events"]] == ["Key KC2: its check failed"]
 
 
+def test_a_check_finishing_after_the_key_was_replaced_is_not_recorded(client, mx):
+    import threading
+    vault.put("KC3", "old_value_kc3")
+    vault.set_check("KC3", 'sleep 1; test "$KC3" = new_value_kc3')           # fails for the old value
+    th = threading.Thread(target=keychecks.run, args=("KC3",))
+    th.start()
+    time.sleep(0.4)
+    vault.put("KC3", "new_value_kc3")                                          # pasted while the check runs
+    th.join()
+    assert vault.checks()["KC3"]["ok"] is None and vault.checks()["KC3"]["at"] is None
+    assert feed.find("key:KC3#check") is None                                  # the new value was never tested
+
+
 def test_keycheck_scrub_base64():
     import base64
     value = "s3cr3t-Value_0123456789"

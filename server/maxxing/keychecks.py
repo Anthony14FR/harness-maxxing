@@ -152,7 +152,8 @@ def _run(name: str, now: float | None) -> dict:
     except OSError as e:
         ok, out = False, f"cannot run: {e.strerror or e}"
     out = _trim(_scrub(out, value))
-    vault.record_check(name, c["command"], ok, out, at)
+    if not vault.record_check(name, c["command"], ok, out, at, value):
+        return {"name": name, "ok": None, "out": "", "at": None, "error": "the key changed"}   # its new value is not tested
     try:
         _notify(name, ok, out)
     except Exception:  # noqa: BLE001 - a notification never stops the checks

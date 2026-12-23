@@ -87,6 +87,25 @@ def test_a_plan_alert_the_feed_could_not_take_is_said_at_the_next_reading(client
     assert len(_events("claude plan")) == 1
 
 
+def test_an_unusual_day_alert_the_feed_could_not_take_is_said_at_the_next_check(client, topic, monkeypatch):
+    for ago in (1, 2, 3, 5):
+        _spend(topic, 4.0, ago)
+    m = _spend(topic, 13.0)
+    real = feed.post
+
+    def refused(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(feed, "post", refused)
+    with pytest.raises(OSError):
+        usage_alerts._spike("", 3.0, time.time())
+    assert _events("more than usual") == []
+    monkeypatch.setattr(feed, "post", real)
+    usage_alerts.check(m, None)
+    usage_alerts.check(m, None)
+    assert len(_events("more than usual")) == 1
+
+
 def test_an_unusual_day_is_said_once(client, topic):
     for ago in (1, 2, 3, 5):
         _spend(topic, 4.0, ago)

@@ -182,7 +182,8 @@ export function avatarColor(a: ListAvatar): string {
 
 function initials(text: string): string {
   const words = text.split(/[\s\-_./]+/).filter(Boolean)
-  const s = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)
+  const first = (w: string) => Array.from(w)   // code points: an emoji is not cut in half
+  const s = words.length > 1 ? first(words[0])[0] + first(words[1])[0] : first(words[0] || '?').slice(0, 2).join('')
   return s.toUpperCase()
 }
 

@@ -952,7 +952,7 @@ function QueueText({ text, files }: { text: string; files?: string[] }) {
   let at = 0
   spans.forEach(([s, e, p], i) => {
     if (s > at) parts.push(text.slice(at, s))
-    parts.push(link(p, baseName(p), `p${i}`))
+    parts.push(link(p, baseName(p) + text.slice(s + p.length, e), `p${i}`))
     at = e
   })
   if (at < text.length) parts.push(text.slice(at))

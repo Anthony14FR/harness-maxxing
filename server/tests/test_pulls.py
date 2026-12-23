@@ -398,6 +398,23 @@ def test_history_stays_history_when_github_fails_after_watching_is_back_on(clien
     assert prwatch.scan() == [sid]
     wait_idle(client, sid)
     assert "note 20" in _said(sid)[-1]["text"] and "note 10" not in _said(sid)[-1]["text"]
+def test_a_watched_pr_reads_the_comments_past_the_first_hundred(monkeypatch):
+    """GitHub lists comments oldest first, 100 a page: the 101st (a request for a fix) was never read."""
+    from maxxing import prwatch
+    allc = [{"id": i, "created_at": f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}Z", "body": f"c{i}",
+             "user": {"login": "dev", "type": "User"}, "author_association": "OWNER"} for i in range(130)]
+
+    def fake(full, path, params=None):
+        if path.endswith("/pulls/7"):
+            return {"state": "open", "updated_at": "now", "head": {"sha": "abc"}, "mergeable": True}
+        if path.endswith("/issues/7/comments"):
+            page = (params or {}).get("page", 1)
+            return allc[(page - 1) * 100:page * 100]
+        return []
+    monkeypatch.setattr(gitview, "_gh_repo", fake)
+    monkeypatch.setattr(gitview, "_checks", lambda full, sha: [])
+    evs = prwatch.events("acme/app", 7, {}, set())
+    assert len(evs) == 130 and evs[-1][0] == "c:129"
 
 
 def test_a_strangers_fork_is_never_watched(client, gh, clone):

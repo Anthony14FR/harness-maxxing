@@ -863,8 +863,9 @@ def on_workspace_change(change: dict) -> None:
             _save_raw(jobs)                    # the crontab lines do not change (they name the job id)
 
 
-def _changed(cur: dict, fields: dict) -> tuple[dict, bool]:
-    """A saved job with `fields` changed -> (the job to save, its waiting retry goes). Raises CronError."""
+def _changed(cur: dict, fields: dict) -> tuple[dict, bool, bool]:
+    """A saved job with `fields` changed -> (the job to save, its waiting retry goes, its reused session goes: another
+    model, or none). Raises CronError."""
     cid = cur["id"]
     merged = {**DEFAULTS, **cur, **{k: v for k, v in fields.items() if k in DEFAULTS}}
     if str(fields.get("schedule") or "").strip() and "once_at" not in fields:
@@ -882,7 +883,7 @@ def _changed(cur: dict, fields: dict) -> tuple[dict, bool]:
     # switched off or on, or another run: its waiting retry goes
     drop = j["enabled"] != bool(cur.get("enabled", True)) or any(
         j.get(k) != cur.get(k, DEFAULTS.get(k)) for k in ("once_at", "schedule", "command", "prompt", "topic_path"))
-    return new, drop
+    return new, drop, j.get("model") != cur.get("model", DEFAULTS.get("model"))
 
 
 def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict | None:
@@ -894,10 +895,12 @@ def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict 
                 if if_updated is not None and abs(float(cur.get("updated") or 0) - if_updated) > 1e-3:
                     raise CronError(f"changed since {if_updated} (now {cur.get('updated')}): read it again "
                                     "(maxxing cron show)", "changed")
-                new, drop = _changed(cur, fields)
+                new, drop, fresh = _changed(cur, fields)
                 _commit(jobs, jobs[:i] + [new] + jobs[i + 1:])
                 if drop:                               # only once saved: a refused change keeps its retry
                     _drop_retry(cid)
+                if fresh:                              # the next run opens a session on the new model (or the default)
+                    _drop_session(cid)
                 break
         else:
             return None
@@ -911,24 +914,28 @@ def update_jobs(changes: list[tuple[str, dict]]) -> list[bool | Exception]:
     out: list[bool | Exception] = []
     with _lock:
         jobs = _load_for_write()
-        new, drop = list(jobs), []
+        new, drop, fresh = list(jobs), [], []
         for cid, fields in changes:
             i = next((k for k, j in enumerate(new) if j["id"] == cid), None)
             if i is None:
                 out.append(False)
                 continue
             try:
-                new[i], gone = _changed(new[i], fields)
+                new[i], gone, other = _changed(new[i], fields)
             except Exception as e:                     # noqa: BLE001 - one refused job leaves the others
                 out.append(e)
                 continue
             out.append(True)
             if gone:
                 drop.append(cid)
+            if other:
+                fresh.append(cid)
         if any(r is True for r in out):
             _commit(jobs, new)
             for cid in drop:                           # only once saved: a refused change keeps its retry
                 _drop_retry(cid)
+            for cid in fresh:
+                _drop_session(cid)
     return out
 
 
@@ -958,9 +965,15 @@ def delete_job(cid: str) -> bool:
 def _forget_job(cid: str) -> None:
     """A removed job leaves no waiting retry and no remembered Claude session."""
     _drop_retry(cid)
-    m = config.read_json(_dir() / "sessions.json", {}) or {}
-    if m.pop(cid, None):
-        config.write_json(_dir() / "sessions.json", m)
+    _drop_session(cid)
+
+
+def _drop_session(cid: str) -> None:
+    """The job's next run opens a new session (a model changed in the session itself stays respected until then)."""
+    with _lock:
+        m = config.read_json(_dir() / "sessions.json", {}) or {}
+        if m.pop(cid, None):
+            config.write_json(_dir() / "sessions.json", m)
 
 
 # =============================================================================================

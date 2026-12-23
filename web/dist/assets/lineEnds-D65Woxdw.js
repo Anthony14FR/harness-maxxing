@@ -1,0 +1,1 @@
+var e=e=>(/\r?\n/.exec(e)||/\r/.exec(e)||[``])[0],t=e=>[/\r\n/,/(^|[^\r])\n/,/\r(?!\n)/].filter(t=>t.test(e)).length>1;export{t as n,e as t};
