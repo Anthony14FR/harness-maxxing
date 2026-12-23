@@ -218,3 +218,38 @@ def test_the_microsoft_sign_in_is_kept_from_sessions_like_a_password(ms, servers
     assert vault.internal(acc["password_key"])                      # no MCP config, no device form hands it out
     assert not vault.internal(oauth_ms.CLIENT_KEY) and not vault.internal(oauth_ms.TENANT_KEY)
     imap.forget(acc["id"])
+
+
+def test_a_mailbox_removed_during_a_refresh_leaves_nothing_behind(ms, servers):
+    acc, _ = mail.add_microsoft_account(ADDR, _signed_in(ms))
+    oauth_ms.forget(acc["id"])
+    ms.rotate = True
+    started, go = threading.Event(), threading.Event()
+    real = oauth_ms._post
+
+    def slow(url, data):
+        started.set()
+        go.wait(5)
+        return real(url, data)
+
+    oauth_ms._post = slow
+    errs = []
+
+    def refresh():
+        try:
+            oauth_ms.access_token(acc)
+        except MailError as e:
+            errs.append(e.code)
+
+    try:
+        t = threading.Thread(target=refresh)
+        t.start()
+        assert started.wait(5)
+        mail.delete_account(acc["id"])                  # removed while Microsoft is answering
+        go.set()
+        t.join(10)
+    finally:
+        oauth_ms._post = real
+    assert errs == ["no_account"]
+    assert vault.get(acc["password_key"]) is None       # the key is not back in the Keys
+    assert acc["id"] not in oauth_ms._tokens

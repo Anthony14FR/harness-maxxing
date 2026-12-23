@@ -223,11 +223,15 @@ def access_token(acc: dict) -> str:
                                     f"({res.get('error') or code}): sign in again (E-mail page, or "
                                     f"`maxxing mail login {acc['id']}`)")
         rt = res.get("refresh_token") or data["refresh_token"]
-        if rt != data["refresh_token"]:           # Microsoft rotates it: keep the newest
-            vault.put(acc["password_key"], json.dumps({**data, "refresh_token": rt}), expose=False)
         exp = time.time() + int(res.get("expires_in") or 3600)
-        with _tlock:
-            _tokens[acc["id"]] = (res["access_token"], exp, rt)
+        from .. import mail
+        with mail._lock:                          # the mailbox may have been removed during the call: write nothing then
+            if not any(a["id"] == acc["id"] and a.get("password_key") == acc.get("password_key") for a in mail._load()):
+                raise MailError("no_account", f"no mailbox {acc['id']}")
+            if rt != data["refresh_token"]:       # Microsoft rotates it: keep the newest
+                vault.put(acc["password_key"], json.dumps({**data, "refresh_token": rt}), expose=False)
+            with _tlock:
+                _tokens[acc["id"]] = (res["access_token"], exp, rt)
         return res["access_token"]
 
 
