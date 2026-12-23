@@ -239,9 +239,11 @@ export function findPaths(text: string, root: PathRoots): [number, number, strin
  *  file name that is visibly longer are refused: the path has no extension of its own and the same line goes on with
  *  words that end in one ("... 10.00.png"; the words hold a digit or a capital, so "see /root/dir and run build.sh"
  *  still links /root/dir), or "(n).ext" follows. A path with an extension ("/root/a.md (12 KB)", "/root/a.md and b.txt")
- *  is complete. `end` is where the path ends in `text`. */
+ *  is complete, and so is one followed by "(12 KB)". `end` is where the path ends in `text`. */
 const EXT_END = /^[^\s]*\.([A-Za-z0-9]{1,5})$/
 function isCutPath(text: string, end: number, p: string): boolean {
+  // "/root/p/report(1).pdf", "/root/p/page(auth)/login.tsx": the parenthesis is inside the name; "/root/a.md(12 KB)" is not
+  if (text[end] === '(' && /^\([^()\n]{0,40}\)(?:\/|\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9]))/.test(text.slice(end, end + 64))) return true
   if (text[end] !== ' ' || /\.[A-Za-z0-9]{1,6}$/.test(p.slice(p.lastIndexOf('/')))) return false
   if (/^ \(\d+\)\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/.test(text.slice(end, end + 16))) return true
   const words = text.slice(end + 1, end + 256).split('\n', 1)[0].split(' ', 6) // a window: a long line stays linear
