@@ -779,3 +779,12 @@ def test_mark_all_read_reads_the_open_alerts_at_once(mx, monkeypatch):
     assert sorted(e["title"] for e in out) == sorted(f"Request {i}" for i in range(30))
     assert all(e["read"] == 1 for e in out)
     assert calls["get"] == 0 and calls["settings"] <= 1, calls
+
+
+@pytest.mark.parametrize("ref,shown", [
+    ("refs/heads/main", "main"), ("refs/heads/feature/login", "feature/login"),
+    ("refs/heads/dependabot/npm_and_yarn/vite-7.1.2", "dependabot/npm_and_yarn/vite-7.1.2"), ("refs/tags/v1.2", "v1.2"),
+])
+def test_a_github_push_names_the_whole_branch(ref, shown):
+    p = {"ref": ref, "commits": [{"message": "Add the form"}], "repository": {"full_name": "acme/site"}}
+    assert feedhooks._github(p, {"x-github-event": "push"})[0] == f"1 commit(s) to {shown} - acme/site"
