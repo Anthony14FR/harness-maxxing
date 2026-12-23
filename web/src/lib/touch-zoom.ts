@@ -136,7 +136,8 @@ export function useTouchZoom(ref: React.RefObject<HTMLElement | null>, handlers:
         const last = s[s.length - 1]
         const dt = last.t - first.t
         // A finger held still before it lifts throws nothing: the last moves are old.
-        const live = dt > 0 && performance.now() - last.t <= 100
+        // A gesture cancelled by the system throws nothing either.
+        const live = e.type !== 'touchcancel' && dt > 0 && performance.now() - last.t <= 100
         h.current.panEnd?.(live ? (last.x - first.x) / dt : 0, live ? (last.y - first.y) / dt : 0)
         return
       }

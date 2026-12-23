@@ -227,3 +227,16 @@ def test_a_new_pair_of_fingers_is_the_new_anchor_of_the_zoom(tmp_path):
       h.touchend(ev('touchend', t(1, 80), t(3, 30)))
       return log""")
     assert out["repair"] == [55]                          # the midpoint of the pair (80, 30)
+
+
+def test_a_drag_cancelled_by_the_system_throws_nothing(tmp_path):
+    out = _zoom(tmp_path, """
+      for (const [at, end] of [[1000, 'touchcancel'], [2000, 'touchend']]) {
+        setNow(at); h.touchstart(ev('touchstart', t(4, 200)))
+        setNow(at + 10); h.touchmove(ev('touchmove', t(4, 150)))
+        setNow(at + 20); h.touchmove(ev('touchmove', t(4, 100)))
+        setNow(at + 30); h.touchend(ev(end))
+      }
+      return log""")
+    assert out["panEnd"][0] == [0, 0]                     # cancelled: no launch
+    assert out["panEnd"][1][0] < -1                       # released by the finger: still thrown
