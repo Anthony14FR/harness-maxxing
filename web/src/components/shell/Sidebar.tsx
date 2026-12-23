@@ -20,7 +20,7 @@ import { HelpMenu } from './HelpMenu'
 import { UpdateIndicator } from './UpdateIndicator'
 import { useDragOrder } from './dragOrder'
 import { useAppsPanel } from './dialog-stores'
-import { reslot, subGroups } from './appsLayout'
+import { reslot, slotOrder, subGroups } from './appsLayout'
 import { useShowSessions } from '@/features/notify/showSessions'
 import { usePrefetchLink } from '@/pages/pageData'
 
@@ -255,7 +255,7 @@ function AppsRow({ collapsed, idx }: { collapsed: boolean; idx: number }) {
 export const Sidebar = React.memo(function Sidebar() {
   const prefetchLink = usePrefetchLink()
   const t = useT()
-  const { pages, pins, end } = useNavEntries()
+  const { pages, all, pins, end } = useNavEntries()
   const userCollapsed = useUI((s) => s.sidebarCollapsed)
   const toggle = useUI((s) => s.toggleSidebar)
   const tablet = useIsTablet()
@@ -332,10 +332,11 @@ export const Sidebar = React.memo(function Sidebar() {
       </Tooltip>
     )
   }
-  // Dragging saves the order of the pages in `sidebar_order` (the extension pages keep theirs, in their folder).
+  // Dragging saves the order of the pages in `sidebar_order` (the extension pages keep theirs, in their folder); the
+  // pages unpinned from the bar keep their slot in it, as in the Apps panel.
   const drag = useDragOrder(
     pages.map((p) => p.to),
-    (order) => saveSettings.mutate({ sidebar_order: order, ...(settings?.apps_layout?.length ? { apps_layout: reslot(settings.apps_layout, order) } : {}) }),
+    (order) => saveSettings.mutate({ sidebar_order: slotOrder(all, order), ...(settings?.apps_layout?.length ? { apps_layout: reslot(settings.apps_layout, order) } : {}) }),
     'nav',
   )
   // rows hidden above or below in a short window: the list fades on that edge, so it shows it scrolls

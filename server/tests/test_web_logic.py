@@ -3292,3 +3292,14 @@ def test_a_new_layout_keeps_the_manual_order_of_the_pinned_extensions(tmp_path):
         return [sorted, m.pinsToSave(m.flat(layout), exts), m.pinsToSave(['/x/alpha', '/x/zeta'], exts),
                 m.pinsToSave(['/x/zeta', '/x/alpha'], exts), m.pinsToSave(['/x/zeta'], exts)]""")
     assert out == [["zeta", "alpha", "beta"], None, ["alpha", "zeta"], None, None]
+
+
+def test_dragging_in_the_sidebar_keeps_the_slot_of_a_page_unpinned_from_it(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const full = ['/files', '/sessions', '/']      // /files is unpinned: the bar shows the other two
+        const dragged = ['/', '/sessions']
+        const order = m.slotOrder(full, dragged)
+        const layout = [{id: 'features', title: '', kind: 'features', items: full}, {id: 'extensions', title: '', kind: 'extensions', items: []}]
+        // the Apps panel reslots the same drag in its layout
+        const panel = m.flat(m.reslot(layout, dragged))
+        return [order, panel, m.slotOrder(full, ['/', '/sessions', '/files', '/other']), m.slotOrder(full, ['/files'])]""")
+    assert out == [["/files", "/", "/sessions"], ["/files", "/", "/sessions"], ["/", "/sessions", "/files"], ["/files", "/sessions", "/"]]

@@ -127,3 +127,11 @@ export function pinsToSave(all: string[], exts: ExtLike[]): string[] | null {
   const ids = all.filter((r) => r.startsWith('/x/')).map((r) => r.slice(3)).filter((id) => pinned.includes(id))
   return ids.length > 1 && ids.join('\n') !== pinned.filter((id) => ids.includes(id)).join('\n') ? ids : null
 }
+
+/** `full` with the pages of `order` (the ones shown, dragged in the sidebar) put in that order, in the slots they hold:
+ *  the pages that are not shown keep theirs. */
+export function slotOrder(full: string[], order: string[]): string[] {
+  const set = new Set(order)
+  const queue = order.filter((r) => full.includes(r))
+  return full.map((r) => (set.has(r) && queue.length ? queue.shift()! : r))
+}
