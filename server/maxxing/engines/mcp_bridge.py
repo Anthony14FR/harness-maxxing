@@ -10,9 +10,10 @@ An agent's forbidden servers (`mcp(<server>)` in `spec.tools_off` or the policy'
 
 A server signed in by OAuth in the MCP store (`engines.mcp_store().oauth_tokens()`) gets that
 token as an `Authorization` header while it is valid - only a token recorded for the same name AND the same URL.
-An expired one is not passed: the server is marked "to reconnect" for that engine (<state>/engines/mcp-auth.json,
-shown in Settings -> MCP; its Connect button signs in again through Claude Code, and every engine uses the new
-token), and the session is told in its instructions.
+An expired one that can be renewed is renewed first, by the store (`oauth_renew`: many services give tokens of an hour
+or two, which Claude Code renews by itself). One that cannot is not passed: the server is marked "to reconnect" for
+that engine (<state>/engines/mcp-auth.json, shown in Settings -> MCP; its Connect button signs in again through Claude
+Code, and every engine uses the new token), and the session is told in its instructions.
 """
 from __future__ import annotations
 
@@ -42,6 +43,32 @@ def _tokens() -> list[dict]:
         return list(engines.mcp_store().oauth_tokens())
     except (engines.McpUnavailable, AttributeError):
         return []
+
+
+def _token_of(tokens: list[dict], name: str, url) -> dict | None:
+    return next((t for t in tokens if t.get("server") == name and _same_url(t.get("url"), url)), None)
+
+
+def _valid(t: dict) -> bool:
+    return bool(t.get("token")) and float(t.get("expires_ms") or 0) > time.time() * 1000 + 60_000
+
+
+def _renewed(tokens: list[dict], out: dict, cwd: str) -> list[dict]:
+    """The sign-ins once the expired ones of these servers were renewed. One turn at a time on this machine, each
+    looking again first: a service may accept a renewal only once."""
+    from maxxing import config, engines
+    late = lambda ts: [n for n, s in out.items() if s.get("url") and (t := _token_of(ts, n, s["url"]))      # noqa: E731
+                       and t.get("renewable") and not _valid(t)]
+    if not late(tokens):
+        return tokens
+    try:
+        renew = engines.mcp_store().oauth_renew
+        with config.ProcessLock("mcp-renew"):
+            for name in late(_tokens()):
+                renew(name, cwd)
+    except (engines.McpUnavailable, AttributeError, OSError):
+        pass
+    return _tokens()
 
 
 def _marks_file() -> Path:
@@ -119,17 +146,16 @@ def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
             pass
     from maxxing.engines import sandbox
     out = {n: _expand(s) for n, s in sandbox.mcp_allowed(spec, out).items()}
-    tokens = _tokens()
+    tokens = _renewed(_tokens(), out, cwd)
     stale: list[str] = []
     changes: dict[str, bool] = {}
-    now = time.time() * 1000
     for name, s in list(out.items()):
         if not s.get("url") or any(k.lower() == "authorization" for k in (s.get("headers") or {})):
             continue
-        t = next((t for t in tokens if t.get("server") == name and _same_url(t.get("url"), s["url"])), None)
+        t = _token_of(tokens, name, s["url"])
         if not t:
             continue                                     # a server without sign-in
-        if t.get("token") and float(t.get("expires_ms") or 0) > now + 60_000:
+        if _valid(t):
             s["headers"] = {**(s.get("headers") or {}), "Authorization": f"Bearer {t['token']}"}
             changes[name] = False
         else:

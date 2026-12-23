@@ -941,15 +941,16 @@ configuration (`engines/claude_mcp.py`, reached by `claude_code.mcp_store()`), t
 engine, so a server signed in once is signed in for all. `maxxing/mcp.py` and `maxxing/mcp_auto.py` are the store
 itself (importing them gives it). Another store must provide what the rest of Harness calls: `servers()`,
 `add(name, spec, where)`, `remove(id)`, `check()`, `overview()`, `export()`, `restore(items)`,
-`on_workspace_change(change)`, `login_start` / `login_finish` / `login_cancel`, `oauth_tokens()` (the valid tokens by
-server name and URL), `McpError`, and `auto` (the part that chooses the servers of a turn: `plan`, `candidates`,
+`on_workspace_change(change)`, `login_start` / `login_finish` / `login_cancel`, `oauth_tokens()` (the tokens by
+server name and URL, with `renewable`), `oauth_renew(name, folder)` (renews an expired one), `McpError`, and `auto` (the part that chooses the servers of a turn: `plan`, `candidates`,
 `resolve`, `record_used`...). Nothing else may read or write a vendor's file for this.
 
 `mcp_bridge.servers(spec, cwd, engine)` -> Claude Code configs: those of `spec.mcp_configs` (Harness's own servers;
 with `mcp_auto`, the servers chosen for the turn), plus, when the turn is not `spec.mcp_strict`, every server Claude
 Code would load in the folder. `${VAR}` / `${VAR:-default}` are expanded from the turn's environment (the Keys vault).
 An http/sse server without an `Authorization` header that has an OAuth token in Claude Code's `.credentials.json`
-gets `Authorization: Bearer` while the token is valid (> 60 s left); an expired one is not passed, marked in
+gets `Authorization: Bearer` while the token is valid (> 60 s left); an expired one with a refresh token is renewed first
+(`oauth_renew`: `claude mcp get <name>`, one turn at a time); one that cannot be renewed is not passed, marked in
 `<state>/engines/mcp-auth.json`, named in the instructions (`mcp_bridge.note`) and shown by `GET /api/mcp`
 (`engine_auth`) as "To reconnect for <engine>". `helper.servers_of(run)` translates them (`helper.translate`); an
 agent's forbidden servers are left out (`sandbox.mcp_allowed`). Codex's helper writes no secret anywhere: header values

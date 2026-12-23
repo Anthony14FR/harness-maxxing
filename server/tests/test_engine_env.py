@@ -306,6 +306,33 @@ def test_an_oauth_token_goes_only_to_the_server_of_its_url(claude_home, mx):
     assert out["docs"]["headers"]["Authorization"] == "Bearer good"
 
 
+def test_an_expired_mcp_sign_in_is_renewed_before_another_engine_uses_it(claude_home, mx, monkeypatch):
+    """Claude Code renews a sign-in of an hour by itself; Codex and the others found the server "to reconnect"."""
+    from maxxing.engines import claude_mcp, mcp_bridge
+    f, url, calls = claude_home / ".credentials.json", "https://{}.example.com/mcp", []
+
+    def save(**tokens):
+        f.write_text(json.dumps({"mcpOAuth": {n: {"serverName": n, "serverUrl": url.format(n), **t} for n, t in tokens.items()}}))
+
+    def cli(args, folder, timeout=0):
+        calls.append(args)
+        if args == ["get", "ads"]:
+            save(ads={"accessToken": "new", "refreshToken": "r2", "expiresAt": (time.time() + 3600) * 1000}, crm={"accessToken": ""})
+            return ""
+        raise claude_mcp.McpError(504, "timeout", "no answer")
+    monkeypatch.setattr(claude_mcp, "_cli", cli)
+    save(ads={"accessToken": "old", "refreshToken": "r1", "expiresAt": 1000}, crm={"accessToken": "old", "expiresAt": 1000})
+    spec = _spec(mx, {n: {"type": "http", "url": url.format(n)} for n in ("ads", "crm")})
+    out, stale = mcp_bridge.servers(spec, "/", "codex")
+    assert out["ads"]["headers"]["Authorization"] == "Bearer new" and calls == [["get", "ads"]]
+    assert stale == ["crm"] and "ads" not in mcp_bridge.marks()           # nothing to renew it with: to reconnect
+    mcp_bridge.servers(spec, "/", "codex")
+    assert len(calls) == 1                                                # valid: not asked again
+    save(ads={"accessToken": "old", "refreshToken": "r1", "expiresAt": 1000})
+    monkeypatch.setattr(claude_mcp, "_cli", lambda *a, **k: (_ for _ in ()).throw(claude_mcp.McpError(504, "timeout", "")))
+    assert mcp_bridge.servers(spec, "/", "codex")[1] == ["ads"]            # the service does not answer: said, no crash
+
+
 def test_forbidden_mcp_servers_are_never_given(claude_home, mx):
     from maxxing.engines import mcp_bridge, rules, sandbox
     servers = {"acme": {"command": "acme-mcp"}, "harness-devices": {"command": "d"}, "notes": {"command": "n"},

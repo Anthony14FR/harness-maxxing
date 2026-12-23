@@ -858,7 +858,7 @@ ONE active engine for the whole of Harness (docs/dev/ENGINES.md); a session may 
 - `engines.skills`: `catalogue(cwd)` / `found(cwd)` (Claude Code's skills folder + `.claude/skills` from the workspace
   down to the folder) for the engines' instructions.
 - `engines.mcp_bridge`: `servers(spec, cwd, engine)` (Harness's servers + those of Settings -> MCP when not strict,
-  `${VAR}` expanded, Claude Code's OAuth tokens passed while valid), `marks()` (`<state>/engines/mcp-auth.json`:
+  `${VAR}` expanded, Claude Code's OAuth tokens passed while valid, renewed when expired), `marks()` (`<state>/engines/mcp-auth.json`:
   servers to reconnect per engine, read by `mcp.servers` -> `engine_auth`), `note(stale, label)`.
 
 ## maxxing.providers  (stdlib only) - Providers

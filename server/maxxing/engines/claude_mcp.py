@@ -1125,9 +1125,23 @@ def login_cancel(key: str) -> None:
 
 def oauth_tokens() -> list[dict]:
     """The OAuth sign-ins of the servers, for an engine that cannot use Claude Code's own client:
-    [{server, url, token, expires_ms}] (engines/mcp_bridge.py gives a valid one as an Authorization header)."""
+    [{server, url, token, expires_ms, renewable}] (engines/mcp_bridge.py gives a valid one as an Authorization header)."""
     from maxxing import claude_auth
     d = claude_auth.credentials()                      # the macOS Keychain first, as Claude Code keeps them there
     got = d.get("mcpOAuth") if isinstance(d, dict) and isinstance(d.get("mcpOAuth"), dict) else {}
     return [{"server": t.get("serverName"), "url": t.get("serverUrl"), "token": t.get("accessToken") or "",
-             "expires_ms": float(t.get("expiresAt") or 0)} for t in got.values() if isinstance(t, dict)]
+             "expires_ms": float(t.get("expiresAt") or 0), "renewable": bool(t.get("refreshToken"))} for t in got.values() if isinstance(t, dict)]
+
+
+RENEW_TIMEOUT = 15
+
+
+def oauth_renew(name: str, folder: str) -> None:
+    """Renews the expired OAuth sign-in of a server: `claude mcp get` contacts it, and Claude Code renews the token on the
+    way (under its own lock, the new one saved for every engine). A refused renewal leaves the server "to reconnect"."""
+    if not NAME_RE.match(name):
+        return
+    try:
+        _cli(["get", name], folder, timeout=RENEW_TIMEOUT)
+    except McpError:
+        pass
