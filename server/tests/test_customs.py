@@ -618,3 +618,50 @@ def test_the_preview_shows_the_subject_of_each_patch_as_git_mailinfo_reads_it(co
         want.append(next(l for l in r.stdout.splitlines() if l.startswith("Subject:")).removeprefix("Subject:").strip())
     assert shown == want and len(shown) == 3
     assert any("é" in t for t in shown) and any(len(t) > 72 for t in shown)
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3])
+def test_an_export_stopped_while_publishing_keeps_the_patches_the_code_does_not_have(code, monkeypatch, fail_at):
+    """After a restore on a new machine the patches exist only as files: a full disk at the first (or a later) file
+    of the new set erased all of them (the old ones were removed first, the new ones deleted on the error)."""
+    from pathlib import Path
+    clone, ws = code["clone"], code["ws"]
+    for i in range(3):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(f"Extra {i}", why="test")
+    ids = sorted(it["id"] for it in customs.list_customs())
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)              # restore not run yet: only the files have them
+    real, calls = Path.replace, []
+
+    def replace(self, target):
+        if self.suffix == ".patch":
+            calls.append(1)
+            if len(calls) == fail_at:
+                raise OSError(28, "No space left on device")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError):
+        customs.export()
+    monkeypatch.setattr(Path, "replace", real)
+    pdir = ws / "customizations"
+    assert sorted(customs._patch_id(p) for p in pdir.glob("*.patch")) == ids
+    assert [it["title"] for it in customs.preview()] == ["custom: Extra 0", "custom: Extra 1", "custom: Extra 2"]
+    assert not list(pdir.glob(".old-*")) and not list(pdir.glob(".new-*"))
+    assert customs.restore()["applied"] == 3
+
+
+def test_patches_left_in_the_old_set_by_a_stopped_process_come_back(code):
+    clone, ws = code["clone"], code["ws"]
+    for i in range(2):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(f"Extra {i}", why="test")
+    ids = sorted(it["id"] for it in customs.list_customs())
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)
+    pdir = ws / "customizations"
+    old = pdir / ".old-crashed"
+    old.mkdir()
+    for p in pdir.glob("*.patch"):                                        # the process stopped after moving the old set
+        p.rename(old / p.name)
+    customs.export()
+    assert sorted(customs._patch_id(p) for p in pdir.glob("*.patch")) == ids and not old.exists()
