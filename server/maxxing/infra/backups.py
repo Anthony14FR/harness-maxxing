@@ -218,9 +218,10 @@ def restore(rid: str, name: str, log=print) -> dict:
                           "backup_failed")
     if t["kind"] == "pg":
         log(f"Restoring {f.name} into {t['name']}")
-        r = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner",
-                            f"--role={t['name']}", f"--dbname={t['name']}", str(f)],
-                           capture_output=True, text=True, errors="replace", timeout=3600)
+        with open(f, "rb") as fh:                        # opened by root: `postgres` cannot enter the backup folder
+            r = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner",
+                                f"--role={t['name']}", f"--dbname={t['name']}"],
+                               stdin=fh, capture_output=True, text=True, errors="replace", timeout=3600)
         if r.returncode != 0:
             raise ActionError("pg_restore failed: " + r.stderr.strip()[-600:] + f" (the state before is in {before['file']})",
                               "restore_failed")
