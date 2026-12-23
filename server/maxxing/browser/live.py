@@ -66,6 +66,7 @@ class Screen:
         self.frame_of: str | None = None            # the targetId of that picture
         self.frame_at = 0.0
         self.size: tuple[int, int] = SIZE           # its pages' size: the live view's while someone watches
+        self.sizes: dict[int, tuple[int, int]] = {}  # viewer -> the size it gave (the latest one last)
         self.unacked: tuple[str, object] | None = None   # (DevTools session, frame id) of a picture not acknowledged
         self.inflight: dict[int, int] = {}          # viewer -> pictures sent, not confirmed yet
         self._late: asyncio.TimerHandle | None = None
@@ -474,12 +475,13 @@ class Watcher:
         if sc is None:
             return
         sc.viewers.pop(vid, None)
-        for d in (sc.quality, sc.trip, sc.fastest, sc.inflight):
+        for d in (sc.quality, sc.trip, sc.fastest, sc.inflight, sc.sizes):
             d.pop(vid, None)
         if sc.unacked and sc.room():
             await self._ack(sc)
-        if not sc.viewers and sc.size != SIZE:      # back to Claude's size
-            sc.size = SIZE
+        left = next(reversed(sc.sizes.values()), None) if sc.viewers else SIZE   # the latest size still wanted
+        if left is not None and sc.size != left:    # back to Claude's size, or to the one of who is still here
+            sc.size = left
             if sc.front:
                 with contextlib.suppress(Exception):
                     await self._fit(sc.front, sc.size)
@@ -495,6 +497,8 @@ class Watcher:
             size = (max(MIN_SIZE[0], min(MAX_SIZE[0], int(w))), max(MIN_SIZE[1], min(MAX_SIZE[1], int(h))))
         except (TypeError, ValueError):
             return
+        sc.sizes.pop(vid, None)
+        sc.sizes[vid] = size
         if size == sc.size:
             return
         sc.size = size

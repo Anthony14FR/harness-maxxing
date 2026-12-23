@@ -1176,6 +1176,32 @@ def test_the_live_view_lays_the_page_out_for_its_own_size():
     asyncio.run(run())
 
 
+def test_the_live_view_keeps_the_size_of_the_viewer_still_watching():
+    """A phone that leaves does not leave its small size on the page of the computer still watching."""
+    from maxxing.browser import live
+
+    class FakeCdp:
+        async def call(self, method, params=None, session=None, timeout=30.0):
+            return {"windowId": 1} if method == "Browser.getWindowForTarget" else {}
+
+    async def run():
+        w = live.Watcher(None, "", lambda: None)
+        w.cdp = FakeCdp()
+        sc = w.screen("me")
+        sc.front = "T1"
+        for vid in (1, 2):
+            w.viewer_nav[vid] = "me"
+            sc.viewers[vid] = lambda d: None
+        await w.resize(1, 1900, 1000)
+        await w.resize(2, 400, 700)
+        assert sc.size == (400, 700)
+        await w.unwatch(2)
+        assert sc.size == (1900, 1000)
+        await w.unwatch(1)
+        assert sc.size == live.SIZE
+    asyncio.run(run())
+
+
 # ---- exits ---------------------------------------------------------------------------------------------------------
 def test_exits_keep_their_secret_in_the_vault(mx):
     from maxxing import browser, config, vault
