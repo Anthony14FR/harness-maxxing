@@ -115,6 +115,16 @@ return [{json.dumps(cut)}.map((c) => [f(c) === c, m.mediaPaths(c, '/root'), m.ar
     assert out[1] == [["/root/a.md"], ["/root/a.md"], ["/root/dir"], ["/root/dir"], ["/root/dir"], ["/root/a.md"], ["/root/dir"]]
 
 
+def test_a_path_with_a_parenthesis_inside_its_name_is_not_cut_into_a_link(tmp_path):
+    cut = ["See /root/p/report(1).pdf", "/root/p/page(auth)/login.tsx", "/root/p/a(b)/c/d.md"]
+    kept = ["/root/p/a.md(12 KB)", "(/root/p/a)", "/root/p/a(12 KB)", "/root/dir(see below). Next.md"]
+    out = _links(tmp_path, f"""const f = (c) => m.linkifyMarkdown(c, '/root')
+return [{json.dumps(cut)}.map((c) => [f(c) === c, m.mediaPaths(c, '/root'), m.artifactPaths(c, '/root')]),
+        {json.dumps(kept)}.map((c) => m.findPaths(c, '/root').map((h) => h[2]))]""")
+    assert out[0] == [[True, [], []]] * len(cut)
+    assert out[1] == [["/root/p/a.md"], ["/root/p/a"], ["/root/p/a"], ["/root/dir"]]
+
+
 def test_a_path_in_code_that_is_already_the_text_of_a_link_is_not_linked_again(tmp_path):
     kept = ["[`/root/c.md`](/root/c.md)", "see [`/root/c.md`](https://x.dev) ok", "[`/root/c.md`][ref]\n\n[ref]: /root/c.md",
             "[the file `/root/c.md`](/root/c.md)"]

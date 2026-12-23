@@ -731,7 +731,13 @@ def test_the_team_chat_name_keeps_its_room_next_to_the_header_buttons():
     assert "newChat('max-xl:sr-only')" in page and "max-xl:sr-only\">{t('team.toBubble')}" in page
 
 
-REACT_STUB = """export function useRef(v) { return { current: v } }
+REACT_STUB = """const slot = (init) => { const R = globalThis.__R, k = R.i++; if (!(k in R.s)) R.s[k] = init(); return [R, k] }
+export function useRef(v) { if (!globalThis.__R) return { current: v }; const [R, k] = slot(() => ({ current: v })); return R.s[k] }
+export function useState(v) {                      // a real slot per call when a test sets globalThis.__R
+  if (!globalThis.__R) return [typeof v === 'function' ? v() : v, () => {}]
+  const [R, k] = slot(() => (typeof v === 'function' ? v() : v))
+  return [R.s[k], (n) => { R.s[k] = typeof n === 'function' ? n(R.s[k]) : n }]
+}
 export function useEffect(f) { f() }
 export function useLayoutEffect(f) { f() }
 export function createContext(v) { return { value: v } }
@@ -777,7 +783,7 @@ def test_a_toggle_shortcut_held_down_runs_once(tmp_path):
       fire(ev({ key: '+' })); fire(ev({ key: '+', repeat: true }))
       return [toggled, zoom]""", prelude="globalThis.L = []\nglobalThis.window = { addEventListener: (_, f) => L.push(f), "
                                          "removeEventListener() {} }\n",
-      swap={"import { matchStep } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
+      swap={"import { hotkeySeq } from './hotkeyMatch'\n": (WEB / "commands/hotkeyMatch.ts").read_text(encoding="utf-8")})
     assert out == [1, 2]                                  # zoom keys still repeat
 
 
@@ -793,6 +799,62 @@ def test_a_row_back_before_its_exit_ends_is_shown_again(tmp_path):
       return [out, el.inert, el.style.position, el.style.pointerEvents, el.style.width, cancelled]""",
                           prelude="globalThis.window = { matchMedia: () => ({ matches: false }) }\n")
     assert out == [{"inert": True, "position": "absolute"}, False, "relative", "", "", True]
+
+
+def test_rows_that_left_a_list_without_an_exit_animation_are_forgotten(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib/presence.ts", """
+      const R = globalThis.__R = { i: 0, s: {} }
+      const show = (items, ms) => { let o; for (let n = 0; n < 2; n++) { R.i = 0; o = m.usePresence(items, (x) => x, ms) } return o }
+      show(['a'], 0)
+      for (let i = 0; i < 2000; i++) show(['row' + i], 0)       // a filter replacing the row at each key
+      const hidden = show([], 0), back = show(['row1999'], 0)
+      const remembered = Object.values(R.s).map((v) => v.current).find((v) => v instanceof Map)       // the first Map ref: the keys shown once
+      return [remembered.size, hidden.length, back.map((r) => r.appear)]""",
+                          prelude="globalThis.window = { matchMedia: () => ({ matches: false }) }\n")
+    assert out == [1, 0, [False]]                         # one key kept, nothing animated
+
+
+def test_unreadable_local_preferences_do_not_drop_the_auth_answer_of_the_first_page(tmp_path):
+    """index.html starts /api/auth/state; a storage that throws or a truncated mx-ui must not turn the answer into null
+    (the bundle would ask again, and "Server unreachable" if the network dropped meanwhile)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    html = (WEB.parent / "index.html").read_text(encoding="utf-8")
+    code = html[html.index("window.__mxAuth = fetch("):html.index("return null; });", html.index("window.__mxAuth = fetch(")) + len("return null; });")]
+    (tmp_path / "main.mjs").write_text("""
+const answer = { authenticated: true, look: { theme: 'dark', accent: 'blue', tint: 'x' } }
+const out = {}
+for (const mode of ['ok', 'refused', 'truncated']) {
+  const root = { classList: { toggle() {} }, dataset: {} }
+  globalThis.window = {}
+  globalThis.document = { documentElement: root }
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.fetch = async () => ({ ok: true, json: async () => answer })
+  globalThis.localStorage = { getItem: () => { if (mode === 'refused') throw new Error('denied'); return mode === 'truncated' ? '{"state":{"th' : '{}' } }
+  new Function(%s)()
+  out[mode] = [(await window.__mxAuth) === answer, root.dataset.accent ?? null]
+}
+console.log(JSON.stringify(out))
+""" % json.dumps(code), encoding="utf-8")
+    r = subprocess.run([node, "main.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"ok": [True, "blue"], "refused": [True, None], "truncated": [True, None]}
+
+
+def test_the_router_prefetches_a_page_only_once_the_session_is_confirmed(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib/boot.ts", """
+      const calls = []
+      globalThis.calls = calls
+      const qc = (auth) => ({ getQueryData: (k) => (k.join() === 'auth,state' ? auth : undefined) })
+      const run = (auth) => { calls.length = 0; m.prefetchWhenSignedIn(qc(auth), '/sessions', '?session=a'); return calls.length }
+      return [run(undefined), run({ authenticated: false }), run({ authenticated: true, setup_required: true, onboarding_completed: true }),
+              run({ authenticated: true, onboarding_completed: false }), run({ authenticated: true, onboarding_completed: true })]""",
+                          swap={"import { prefetchPageData, prefetchShell } from '@/pages/pageData'": "const prefetchPageData = () => globalThis.calls.push(1), prefetchShell = () => {}",
+                                "import { qk } from '@/lib/queries/keys'": "const qk = { authState: ['auth', 'state'] }"})
+    assert out == [0, 0, 0, 0, 1]                         # unknown / expired / setup / onboarding: nothing; signed in: it preloads
+    routes = (WEB / "routes.tsx").read_text(encoding="utf-8")
+    assert "prefetchWhenSignedIn(client," in routes and "prefetchPageData" not in routes
 
 
 def test_media_positions_of_two_tabs_are_merged_not_erased(tmp_path):
@@ -1451,7 +1513,7 @@ def test_an_agent_file_picked_last_is_the_one_imported():
     pick = src[src.index("  const pick = async (f: File | undefined) => {"):]
     pick = pick[:pick.index("\n  }\n")]
     assert "const n = ++picked.current" in pick
-    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(")
+    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(body)")
     assert pick.index("if (n !== picked.current) return") < pick.index("setName(")
 
 
@@ -3195,8 +3257,7 @@ def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tm
 
 
 def test_a_touch_cancelled_by_the_system_sends_no_click_to_the_live_browser(tmp_path):
-    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useState(v) { return [v, () => {}] }
-export function useCallback(f) { return f }
+    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useCallback(f) { return f }
 """, encoding="utf-8")
     src = WEB / "features" / "browser" / "useLiveTouch.ts"
     out = _run_ts_stubbed(tmp_path, src, """
@@ -3248,8 +3309,15 @@ def test_a_webhook_body_is_indented_without_changing_its_numbers(tmp_path):
     assert out[0] == ('{\n  "id": 1234567890123456789,\n  "user": {\n    "id": 7350012345678901234\n  },\n'
                       '  "e": {},\n  "l": []\n}')
     assert out[1] == '{\n  "p": 10.00,\n  "s": "a,b:{c}\\"d",\n  "n": [\n    1,\n    2\n  ]\n}'
-    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "é"\n}'   # plain JSON: as before
+    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "\\u00e9"\n}'   # the text as written, escapes included
     assert out[3] == "not json {1}" and out[4] == ""
+
+
+def test_a_webhook_body_with_a_repeated_key_shows_every_value_in_order(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "prettyJson.ts", """return ['10.00', '10'].map((q) =>
+        m.prettyJson('{"order":42,"status":"pending","status":"paid","qty":' + q + '}'))""")
+    for q, text in zip(("10.00", "10"), out):
+        assert text == '{\n  "order": 42,\n  "status": "pending",\n  "status": "paid",\n  "qty": ' + q + '\n}'
 
 
 def test_a_docs_link_to_a_page_file_opens_that_page_and_keeps_its_anchor(tmp_path):
@@ -3283,3 +3351,306 @@ def test_every_page_file_link_of_the_user_docs_points_to_a_page_and_a_heading_th
             elif anchor and anchor not in anchors(pages[target]):
                 bad.append(f"{name} -> {target}#{anchor}")
     assert not bad, bad
+
+
+def test_a_docs_link_to_a_page_file_keeps_the_canonical_address_for_a_copy_or_a_new_tab(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const s = new Set(['settings-and-keys', 'voice'])
+        const gone = []
+        const l = m.docLink('11-settings-and-keys.md#apps-panel', s, (to) => gone.push(to))
+        l()
+        return [l.href, gone, m.docLink('nope.md', s, () => {}), m.docLink('https://example.com/a.md', s, () => {})]""")
+    assert out == ["/docs/settings-and-keys#apps-panel", ["/docs/settings-and-keys#apps-panel"], None, None]
+
+
+def test_a_claude_job_turned_into_a_command_in_the_editor_sends_no_topic_nor_prompt(tmp_path):
+    out = _run_ts(tmp_path, SCHEDULE, """const f = {kind: 'shell', command: 'ls', retries: 1, topic_path: 'projects/a/topics/b', prompt: 'p',
+          model: 'm', reuse_session: true, permission_mode: 'bypass', budget: '2', check: 'x', fallback: 'codex'}
+        return [m.kindFields(f), m.kindFields({...f, kind: 'claude'})]""")
+    assert out[0] == {"command": "ls", "retries": 1, "topic_path": "", "prompt": "", "model": "", "reuse_session": False,
+                      "permission_mode": "", "budget_usd": 0, "check": "", "fallback": []}
+    assert out[1]["topic_path"] == "projects/a/topics/b" and out[1]["command"] == "" and out[1]["fallback"] == ["codex"]
+    assert out[1]["budget_usd"] == 2
+
+
+APPS_LAYOUT = WEB / "components" / "shell" / "appsLayout.ts"
+
+
+def test_a_pin_change_waits_for_the_one_being_saved(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """return [
+        m.pinPatch('/sessions', false, [], [], true), m.pinPatch('/settings', true, [], [], true),
+        m.pinPatch('/sessions', false, [], [], false), m.pinPatch('/sessions', false, [], ['/sessions', '/files'], false),
+        m.pinPatch('/settings', true, ['/settings'], [], false), m.pinPatch('/settings', true, [], [], false)]""")
+    assert out == [None, None, {"sidebar_hidden": ["/sessions"]}, {"sidebar_hidden": ["/files"]},
+                   {"sidebar_added": []}, {"sidebar_added": ["/settings"]}]
+
+
+def test_a_saved_layout_keeps_the_place_of_the_apps_that_are_not_available_now(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const g = (id, kind, items) => ({id, title: id === 'features' || id === 'extensions' ? '' : id, kind, items})
+        const saved = [g('features', 'features', ['/files']), g('extensions', 'extensions', ['/x/b']),
+                       g('g1', 'extensions', ['/x/a', '/x/off', '/x/c', '/x/gone'])]
+        // the extensions still loading: only the pages exist, a new empty group is added
+        const loading = [g('features', 'features', ['/files']), g('extensions', 'extensions', []),
+                         g('g1', 'extensions', []), g('g2', 'features', [])]
+        // /x/off is switched off, /x/gone's group was deleted
+        const partial = [g('features', 'features', ['/files']), g('extensions', 'extensions', ['/x/b', '/x/c', '/x/a'])]
+        return [m.keepUnavailable(saved, loading).map((x) => [x.id, x.items]), m.keepUnavailable(saved, partial).map((x) => [x.id, x.items]),
+                m.keepUnavailable(undefined, partial).map((x) => x.items)]""")
+    assert out[0] == [["features", ["/files"]], ["extensions", ["/x/b"]], ["g1", ["/x/a", "/x/off", "/x/c", "/x/gone"]], ["g2", []]]
+    assert out[1] == [["features", ["/files"]], ["extensions", ["/x/b", "/x/c", "/x/a", "/x/off", "/x/gone"]]]
+    assert out[2] == [["/files"], ["/x/b", "/x/c", "/x/a"]]
+
+
+def test_a_new_layout_keeps_the_manual_order_of_the_pinned_extensions(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const e = (id, pinned, pin_order) => ({id, name: id, pinned, pin_order})
+        // alpha and zeta pinned, zeta dragged before alpha; beta not pinned
+        const exts = [e('alpha', true, 2), e('beta', false, null), e('zeta', true, 1)]
+        const sorted = m.sortExtensions(exts).map((x) => x.id)
+        // the layout resolved from the extensions in that order (nothing saved yet), as when a group is created
+        const layout = m.resolveLayout(undefined, [], sorted.map((id) => '/x/' + id))
+        return [sorted, m.pinsToSave(m.flat(layout), exts), m.pinsToSave(['/x/alpha', '/x/zeta'], exts),
+                m.pinsToSave(['/x/zeta', '/x/alpha'], exts), m.pinsToSave(['/x/zeta'], exts)]""")
+    assert out == [["zeta", "alpha", "beta"], None, ["alpha", "zeta"], None, None]
+
+
+def test_dragging_in_the_sidebar_keeps_the_slot_of_a_page_unpinned_from_it(tmp_path):
+    out = _run_ts(tmp_path, APPS_LAYOUT, """const full = ['/files', '/sessions', '/']      // /files is unpinned: the bar shows the other two
+        const dragged = ['/', '/sessions']
+        const order = m.slotOrder(full, dragged)
+        const layout = [{id: 'features', title: '', kind: 'features', items: full}, {id: 'extensions', title: '', kind: 'extensions', items: []}]
+        // the Apps panel reslots the same drag in its layout
+        const panel = m.flat(m.reslot(layout, dragged))
+        return [order, panel, m.slotOrder(full, ['/', '/sessions', '/files', '/other']), m.slotOrder(full, ['/files'])]""")
+    assert out == [["/files", "/", "/sessions"], ["/files", "/", "/sessions"], ["/", "/sessions", "/files"], ["/files", "/sessions", "/"]]
+def test_renaming_a_topic_or_project_moves_the_drafts_of_its_agents_and_groups(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "draftMove.ts", """
+        const data = new Map()
+        const store = { get length() { return data.size }, key: (i) => [...data.keys()][i] ?? null,
+          getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, String(v)), removeItem: (k) => void data.delete(k) }
+        const a = 'projects/p/topics/old/agents/bot'
+        const files = JSON.stringify([{ path: '/ws/' + a + '/attachments/2026-12/note.txt' }])
+        data.set('mx-draft:agent:' + a, 'hello')
+        data.set('mx-draft:agent:' + a + ':atts', files)
+        data.set('mx-prefilled:agent:' + a, 'x')
+        data.set('mx-draft:agent:projects/p/topics/older/agents/bot', 'other topic')
+        data.set('mx-draft:group:projects/p/groups/g', 'group text')
+        data.set('mx-draft:s_123', 'a session')
+        m.moveStoredDrafts(store, 'projects/p/topics/old', 'projects/p/topics/new')
+        m.moveStoredDrafts(store, 'projects/p', 'projects/q')
+        return Object.fromEntries([...data].sort())""")
+    moved = "projects/q/topics/new/agents/bot"
+    assert out == {
+        "mx-draft:agent:projects/q/topics/older/agents/bot": "other topic",
+        "mx-draft:agent:" + moved: "hello",
+        "mx-draft:agent:" + moved + ":atts": '[{"path":"/ws/' + moved + '/attachments/2026-12/note.txt"}]',
+        "mx-prefilled:agent:" + moved: "x",
+        "mx-draft:group:projects/q/groups/g": "group text",
+        "mx-draft:s_123": "a session",
+    }
+
+
+def test_opening_a_run_reads_the_alerts_only_once_the_session_is_known_to_be_the_agents(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "runSeen.ts", """
+        const a = 'projects/p/topics/t/agents/bot'
+        return [m.runSeenRequest(undefined, a, 2, 1),
+                m.runSeenRequest('projects/p/topics/other', a, 2, 1),
+                m.runSeenRequest(a, a, 2, 1),
+                m.runSeenRequest(a, a, 2, 0),
+                m.runSeenRequest(a, a, 0, 0)]""")
+    a = "projects/p/topics/t/agents/bot"
+    assert out == [None, None, {"path": a, "errors": True}, {"path": a, "errors": False}, None]
+
+
+def test_a_run_waits_only_for_a_request_of_its_own_session(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "waiting.ts", """
+        const old = [{ session: 's_old' }]
+        return [m.sessionWaits([], 's_new'), m.sessionWaits(old, 's_new'), m.sessionWaits([...old, { session: 's_new' }], 's_new')]""")
+    assert out == [False, False, True]
+
+
+def test_text_typed_while_the_memory_saves_keeps_the_editor_open(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "agents" / "memorySave.ts", """
+        return [m.afterMemorySave('sent', 'sent', 5), m.afterMemorySave('sent', 'sent plus last sentence', 5)]""")
+    assert out == [{"edit": None}, {"edit": "sent plus last sentence", "mtime": 5}]
+def test_the_docs_search_finds_names_with_underscores_and_dashes(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const md = '| Key | Use |\\n|---|---|\\n| `GITHUB_TOKEN` | **a** _soft_ |\\n\\n- set RESTORE_FROM or --dry-run\\n'
+        const hit = (q) => { const s = m.snippet(md, q); return s && s.match }
+        return [hit('GITHUB_TOKEN'), hit('RESTORE_FROM'), hit('--dry-run'), hit('soft'), hit('_soft'), m.snippet(md, 'absent'),
+          m.snippet(md, 'Use').after.includes('---')]""")
+    assert out == ["GITHUB_TOKEN", "RESTORE_FROM", "--dry-run", "soft", None, None, False]
+
+
+def test_a_write_answer_counts_only_with_the_servers_confirmation_and_the_new_date(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "writeResult.ts", """
+        return [{ok: true, mtime: 1.5e9}, '<html>proxy</html>', undefined, null, {}, {ok: true}, {ok: true, mtime: '12'},
+          {ok: false, mtime: 5}, {ok: true, mtime: NaN}].map(m.writeConfirmed)""")
+    assert out == [True, False, False, False, False, False, False, False, False]
+
+
+def test_a_dropped_upload_with_an_expired_session_goes_back_to_the_sign_in(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "lib" / "xhrUpload.ts").read_text(encoding="utf-8").replace("'./api'", "'./api.ts'")
+    (tmp_path / "xhrUpload.ts").write_text(src, encoding="utf-8")
+    (tmp_path / "api.ts").write_text(
+        "export const calls: unknown[] = []\nexport const networkError = () => new Error('network')\n"
+        "export const signOutIfAuthRequired = (status: number, data: unknown) => { calls.push([status, data]) }\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text("""
+import { xhrUpload } from './xhrUpload.ts'
+import { calls } from './api.ts'
+let answer
+globalThis.XMLHttpRequest = class {
+  upload = {}
+  open() {}
+  setRequestHeader() {}
+  send() { queueMicrotask(() => { Object.assign(this, answer); this.onload() }) }
+}
+const out = []
+for (answer of [{ status: 401, statusText: 'x', responseText: '{"error":"auth_required"}' }, { status: 200, statusText: 'ok', responseText: 'not json' }]) {
+  calls.length = 0
+  const r = await xhrUpload('/u', new File(['x'], 'a.txt'))
+  out.push([r.status, r.data, [...calls]])
+}
+console.log(JSON.stringify(out))
+""", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [[401, {"error": "auth_required"}, [[401, {"error": "auth_required"}]]], [200, None, [[200, None]]]]
+
+
+def test_the_event_stream_catches_up_on_its_first_open_after_failures(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "streamLink.ts", """
+        const clean = m.streamLink().opened(1000)                     // first open, nothing failed: no catch-up
+        const a = m.streamLink()                                      // never opened before
+        const f = [a.failed(2000), a.failed(3000), a.failed(4000), a.failed(5000)]
+        const afterFailures = a.opened(20000)
+        const b = m.streamLink()
+        b.opened(0); b.failed(100); const dropped = b.opened(900)     // the ordinary reconnection
+        const c = m.streamLink(); c.failed(0); c.opened(1); const calm = c.opened(2)
+        return [clean, f, afterFailures, a.attempt, dropped, calm]""")
+    assert out == [None, [1, 2, 3, 4], 18000, 0, 800, None]
+
+
+def test_a_key_another_shortcut_took_does_not_leave_the_g_prefix_waiting(tmp_path):
+    out = _run_ts(tmp_path, WEB / "commands" / "hotkeyMatch.ts", """
+        const to = ['d', 's', 'f', 't']
+        const ev = (key) => ({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false })
+        const run = (keys) => {
+          const seqs = to.map((k) => m.hotkeySeq(['g', k]))
+          const opened = []
+          for (const key of keys) {
+            const e = ev(key)
+            seqs.forEach((q, i) => { if (q.press(e) === 'fire') { e.defaultPrevented = true; opened.push(to[i]) } })
+          }
+          return opened.join('')
+        }
+        return [run('gs'), run('gsf'), run('gsgf'), run('gsgt'), run('gdgs'), run('s')]""")
+    assert out == ["s", "s", "sf", "st", "ds", ""]
+
+
+def test_the_palette_lists_every_active_page_extension_whether_pinned_or_not(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components" / "shell" / "extPages.ts", """
+        const e = (id, over = {}) => ({ id, name: id.toUpperCase(), type: 'page', enabled: true, error: null, pinned: false, ...over })
+        return [m.activePages([e('orion', { pinned: true }), e('alta', { pinned: true }), e('ceto'), e('boreal', { enabled: false }),
+                               e('broken', { error: 'x' }), e('w', { type: 'widget' })]), m.activePages(undefined)]""")
+    assert out == [[{"id": "orion", "name": "ORION", "to": "/x/orion"}, {"id": "alta", "name": "ALTA", "to": "/x/alta"},
+                    {"id": "ceto", "name": "CETO", "to": "/x/ceto"}], []]
+    palette = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
+    assert "activePages(extList)" in palette and "navigate(x.to)" in palette
+
+
+def test_a_tab_dropped_between_two_stacked_sessions_lands_where_the_marker_was(tmp_path):
+    store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the strip helpers)
+    mod = tmp_path / "strip.ts"
+    mod.write_text("type Col = any\n" + store[store.index("export const MAX_STACK"):store.index("export const ROW_SPLIT_MIN")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const S = (spec) => spec.split(' ').map((k) => (k.endsWith('^') ? { key: k.slice(0, -1), below: true } : { key: k }))
+        const fmt = (cols) => cols.map((c) => c.key + (c.below ? '^' : '')).join(' ')
+        const go = (spec, key, target, side) => fmt(m.moveTabCols(S(spec), key, target, side))
+        return [go('a b c d', 'd', 'a', 'right'), go('a b^ c d', 'd', 'a', 'right'), go('a b^ c d', 'd', 'b', 'left'),
+                go('a b^ c d', 'd', 'b', 'right'), go('a b^ c^ d', 'c', 'a', 'right'), go('a b^ c d', 'a', 'c', 'right'),
+                m.moveTabCols(S('a b'), 'a', 'a', 'left')]""")
+    assert out == ["a d b c", "a d b c", "a d b c", "a b^ d c", "a c b d", "b c a d", None]
+
+
+def test_the_docs_search_cleans_each_page_once_not_on_every_key(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """
+        const real = String.prototype.replace
+        let n = 0
+        String.prototype.replace = function (...a) { n++; return real.apply(this, a) }
+        const md = '# Title\\n\\nSome `code` and **bold** text about GITHUB_TOKEN.\\n'
+        const run = (q) => { n = 0; const r = m.snippet(md, q); return [r && r.match, n] }
+        const first = run('bold'), second = run('bold t'), third = run('github_token')
+        const other = (n = 0, m.snippet(md + 'more', 'more'), n)
+        String.prototype.replace = real
+        return [first[0], first[1] > 0, second, third, other > 0]""")
+    assert out == ["bold", True, ["bold t", 0], ["GITHUB_TOKEN", 0], True]
+
+
+def test_a_link_to_a_heading_waits_for_the_page_to_be_on_screen(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """
+        return [m.anchorId('#install-without-root', false), m.anchorId('#install-without-root', true), m.anchorId('#caf%C3%A9', true),
+                m.anchorId('#100%', true), m.anchorId('', true)]""")
+    assert out == [None, "install-without-root", "café", "100%", None]
+    src = (WEB / "pages" / "docs" / "index.tsx").read_text(encoding="utf-8")
+    effect = src[src.index("anchorId(hash, shown)"):]
+    assert "}, [hash, shown])" in effect[:400]
+def test_the_restart_watch_gives_up_on_a_timer_not_on_an_answer(tmp_path):
+    watch = WEB / "pages" / "settings" / "sections" / "restartWatch.ts"
+    out = _run_ts(tmp_path, watch, "return [m.restartTimeLeft(1000, 1000), m.restartTimeLeft(1000, 11000), "
+                  "m.restartTimeLeft(1000, 1000 + 900000), m.restartTimeLeft(1000, 1000 + 960000), m.restartTimeLeft(5000, 1000)]")
+    assert out == [900000, 890000, 0, 0, 900000]
+    card = (WEB / "pages" / "settings" / "sections" / "VersionCard.tsx").read_text(encoding="utf-8")
+    assert "setTimeout(" in card and "restartTimeLeft(start.current" in card
+    assert "Date.now() - start.current > UPDATE_TIMEOUT_MS" not in card     # the old check, reached only on an answer
+UPDATE_STATE = WEB / "lib" / "updateState.ts"
+
+
+def test_a_failed_recheck_keeps_the_last_valid_update_plan_on_screen(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const plan = { ok: true, verdict: 'adapt', customs: [] }
+        return [m.planView(plan, true, false), m.planView(plan, false, false), m.planView(undefined, true, false),
+                m.planView(undefined, false, true)]""")
+    assert [o["kind"] for o in out] == ["plan", "plan", "plain", "loading"]
+    assert [o["delayed"] for o in out] == [True, False, False, False]
+
+
+def test_only_a_finished_simulation_announces_a_compatible_update(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const ok = { verdict: 'simple', customs: [{ status: 'ok' }, { status: 'review' }] }
+        return [m.planVerdict(ok), m.planVerdict({ verdict: 'simple', customs: [{ status: 'ok' }, { status: 'unknown' }] }),
+                m.planVerdict({ verdict: 'adapt', customs: [{ status: 'unknown' }] })]""")
+    assert out == ["simple", "unverified", "adapt"]
+
+
+def test_the_update_plan_is_asked_again_when_the_local_revision_changes(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, "return [m.preflightKeyPart('t1', 'a'), m.preflightKeyPart('t1', 'b'), m.preflightKeyPart('t1', 'a')]")
+    assert out[0] != out[1] and out[0] == out[2]
+    src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+    check = src[src.index("export function useCheckVersion()"):src.index("export function useChangelog")]
+    assert "invalidateQueries({ queryKey: qk.system.preflight })" in check                 # the manual check drops the plan
+    assert "preflightKeyPart(target, local)" in src
+
+
+def test_a_rollback_that_failed_is_never_shown_as_a_restored_version(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        return [m.pendingKind({ pending: { reason: 'health' } }), m.pendingKind({ pending: { reason: 'dependencies', rollback_failed: true } }),
+                m.pendingKind({ pending: { reason: 'health', rollback_failed: true } }), m.pendingKind({ pending: { reason: 'conflict' } }),
+                m.pendingKind({ pending: null, custom: { rebase: true } })]""")
+    assert out == ["rolled_back", "rollback_failed", "rollback_failed", "conflict", "conflict"]
+
+
+def test_a_report_of_the_previous_version_is_hidden_until_the_new_one_arrives(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const old = { at: 1, version: '2.3.9', ok: false, problems: 1 }, now = 1_000_000 * 1000
+        const v = (report, to, at) => ({ version: '2.4.0', report, after: { to, at } })
+        return [m.currentReport(v(old, '2.4.0', 1_000_000)), m.currentReport(v({ ...old, version: '2.4.0', ok: true }, '2.4.0', 1_000_000)) !== null,
+                m.awaitingReport(v(old, '2.4.0', 1_000_000 - 30), now), m.awaitingReport(v({ ...old, version: '2.4.0' }, '2.4.0', 1_000_000 - 30), now),
+                m.awaitingReport(v(null, '2.4.0', 1_000_000 - 3600), now), m.awaitingReport(v(null, '2.3.9', 1_000_000 - 30), now)]""")
+    assert out == [None, True, True, False, False, False]
+    src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+    assert "awaitingReport(q.state.data, Date.now())" in src                               # the page asks again meanwhile

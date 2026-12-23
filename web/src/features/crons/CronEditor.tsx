@@ -27,7 +27,7 @@ import {
 import { Combobox } from '@/components/ui/combobox'
 import { Callout } from '@/features/common'
 import { OncePreview, SchedulePicker } from './SchedulePicker'
-import { UNIT_S, defaultOnceAt, splitTimeout, type TimeoutUnit } from './schedule'
+import { UNIT_S, defaultOnceAt, kindFields, splitTimeout, type TimeoutUnit } from './schedule'
 
 export type EditorSeed = { mode: 'new' } | { mode: 'edit'; job: Cron } | { mode: 'duplicate'; job: Cron }
 
@@ -218,9 +218,7 @@ function EditorForm({ seed, onCancel, onSaved }: { seed: EditorSeed; onCancel: (
       enabled: f.enabled,
       notify: f.notify,
       timeout_s: Math.round(Number(f.timeout) * UNIT_S[f.unit]),
-      ...(f.kind === 'shell'
-        ? { command: f.command, retries: f.retries }
-        : { topic_path: f.topic_path || '', prompt: f.prompt, model: f.model, reuse_session: f.reuse_session, permission_mode: f.permission_mode, budget_usd: f.budget.trim() ? Number(f.budget) : 0, check: f.check.trim(), fallback: f.fallback.split(',').map((x) => x.trim()).filter(Boolean) }),
+      ...kindFields(f),
     }
     save.mutate(
       { id: seed.mode === 'edit' ? seed.job.id : undefined, ...body },

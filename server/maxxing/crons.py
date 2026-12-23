@@ -32,6 +32,7 @@ import datetime as dt
 import fcntl
 import functools
 import itertools
+import hashlib
 import json
 import logging
 import math
@@ -47,7 +48,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import config, mac, pkg, workspace_time
@@ -643,24 +644,65 @@ def deleted_jobs() -> list[dict]:
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def restore_job(cid: str, topic_path: str | None = None) -> dict:
-    """Put back the most recent archived copy of job `cid`, with its id (CronError if absent or still there).
-    topic_path: where its folder is now (an agent or topic restored under another name)."""
+def job_version(job: dict) -> str:
+    """Names one exact state of a job: what the Trash keeps of a deleted folder's jobs, to find that very copy in the
+    archive (the same id may have been deleted again since, from another folder)."""
+    return hashlib.sha1(json.dumps(job, sort_keys=True, ensure_ascii=False).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def restore_job(cid: str, topic_path: str | None = None, version: str | None = None) -> dict:
+    """Put back the most recent archived copy of job `cid` (the one `version` names, if given), with its id (CronError
+    if absent or still there). topic_path: where its folder is now (an agent or topic restored under another name)."""
     with _lock:
         jobs = _load_for_write()
         if any(j["id"] == cid for j in jobs):
             raise CronError(f"job {cid} exists", "exists")
         if not SAFE_ID.fullmatch(str(cid)):              # the id goes into a crontab line: never shell syntax
             raise CronError(f"invalid job id {cid!r}", "invalid_id")
-        job = next((d["job"] for d in deleted_jobs() if d["job"]["id"] == cid), None)
+        job = next((d["job"] for d in deleted_jobs()
+                    if d["job"]["id"] == cid and (version is None or job_version(d["job"]) == version)), None)
         if job is None:
-            raise CronError(f"no removed job {cid}", "not_found")
+            raise CronError(f"no removed job {cid}" + (" in that version" if version else ""), "not_found")
         if topic_path is not None:
             job = {**job, "topic_path": topic_path}
         old = list(jobs)
         jobs.append({**_clean(job), "id": cid, "updated": time.time()})   # checked like a new job
         _commit(old, jobs)
     return get_job(cid)  # type: ignore[return-value]
+
+
+def restore_jobs(requests: list[tuple[str, str | None, str | None]]) -> list[Exception | None]:
+    """Several restore_job at once (a folder back from the Trash): the archive is read once, and the crontab and
+    jobs.json written once -> per request (id, topic_path, version), in order: None (back) or the error that
+    refused it, the others still coming back. Raises when jobs.json cannot be read or the crontab / jobs.json cannot
+    be written: then none came back."""
+    out: list[Exception | None] = []
+    with _lock:
+        jobs = _load_for_write()
+        new = list(jobs)
+        have = {j["id"] for j in new}
+        archive = deleted_jobs() if requests else []
+        for cid, topic_path, version in requests:
+            try:
+                if cid in have:
+                    raise CronError(f"job {cid} exists", "exists")
+                if not SAFE_ID.fullmatch(str(cid)):
+                    raise CronError(f"invalid job id {cid!r}", "invalid_id")
+                job = next((d["job"] for d in archive
+                            if d["job"]["id"] == cid and (version is None or job_version(d["job"]) == version)), None)
+                if job is None:
+                    raise CronError(f"no removed job {cid}" + (" in that version" if version else ""), "not_found")
+                if topic_path is not None:
+                    job = {**job, "topic_path": topic_path}
+                new.append({**_clean(job), "id": cid, "updated": time.time()})
+            except Exception as e:                      # noqa: BLE001 - one refused job leaves the others
+                out.append(e)
+                continue
+            have.add(cid)
+            out.append(None)
+        if len(new) != len(jobs):
+            _commit(jobs, new)
+    return out
 
 
 DEFAULTS: dict[str, Any] = {
@@ -963,6 +1005,28 @@ def delete_job(cid: str) -> bool:
         _commit(jobs, rest, "deleted")
         _forget_job(cid)
     return True
+
+
+def under(topic_path: object, prefix: str) -> bool:
+    """Is a job's folder `prefix` or something below it?"""
+    tp = str(topic_path or "")
+    return bool(tp) and (tp == prefix or tp.startswith(prefix + "/"))
+
+
+def remove_under(ids: list[str], prefix: str, record: Callable[[list[dict]], None] | None = None) -> None:
+    """Delete the jobs `ids` that are still in `prefix` (a deleted folder), in one save under the lock: a job moved
+    elsewhere, or created since `ids` was read, stays. `record(jobs)` is called with the jobs about to go, before
+    anything changes: when it raises, nothing is deleted."""
+    with _lock:
+        jobs = _load_for_write()
+        gone = [j for j in jobs if j["id"] in ids and under(j.get("topic_path"), prefix)]
+        if not gone:
+            return
+        if record:
+            record(gone)
+        _commit(jobs, [j for j in jobs if j not in gone], "deleted")
+        for j in gone:
+            _forget_job(j["id"])
 
 
 def _forget_job(cid: str) -> None:

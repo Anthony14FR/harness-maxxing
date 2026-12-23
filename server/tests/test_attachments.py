@@ -504,3 +504,127 @@ def test_a_playlist_named_like_a_picture_never_draws_another_file(tmp_path):
                         "-frames:v", "1", "-update", "1", "-f", "image2pipe", "-c:v", "png", str(tmp_path / "x")], check=True)
         os.replace(tmp_path / "x", tmp_path / name)
         assert attachments._slim(str(tmp_path / name)), name
+
+
+def test_free_up_space_does_not_announce_what_the_pass_will_never_take(client, topic, mx, monkeypatch):
+    # a file put back from the trash is never aged again; a file that just arrived with an old date is not old
+    video = _up(client, topic, "clip.mp4", b"v" * 5000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [video]}).json()
+    wait_idle(client, s["id"])
+    _age(video, 30)
+    assert attachments.due_bytes() == 5000
+    config.update_config(attachments_cleanup=True)
+    attachments.run_pass(True)
+    assert not Path(video).exists()
+    assert client.post(f"/api/trash/{_items(client)[0]['id']}/restore").status_code == 200
+    _age(video, 30)
+    attachments._usage["data"] = None
+    assert attachments.due_bytes() == 0
+    # arrived now, dated 30 days ago (an extracted archive)
+    monkeypatch.setattr(attachments, "_since", _REAL_SINCE)
+    other = _up(client, topic, "other.mp4", b"w" * 5000)
+    t = client.post("/api/sessions", json={"path": topic, "message": "y NOTOOL", "attachments": [other]}).json()
+    wait_idle(client, t["id"])
+    _age(other, 30)
+    attachments._usage["data"] = None
+    assert attachments.due_bytes() == 0
+
+
+def test_a_quoted_file_with_spaces_keeps_it_for_that_session(client, topic, mx):
+    _on()
+    f = _up(client, topic, "Rapport final.pdf", b"quoted")
+    assert Path(f).name == "Rapport final.pdf"
+    a = client.post("/api/sessions", json={"path": topic, "message": "a NOTOOL", "attachments": [f]}).json()
+    b = client.post("/api/sessions", json={"path": topic, "message": f"Compare with `{f}` please NOTOOL"}).json()
+    wait_idle(client, a["id"])
+    wait_idle(client, b["id"])
+    client.patch(f"/api/sessions/{a['id']}", json={"archived": True})
+    attachments.run_pass()
+    assert Path(f).exists()                            # b names it between backticks, spaces and all
+
+
+def test_paths_with_spaces_are_read_whole_and_in_linear_time():
+    p = "/w/proj/attachments/2026-12/Rapport final.pdf"
+    assert p in attachments._text_paths(f"look `{p}` ok")
+    assert p in attachments._text_paths(f'look "{p}" ok')
+    assert p in attachments._text_paths(f"l'ancien `{p}` n'est plus bon")      # an apostrophe opens no quote
+    assert p in attachments._text_paths(f"> {p}\nmore")
+    assert p in attachments._text_paths(f"x\n{p}\n")
+    assert "/w/proj/attachments/2026-12/Rapport" in attachments._text_paths(f"see {p}")   # the old rule stays
+    t0 = time.time()
+    attachments._text_paths("`/a/attachments/" * 12000 + "\n" + "/attachments/" * 14000 + "/x" * 50000)
+    assert time.time() - t0 < 2
+
+
+def test_refs_read_before_the_spaces_fix_are_read_again(client, topic, mx):
+    f = _up(client, topic, "Old name.pdf", b"o")
+    s = client.post("/api/sessions", json={"path": topic, "message": f"see `{f}` NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    refs = {}
+    attachments._scan_source(refs, "s", store.log_path(s["id"]))
+    assert f in refs["s"]["a"]
+    refs["s"].pop("q")                                  # an entry from an older version
+    refs["s"]["a"], refs["s"]["off"] = [], os.path.getsize(store.log_path(s["id"]))
+    attachments._scan_source(refs, "s", store.log_path(s["id"]))
+    assert f in refs["s"]["a"]
+
+
+def _save_uploads(files, folder, track):
+    """What the upload routes do (the real save, then the pending set)."""
+    from maxxing.api import sessions
+    try:
+        return sessions.save_uploads(files, folder, track)
+    except TypeError:                                   # (before the pending set existed)
+        return sessions.save_uploads(files, folder)
+
+
+def test_two_identical_files_sent_in_parallel_keep_a_count_and_a_file(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    first = _up(client, topic, "old.pdf", b"other")
+    folder = Path(first).parent
+    mk = lambda n: [UploadFile(io.BytesIO(b"same pdf bytes"), size=14, filename=n, headers=None)]
+    a = save_uploads(mk("a.pdf"), folder, True)      # both saved before either is checked, as parallel requests
+    b = save_uploads(mk("b.pdf"), folder, True)
+    ra = attachments.after_upload(a)
+    rb = attachments.after_upload(b)
+    assert Path(ra[0]["path"]).exists() and Path(rb[0]["path"]).exists()
+    assert ra[0]["path"] == rb[0]["path"]
+    assert attachments._state()["uploads"][ra[0]["path"]][1] == 2     # shared by two uploads: a discard keeps it
+    assert attachments.discard([ra[0]["path"]]) == [] and Path(rb[0]["path"]).exists()
+    assert not attachments._pending
+
+
+def test_a_file_already_there_sent_twice_in_parallel_returns_paths_that_exist(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    old = _up(client, topic, "old.pdf", b"same pdf bytes")
+    folder = Path(old).parent
+    mk = lambda n: [UploadFile(io.BytesIO(b"same pdf bytes"), size=14, filename=n, headers=None)]
+    a = save_uploads(mk("n1.pdf"), folder, True)
+    b = save_uploads(mk("n2.pdf"), folder, True)
+    out = attachments.after_upload(a) + attachments.after_upload(b)
+    assert [Path(f["path"]).exists() for f in out] == [True, True]
+    assert attachments._state()["uploads"][old][1] == 3
+
+
+def test_the_pending_uploads_are_forgotten_on_every_way_out(client, topic, mx):
+    import io
+    from fastapi import UploadFile
+    save_uploads = _save_uploads
+    folder = Path(_up(client, topic, "x.pdf", b"x")).parent
+    big = UploadFile(io.BytesIO(b"y" * 10), size=10, filename="y.pdf", headers=None)
+    class Boom(io.BytesIO):
+        def read(self, n=-1):
+            raise RuntimeError("client gone")
+    bad = UploadFile(Boom(b"z"), size=1, filename="z.pdf", headers=None)
+    with pytest.raises(RuntimeError):
+        save_uploads([big, bad], folder, True)             # the second fails: none stays, none pending
+    assert not attachments._pending
+    p = save_uploads([big], folder, True)
+    assert attachments._pending
+    with pytest.raises(ValueError):
+        attachments.after_upload([{**p[0], "size": "bad"}])     # an exception in the middle
+    assert not attachments._pending

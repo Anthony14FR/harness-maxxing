@@ -2,7 +2,7 @@
 // (extension pages /x/<id>), that never mix. Each has its base group (id `features` / `extensions`, no title, shown
 // first) and the sub-groups the user creates in it, with a title. The sidebar follows the panel's order: its pages and
 // its pinned extension pages (`sidebar_order` and the pin order are rewritten from it on each change).
-import type { AppGroup } from '@/lib/types'
+import type { AppGroup, Settings } from '@/lib/types'
 
 export type { AppGroup }
 export type Kind = AppGroup['kind']
@@ -80,4 +80,58 @@ export function subGroups(l: AppGroup[] | undefined): Map<string, AppGroup> {
   const out = new Map<string, AppGroup>()
   for (const g of l || []) if (g.id !== BASE[g.kind]) for (const r of g.items) if (!out.has(r)) out.set(r, g)
   return out
+}
+
+/** The settings patch that flips the sidebar pin of a page (an opt-in page like Settings is in `added`, the others
+ *  are in the sidebar unless in `hidden`); null while a save is in flight, so a quick second change cannot be
+ *  overtaken by the first one when the requests land out of order. */
+export function pinPatch(route: string, optIn: boolean, added: string[], hidden: string[], busy: boolean): Pick<Settings, 'sidebar_added' | 'sidebar_hidden'> | null {
+  if (busy) return null
+  if (optIn) return { sidebar_added: added.includes(route) ? added.filter((r) => r !== route) : [...added, route] }
+  return { sidebar_hidden: hidden.includes(route) ? hidden.filter((r) => r !== route) : [...hidden, route] }
+}
+
+/** `next` (a layout built from the apps available now) with the apps of the `saved` layout it lacks (an extension still
+ *  loading, switched off or in error) back in the place they held: in their group, after the app that preceded them,
+ *  or in their section's base group when their group is gone. Saving `next` as is would drop them to the root. */
+export function keepUnavailable(saved: AppGroup[] | undefined, next: AppGroup[]): AppGroup[] {
+  const placed = new Set(flat(next))
+  const out = next.map((g) => ({ ...g, items: [...g.items] }))
+  for (const g of saved || [])
+    g.items.forEach((r, i) => {
+      if (placed.has(r)) return
+      const own = out.find((x) => x.id === g.id && x.kind === kindOf(r))
+      const target = own || out.find((x) => x.id === BASE[kindOf(r)])
+      if (!target) return
+      const prev = own ? g.items.slice(0, i).reverse().find((p) => target.items.includes(p)) : undefined
+      target.items.splice(prev ? target.items.indexOf(prev) + 1 : own ? 0 : target.items.length, 0, r)
+      placed.add(r)
+    })
+  return out
+}
+
+type ExtLike = { id: string; name: string; pinned?: boolean; pin_order?: number | null }
+
+/** The extensions as the sidebar lists them: the pinned ones in their pin order, then the others by name. Apps not
+ *  placed in the layout yet are added in this order, so the first layout saved keeps the order of the sidebar. */
+export function sortExtensions<T extends ExtLike>(list: T[]): T[] {
+  return [...list].sort(
+    (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned ? (a.pin_order ?? 1e9) - (b.pin_order ?? 1e9) : 0) || a.name.localeCompare(b.name),
+  )
+}
+
+/** The pin order to write after the layout changed to `all` (null when the pins already follow it, so a change that
+ *  has nothing to do with them, a new group for instance, does not rewrite it). */
+export function pinsToSave(all: string[], exts: ExtLike[]): string[] | null {
+  const pinned = sortExtensions(exts.filter((e) => e.pinned)).map((e) => e.id)
+  const ids = all.filter((r) => r.startsWith('/x/')).map((r) => r.slice(3)).filter((id) => pinned.includes(id))
+  return ids.length > 1 && ids.join('\n') !== pinned.filter((id) => ids.includes(id)).join('\n') ? ids : null
+}
+
+/** `full` with the pages of `order` (the ones shown, dragged in the sidebar) put in that order, in the slots they hold:
+ *  the pages that are not shown keep theirs. */
+export function slotOrder(full: string[], order: string[]): string[] {
+  const set = new Set(order)
+  const queue = order.filter((r) => full.includes(r))
+  return full.map((r) => (set.has(r) && queue.length ? queue.shift()! : r))
 }

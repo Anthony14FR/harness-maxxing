@@ -43,7 +43,7 @@ import { ReadinessLine } from './AgentReadiness'
 import { ProfileHead } from './Appearance'
 import { AgentsOff, ContinueButton, costLine, reasonText, useAgentsOn } from './parts'
 import { CutNote, WaitingNote } from './CutNote'
-import { ApprovalLine, ThreadApprovalBody, useAgentBrowserAsks, useThreadApprovals } from './approvals'
+import { ApprovalLine, ThreadApprovalBody, useAgentApprovals, useAgentBrowserAsks, useThreadApprovals } from './approvals'
 import { BrowserWindow } from '@/features/browser/BrowserWindow'
 import { bringBackDraft, insertAtCaret, useAttachments, useDraftText, withQuote } from './attach'
 import { agentDraftKey } from '@/lib/drafts'
@@ -63,6 +63,8 @@ import { useSessionLog } from '@/pages/sessions/log'
 import type { VoiceMeta } from '@/features/voice/meta'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { dayLabel } from '@/lib/workspaceTime'
+import { sessionWaits } from './waiting'
+import { afterMemorySave } from './memorySave'
 
 /** The memory is the agent's own writing: no picture of this site loads without a click (Markdown localImage). */
 const clickToLoad = () => null
@@ -854,7 +856,7 @@ function LiveTurn({ agent: a, sid, chat, onWrite }: { agent: AgentDetail; sid: s
   const t = useT()
   const log = useSessionLog(sid)
   const stop = useStopSession()
-  const waiting = (a.waiting || 0) > 0
+  const waiting = sessionWaits(useAgentApprovals(a.path), sid)
   // its browser waits for the owner (ask_human: a captcha, a sign-in...): said first, with the browser's window
   const browserAsk = useAgentBrowserAsks(a.path).find((x) => x.session === sid)
   const [win, setWin] = React.useState(false)
@@ -1460,9 +1462,16 @@ function MemoryEditor({ agent: a }: { agent: AgentDetail }) {
   const [edit, setEdit] = React.useState<string | null>(null)
   // The file's mtime when editing started: a write made meanwhile (the agent, another tab) must get a 409, not be overwritten.
   const baseMtime = React.useRef<number | undefined>(undefined)
+  const typed = React.useRef(edit)
+  typed.current = edit
   if (isLoading || !file) return <Skeleton className="h-60 rounded-xl" />
   if (error) return <EmptyState compact icon={StickyNote} title={t('agents.memory.none')} description={t('agents.memory.noneDesc')} />
   const content = data?.content || ''
+  const save = (sent: string, mtime: number) => {
+    const next = afterMemorySave(sent, typed.current ?? sent, mtime)
+    if (next.mtime !== undefined) baseMtime.current = next.mtime
+    setEdit(next.edit)
+  }
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -1483,7 +1492,7 @@ function MemoryEditor({ agent: a }: { agent: AgentDetail }) {
           <Textarea minRows={10} maxRows={40} value={edit} onChange={(e) => setEdit(e.target.value)} className="font-mono text-[13px]" />
           {write.error && <p className="text-sm text-destructive">{errorMessage(write.error)}</p>}
           <div className="flex gap-2">
-            <Button loading={write.isPending} onClick={() => write.mutate({ path: file, content: edit, expected_mtime: baseMtime.current }, { onSuccess: () => (setEdit(null), toast.success(t('agents.memory.saved')), refetch()) })}>
+            <Button loading={write.isPending} onClick={() => write.mutate({ path: file, content: edit, expected_mtime: baseMtime.current }, { onSuccess: (r) => (save(edit, r.mtime), toast.success(t('agents.memory.saved')), refetch()) })}>
               {t('common.save')}
             </Button>
             <Button variant="ghost" onClick={() => setEdit(null)}>

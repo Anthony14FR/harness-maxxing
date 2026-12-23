@@ -77,16 +77,19 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (a) {
               // A browser that never picked a theme shows the server's look at once (mirrors Root.tsx adoptLook).
-              var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
-              var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
-              var l = a && a.look;
-              if (l && !own) {
-                var r = document.documentElement;
-                r.classList.toggle('dark', l.theme === 'dark' || (l.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches));
-                r.dataset.accent = l.accent;
-                r.dataset.tint = l.tint;
-                if (window.mxAccent) window.mxAccent(l.accent);
-              }
+              // Unreadable preferences must not drop the answer: only the look is skipped.
+              try {
+                var s = JSON.parse(localStorage.getItem('mx-ui') || '{}').state || {};
+                var own = s.lookChosen !== undefined ? s.lookChosen : s.theme !== undefined || s.accent !== undefined;
+                var l = a && a.look;
+                if (l && !own) {
+                  var r = document.documentElement;
+                  r.classList.toggle('dark', l.theme === 'dark' || (l.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches));
+                  r.dataset.accent = l.accent;
+                  r.dataset.tint = l.tint;
+                  if (window.mxAccent) window.mxAccent(l.accent);
+                }
+              } catch (e) {}
               return a;
             })
             .catch(function () { return null; });
@@ -129,6 +132,46 @@
         #mxl .sw, #mxl .hl { display: none; }
       }
     </style>
+    <script>
+      // The entry script failed to load (an update removed it, the network dropped): the app's own error screen does
+      // not exist yet and a script error does not reach window, so it is caught here. One quiet reload, then a message
+      // with a Retry button (never a loop). Texts in the six languages of the interface; others read English.
+      // In the head: the build puts the entry script at the end of it, and its error must not come before this.
+      (function () {
+        var T = {
+          en: ['Harness Maxxing could not load.', 'Retry'], fr: ['Harness Maxxing n\u2019a pas pu se charger.', 'R\u00e9essayer'],
+          es: ['Harness Maxxing no se pudo cargar.', 'Reintentar'], de: ['Harness Maxxing konnte nicht geladen werden.', 'Erneut versuchen'],
+          zh: ['Harness Maxxing \u65e0\u6cd5\u52a0\u8f7d\u3002', '\u91cd\u8bd5'], ja: ['Harness Maxxing \u3092\u8aad\u307f\u8fbc\u3081\u307e\u305b\u3093\u3067\u3057\u305f\u3002', '\u518d\u8a66\u884c']
+        };
+        function show() {
+          var d = document, R = d.documentElement, dark = R.classList.contains('dark'), t = T[(R.lang || navigator.language || 'en').slice(0, 2).toLowerCase()] || T.en,
+            box = d.createElement('div'), p = d.createElement('p'), b = d.createElement('button');
+          ['mxl', 'mxb'].forEach(function (id) { var e = d.getElementById(id); if (e) e.remove(); });
+          R.removeAttribute('data-boot');
+          box.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font:16px system-ui,sans-serif;background:' + (dark ? '#09090b' : '#fff') + ';color:' + (dark ? '#fafafa' : '#18181b');
+          p.textContent = t[0];
+          b.textContent = t[1];
+          b.style.cssText = 'font:inherit;padding:8px 20px;border-radius:8px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer';
+          b.onclick = function () { location.reload(); };
+          box.appendChild(p); box.appendChild(b);
+          (d.getElementById('root') || d.body).appendChild(box);
+        }
+        addEventListener('error', function (e) {
+          var s = e.target;
+          if (!s || s.tagName !== 'SCRIPT' || s.type !== 'module') return;
+          var root = document.getElementById('root');
+          if (root && root.firstChild) return; // the app runs: another script, not ours to handle
+          var recent = 1;
+          try {
+            recent = Date.now() - Number(sessionStorage.getItem('mx-boot-reload') || 0) < 60000;
+            if (!recent) sessionStorage.setItem('mx-boot-reload', String(Date.now()));
+          } catch (x) {}
+          if (!recent) location.reload();
+          else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+          else show();
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <script>

@@ -16,10 +16,15 @@ import { Callout, SettingRow } from '@/features/common'
 import { SettingsCard } from './ui'
 import { UpdatePlan, UpdateReportView } from './UpdatePlan'
 import { useHarnessTopic } from './harnessTopic'
+import { pendingKind } from '@/lib/updateState'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { restartTimeLeft } from './restartWatch'
 
-/** No result after this long: the update is shown as stopped, with its button again. */
-const UPDATE_TIMEOUT_MS = 15 * 60_000
+const pendingKeys = {
+  conflict: ['system.pendingConflict', 'system.pendingConflictDesc'],
+  rolled_back: ['system.pendingRolledBack', 'system.pendingRolledBackDesc'],
+  rollback_failed: ['system.pendingRollbackFailed', 'system.pendingRollbackFailedDesc'],
+} as const
 
 export function VersionCard() {
   const t = useT()
@@ -46,12 +51,15 @@ export function VersionCard() {
   React.useEffect(() => {
     if (phase !== 'running' && phase !== 'restarting') return
     let wentDown = false
+    let over = false // the deadline passed or the effect ended: a late answer changes nothing
     const id = setInterval(async () => {
       setElapsed(Math.round((Date.now() - start.current) / 1000))
       try {
         const st = await api.get<AuthState>('/api/auth/state', undefined, { noAuthRedirect: true })
+        if (over) return
         if (wentDown || st.version) {
           const nv = await api.get<VersionInfo>('/api/system/version', undefined, { noAuthRedirect: true }).catch(() => null)
+          if (over) return
           if (nv?.pending && nv.pending.at * 1000 >= start.current - 5000) {
             setPhase('blocked') // customizations conflict / rolled back: the old version keeps running
             qc.invalidateQueries()
@@ -60,18 +68,26 @@ export function VersionCard() {
             setPhase('done')
             qc.invalidateQueries()
             applyUpdate() // load the new version straight away (the success message stays if it cannot)
-          } else if (Date.now() - start.current > UPDATE_TIMEOUT_MS) {
-            // no result: the update stopped before changing anything (download, signature) or never finished
-            setPhase('unknown')
-            qc.invalidateQueries()
           }
         }
       } catch {
+        if (over) return
         wentDown = true
         setPhase('restarting')
       }
     }, 3000)
-    return () => clearInterval(id)
+    // no result: the update stopped before changing anything (download, signature) or never finished; a timer of
+    // its own, because a server that stays unreachable never lets a request succeed to notice the time
+    const deadline = setTimeout(() => {
+      over = true
+      setPhase('unknown')
+      qc.invalidateQueries()
+    }, restartTimeLeft(start.current, Date.now()))
+    return () => {
+      over = true
+      clearInterval(id)
+      clearTimeout(deadline)
+    }
   }, [phase, qc])
 
   if (isLoading || !v) return <Skeleton className="h-36 rounded-xl" />
@@ -140,14 +156,14 @@ export function VersionCard() {
         {(v.pending || v.custom?.rebase) && phase !== 'running' && phase !== 'restarting' && (
           <Callout
             tone="warning"
-            title={v.pending?.reason === 'conflict' || v.custom?.rebase ? t('system.pendingConflict', { version: v.pending?.target_version || '' }) : t('system.pendingRolledBack', { version: v.pending?.target_version || '' })}
+            title={t(pendingKeys[pendingKind(v)][0], { version: v.pending?.target_version || '' })}
             action={
               <Button size="sm" variant="outline" asChild>
                 <Link to={`/sessions?path=${encodeURIComponent(updateTopic)}&new=1`}>{t('system.askClaude')}</Link>
               </Button>
             }
           >
-            {v.pending?.reason === 'conflict' || v.custom?.rebase ? t('system.pendingConflictDesc') : t('system.pendingRolledBackDesc')}
+            {t(pendingKeys[pendingKind(v)][1])}
           </Callout>
         )}
         {phase === 'idle' && <UpdateReportView v={v} />}

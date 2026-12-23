@@ -18,6 +18,10 @@ conflict -> done; conflict -> nothing changes and the topic system/harness lets 
 """
 from __future__ import annotations
 
+import contextlib
+import email.errors
+import email.parser
+import email.policy
 import fcntl
 import functools
 import json
@@ -207,9 +211,9 @@ def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = F
         if strict and (code != 1 or out.strip()):    # -q: a missing ref says nothing and exits 1
             raise CustomError(f"git rev-parse failed: {out.strip()[-300:]}")
         return []
-    # one git call for all of them (the files of each commit follow its \x1d); quotePath off: a path with an accent
-    # stays raw ("web/src/café.tsx", not "web/src/caf\\303\\251.tsx", which no longer starts with web/)
-    code, out = git("-c", "core.quotePath=false", "log", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
+    # one git call for all of them (the files of each commit follow its \x1d); -z: the paths come raw, NUL-separated
+    # (an accent or a quote in "web/src/café.tsx" would else be escaped, and no longer start with web/)
+    code, out = git("log", "-z", "--reverse", "--name-only", "--format=%x1e%H%x1f%s%x1f%b%x1d", *_local_range(branch, head))
     if code != 0:
         if strict:
             raise CustomError(f"git log failed: {out.strip()[-300:]}")
@@ -227,7 +231,7 @@ def list_customs(branch: str | None = None, head: str = "HEAD", strict: bool = F
         items.append({"id": cid, "title": subject.removeprefix(PREFIX).strip(),
                       "why": t.get("why", ""), "saved": t.get("saved", ""), "commit": sha,
                       "check": overrides.get(cid, t.get("check", "")),
-                      "files": [f for f in files.splitlines() if f.strip()]})
+                      "files": [f for f in files.removeprefix("\0").removeprefix("\n").split("\0") if f.strip()]})
     return items
 
 
@@ -300,6 +304,59 @@ def _unapplied(pdir: Path, items: list[dict[str, Any]], forget: set[str]) -> lis
     return out
 
 
+@contextlib.contextmanager
+def _patch_lock():
+    """One publication (or recovery) of the patch folder at a time, across processes."""
+    with open(config.state_dir() / "customs-export.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def _publish(pdir: Path, tmp: Path) -> None:
+    """Put the patches of `tmp` in place of the old ones. The old set stays in a `.old-*` folder until the whole new one
+    is published, and comes back when anything fails (a full disk...); one that stops the process midway is put back by
+    _recover. So a patch the code does not have yet is never only in a folder that is about to go."""
+    with _patch_lock():
+        bak = Path(tempfile.mkdtemp(prefix=".old-", dir=pdir))
+        try:
+            for p in sorted(pdir.glob("*.patch")):
+                os.rename(p, bak / p.name)
+            for p in sorted(tmp.glob("*.patch")):
+                p.replace(pdir / p.name)
+        except BaseException:
+            for p in pdir.glob("*.patch"):
+                p.unlink(missing_ok=True)
+            for p in bak.glob("*.patch"):
+                os.rename(p, pdir / p.name)
+            shutil.rmtree(bak, ignore_errors=True)
+            raise
+        shutil.rmtree(bak, ignore_errors=True)
+
+
+def _recover(pdir: Path) -> None:
+    """A publication that was stopped midway (crash, power cut) left its old set in `.old-*`: bring back the patches
+    that the folder does not have (by Custom-Id, else by name), then remove it."""
+    if not pdir.is_dir() or not any(pdir.glob(".old-*")):
+        return
+    with _patch_lock():
+        for bak in sorted(pdir.glob(".old-*")):
+            if not bak.is_dir():
+                continue
+            have = {_patch_id(p) for p in pdir.glob("*.patch")} - {""}
+            for p in sorted(bak.glob("*.patch")):
+                pid = _patch_id(p)
+                if pid and pid in have:
+                    continue
+                dest = pdir / p.name
+                if dest.exists():
+                    dest = pdir / f"{p.stem}.recovered.patch"
+                try:
+                    os.rename(p, dest)
+                except OSError:
+                    return                              # kept in `.old-*` for the next try
+            shutil.rmtree(bak, ignore_errors=True)
+
+
 def export(branch: str | None = None, forget: set[str] | None = None) -> dict[str, Any]:
     """Rewrite CUSTOMIZATIONS.md and customizations/*.patch from git. Returns the list. A git failure leaves the
     files as they were (a backup in between still has the patches) and returns {error}. Saved patches the code
@@ -312,6 +369,7 @@ def export(branch: str | None = None, forget: set[str] | None = None) -> dict[st
     if not ws.is_dir():                                  # no workspace yet: git keeps everything anyway
         return {"customs": items, "registry": None}
     pdir = ws / PATCH_DIR
+    _recover(pdir)
     kept = _unapplied(pdir, items, forget or set())
     if items or kept:
         pdir.mkdir(parents=True, exist_ok=True)
@@ -326,10 +384,7 @@ def export(branch: str | None = None, forget: set[str] | None = None) -> dict[st
                     _with_id(p, it["id"])
             for i, p in enumerate(kept, len(items) + 1):
                 shutil.copy2(p, tmp / f"{i:04d}-{re.sub(r'^[0-9]{4}-', '', p.name)}")
-            for p in pdir.glob("*.patch"):
-                p.unlink()
-            for p in sorted(tmp.glob("*.patch")):
-                p.replace(pdir / p.name)
+            _publish(pdir, tmp)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     elif pdir.is_dir():
@@ -463,6 +518,7 @@ def drop(cid: str) -> dict[str, Any]:
 def restore(from_dir: Path | None = None) -> dict[str, Any]:
     """Apply the exported patches (e.g. after restoring the memory backup on a new server)."""
     pdir = from_dir or (_workspace() / PATCH_DIR)
+    _recover(pdir)
     patches = sorted(pdir.glob("*.patch")) if pdir.is_dir() else []
     have = {it["id"] for it in list_customs()} if patches else set()
     todo = [p for p in patches if _patch_id(p) not in have]
@@ -487,14 +543,22 @@ def preview(from_dir: Path | None = None) -> list[dict[str, Any]]:
     for p in patches:
         if _patch_id(p) in have:
             continue
-        try:
-            m = re.search(r"^Subject:\s*(?:\[PATCH[^\]]*\]\s*)?(.+)$", p.read_text(errors="replace"), re.M)
-        except OSError:
-            m = None
+        title = _patch_title(p) or p.stem
         code, stat = git("apply", "--stat", "--", str(p))
-        out.append({"file": p.name, "id": _patch_id(p), "title": (m.group(1).strip() if m else p.stem),
+        out.append({"file": p.name, "id": _patch_id(p), "title": title,
                     "stat": stat.strip() if code == 0 else "(cannot be read as a patch)"})
     return out
+
+
+def _patch_title(p: Path) -> str:
+    """The subject of a saved patch as a mail reader shows it: folded lines joined, MIME words decoded, no [PATCH n/m]."""
+    try:
+        with open(p, "rb") as f:
+            msg = email.parser.BytesHeaderParser(policy=email.policy.default).parse(f)
+        subject = " ".join(str(msg["Subject"] or "").split())
+    except (OSError, ValueError, LookupError, email.errors.MessageError):
+        return ""
+    return re.sub(r"^(?:\[PATCH[^\]]*\]\s*)+", "", subject).strip()
 
 
 def _patch_id(p: Path) -> str:

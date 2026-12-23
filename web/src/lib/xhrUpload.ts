@@ -1,4 +1,4 @@
-import { networkError } from './api'
+import { networkError, signOutIfAuthRequired } from './api'
 
 /** One file POSTed as `file` in a form, with its progress (XHR: fetch has no upload progress), the session cookie and
  *  the CSRF header as api.ts sends them. Resolves to the status and the JSON answer (undefined when not JSON); a
@@ -22,6 +22,7 @@ export function xhrUpload(url: string, file: File, opts: { accept?: string; onPr
       } catch {
         data = undefined
       }
+      signOutIfAuthRequired(xhr.status, data)
       resolve({ status: xhr.status, statusText: xhr.statusText, data })
     }
     xhr.onerror = () => {

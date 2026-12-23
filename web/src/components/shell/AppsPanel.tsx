@@ -26,7 +26,7 @@ import { StatusBlock } from './HealthIndicator'
 import { HelpMenu } from './HelpMenu'
 import { UpdateIndicator } from './UpdateIndicator'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from './Sidebar'
-import { BASE, KINDS, flat, kindOf, moveApp, moveGroup, newGroupId, resolveLayout, sameLayout, type AppGroup, type Kind } from './appsLayout'
+import { BASE, KINDS, flat, keepUnavailable, kindOf, moveApp, moveGroup, newGroupId, pinPatch, pinsToSave, resolveLayout, sameLayout, sortExtensions, type AppGroup, type Kind } from './appsLayout'
 
 type Tile = {
   key: string
@@ -36,6 +36,8 @@ type Tile = {
   pinned: boolean
   open: () => void
   pin: () => void
+  /** a pin change is being saved: the next one waits for it */
+  pinBusy: boolean
   /** the icon at the size of a sidebar row (the preview of the side panel) */
   small: React.ReactNode
   /** the icon the user picked (NamedIcon name or emoji), undefined = its own */
@@ -50,12 +52,14 @@ function useSaveLayout() {
   const save = useSaveSettings()
   const orderPins = useOrderPins()
   const { data: exts } = useExtensions()
-  return (l: AppGroup[], extra: Partial<Settings> = {}) => {
+  const { data: s } = useSettings()
+  return (shown: AppGroup[], extra: Partial<Settings> = {}) => {
+    // the apps that are not available right now keep their place in what is saved
+    const l = keepUnavailable(s?.apps_layout, shown)
     const all = flat(l)
     save.mutate({ ...extra, apps_layout: l, sidebar_order: all.filter((r) => !r.startsWith('/x/')) })
-    const pinned = new Set((exts || []).filter((e) => e.pinned).map((e) => e.id))
-    const pins = all.filter((r) => r.startsWith('/x/')).map((r) => r.slice(3)).filter((id) => pinned.has(id))
-    if (pins.length > 1) orderPins.mutate(pins)
+    const pins = pinsToSave(all, exts || [])
+    if (pins) orderPins.mutate(pins)
   }
 }
 
@@ -100,6 +104,7 @@ export function AppsPanel() {
     setOpen(false)
     navigate(to)
   }
+  const pinBusy = save.isPending || pinExt.isPending
   const tiles = new Map<string, Tile>()
   // the pages, Settings included (out of the sidebar's list until added: it keeps its button in the last line)
   for (const n of orderNav(NAV, s?.sidebar_order)) {
@@ -116,15 +121,14 @@ export function AppsPanel() {
       on,
       pinned: optIn ? added.includes(n.to) : !hidden.includes(n.to),
       open: () => go(n.to),
-      pin: () =>
-        save.mutate(
-          optIn
-            ? { sidebar_added: added.includes(n.to) ? added.filter((r) => r !== n.to) : [...added, n.to] }
-            : { sidebar_hidden: hidden.includes(n.to) ? hidden.filter((r) => r !== n.to) : [...hidden, n.to] },
-        ),
+      pinBusy,
+      pin: () => {
+        const patch = pinPatch(n.to, optIn, added, hidden, pinBusy)
+        if (patch) save.mutate(patch)
+      },
     })
   }
-  for (const e of (exts || []).filter((e) => e.type === 'page' && e.enabled && !e.error).sort((a, b) => a.name.localeCompare(b.name)))
+  for (const e of sortExtensions((exts || []).filter((e) => e.type === 'page' && e.enabled && !e.error)))
     tiles.set(`/x/${e.id}`, {
       key: `/x/${e.id}`,
       name: e.name,
@@ -135,7 +139,10 @@ export function AppsPanel() {
       on: true,
       pinned: !!e.pinned,
       open: () => go(`/x/${e.id}`),
-      pin: () => pinExt.mutate({ id: e.id, pinned: !e.pinned }),
+      pinBusy,
+      pin: () => {
+        if (!pinBusy) pinExt.mutate({ id: e.id, pinned: !e.pinned })
+      },
     })
   const routes = [...tiles.keys()]
   const layout = resolveLayout(
@@ -532,7 +539,7 @@ function AppTile({ tile, drag, swallow, takeHeld, onCustomize }: { tile: Tile; d
       <DropdownMenuItem onSelect={tile.open}>
         <ArrowUpRight /> {t('apps.open')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={tile.pin}>
+      <DropdownMenuItem disabled={tile.pinBusy} onSelect={tile.pin}>
         {tile.pinned ? <PinOff /> : <Pin />} {tile.pinned ? t('apps.unpin') : t('apps.pin')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={onCustomize}>
@@ -659,7 +666,7 @@ function AppInspector({ tile, onClose }: { tile: Tile; onClose: () => void }) {
           <span className="flex-1">
             <span className="block text-sm font-medium">{t('apps.inSidebar')}</span>
           </span>
-          <Switch checked={tile.pinned} onCheckedChange={() => tile.pin()} data-testid="apps-pin" />
+          <Switch checked={tile.pinned} disabled={tile.pinBusy} onCheckedChange={() => tile.pin()} data-testid="apps-pin" />
         </label>
         <div className="border-t px-4 pt-4">
           <p className="pb-2 text-sm font-medium">{t('apps.iconTitle')}</p>

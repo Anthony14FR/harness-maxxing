@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { AppShell } from '@/components/shell/AppShell'
 import { RouteError, NotFound } from '@/components/shell/RouteError'
 import { Root, AuthLayoutFallback } from '@/pages/Root'
-import { prefetchPageData } from '@/pages/pageData'
+import { prefetchWhenSignedIn } from '@/lib/boot'
 import { withGroups } from '@/i18n'
 import type { Group } from '@/i18n/groups'
 import { ROUTE_GROUPS } from '@/pages/routeGroups'
@@ -33,10 +33,10 @@ const routes: RouteObject[] = [
       {
         Component: AppShell,
         errorElement: <RouteError />,
-        // Starts the page's requests with its chunk download (not after it): see pages/pageData.ts.
+        // Starts the page's requests with its chunk download (not after it), once the session is confirmed: see pages/pageData.ts.
         loader: ({ request }) => {
           const url = new URL(request.url)
-          if (client) prefetchPageData(client, url.pathname, url.search)
+          if (client) prefetchWhenSignedIn(client, url.pathname, url.search)
           return null
         },
         // Again on a page change, or on a new file path (other query changes are the page's own business).

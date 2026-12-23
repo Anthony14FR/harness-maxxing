@@ -205,6 +205,7 @@ def _refresh_remote() -> None:
 
 
 LOCAL_TTL = 30
+_local_lock = threading.Lock()      # one git inventory of the clone at a time (_local_info)
 _local: dict[str, Any] = {"at": 0.0, "sig": None, "commit": None, "custom": None}
 
 
@@ -237,10 +238,21 @@ def invalidate_version() -> None:
 def _local_info(refresh: bool) -> tuple[str | None, dict]:
     """(HEAD commit, customizations card) - cached LOCAL_TTL s and while the clone is unchanged
     (uncommitted edits are seen within LOCAL_TTL)."""
+    started = time.time()
     sig = _git_sig()
     with _ver_lock:
         if not refresh and _local["sig"] == sig and time.time() - _local["at"] < LOCAL_TTL:
             return _local["commit"], dict(_local["custom"])
+    # one inventory at a time (plain lock, no await: worker threads, a cancelled reader leaves the others alone); the
+    # readers that waited take what the first one stored - also for `refresh`, when it was computed after they came
+    with _local_lock:
+        with _ver_lock:
+            if _local["at"] >= started or (not refresh and _local["sig"] == sig and time.time() - _local["at"] < LOCAL_TTL):
+                return _local["commit"], dict(_local["custom"])
+        return _compute_local()
+
+
+def _compute_local() -> tuple[str | None, dict]:
     commit = _git("rev-parse", "--short", "HEAD", timeout=5)
     from .. import customs
     try:

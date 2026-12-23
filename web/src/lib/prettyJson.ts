@@ -1,9 +1,8 @@
-/** Indent JSON text without turning its numbers into JavaScript numbers (which round 19-digit ids, turn 10.00
- *  into 10). Returns the text as is when it is not JSON. */
-function indentText(s: string): { text: string; lossy: boolean } {
+/** Indent JSON text without turning it into a JavaScript value (which rounds 19-digit ids, turns 10.00 into 10 and
+ *  drops a repeated key). */
+function indentText(s: string): string {
   let out = ''
   let depth = 0
-  let lossy = false
   const nl = () => '\n' + '  '.repeat(depth)
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
@@ -35,21 +34,18 @@ function indentText(s: string): { text: string; lossy: boolean } {
       let j = i
       while (j < s.length && !/[\s,:\]}]/.test(s[j])) j++
       const tok = s.slice(i, j)
-      if (/^-?\d/.test(tok) && String(Number(tok)) !== tok) lossy = true
       out += tok
       i = j - 1
     }
   }
-  return { text: out, lossy }
+  return out
 }
 
 export function prettyJson(s: string): string {
-  let parsed: unknown
   try {
-    parsed = JSON.parse(s)
+    JSON.parse(s) // only to know it is JSON: JSON.stringify of the value would drop a repeated key
   } catch {
     return s
   }
-  const { text, lossy } = indentText(s)
-  return lossy ? text : JSON.stringify(parsed, null, 2)
+  return indentText(s)
 }

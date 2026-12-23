@@ -27,7 +27,7 @@ def test_the_pinned_pages_are_in_the_extensions_folder():
     assert "pins.length > 0 && <ExtFolder" in src, "Sidebar.tsx has no Extensions folder"
     assert "setExtFolderOpen" in src and "orderPins.mutate" in src
     # the pages' drag order no longer mixes the extension pages in
-    assert "sidebar_order: order" in src and "/x/" not in src.split("function ExtFolder")[0]
+    assert "sidebar_order: slotOrder(all, order)" in src and "/x/" not in src.split("function ExtFolder")[0]
     # touch layout (no sidebar): the Apps panel, opened by the tab bar, lists the extension pages
     assert "<AppsPanel />" in (WEB / "components" / "shell" / "AppShell.tsx").read_text()
     assert "useExtensions()" in (WEB / "components" / "shell" / "AppsPanel.tsx").read_text()

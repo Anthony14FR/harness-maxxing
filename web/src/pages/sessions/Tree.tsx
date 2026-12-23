@@ -1510,7 +1510,7 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
   }
   const commit = async () => {
     if (ended.current || busy) return
-    if (!v.trim() || value === initial) return end()
+    if (!v.trim() || v === initial || value === initial) return end()
     if (!SLUG_RE.test(value)) {
       toast.error(t('workspace.nameInvalid'))
       return ref.current?.focus()

@@ -78,6 +78,8 @@ export function usePresence<T>(items: readonly T[], keyOf: (t: T) => string, ms 
         if (!now.has(k)) gone.set(k, { item: latest.current.has(k) ? latest.current.get(k)! : st.items[i], after: i > 0 ? st.keys[i - 1] : null, at })
       })
     }
+    // Keys that are neither shown nor leaving are forgotten (with no exit animation nothing else would clear them).
+    for (const k of appeared.current.keys()) if (!now.has(k) && !gone.has(k)) appeared.current.delete(k)
     cur = { sig, items, keys, gone }
     setSt(cur)
   }

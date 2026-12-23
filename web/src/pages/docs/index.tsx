@@ -5,7 +5,7 @@ import { BookOpen, FileQuestion, ListTree, Search } from 'lucide-react'
 import { useAllDocs, useDoc, useDocs } from '@/lib/queries'
 import type { DocMeta } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { docRoute, headingId, nodeText } from '@/lib/docsLinks'
+import { anchorId, docLink, headingId, nodeText, snippet } from '@/lib/docsLinks'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Input, Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, Skeleton, SkeletonText } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -20,14 +20,6 @@ function groupDocs(docs: DocMeta[]) {
     else out.push({ section: d.section, docs: [d] })
   }
   return out
-}
-
-function snippet(md: string, q: string) {
-  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`|[\]()-]+/g, ' ').replace(/\s+/g, ' ')
-  const i = text.toLowerCase().indexOf(q.toLowerCase())
-  if (i < 0) return null
-  const s = Math.max(0, i - 40)
-  return { before: (s > 0 ? '…' : '') + text.slice(s, i), match: text.slice(i, i + q.length), after: text.slice(i + q.length, i + q.length + 60) + '…' }
 }
 
 function DocIndex({ docs, current, onPick }: { docs: DocMeta[]; current?: string; onPick?: () => void }) {
@@ -104,24 +96,17 @@ export default function DocsPage() {
   const [sheet, setSheet] = React.useState(false)
   const slugs = React.useMemo(() => new Set((docs ?? []).map((d) => d.slug)), [docs])
   const onLink = React.useCallback(
-    (href: string) => {
-      const to = docRoute(href, slugs)
-      return to ? () => navigate(to) : null
-    },
+    (href: string) => docLink(href, slugs, navigate),
     [navigate, slugs],
   )
-  // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is there.
+  // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is on screen
+  // (not while the index or the page still load: the heading does not exist yet, and nothing would try again).
   const { hash } = useLocation()
+  const shown = !!page && !!docs?.length && !isLoading && !pageLoading
   React.useEffect(() => {
-    if (!hash || !page) return
-    let id = hash.slice(1)
-    try {
-      id = decodeURIComponent(id)
-    } catch {
-      /* a stray % in the address: taken as written */
-    }
-    document.getElementById(id)?.scrollIntoView()
-  }, [hash, page])
+    const id = anchorId(hash, shown)
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [hash, shown])
   if (!slug && docs?.length) {
     const first = groupDocs(docs)[0].docs[0]
     return <Navigate to={`/docs/${first.slug}`} replace />

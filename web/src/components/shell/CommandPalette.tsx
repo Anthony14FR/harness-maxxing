@@ -4,7 +4,7 @@ import { Command as Cmdk, defaultFilter } from 'cmdk'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Blocks, Bot, Brain, BookOpen, Compass, CornerDownLeft, Download, Eye, File, FileText, Folder, Globe, GraduationCap, Hash, Keyboard, ListChecks, LogOut, MessageSquarePlus, MessagesSquare, Moon, Search, Sun, UsersRound } from 'lucide-react'
 import { api } from '@/lib/api'
-import { AGENT_PATH_RE, GROUP_PATH_RE, agentRoute, agentRunRoute, groupRoute, useAgentGroups, useAgents, useDocs, useLogout, useSessions, useSettings, useWorkspace } from '@/lib/queries'
+import { AGENT_PATH_RE, GROUP_PATH_RE, agentRoute, agentRunRoute, groupRoute, useAgentGroups, useAgents, useDocs, useExtensions, useLogout, useSessions, useSettings, useWorkspace } from '@/lib/queries'
 import { openMyBrowser } from '@/features/browser/open'
 import type { FileSearchHit, SearchHit, SearchResult } from '@/lib/types'
 import { useUI, resolveTheme } from '@/stores/ui'
@@ -14,6 +14,7 @@ import { tDyn, useT, type TKey } from '@/i18n'
 import { useCommandStore, type Command } from '@/commands/registry'
 import { Kbd, Spinner, usePresentation } from '@/components/ui'
 import { useNav } from './nav'
+import { activePages } from './extPages'
 import { useShortcutsDialog } from './dialog-stores'
 import { SETTINGS_SECTIONS } from '@/pages/settings/sections'
 import { startGuide, TUTORIAL_PATHS, tutorialHref } from '@/tour/store'
@@ -199,6 +200,8 @@ export function CommandPalette() {
   }
 
   const navItems = useNav()
+  const { data: extList } = useExtensions()
+  const extPages = React.useMemo(() => activePages(extList), [extList])
   const staticCmds = React.useMemo<Command[]>(() => {
     const nav = t('palette.navigation')
     const actions = t('palette.actions')
@@ -216,6 +219,7 @@ export function CommandPalette() {
       })),
       { id: 'nav:docs', title: t('nav.docs'), group: nav, icon: BookOpen, perform: ({ navigate }) => navigate('/docs') },
       // Settings -> Pages: every extension page, pinned or not (the sidebar's Extensions folder shows the pinned ones)
+      ...extPages.map<Command>((x) => ({ id: `ext:${x.id}`, title: x.name, group: nav, icon: Blocks, keywords: [x.id], perform: ({ navigate }) => navigate(x.to) })),
       ...(browserOn
         ? [{ id: 'act:browser', title: t('browser.mine.open') || t('nav.browser'), group: actions, icon: Globe, keywords: ['browser', 'chromium', 'navigateur', 'web'], perform: () => openMyBrowser() } satisfies Command]
         : []),
@@ -267,7 +271,7 @@ export function CommandPalette() {
     for (const d of docs || [])
       list.push({ id: `doc:${d.slug}`, title: d.title, hint: d.section, group: docsG, icon: BookOpen, perform: ({ navigate }) => navigate(`/docs/${d.slug}`) })
     return list
-  }, [t, theme, forcedMode, presentation, ws, docs, setTheme, setPresentation, openShortcuts, logout, install, tutorialPath, navItems, agentsOn, agentList, groupList, open, browserOn])
+  }, [t, theme, forcedMode, presentation, ws, docs, setTheme, setPresentation, openShortcuts, logout, install, tutorialPath, navItems, extPages, agentsOn, agentList, groupList, open, browserOn])
 
   const all = [...Object.values(sources).flat(), ...staticCmds]
   const found = asyncResults.q === dq ? asyncResults.cmds : []

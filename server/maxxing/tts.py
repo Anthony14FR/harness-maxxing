@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import select
 import shutil
@@ -280,8 +281,11 @@ def _cut(text: str, n: int, ragged: bool = False) -> str:
     if len(text) <= n and not ragged:
         return text
     part, n = text[:n], min(n, len(text))
-    end = max(part.rfind(". "), part.rfind("? "), part.rfind("! "))
-    return part[: end + 1] if end > n // 3 else part.rsplit(" ", 1)[0] + "…"
+    end = max(part.rfind(". "), part.rfind("? "), part.rfind("! "), *(part.rfind(c) for c in "。！？"))
+    if end > n // 3:
+        return part[: end + 1]
+    word = part.rsplit(" ", 1)[0]
+    return (word if len(word) > n // 3 else part) + "…"      # no space near the end (Chinese): not back to a title
 
 
 _STOP = {
@@ -491,6 +495,9 @@ def chunks(text: str, limit: int = LISTEN_CHARS) -> tuple[list[str], bool]:
     cur = ""
     for sent in _sentence.split(plain):
         while len(sent) > CHUNK_CHARS * 1.5:              # a sentence without a stop: cut at a space
+            if cur:                                       # what came before is said first
+                out.append(cur)
+                cur = ""
             head = sent[:CHUNK_CHARS].rsplit(" ", 1)[0] if " " in sent[:CHUNK_CHARS] else sent[:CHUNK_CHARS]
             out.append(head)
             sent = sent[len(head):].lstrip()
@@ -510,7 +517,14 @@ def say_cached(text: str, voice_id: str | None, speed: float, lang: str | None, 
     key = f"{vid}|{round(speed or 1.0, 2)}|{text}"
     with _said_lock:
         hit = _said.get(key)
-    if hit and time.time() - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+    now = time.time()
+    if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+        try:                                          # reused: it lives ten more minutes, the whole queue plays
+            os.utime(out_dir() / hit[1]["file"], (now, now))
+        except OSError:
+            pass
+        with _said_lock:
+            _said[key] = (now, hit[1])
         return hit[1]
     out = synth(text, vid, speed, lang, strict)
     now = time.time()

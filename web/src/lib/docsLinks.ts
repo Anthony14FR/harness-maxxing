@@ -10,6 +10,13 @@ export function docRoute(href: string, slugs: ReadonlySet<string>): string | nul
   return null
 }
 
+/** What a docs page gives the markdown for a link: the click (`go(route)`) and the canonical `href` the browser
+ *  keeps for a copied link or a click with Ctrl (the file name `11-settings-and-keys.md` is no address). */
+export function docLink(href: string, slugs: ReadonlySet<string>, go: (to: string) => void): (() => void) & { href: string } | null {
+  const to = docRoute(href, slugs)
+  return to ? Object.assign(() => go(to), { href: to }) : null
+}
+
 /** A heading's anchor, as GitHub writes it: `What a package does` -> `what-a-package-does`. */
 export function headingId(text: string): string {
   return text
@@ -24,4 +31,40 @@ export function nodeText(n: { value?: unknown; children?: unknown[] } | undefine
   if (!n) return ''
   if (typeof n.value === 'string') return n.value
   return (n.children ?? []).map((c) => nodeText(c as { value?: unknown; children?: unknown[] })).join('')
+}
+
+/** A page's text for the search (Markdown marks removed, names like GITHUB_TOKEN or --flag kept); kept per page text, as each key typed searches every page. */
+const cleaned = new Map<string, string>()
+function plainText(md: string): string {
+  const hit = cleaned.get(md)
+  if (hit !== undefined) return hit
+  const text = md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*`|[\]()]+/g, ' ')
+    .replace(/(?<!\w)_+|_+(?!\w)/g, ' ')
+    .replace(/(^|\s)-+(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+  if (cleaned.size >= 200) cleaned.clear()
+  cleaned.set(md, text)
+  return text
+}
+
+/** The search hit of `q` in a page: the text around it, or null. */
+export function snippet(md: string, q: string) {
+  const text = plainText(md)
+  const i = text.toLowerCase().indexOf(q.toLowerCase())
+  if (i < 0) return null
+  const s = Math.max(0, i - 40)
+  return { before: (s > 0 ? '…' : '') + text.slice(s, i), match: text.slice(i, i + q.length), after: text.slice(i + q.length, i + q.length + 60) + '…' }
+}
+
+/** The heading id an address asks for (`#install-without-root`), once the page is on screen; null before or without. */
+export function anchorId(hash: string, shown: boolean): string | null {
+  if (!hash || !shown) return null
+  const id = hash.slice(1)
+  try {
+    return decodeURIComponent(id)
+  } catch {
+    return id   // a stray % in the address: taken as written
+  }
 }

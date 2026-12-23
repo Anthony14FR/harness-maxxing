@@ -60,7 +60,7 @@ export function TerminalSetting({ on }: { on: boolean }) {
         </span>
       </SettingRow>
       <Dialog open={asking} onOpenChange={(o) => !o && close()}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="md:max-w-sm">
           <form
             onSubmit={(e) => {
               e.preventDefault()

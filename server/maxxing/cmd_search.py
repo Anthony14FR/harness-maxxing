@@ -46,9 +46,8 @@ def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet:
     me = os.environ.get("MAXXING_SESSION") or ""
     within = _rel(within)
     for loose in (False, True):
-        res = search.search(q, kinds, limit * (6 if within else 1), loose=loose, not_session=me, snippet=snippet)["results"]
-        if within:
-            res = [r for r in res if _under(_rel(r.get("path") or ""), within)]
+        # the folder is a SQL filter: ranked after it, it cannot lose its only hit to better ones elsewhere
+        res = search.search(q, kinds, limit, loose=loose, not_session=me, snippet=snippet, within=within)["results"]
         if res:
             return res[:limit], loose
     return [], False
