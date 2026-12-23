@@ -285,8 +285,14 @@ def _replay(mine: list[dict], target: str, upstream_files: set[str], rep: dict |
 
 
 # ---- verification after an update ----------------------------------------------------------------
+def _node_error(out: bytes) -> str:
+    """The line and the message of a syntax error, without Node's own stack."""
+    text = out.decode("utf-8", "replace").replace("[stdin]:", "page.js:")
+    return re.split(r"\n\s+at ", text, maxsplit=1)[0].strip()[-300:]
+
+
 def _check_extension(e: Any) -> dict:
-    from . import extensions
+    from . import deps, extensions
     item = {"id": e.id, "name": e.label(), "type": e.type, "ok": True, "error": ""}
     if not e.enabled:
         item["skipped"] = True
@@ -300,11 +306,13 @@ def _check_extension(e: Any) -> dict:
             if isinstance(card, dict) and card.get("status") == "error" and card.get("error"):
                 item.update(ok=False, error=str(card.get("error"))[:300])
         if e.has_page:
-            node = shutil.which("node")
+            node = deps.node_bin()
             if node:
-                r = subprocess.run([node, "--check", str(e.dir / "page.js")], capture_output=True, text=True, timeout=20)
+                # read from stdin as a module: given the .js file, Node 18 refuses `export` and Node 22 accepts any error
+                r = subprocess.run([str(node), "--input-type=module", "--check"], capture_output=True, timeout=20,
+                                   input=(e.dir / "page.js").read_bytes())
                 if r.returncode != 0:
-                    item.update(ok=False, error=(r.stderr or r.stdout).strip()[-300:])
+                    item.update(ok=False, error=_node_error(r.stderr or r.stdout))
     except Exception as ex:  # noqa: BLE001 - a broken extension is a result, not a crash
         item.update(ok=False, error=f"{type(ex).__name__}: {ex}"[:300])
     return item
