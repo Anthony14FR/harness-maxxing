@@ -40,6 +40,7 @@ into the topic when used and the others deleted after ATTACH_KEEP. Phone numbers
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import json
 import logging
@@ -167,6 +168,13 @@ def _mask(text: Any) -> str:
     return re.sub(r"\+\d{4,15}", lambda m: f"{m.group(0)[:3]}…{m.group(0)[-2:]}", str(text or ""))
 
 
+def _shown(text: Any) -> str:
+    """A stderr line of signal-cli for the page: phone numbers, account ids (UUIDs) and long digit runs are hidden."""
+    t = _mask(text)
+    t = re.sub(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "<id>", t)
+    return re.sub(r"(?<![\w…])\d{7,}", "…", t)
+
+
 def _child_env() -> dict[str, str]:
     """signal-cli gets a minimal environment: none of the server's keys or settings."""
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "USER")}
@@ -288,6 +296,7 @@ class SignalChannel(Channel):
         self.mode = mode if mode in MODES else "link"
         self._state = "stopped"
         self._error = ""
+        self._stderr: collections.deque[str] = collections.deque(maxlen=3)   # last lines of signal-cli, masked
         self._seen = 0.0
         self._qr = ""
         self._proc: Any = None
@@ -484,6 +493,7 @@ class SignalChannel(Channel):
             self._set_state("error", f"signal-cli did not start: {e}")
             return "exited"
         self._proc = proc
+        self._stderr.clear()
         reader = self.spawn(self._read(proc), "signal-out")
         err_task = self.spawn(self._drain(proc), "signal-err") if getattr(proc, "stderr", None) else None
         work = self.spawn(self._work(), "signal-work")
@@ -498,12 +508,19 @@ class SignalChannel(Channel):
                 if not fut.done():
                     fut.set_exception(ChannelError(NOT_CONNECTED, "not_connected"))
             self._calls.clear()
-            for t in (work, reader, err_task):
-                if t is not None and not t.done():
+            for t in (work, reader):
+                if not t.done():
                     t.cancel()
+            was_connected = self._state == "connected"
             await self._kill(proc)
+            if err_task is not None:
+                with contextlib.suppress(Exception):      # its last lines say why signal-cli stopped
+                    await asyncio.wait_for(err_task, 1)
+                if not err_task.done():
+                    err_task.cancel()
             if self._state in ("connected", "starting") and not self._stopping:
-                self._set_state("starting")
+                why = " ".join(self._stderr)[-300:] if reason == "exited" and not was_connected else ""
+                self._set_state("starting", f"signal-cli stopped: {why}" if why else None)
         return reason
 
     async def _work(self) -> str:
@@ -683,7 +700,10 @@ class SignalChannel(Channel):
             line = await proc.stderr.readline()
             if not line:
                 return
-            log.debug("signal-cli: %s", _mask(line.decode(errors="replace").rstrip()[:300]))
+            text = _shown(line.decode(errors="replace").rstrip()[:300])
+            if text.strip():
+                self._stderr.append(text.strip())
+            log.debug("signal-cli: %s", text)
 
     async def _kill(self, proc: Any = None) -> None:
         proc = proc or self._proc
