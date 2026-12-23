@@ -69,3 +69,21 @@ def test_a_file_that_cannot_be_read_never_imports_the_text_of_the_previous_one(t
     assert out[0]["sent"]["markdown"] == "prompt #1"
     assert out[1]["sent"] is None and out[1]["disabled"] is True and out[1]["error"] == "NotReadableError"
 
+
+def test_a_name_typed_while_the_file_is_read_is_kept(tmp_path):
+    out = _node(tmp_path, IMPORT + r"""
+;(async () => {
+  let resolve
+  const task = render().pick('slow.md', () => new Promise((r) => (resolve = r)))
+  render().type('my-choice')
+  resolve('new prompt')
+  await task
+  const typed = render().send()
+  state = []
+  await render().pick('other.md', async () => 'other prompt') // nothing typed: the file's name is offered
+  out([typed, render().send()])
+})()
+""")
+    assert out[0]["sent"]["name"] == "my-choice" and out[0]["sent"]["markdown"] == "new prompt"
+    assert out[1]["sent"]["name"] == "other"
+

@@ -165,7 +165,7 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
     if (n !== picked.current) return // another file was picked while this one was read: the last one wins
     setText(body)
     // the file name is the agent's name in Claude Code: offered as the folder, again for each file picked
-    if (!typedName.current || !name) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
+    if (!typedName.current) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
   }
   const err = readError ? errorMessage(readError) : imp.error ? (isApiError(imp.error) && imp.error.code === 'bad_file' ? t('agents.import.badFile', { why: errorMessage(imp.error) }) : errorMessage(imp.error)) : null
   const go = () =>
