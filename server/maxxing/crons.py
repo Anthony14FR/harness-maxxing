@@ -32,6 +32,7 @@ import datetime as dt
 import fcntl
 import functools
 import itertools
+import hashlib
 import json
 import logging
 import math
@@ -640,18 +641,25 @@ def deleted_jobs() -> list[dict]:
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def restore_job(cid: str, topic_path: str | None = None) -> dict:
-    """Put back the most recent archived copy of job `cid`, with its id (CronError if absent or still there).
-    topic_path: where its folder is now (an agent or topic restored under another name)."""
+def job_version(job: dict) -> str:
+    """Names one exact state of a job: what the Trash keeps of a deleted folder's jobs, to find that very copy in the
+    archive (the same id may have been deleted again since, from another folder)."""
+    return hashlib.sha1(json.dumps(job, sort_keys=True, ensure_ascii=False).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def restore_job(cid: str, topic_path: str | None = None, version: str | None = None) -> dict:
+    """Put back the most recent archived copy of job `cid` (the one `version` names, if given), with its id (CronError
+    if absent or still there). topic_path: where its folder is now (an agent or topic restored under another name)."""
     with _lock:
         jobs = _load_for_write()
         if any(j["id"] == cid for j in jobs):
             raise CronError(f"job {cid} exists", "exists")
         if not SAFE_ID.fullmatch(str(cid)):              # the id goes into a crontab line: never shell syntax
             raise CronError(f"invalid job id {cid!r}", "invalid_id")
-        job = next((d["job"] for d in deleted_jobs() if d["job"]["id"] == cid), None)
+        job = next((d["job"] for d in deleted_jobs()
+                    if d["job"]["id"] == cid and (version is None or job_version(d["job"]) == version)), None)
         if job is None:
-            raise CronError(f"no removed job {cid}", "not_found")
+            raise CronError(f"no removed job {cid}" + (" in that version" if version else ""), "not_found")
         if topic_path is not None:
             job = {**job, "topic_path": topic_path}
         old = list(jobs)

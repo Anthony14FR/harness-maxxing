@@ -68,3 +68,18 @@ def test_a_topic_stays_with_its_tasks_when_their_ids_cannot_be_saved(client, top
     item = client.get("/api/trash").json()["items"][0]
     assert client.post(f"/api/trash/{item['id']}/restore").json()["ok"]
     assert sorted(j["id"] for j in crons.list_jobs(topic)) == sorted(ids)
+
+
+def test_a_restore_brings_back_the_archived_copy_of_its_own_folder(client, topic, mx):
+    cid = _job(topic, "a", enabled=False)
+    assert client.delete("/api/workspace/projects/acme/topics/blog").status_code == 200
+    client.post("/api/workspace/projects/acme/topics", json={"name": "blog"})
+    client.post("/api/workspace/projects/acme/topics", json={"name": "other"})
+    other = "projects/acme/topics/other"
+    crons.restore_job(cid, other)                       # the same id lives on in another folder, with a new prompt
+    crons.update_job(cid, {"prompt": "new", "enabled": True})
+    crons.delete_job(cid)
+    item = next(i for i in client.get("/api/trash").json()["items"] if i["kind"] == "topic")
+    assert client.post(f"/api/trash/{item['id']}/restore").json()["ok"]
+    back = crons.list_jobs()                            # the copy deleted with the folder, still paused, in its new place
+    assert [(j["id"], j["prompt"], j["enabled"], j["topic_path"]) for j in back] == [(cid, "x", False, f"{topic}-restored")]

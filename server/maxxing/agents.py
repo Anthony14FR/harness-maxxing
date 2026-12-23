@@ -1919,7 +1919,8 @@ def drop_jobs(ids: list[str], prefix: str, item: Path) -> None:
     def record(jobs: list[dict]) -> None:
         box = item.with_name(item.name + TRASH_SUFFIX)
         box.mkdir(exist_ok=True)
-        config.write_json(box / "crons.json", {"jobs": [j["id"] for j in jobs]})
+        config.write_json(box / "crons.json", {"jobs": [j["id"] for j in jobs],
+                                               "versions": {j["id"]: crons.job_version(j) for j in jobs}})
 
     crons.remove_under(ids, prefix, record)
 
@@ -2015,13 +2016,18 @@ def from_trash(box: Path, old_prefix: str, new_prefix: str) -> None:
                 agent_reviews.agent_back(new)           # its waiting requests are in Notifications again
     try:
         from . import crons
-        for cid in (config.read_json(box / "crons.json", {}) or {}).get("jobs") or []:
-            arch = next((x["job"] for x in crons.deleted_jobs() if x["job"]["id"] == cid), None)
+        data = config.read_json(box / "crons.json", {}) or {}
+        versions = data.get("versions") or {}           # the exact copy archived with the folder (older items: the latest)
+        archive = crons.deleted_jobs()
+        for cid in data.get("jobs") or []:
+            ver = versions.get(cid)
+            arch = next((x["job"] for x in archive
+                         if x["job"]["id"] == cid and (not ver or crons.job_version(x["job"]) == ver)), None)
             tp = str((arch or {}).get("topic_path") or "")
-            if tp == old_prefix or tp.startswith(old_prefix + "/"):
-                tp = new_prefix + tp[len(old_prefix):]
+            if not crons.under(tp, old_prefix):         # another folder's copy: never started again here
+                continue
             try:
-                crons.restore_job(str(cid), tp or None)
+                crons.restore_job(str(cid), new_prefix + tp[len(old_prefix):], ver)
             except crons.CronError:
                 pass                                    # still there, or no longer in the archive
     except Exception:
