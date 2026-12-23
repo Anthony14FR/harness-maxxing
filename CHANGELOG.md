@@ -12,6 +12,7 @@ New:
 
 Fixed:
 - **Notifications on a phone: the button to their settings is there**, next to *Mark all as read*. Both are plain icons, as in the Notifications panel of Home.
+- **A paused backup stays paused.** You can change the time or the file list without turning the job back on.
 - The sidebar quota rings now animate together when you switch sessions. The two time windows use distinct shades of your chosen accent.
 - **Telegram: a code block with a title or options after its language is shown as code.** The rest of the message was shown as code instead.
 - **A comment on a watched pull request is no longer missed when GitHub fails for a moment.** Claude reads it at the next check.
