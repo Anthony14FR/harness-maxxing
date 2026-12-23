@@ -196,6 +196,19 @@ def run_all(log=print) -> list[dict]:
 
 
 # ---- restore -------------------------------------------------------------------------------------------------------
+def _backup_before(rid: str, f: Path, log) -> dict:
+    """The backup of the current state, without losing `f`: the new file makes the rotation remove the oldest one,
+    which may be the very copy to restore. A second name, that the rotation does not know, keeps it."""
+    hold = f.with_name(f".{f.name}.restore")
+    hold.unlink(missing_ok=True)
+    os.link(f, hold)
+    try:
+        return backup(rid, log, upload=False)
+    finally:
+        os.replace(hold, f)                              # both names still there: a no-op that leaves `hold`
+        hold.unlink(missing_ok=True)
+
+
 def _file_of(t: dict, name: str) -> Path:
     for p in _files(t["prefix"]):
         if p.name == name:
@@ -212,7 +225,7 @@ def restore(rid: str, name: str, log=print) -> dict:
     t = _target(rid)
     f = _file_of(t, name)
     log("Backing up the current state first")
-    before = backup(rid, log, upload=False)
+    before = _backup_before(rid, f, log)
     if not before["ok"]:
         raise ActionError("the backup of the current state failed: nothing was restored (" + (before["error"] or "") + ")",
                           "backup_failed")
