@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent
@@ -946,6 +947,72 @@ def j_rename_long(r: Run) -> None:
     pg.keyboard.press("Escape")
     r.healthy(pg)
 
+def _browser_api(pg, exits: list[dict], temporary: list[dict] | None = None) -> None:
+    """Answers /api/browser/* of this page from memory (the mock has no Browser): the status, the profile `main`, and the
+    change of an exit - a password pasted in a proxy address goes to the vault, so the address comes back without it."""
+    profile = {"id": "main", "name": "", "exit": "direct", "on_exit_down": "wait", "project": ""}
+    state = {"state": "stopped", "started": None, "last_use": None, "stops_at": None, "profile": "main", "nav": None, "tabs": [],
+             "front": None, "page": None, "control": False, "control_by": None, "busy": False, "turns": [], "mem": 0,
+             "level": "", "bytes": 0, "blocked": [], "dialog": None, "chooser": None}
+    row = {**profile, "state": "stopped", "shown": "stream", "tabs": 0, "awake": 0, "mem": 0, "turns": 0, "control": False,
+           "asks": False, "has_data": False, "gone": False, "agents": 0}
+    status = {"feature": True, "navigators": [], "available": {"ok": True, "missing": []}, "vnc": {"ok": True, "missing": []},
+              "tools": {"tailscale": True, "wireguard": True}, "setup": {"running": False, "log": [], "error": None},
+              "profiles": [row], "exits": exits, "direct": {"test": None}, "asks": [], "waiting": [],
+              "settings": {"ask": True, "wait_min": 30, "downloads": False, "idle_min": 30, "tab_sleep_min": 20, "max_tabs": 8,
+                           "max_active_profiles": 2, "exit_wait_s": 180, "search": "google"},
+              "summary": {"running": [], "mem": 0, "turns": {}, "tabs": {}, "cap": 2, "server_used": 0, "server_total": 1, "level": "ok"}}
+    view = {"profile": profile, "browser": state, "gone": False, "agents": [], "person": [], "temporary": temporary or [],
+            "actions": [], "asks": []}
+
+    def handle(route) -> None:
+        req = route.request
+        path = urlsplit(req.url).path[len("/api/browser"):]
+        if req.method == "GET" and path == "":
+            return route.fulfill(json=status)
+        if req.method == "GET" and path == "/profiles/main":
+            return route.fulfill(json=view)
+        if req.method == "GET" and path == "/asks":
+            return route.fulfill(json={"asks": []})
+        if req.method == "PUT" and path.startswith("/exits/"):
+            exit_ = next((e for e in exits if e["id"] == path.split("/")[2]), None)
+            body = req.post_data_json or {}
+            m = re.match(r"^(\w+)://(?:([^:@/]*)(?::([^@/]*))?@)?(.*)$", body.get("url", ""))
+            if exit_ and m:
+                exit_.update(url=f"{m[1]}://{m[4]}", user=m[2] or body.get("user", ""), secret=bool(m[3] or body.get("secret")))
+            return route.fulfill(json=exit_ or {})
+        route.fulfill(status=404, json={"error": "not_found", "message": "not in this check"})
+
+    pg.route(re.compile(r"/api/browser(/|\?|$)"), handle)
+
+
+def j_browser_proxy(r: Run) -> None:
+    """Settings -> Browser -> a proxy: an address pasted with its password is saved, and the form then shows what the
+    server kept (the address without the password, the user)."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"browser_feature": True})
+    pg = r.page()
+    _browser_api(pg, [{"id": "px1", "name": "Proxy", "type": "proxy", "url": "socks5://h.example.net:1080", "user": "", "state": "up",
+                       "since": None, "error": "", "latency_ms": None, "test": None, "secret": False}])
+    r.go(pg, "/settings/browser?exit=px1")
+    form = pg.get_by_test_id("browser-proxy-form")
+    form.wait_for()
+    form.locator("#px-url").fill("socks5://moi:MotDePasse@h.example.net:1080")
+    with pg.expect_response(lambda x: x.request.method == "PUT" and "/exits/px1" in x.url):
+        form.get_by_role("button", name="Save", exact=True).click()
+    pg.wait_for_timeout(600)                              # the status is read again
+    url, user = form.locator("#px-url").input_value(), form.locator("#px-user").input_value()
+    if "MotDePasse" in url:
+        raise Failure(f"the password pasted in the address stays readable in the form after Save: {url!r}")
+    if user != "moi":
+        raise Failure(f"the user the server kept is not shown after Save: {user!r}")
+    if form.get_by_role("button", name="Save", exact=True).is_enabled():
+        raise Failure("Save stays active after the exit was saved")
+
+
+
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -955,6 +1022,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
+    "browser-proxy": j_browser_proxy,
 }
 
 
