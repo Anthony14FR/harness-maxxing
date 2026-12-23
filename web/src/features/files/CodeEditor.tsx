@@ -22,6 +22,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { tagHighlighter, tags as t } from '@lezer/highlight'
 import { extOf } from './kinds'
+import { eolOf } from './lineEnds'
 
 /** Maps lezer tags onto the highlight.js classes themed in globals.css (one palette for the whole app). */
 const highlighter = tagHighlighter([
@@ -149,8 +150,6 @@ export type CodeEditorProps = {
 
 const sizeTheme = (z: number) => EditorView.theme({ '&.cm-editor': { fontSize: `${12.5 * z}px` } })
 const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name)
-/** The line break of a text (its first one), '' when it has none. CodeMirror keeps \n inside. */
-const eolOf = (text: string) => { const m = /\r\n?|\n/.exec(text); return m ? m[0] : '' }
 
 export default function CodeEditor({ value, filename, readOnly, onChange, onSave, wrap, className, label, autoFocus, zoom = 1, memory }: CodeEditorProps) {
   const host = React.useRef<HTMLDivElement>(null)

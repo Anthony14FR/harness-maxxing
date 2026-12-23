@@ -3163,3 +3163,14 @@ export function useCallback(f) { return f }
         return res""", prelude="globalThis.setInterval = () => 0\nglobalThis.ResizeObserver = class { observe() {} disconnect() {} }\nglobalThis.requestAnimationFrame = () => 1\nglobalThis.cancelAnimationFrame = () => {}\n",
         swap={"import * as React from 'react'": "import * as React from './react2.mjs'", "import './live-touch.css'\n": ""})
     assert out == [0, 0, 1]
+
+
+def test_a_lone_carriage_return_is_said_before_the_editor_rewrites_it(tmp_path):
+    """CodeMirror cuts on a lone \\r too: such a file is written back with \\n (never all in \\r), and the viewer says so."""
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "lineEnds.ts", """
+        return ['a\\nb\\rc\\n', 'a\\rb\\nc\\n', 'a\\rb\\r\\nc', 'a\\r\\nb\\n', 'a\\r\\nb\\r\\n', '\\na\\n', 'a\\rb\\r', 'ab']
+          .map((v) => [m.eolOf(v), m.mixedEol(v)])""")
+    assert out == [["\n", True], ["\n", True], ["\r\n", True], ["\r\n", True], ["\r\n", False], ["\n", False], ["\r", False], ["", False]]
+    view = (WEB / "pages" / "files" / "FileView.tsx").read_text(encoding="utf-8")
+    assert "mixedEol(base.content)" in view and "{dirty && mixed && (" in view
+    assert "eolOf(value)" in (WEB / "features" / "files" / "CodeEditor.tsx").read_text(encoding="utf-8")
