@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **E-mail: Outlook.com, Hotmail and Microsoft 365 mailboxes, with Sign in with Microsoft.** Microsoft no longer accepts their password: type the address, enter the code on Microsoft's page, and the mailbox is added. In the terminal: `maxxing mail add ADDR --microsoft`. It needs, once, the client ID of your own free Microsoft Entra app in Settings -> Keys (steps in the E-mail page of the docs).
 - **Harness Link works on Wayland desktops**, the default of recent Ubuntu, Fedora and Debian: Claude sees and uses the screen on GNOME, KDE, Sway, Hyprland and others. GNOME and KDE ask you to accept the share once. It comes with the next release of the app (`harness-link update`). No private mode, element list or background app there.
 - **See a key from the conversation.** When an answer names a key of your vault (`OPENAI_API_KEY`), click the name to see and copy its value, without opening Settings.
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
@@ -32,7 +33,6 @@ Fixed:
 
 New:
 - **Harness Link 0.4.0 is out.** Settings -> Devices now hands out Harness Link 0.4.0 (release `link-v0.4.0`, its checksums signed): the Mac menu bar app, faster work in apps on Mac, Windows and Linux, apps in the background, private mode, modules and update in one click. A computer on an older Harness Link updates from Settings -> Devices.
-- **E-mail: sign in with Microsoft for Outlook.com, Hotmail and Microsoft 365 mailboxes.** Microsoft no longer accepts passwords for these mailboxes: the account dialog now has a "Sign in with Microsoft" button (a code to enter on Microsoft's page), and `maxxing mail add ADDR --microsoft` does the same from the server. It needs the client ID of your own Microsoft Entra app in Keys, see the E-mail page of the docs.
 - Standard voice calls now follow the session engine and model. Choose Fast or a configured model, preview the speaking voice, and find playback and message preferences together in Settings → Voice.
 - Choose what happens after recording. Keep the transcript in the message box for review or send the voice message immediately and see its transcript in the conversation.
 - Choose a transcription model directly in Settings → Voice. Your existing OpenRouter key works for dictation and Telegram voice notes.

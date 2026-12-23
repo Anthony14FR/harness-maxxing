@@ -139,15 +139,22 @@ def test_revoked_sign_in_is_an_auth_error_that_says_how_to_fix_it(ms, servers):
     assert e.value.code == "auth" and f"maxxing mail login {acc['id']}" in e.value.message
 
 
-def test_no_client_id_says_where_it_goes(ms):
+def test_no_client_id_says_where_it_goes(client, ms):
     vault.delete(oauth_ms.CLIENT_KEY)
+    r = client.post("/api/mail/microsoft/start", json={"address": ADDR})
+    assert r.status_code == 400 and r.json()["error"] == "microsoft_setup"      # the page shows the steps for this code
     with pytest.raises(MailError) as e:
         oauth_ms.start(ADDR)
     assert e.value.code == "microsoft_setup" and oauth_ms.CLIENT_KEY in e.value.message
 
 
 def test_tenant_follows_the_address():
-    assert oauth_ms.tenant_for("x@hotmail.fr") == "consumers"
+    for a in ("x@hotmail.fr", "x@Hotmail.de", "x@live.co.uk", "x@outlook.com.br", "x@msn.com"):
+        assert oauth_ms.tenant_for(a) == "consumers", a
+        assert oauth_ms.servers(a)["smtp_host"] == "smtp-mail.outlook.com"
+    for a in ("x@live.acme.example", "x@myoutlook.com", "x@outlook.acme.com"):
+        assert oauth_ms.tenant_for(a) == "organizations", a
+    assert oauth_ms.servers("x@acme.example")["smtp_host"] == "smtp.office365.com"
     assert oauth_ms.tenant_for("x@acme.example") == "organizations"
 
 
@@ -171,8 +178,9 @@ def test_api_start_then_poll_adds_then_signs_in_again(client, ms, servers):
     assert client.post("/api/mail/microsoft/poll", json={"flow": flow}).json() == {"state": "pending"}
     ms.approved = True
     oauth_ms._flows[flow]["next"] = 0
-    done = client.post("/api/mail/microsoft/poll", json={"flow": flow}).json()
+    done = client.post("/api/mail/microsoft/poll", json={"flow": flow, "name": "Alex"}).json()
     assert done["state"] == "done" and done["account"]["auth"] == "microsoft" and done["account"]["label"] == "Outlook"
+    assert done["account"]["name"] == "Alex"
     acc_id = done["account"]["id"]
     assert client.post("/api/mail/microsoft/start", json={"address": ADDR}).status_code == 409 or \
         client.post("/api/mail/microsoft/start", json={"address": ADDR}).json()["detail"]["error"] == "exists"
@@ -202,4 +210,11 @@ def test_signing_in_again_keeps_an_edit_made_during_the_server_test(ms, servers,
     new, res = mail.relogin_microsoft(acc["id"], rec)
     assert res["imap"] == "ok" and new["auth"] == "microsoft"
     assert mail.get_account(acc["id"])["label"] == "Renamed"
+    imap.forget(acc["id"])
+
+
+def test_the_microsoft_sign_in_is_kept_from_sessions_like_a_password(ms, servers):
+    acc, _ = mail.add_microsoft_account(ADDR, _signed_in(ms))
+    assert vault.internal(acc["password_key"])                      # no MCP config, no device form hands it out
+    assert not vault.internal(oauth_ms.CLIENT_KEY) and not vault.internal(oauth_ms.TENANT_KEY)
     imap.forget(acc["id"])

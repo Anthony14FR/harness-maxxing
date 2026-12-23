@@ -427,9 +427,7 @@ def add_microsoft_account(address: str, rec: dict, label: str = "", name: str = 
     """A mailbox signed in with Microsoft (rec: oauth_ms.poll()). The servers are Microsoft's; the sign-in is tested."""
     from .. import vault
     from . import oauth_ms
-    data = {"address": address, "label": label, "name": name, "username": address,
-            "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
-            "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
+    data = {"address": address, "label": label, "name": name, "username": address, **oauth_ms.servers(address)}
     acc = _clean(data)
     if any(a.get("address") == acc["address"] for a in _load()):
         raise MailError("exists", f"{acc['address']} is already there")
@@ -459,9 +457,7 @@ def relogin_microsoft(acc_id: str, rec: dict) -> tuple[dict, dict]:
     from .. import vault
     from . import oauth_ms
     cur = get_account(acc_id)
-    changes = {"auth": "microsoft", "username": cur["address"],
-               "imap_host": oauth_ms.IMAP[0], "imap_port": oauth_ms.IMAP[1], "imap_tls": oauth_ms.IMAP[2],
-               "smtp_host": oauth_ms.SMTP[0], "smtp_port": oauth_ms.SMTP[1], "smtp_tls": oauth_ms.SMTP[2]}
+    changes = {"auth": "microsoft", "username": cur["address"], **oauth_ms.servers(cur["address"])}
     result = test({**cur, **changes}, imap.Bearer(rec["access_token"]))
     if result.get("smtp") == "ok":
         changes.update(smtp_port=result["smtp_port"], smtp_tls=result["smtp_tls"], smtp_checked=time.time())

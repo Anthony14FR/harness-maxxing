@@ -11,6 +11,7 @@ account's `password_key` slot; `acc["auth"] == "microsoft"`. Access tokens (abou
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -25,9 +26,11 @@ CLIENT_KEY = "MAIL_MICROSOFT_CLIENT_ID"
 TENANT_KEY = "MAIL_MICROSOFT_TENANT"          # optional: consumers / organizations / common / a tenant id
 AUTHORITY = "https://login.microsoftonline.com"
 SCOPES = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access"
-CONSUMER_DOMAINS = ("outlook.com", "outlook.fr", "hotmail.com", "hotmail.fr", "live.com", "live.fr", "msn.com")
+# personal mailboxes, whatever the country: hotmail.de, live.co.uk, outlook.com.br...
+CONSUMER_RE = re.compile(r"(?:outlook|hotmail|live|msn|windowslive)\.[a-z]{2,3}(?:\.[a-z]{2})?")
 IMAP = ("outlook.office365.com", 993, "ssl")
 SMTP = ("smtp-mail.outlook.com", 587, "starttls")
+SMTP_WORK = ("smtp.office365.com", 587, "starttls")      # Microsoft 365
 HTTP_TIMEOUT_S = 20
 MARGIN_S = 300                                 # an access token this close to its end is renewed first
 
@@ -39,7 +42,6 @@ _flock = threading.Lock()
 
 
 def secret_key(acc_id: str) -> str:
-    import re
     return "MAIL_" + re.sub(r"[^A-Z0-9]", "_", acc_id.upper())[:50] + "_MICROSOFT"
 
 
@@ -62,8 +64,18 @@ def tenant_for(address: str) -> str:
     t = (vault.get(TENANT_KEY) or "").strip()
     if t:
         return t
-    domain = address.rsplit("@", 1)[-1].lower()
-    return "consumers" if domain in CONSUMER_DOMAINS else "organizations"
+    return "consumers" if is_consumer(address) else "organizations"
+
+
+def is_consumer(address: str) -> bool:
+    return bool(CONSUMER_RE.fullmatch(address.rsplit("@", 1)[-1].strip().lower()))
+
+
+def servers(address: str) -> dict:
+    """The server fields of an account: Microsoft's own, never typed."""
+    smtp = SMTP if is_consumer(address) else SMTP_WORK
+    return {"imap_host": IMAP[0], "imap_port": IMAP[1], "imap_tls": IMAP[2],
+            "smtp_host": smtp[0], "smtp_port": smtp[1], "smtp_tls": smtp[2]}
 
 
 def _post(url: str, data: dict) -> tuple[int, dict]:

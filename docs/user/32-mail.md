@@ -17,12 +17,13 @@ settings** when it only guessed. It signs in to check them before saving.
 
 - **Gmail, iCloud, Yahoo**: use an **app password** (Google account -> Security -> App passwords), not your
   usual password.
-- **Outlook.com / Hotmail / Microsoft 365**: Microsoft refuses a password over IMAP; use **Sign in with Microsoft**
-  (shown once the address is typed): a code to type at microsoft.com/devicelogin, then the usual Microsoft sign-in.
-  No password is kept, only Microsoft's sign-in (`MAIL_<ID>_MICROSOFT` in Keys), renewed by itself while the mailbox
-  is checked. It needs, once, an app registered in Microsoft Entra (see below). From the terminal:
-  `maxxing mail add you@outlook.com --microsoft`; an expired or revoked sign-in: **Sign in again with Microsoft** in
-  the mailbox settings, or `maxxing mail login ID`.
+- **Outlook.com / Hotmail / Microsoft 365**: Microsoft refuses a password over IMAP. Type the address, then **Sign in
+  with Microsoft**: Harness shows a code, one button copies it and opens Microsoft's page, and the mailbox is added as
+  soon as you have signed in there. Harness never sees your password: it keeps Microsoft's sign-in
+  (`MAIL_<ID>_MICROSOFT` in Keys, never given to sessions), which renews itself. It needs, once, an app registered in
+  Microsoft Entra (see below). A work mailbox whose admin left passwords on for IMAP: **Use a password instead**.
+  An expired or revoked sign-in, or a mailbox added with its password: the same button in the mailbox settings. From
+  the terminal: `maxxing mail add you@outlook.com --microsoft`, then `maxxing mail login ID` to sign in again.
 - Many server hosts block ports 25 and 465 going out: when 465 does not answer, Harness uses 587 by itself.
 
 The password is kept in **Settings -> Keys** (`MAIL_<ID>_PASSWORD`), never given to sessions. Add as many mailboxes

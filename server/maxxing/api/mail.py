@@ -209,6 +209,8 @@ class MicrosoftStartIn(BaseModel):
 
 class MicrosoftPollIn(BaseModel):
     flow: str = Field(min_length=8, max_length=64)
+    label: Optional[str] = Field(default=None, max_length=200)        # as typed when the sign-in ends (a new mailbox)
+    name: str = Field(default="", max_length=200)
 
 
 @router.post("/microsoft/start")
@@ -241,7 +243,8 @@ async def microsoft_poll(body: MicrosoftPollIn):
         if f and f.get("acc_id"):
             acc, result = mail.relogin_microsoft(f["acc_id"], rec)
         else:
-            acc, result = mail.add_microsoft_account(f["address"] if f else "", rec, label=(f or {}).get("label") or "")
+            acc, result = mail.add_microsoft_account(f["address"] if f else "", rec, name=body.name,
+                                                     label=(body.label if body.label is not None else (f or {}).get("label")) or "")
         return {"state": "done", "account": mail.public(acc), "test": result}
     return await _run(polled)
 
