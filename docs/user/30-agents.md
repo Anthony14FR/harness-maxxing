@@ -627,6 +627,7 @@ Deleting an agent moves its folder and sessions to the [Trash](files), deletes i
 thread. Renaming the topic or the project takes its agents along (sessions, schedules, Telegram thread, events waiting to
 be grouped into a run).
 Deleting the topic or the project does the same for every agent inside: its schedule jobs (kept in the schedules'
-archive, `maxxing cron deleted`) and its Telegram thread go with it.
+archive, `maxxing cron deleted`) and its Telegram thread go with it. The topic's own schedule jobs (those of any topic
+of the project, when you delete a project) leave the same way, so none keeps failing with "topic not found".
 Its Activity goes to the Trash with it, so a new agent of the same name starts empty; restoring it (or its topic or
-project) brings back its Activity and its schedules, as `<name>-restored` when the name is taken now.
+project) brings back its Activity and its schedules (a paused one stays paused), as `<name>-restored` when the name is taken now.
