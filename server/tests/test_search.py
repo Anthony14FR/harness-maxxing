@@ -758,3 +758,26 @@ def test_a_refresh_during_a_search_does_not_mix_two_tasks(client, mx, monkeypatc
     assert "Lyon" in by["Lyon"]["snippet"] and "Tours" not in by["Lyon"]["snippet"]
     assert "Tours" in by["Tours"]["snippet"]
     assert not search._reader().in_transaction                    # the read transaction is closed
+
+
+def test_a_folder_search_keeps_its_only_hit_behind_better_ones_elsewhere(client, mx):
+    from maxxing import cmd_search
+    ws = config.workspace()
+    store = ws / "projects" / "acme" / "topics" / "store"
+    blog = ws / "projects" / "acme" / "topics" / "blog"
+    other = ws / "projects" / "acme" / "topics" / "blog_x"        # "_" must not act as a wildcard
+    for d in (store, blog, other):
+        d.mkdir(parents=True)
+    for i in range(48):
+        (store / f"n{i}.md").write_text("horizon " * 20 + f"store {i}\n")
+    (blog / "only.md").write_text("one note about the horizon\n")
+    (other / "near.md").write_text("horizon horizon horizon\n")
+    search.refresh()
+    rel = "projects/acme/topics/blog"
+    for within in (rel, str(ws / rel)):
+        for limit in (1, 8):
+            res, _ = cmd_search.find("horizon", ["file"], limit, within)
+            assert [r["title"] for r in res] == ["only.md"], (within, limit)
+    assert len(cmd_search.find("horizon", ["file"], 8)[0]) == 8   # without --in: unchanged
+    res, _ = cmd_search.find("horizon", ["file"], 5, "projects/acme/topics/bl_g")
+    assert res == []                                              # a wildcard character is literal

@@ -794,10 +794,11 @@ def _excerpt(body: str, q: str, n_words: int) -> str:
 
 def search(q: str, kinds: list[str] | None = None, limit: int = 30,
            cancelled: Callable[[], bool] | None = None, *, loose: bool = False, not_session: str = "",
-           snippet: int = 16) -> dict:
+           snippet: int = 16, within: str = "") -> dict:
     """`cancelled`: True once nobody waits for the answer (the palette sent the next query): stops waiting for
     the reader and interrupts the query. `loose`: any word instead of all (fts_query_any); `not_session`: a session
-    left out (the one that asks); `snippet`: words shown around the hit (64 at most)."""
+    left out (the one that asks); `snippet`: words shown around the hit (64 at most); `within`: only the rows under this
+    workspace folder (relative, e.g. projects/<p>/topics/<t>, or absolute), filtered in SQL before the limit."""
     t0 = time.perf_counter()
     gone = cancelled or (lambda: False)
     match = fts_query_any(q) if loose else fts_query(q)
@@ -816,9 +817,21 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
             _lock.release()
     marks = ",".join("?" * len(wanted))
     from . import jarvis
+    folder = within.strip().strip("/")
+    ws = str(config.workspace()).strip("/")
+    if folder == ws or folder.startswith(ws + "/"):
+        folder = folder[len(ws):].strip("/")                 # absolute path of the workspace -> relative
+    where, where_args = "", ()
+    if folder:
+        esc = lambda x: x.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        forms = [folder, f"/{ws}/{folder}", f"/{folder}"]    # sessions: relative path; files and memory: absolute
+        where = " AND (" + " OR ".join(["items.path = ?", "items.path LIKE ? ESCAPE '\\'"] * len(forms)) + ")"
+        where_args = tuple(a for f in forms for a in (f, esc(f) + "/%"))
     # Jarvis's rows are left out in SQL: filtered after the LIMIT they would take the places of the visible ones
     skip = ("AND items.path != ? AND items.path NOT LIKE ? ESCAPE '\\'", (jarvis.PREFIX, jarvis.PREFIX + "/%")) \
         if jarvis.hides(jarvis.PREFIX) else ("", ())
+    if where:
+        skip = (skip[0] + where, (*skip[1], *where_args))
     if not_session:
         skip = (skip[0] + " AND NOT (items.kind = 'session' AND items.ref = ?)", (*skip[1], not_session))
     while not _rlock.acquire(timeout=0.05):                  # one reader: queries take turns
