@@ -5,7 +5,7 @@ import { BookOpen, FileQuestion, ListTree, Search } from 'lucide-react'
 import { useAllDocs, useDoc, useDocs } from '@/lib/queries'
 import type { DocMeta } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { docLink, headingId, nodeText, snippet } from '@/lib/docsLinks'
+import { anchorId, docLink, headingId, nodeText, snippet } from '@/lib/docsLinks'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Input, Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, Skeleton, SkeletonText } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -99,18 +99,14 @@ export default function DocsPage() {
     (href: string) => docLink(href, slugs, navigate),
     [navigate, slugs],
   )
-  // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is there.
+  // A link to `page#heading` (or an address with an anchor): scroll to the heading once the page is on screen
+  // (not while the index or the page still load: the heading does not exist yet, and nothing would try again).
   const { hash } = useLocation()
+  const shown = !!page && !!docs?.length && !isLoading && !pageLoading
   React.useEffect(() => {
-    if (!hash || !page) return
-    let id = hash.slice(1)
-    try {
-      id = decodeURIComponent(id)
-    } catch {
-      /* a stray % in the address: taken as written */
-    }
-    document.getElementById(id)?.scrollIntoView()
-  }, [hash, page])
+    const id = anchorId(hash, shown)
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [hash, shown])
   if (!slug && docs?.length) {
     const first = groupDocs(docs)[0].docs[0]
     return <Navigate to={`/docs/${first.slug}`} replace />

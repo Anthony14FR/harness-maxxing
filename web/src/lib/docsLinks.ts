@@ -57,3 +57,14 @@ export function snippet(md: string, q: string) {
   const s = Math.max(0, i - 40)
   return { before: (s > 0 ? '…' : '') + text.slice(s, i), match: text.slice(i, i + q.length), after: text.slice(i + q.length, i + q.length + 60) + '…' }
 }
+
+/** The heading id an address asks for (`#install-without-root`), once the page is on screen; null before or without. */
+export function anchorId(hash: string, shown: boolean): string | null {
+  if (!hash || !shown) return null
+  const id = hash.slice(1)
+  try {
+    return decodeURIComponent(id)
+  } catch {
+    return id   // a stray % in the address: taken as written
+  }
+}

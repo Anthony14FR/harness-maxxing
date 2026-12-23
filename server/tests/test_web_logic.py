@@ -3471,3 +3471,13 @@ def test_the_docs_search_cleans_each_page_once_not_on_every_key(tmp_path):
         String.prototype.replace = real
         return [first[0], first[1] > 0, second, third, other > 0]""")
     assert out == ["bold", True, ["bold t", 0], ["GITHUB_TOKEN", 0], True]
+
+
+def test_a_link_to_a_heading_waits_for_the_page_to_be_on_screen(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """
+        return [m.anchorId('#install-without-root', false), m.anchorId('#install-without-root', true), m.anchorId('#caf%C3%A9', true),
+                m.anchorId('#100%', true), m.anchorId('', true)]""")
+    assert out == [None, "install-without-root", "café", "100%", None]
+    src = (WEB / "pages" / "docs" / "index.tsx").read_text(encoding="utf-8")
+    effect = src[src.index("anchorId(hash, shown)"):]
+    assert "}, [hash, shown])" in effect[:400]
