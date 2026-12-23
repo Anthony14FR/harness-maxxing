@@ -607,6 +607,27 @@ def test_claude_job_end_to_end(mx, monkeypatch, tmp_path):
     assert not r3["ok"] and r3["session_id"] != r["session_id"]
 
 
+def test_a_reused_session_is_left_when_the_job_model_changes_even_to_the_default(mx, monkeypatch, tmp_path):
+    """Another model dropped the reused session, but clearing the model kept it: every run stayed on the old one."""
+    monkeypatch.setenv("MAXXING_CRONTAB_FILE", str(tmp_path / "crontab"))
+    from maxxing import bus, workspace
+    from maxxing.sessions import service
+    monkeypatch.setattr(bus, "_loop", None)
+    workspace.create_project("acme")
+    workspace.create_topic("acme", "blog")
+    j = crons.create_job({"name": "Digest", "kind": "claude", "topic_path": "projects/acme/topics/blog",
+                          "prompt": "NOTOOL say hi", "timeout_s": 60, "reuse_session": True,
+                          "model": "claude-opus-5-5"})
+    r1 = crons.run_job(j["id"])
+    assert service.get_session(r1["session_id"])["model"] == "claude-opus-5-5"
+    crons.update_job(j["id"], {"name": "Digest 2"})                  # not the model: the same session
+    assert crons.run_job(j["id"])["session_id"] == r1["session_id"]
+    crons.update_job(j["id"], {"model": ""})                         # back to the default model
+    r3 = crons.run_job(j["id"])
+    assert r3["session_id"] != r1["session_id"] and not service.get_session(r3["session_id"]).get("model")
+    assert crons.run_job(j["id"])["session_id"] == r3["session_id"]
+
+
 def test_api_checks_the_job_budget_before_rounding(client):
     from maxxing import workspace
     workspace.create_project("acme")
