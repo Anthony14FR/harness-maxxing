@@ -145,6 +145,13 @@ def test_a_query_with_separate_accent_marks_finds_the_same_notes(client, mx):
     assert "\x02\u00e9lectricit\u00e9\x03" in search._excerpt("la facture d'\u00e9lectricit\u00e9", decomposed, 8)
 
 
+def test_a_long_text_excerpt_follows_the_rules_of_the_search():
+    body = "le début depuis the client. " + "rien " * 30_000 + "livraison zanzibarite du mois de mai"
+    assert "\x02de\x03 mai" in search._excerpt(body, "de", 8) and "\x02depuis" not in search._excerpt(body, "de", 8)
+    out = search._excerpt(body, "the zanzibarite", 8, True)          # loose: "the" is too common to count
+    assert "\x02zanzibarite\x03" in out and "\x02the" not in out, out
+
+
 def test_query_parsing():
     assert search.fts_query("Fact  client!") == '"Fact"* "client"*'
     assert search.fts_query('a "b') == '"a" "b"'
