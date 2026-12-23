@@ -130,6 +130,38 @@ def test_claude_code_capture_apply_and_precedence(mx):
         claude_code.account_apply({"kind": "?"})
 
 
+def test_the_mcp_connections_belong_to_no_account(mx):
+    """Claude Code keeps the MCP servers' sign-ins in the `claude login` file: switching or signing out keeps the live ones."""
+    from maxxing import claude_auth
+    from maxxing.engines import claude_mcp
+    mcp = lambda t: {"s|1": {"serverName": "notion", "serverUrl": "https://mcp.example", "accessToken": t}}   # noqa: E731
+    one = {"claudeAiOauth": {"accessToken": "a1", "refreshToken": "r1", "accountUuid": "u1"}, "mcpOAuth": mcp("t0")}
+    two = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "accountUuid": "u2"}}
+    f = config.claude_dir() / ".credentials.json"
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(one))
+    accounts.begin_add("claude-code", "Work")
+    f.write_text(json.dumps(two))
+    accounts.signed_in("claude-code")                      # two accounts, the second live, the first stored with t0
+    ids = {a["label"]: a["id"] for a in accounts.public("claude-code")["accounts"]}
+    live = json.loads(f.read_text())
+    live["mcpOAuth"] = mcp("t1")                           # a server connected while the second account is active
+    f.write_text(json.dumps(live))
+    accounts.use("claude-code", ids["Account 1"])
+    got = json.loads(f.read_text())
+    assert got["claudeAiOauth"]["accountUuid"] == "u1" and (f.stat().st_mode & 0o777) == 0o600
+    assert [t["token"] for t in claude_mcp.oauth_tokens()] == ["t1"]          # not the t0 stored with the account
+    live = json.loads(f.read_text())
+    live["mcpOAuth"] = mcp("t2")                           # renewed meanwhile
+    f.write_text(json.dumps(live))
+    accounts.use("claude-code", ids["Work"])
+    assert [t["token"] for t in claude_mcp.oauth_tokens()] == ["t2"]
+    claude_code.account_clear()
+    assert [t["token"] for t in claude_mcp.oauth_tokens()] == ["t2"]          # sign-out keeps them
+    assert json.loads(f.read_text()) == {"mcpOAuth": mcp("t2")} and (f.stat().st_mode & 0o777) == 0o600
+    assert claude_auth.auth_method() == (None, "Not connected")
+
+
 def test_a_hand_made_login_file_is_an_account_too(mx):
     cred = {"claudeAiOauth": {"accessToken": "a", "refreshToken": "r"}}
     config.claude_dir().mkdir(parents=True)

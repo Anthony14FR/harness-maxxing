@@ -134,8 +134,13 @@ def credentials() -> dict:
 def credentials_where() -> str | None:
     """"keychain", "file", "damaged" (a file that is no JSON object: empty, cut; or a bad sign-in) or None (nothing, or
     a file with no sign-in, e.g. only MCP connections): where the sign-in Claude Code uses lives."""
-    if keychain_read():
-        return "keychain"
+    kt = keychain_read()
+    if kt:
+        try:
+            d = json.loads(kt)
+        except (ValueError, RecursionError):
+            d = None
+        return None if isinstance(d, dict) and "claudeAiOauth" not in d else "keychain"   # (only MCP connections kept)
     f = credentials_file()
     if not f.is_file():
         return None
