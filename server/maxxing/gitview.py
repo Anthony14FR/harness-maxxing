@@ -48,6 +48,8 @@ PRUNE = {"node_modules", "__pycache__", "venv", "site-packages", "dist", "build"
 # not a project, so the Git page does not list it; its graph still opens by its path
 THROWAWAY = {"tmp", "temp", "scratch"}
 SHA_RE = re.compile(r"\A[0-9a-fA-F]{4,40}\Z")
+LOCAL_SHA_RE = re.compile(r"\A[0-9a-fA-F]{4,64}\Z")     # a local clone may use the SHA-256 object format
+EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 FULL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 GH_PATH_RE = re.compile(r"/*([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
 SCP_REMOTE_RE = re.compile(r"(?:[^@/:]+@)?([^/:]+):(.*)")
@@ -125,6 +127,10 @@ def _git(repo: Path, *args: str, timeout: int = GIT_TIMEOUT) -> str:
         env.update(_filter_overrides(repo))
         r = subprocess.run(["git", *SAFE_GIT, "-c", "i18n.logOutputEncoding=UTF-8", "-C", str(repo), *args],
                            capture_output=True, text=True, timeout=timeout, env=env, errors="replace")
+        if r.returncode != 0 and "attr-source" in r.stderr:      # a SHA-256 repository: its empty tree has another id
+            env["GIT_ATTR_SOURCE"] = EMPTY_TREE_SHA256
+            r = subprocess.run(["git", *SAFE_GIT, "-c", "i18n.logOutputEncoding=UTF-8", "-C", str(repo), *args],
+                               capture_output=True, text=True, timeout=timeout, env=env, errors="replace")
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
     except ValueError:                                 # a NUL byte in an argument
@@ -490,7 +496,7 @@ COMMIT_CACHE_MAX = 64
 
 def commit(path: str, sha: str) -> dict:
     repo = resolve(path)
-    if not SHA_RE.match(sha or ""):
+    if not LOCAL_SHA_RE.match(sha or ""):
         raise GitError(400, "bad_sha", "invalid commit id")
     try:  # a tree, blob or annotated tag id would be "shown" as raw content with an empty author
         found = _git(repo, "rev-parse", "--verify", "--quiet", sha + "^{commit}").strip()

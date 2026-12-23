@@ -640,6 +640,25 @@ def test_unicode_line_separators_in_a_file_name_do_not_split_it(repo):
     assert s["changed"] == 2 and s["untracked"] == 1        # f0.txt and the one edited file
 
 
+def test_commit_detail_in_a_sha256_repository(org):
+    gitview.clear_cache()
+    r = config.files_root() / "sites" / "hash256"
+    r.mkdir(parents=True)
+    try:
+        _git(r, "init", "-q", "-b", "main", "--object-format=sha256")
+    except subprocess.CalledProcessError:
+        pytest.skip("this git has no SHA-256 object format")
+    (r / "a.txt").write_text("1")
+    _git(r, "add", ".")
+    _git(r, "commit", "-qm", "first")
+    sha = subprocess.run(["git", "-C", str(r), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert len(sha) == 64
+    assert gitview.commit(str(r), sha)["files"][0]["path"] == "a.txt"
+    gitview.clear_cache()
+    assert gitview.commit(str(r), sha[:12])["sha"] == sha
+    assert not gitview.summary(r)["error"]
+
+
 def test_unknown_user_home_is_a_git_error(client, org):
     # Path.expanduser raises RuntimeError for a ~user that does not exist: the usual 400, not a 500
     r = client.get("/api/git/graph", params={"repo": "~nosuchuser-mx-test/repo"})
