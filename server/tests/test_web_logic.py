@@ -3516,3 +3516,11 @@ def test_the_update_plan_is_asked_again_when_the_local_revision_changes(tmp_path
     check = src[src.index("export function useCheckVersion()"):src.index("export function useChangelog")]
     assert "invalidateQueries({ queryKey: qk.system.preflight })" in check                 # the manual check drops the plan
     assert "preflightKeyPart(target, local)" in src
+
+
+def test_a_rollback_that_failed_is_never_shown_as_a_restored_version(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        return [m.pendingKind({ pending: { reason: 'health' } }), m.pendingKind({ pending: { reason: 'dependencies', rollback_failed: true } }),
+                m.pendingKind({ pending: { reason: 'health', rollback_failed: true } }), m.pendingKind({ pending: { reason: 'conflict' } }),
+                m.pendingKind({ pending: null, custom: { rebase: true } })]""")
+    assert out == ["rolled_back", "rollback_failed", "rollback_failed", "conflict", "conflict"]

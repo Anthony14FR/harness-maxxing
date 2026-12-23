@@ -2110,6 +2110,8 @@ export const en = {
   'update.checkDelayed': "The last check failed, so this is the previous answer. Harness will ask again.",
   'update.unverifiedTitle': "Update check not finished",
   'update.unverifiedDesc': "At least one of your changes could not be simulated on a copy, so nothing is promised yet. Retry the check before updating.",
+  'system.pendingRollbackFailed': "Update {version} failed and could not be rolled back",
+  'system.pendingRollbackFailedDesc': "The new version did not start and the previous one could not be put back: the new code may still be installed. Do not restart yet. Ask Harness in the system project (topic harness) to check the version in place.",
   'update.checking': "Checking what this update changes on your server…",
   'update.simpleTitle': "Ready to update",
   'update.simpleTitleCustoms': "Compatible: your {count} changes carry over",

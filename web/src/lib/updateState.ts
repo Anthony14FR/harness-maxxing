@@ -1,5 +1,5 @@
 // Pure rules of the update card (Settings -> Updates), kept apart from React so a test can run them.
-import type { Preflight } from './types'
+import type { Preflight, VersionInfo } from './types'
 
 /** What the plan shows: the last valid answer stays on screen when a later check fails. */
 export function planView(data: Preflight | undefined, isError: boolean, isPending: boolean) {
@@ -14,3 +14,8 @@ export function planVerdict(p: Pick<Preflight, 'verdict' | 'customs'>): 'adapt' 
 }
 /** The cache key of a plan: the remote target and the local revision (a saved customization moves it). */
 export const preflightKeyPart = (target?: string | null, local?: string | null) => `${target ?? ''}|${local ?? ''}`
+export type PendingKind = 'conflict' | 'rolled_back' | 'rollback_failed'
+export function pendingKind(v: Pick<VersionInfo, 'pending' | 'custom'>): PendingKind {
+  if (v.pending?.rollback_failed) return 'rollback_failed'
+  return v.pending?.reason === 'conflict' || v.custom?.rebase ? 'conflict' : 'rolled_back'
+}

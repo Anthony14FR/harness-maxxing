@@ -2094,6 +2094,8 @@ export const fr: Record<keyof typeof en, string> = {
   'update.checkDelayed': "La dernière vérification a échoué : voici la réponse précédente. Harness redemandera.",
   'update.unverifiedTitle': "Vérification non terminée",
   'update.unverifiedDesc': "Au moins un de vos changements n’a pas pu être simulé sur une copie : rien n’est promis pour l’instant. Relancez la vérification avant de mettre à jour.",
+  'system.pendingRollbackFailed': "La mise à jour {version} a échoué et n’a pas pu être annulée",
+  'system.pendingRollbackFailedDesc': "La nouvelle version n’a pas démarré et l’ancienne n’a pas pu être remise : le nouveau code est peut-être encore installé. Ne redémarrez pas. Demandez à Harness dans le projet system (topic harness) de vérifier la version en place.",
   'update.checking': "Vérification de ce que cette mise à jour change sur votre serveur…",
   'update.simpleTitle': "Prêt à mettre à jour",
   'update.simpleTitleCustoms': "Compatible : vos {count} modifications sont conservées",

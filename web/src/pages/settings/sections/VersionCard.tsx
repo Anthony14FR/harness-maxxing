@@ -16,8 +16,15 @@ import { Callout, SettingRow } from '@/features/common'
 import { SettingsCard } from './ui'
 import { UpdatePlan, UpdateReportView } from './UpdatePlan'
 import { useHarnessTopic } from './harnessTopic'
+import { pendingKind } from '@/lib/updateState'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { restartTimeLeft } from './restartWatch'
+
+const pendingKeys = {
+  conflict: ['system.pendingConflict', 'system.pendingConflictDesc'],
+  rolled_back: ['system.pendingRolledBack', 'system.pendingRolledBackDesc'],
+  rollback_failed: ['system.pendingRollbackFailed', 'system.pendingRollbackFailedDesc'],
+} as const
 
 export function VersionCard() {
   const t = useT()
@@ -149,14 +156,14 @@ export function VersionCard() {
         {(v.pending || v.custom?.rebase) && phase !== 'running' && phase !== 'restarting' && (
           <Callout
             tone="warning"
-            title={v.pending?.reason === 'conflict' || v.custom?.rebase ? t('system.pendingConflict', { version: v.pending?.target_version || '' }) : t('system.pendingRolledBack', { version: v.pending?.target_version || '' })}
+            title={t(pendingKeys[pendingKind(v)][0], { version: v.pending?.target_version || '' })}
             action={
               <Button size="sm" variant="outline" asChild>
                 <Link to={`/sessions?path=${encodeURIComponent(updateTopic)}&new=1`}>{t('system.askClaude')}</Link>
               </Button>
             }
           >
-            {v.pending?.reason === 'conflict' || v.custom?.rebase ? t('system.pendingConflictDesc') : t('system.pendingRolledBackDesc')}
+            {t(pendingKeys[pendingKind(v)][1])}
           </Callout>
         )}
         {phase === 'idle' && <UpdateReportView v={v} />}
