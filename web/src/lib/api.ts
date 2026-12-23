@@ -64,6 +64,12 @@ export function withQuery(path: string, query?: Query): string {
   return s ? `${path}${path.includes('?') ? '&' : '?'}${s}` : path
 }
 
+/** Only our own sign-in check signs out (`auth_required`): a 401 relayed from elsewhere (an extension's API, a
+ *  service that refused a token) is an ordinary error, not a reason to leave the page. */
+export function signOutIfAuthRequired(status: number, data: unknown) {
+  if (status === 401 && (data as { error?: unknown } | null)?.error === 'auth_required' && unauthorizedHandler) unauthorizedHandler()
+}
+
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method || 'GET'
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers }
@@ -106,9 +112,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     const d = (data && typeof data === 'object' ? data : {}) as { error?: string; message?: string; field?: unknown }
     const err = new ApiError(res.status, d.error || `http_${res.status}`, d.message || (typeof data === 'string' ? data.slice(0, 200) : res.statusText))
     if (typeof d.field === 'string') err.field = d.field
-    // Only our own sign-in check signs out (`auth_required`): a 401 relayed from elsewhere (an extension's API, a
-    // service that refused a token) is an ordinary error, not a reason to leave the page.
-    if (res.status === 401 && d.error === 'auth_required' && !opts.noAuthRedirect && unauthorizedHandler) unauthorizedHandler()
+    if (!opts.noAuthRedirect) signOutIfAuthRequired(res.status, d)
     throw err
   }
   return data as T

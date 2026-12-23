@@ -3366,3 +3366,37 @@ def test_a_write_answer_counts_only_with_the_servers_confirmation_and_the_new_da
         return [{ok: true, mtime: 1.5e9}, '<html>proxy</html>', undefined, null, {}, {ok: true}, {ok: true, mtime: '12'},
           {ok: false, mtime: 5}, {ok: true, mtime: NaN}].map(m.writeConfirmed)""")
     assert out == [True, False, False, False, False, False, False, False, False]
+
+
+def test_a_dropped_upload_with_an_expired_session_goes_back_to_the_sign_in(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (WEB / "lib" / "xhrUpload.ts").read_text(encoding="utf-8").replace("'./api'", "'./api.ts'")
+    (tmp_path / "xhrUpload.ts").write_text(src, encoding="utf-8")
+    (tmp_path / "api.ts").write_text(
+        "export const calls: unknown[] = []\nexport const networkError = () => new Error('network')\n"
+        "export const signOutIfAuthRequired = (status: number, data: unknown) => { calls.push([status, data]) }\n", encoding="utf-8")
+    (tmp_path / "main.mjs").write_text("""
+import { xhrUpload } from './xhrUpload.ts'
+import { calls } from './api.ts'
+let answer
+globalThis.XMLHttpRequest = class {
+  upload = {}
+  open() {}
+  setRequestHeader() {}
+  send() { queueMicrotask(() => { Object.assign(this, answer); this.onload() }) }
+}
+const out = []
+for (answer of [{ status: 401, statusText: 'x', responseText: '{"error":"auth_required"}' }, { status: 200, statusText: 'ok', responseText: 'not json' }]) {
+  calls.length = 0
+  const r = await xhrUpload('/u', new File(['x'], 'a.txt'))
+  out.push([r.status, r.data, [...calls]])
+}
+console.log(JSON.stringify(out))
+""", encoding="utf-8")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "main.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    if r.returncode and ("strip-types" in r.stderr or "Unknown file extension" in r.stderr):
+        pytest.skip("this node cannot strip types")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [[401, {"error": "auth_required"}, [[401, {"error": "auth_required"}]]], [200, None, [[200, None]]]]
