@@ -822,3 +822,13 @@ def test_session_search_is_strict_first_and_keeps_short_words(client, mx):
     search.refresh()
     assert any("IA" in h["text"] for h in cmd_search._in_session("IA", sid, 5))
     assert "verte" in cmd_search._in_session("navette verte", sid, 1)[0]["text"]   # both words before "Navette" alone
+
+
+def test_session_search_excerpt_is_centered_on_the_matched_word(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    for q in ("echeancier", "échéancier"):
+        assert "échéancier" in cmd_search._in_session(q, sid, 1)[0]["text"], q
+    for q in ("ALPHA-403?", "ALPHA-403"):
+        assert "ALPHA-403" in cmd_search._in_session(q, sid, 1)[0]["text"], q
