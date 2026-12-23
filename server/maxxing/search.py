@@ -830,6 +830,10 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
         con = _reader()
         con.set_progress_handler(lambda: 1 if gone() else 0, 20_000)
         try:
+            # ONE read transaction (WAL snapshot) from the ranking to the titles: a refresh committing in between
+            # would give another row the id of the ranked one (snippets and titles of another task). Rolled back in
+            # the finally below whatever happens; in WAL it never blocks the indexer's writes.
+            con.execute("BEGIN")
             # only the RANK_MAX newest matching rows are ranked: the rowid of the oldest of them bounds the query
             # (a rowid range is cheap for FTS5; `rowid IN (...)` would run the match once per row)
             floor = con.execute(
@@ -874,6 +878,10 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
             raise
         finally:
             con.set_progress_handler(None, 0)
+            try:
+                con.rollback()                               # ends the read snapshot
+            except sqlite3.Error:
+                pass
     finally:
         _rlock.release()
     out = []

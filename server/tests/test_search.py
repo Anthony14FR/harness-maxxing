@@ -721,3 +721,40 @@ def test_a_failed_read_of_the_tasks_is_retried_on_the_next_pass(client, mx, monk
     assert _q(client, "zqxtitle")                                 # the last indexed version is kept meanwhile
     search.refresh()
     assert [r["title"] for r in _q(client, "zqxrenamed")] == ["New zqxrenamed"]
+
+
+def test_a_refresh_during_a_search_does_not_mix_two_tasks(client, mx, monkeypatch):
+    for city in ("Tours", "Lyon"):                                # Lyon last: the highest rowid, reused below
+        client.post("/api/tasks", json={"title": f"{city} zqxfacture", "notes": f"facture de {city}"})
+    search.refresh()
+    real_reader = search._reader
+    done = []
+
+    class Wrap:
+        """Between the ranking and the reading of the texts: Lyon is deleted, another row takes its rowid."""
+        def __init__(self, con):
+            self.con = con
+
+        def execute(self, sql, *a):
+            if sql.lstrip().startswith("SELECT id, body FROM items") and not done:
+                done.append(1)
+                other = sqlite3.connect(search.db_path())
+                lyon = other.execute("SELECT id FROM items WHERE title LIKE 'Lyon%'").fetchone()[0]
+                other.execute("DELETE FROM items WHERE id = ?", (lyon,))
+                other.execute("INSERT INTO items(src, kind, ref, path, title, body, at) "
+                              "VALUES ('t:x','task','zz','','Other','facture de Tours zqxfacture', 1)")
+                other.commit()
+                other.close()
+            return self.con.execute(sql, *a)
+
+        def __getattr__(self, n):
+            return getattr(self.con, n)
+
+    monkeypatch.setattr(search, "_reader", lambda: Wrap(real_reader()))
+    res = search.search("zqxfacture")["results"]
+    monkeypatch.undo()
+    assert done
+    by = {r["title"].split()[0]: r for r in res}
+    assert "Lyon" in by["Lyon"]["snippet"] and "Tours" not in by["Lyon"]["snippet"]
+    assert "Tours" in by["Tours"]["snippet"]
+    assert not search._reader().in_transaction                    # the read transaction is closed
