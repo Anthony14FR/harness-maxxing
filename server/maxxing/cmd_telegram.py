@@ -36,12 +36,15 @@ def _handler(a) -> int:
         done = res.get("deleted")                  # None: nothing was asked of Telegram (no bot or no chat)
         print(f"Mode: {res['mode']}" + (f" - {done} thread(s) deleted in Telegram (agents' threads kept)"
                                         if done is not None else ""))
-        if done is not None and done < res["deleting"]:
-            print(f"{res['deleting'] - done} thread(s) could not be deleted (already gone, or the bot may not delete "
-                  "them): delete them in Telegram.", file=sys.stderr)
+        kept = res.get("kept") or 0
+        if done is not None and done + kept < res["deleting"]:
+            print(f"{res['deleting'] - done - kept} thread(s) could not be deleted (already gone, or the bot may not "
+                  "delete them): delete them in Telegram.", file=sys.stderr)
+        if kept:
+            print(f"Telegram was unreachable: {kept} thread(s) kept. Harness tries again every 10 minutes, or run the command again.", file=sys.stderr)
         if a.mode != "simple":
             print("The threads are created within a few minutes (or press Retry in Settings > Telegram).")
-        return 0
+        return 1 if kept else 0
     st = gateway.status()
     if a.tg_cmd == "status":
         if getattr(a, "json", False):

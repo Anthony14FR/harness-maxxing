@@ -177,6 +177,7 @@ maxxing 2fa status          # on / off
 ```bash
 maxxing telegram status     # bot, chat, mode, poller (running, last answer from Telegram), pending link, errors, threads
 maxxing telegram mode       # the mode; `maxxing telegram mode simple` changes it
+                            # if Telegram is unreachable the threads are kept (exit code 1) and retried later
 maxxing telegram test       # sends a test message and checks the receiving side (poller, webhook)
 ```
 

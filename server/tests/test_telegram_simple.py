@@ -479,11 +479,78 @@ def test_the_cli_says_how_many_threads_telegram_really_deleted(mx_state, monkeyp
     from maxxing import cli, cmd_telegram  # noqa: F401
     gateway.mutate_tg(lambda t: t.update(mode="threads", chat_id=555, threads={"#crons": 5, "#alerts": 6}))
     monkeypatch.setattr(gateway, "token", lambda: "tok")
-    monkeypatch.setattr(gateway, "session_threads", lambda: {f"s{k}": {} for k in range(3)})
+    left = {f"s{k}": {} for k in range(3)}
+    monkeypatch.setattr(gateway, "session_threads", lambda: left)
 
     async def three() -> int:
+        left.clear()                                             # what a real purge forgets
+        gateway.mutate_tg(lambda t: t.update(threads={}))
         return 3
     monkeypatch.setattr(gateway, "_purge_direct", three)
     assert cli.main(["telegram", "mode", "simple"]) == 0
     out = capsys.readouterr()
     assert "3 thread(s) deleted" in out.out and "2 thread(s) could not be deleted" in out.err
+
+
+def _purge_setup(monkeypatch, error: gateway.TelegramError) -> list:
+    gateway.mutate_tg(lambda t: t.update(mode="simple", chat_id=555, threads={"#crons": 5},
+                                         session_threads={"s1": {"tid": 7, "name": "a"}}))
+    calls: list = []
+
+    async def call(method, **params):
+        calls.append(params["message_thread_id"])
+        raise error
+
+    async def nap(_s):
+        return None
+    monkeypatch.setattr(gateway, "PURGE_PAUSE", 0)
+    monkeypatch.setattr(gateway.asyncio, "sleep", nap)
+    asyncio.run(gateway.purge_with(call))
+    return calls
+
+
+def test_a_purge_keeps_the_threads_telegram_could_not_be_asked_about(mx_state, monkeypatch):
+    for err in (gateway.TelegramError(0, "ConnectError"), gateway.TelegramError(429, "Too Many Requests", 1)):
+        _purge_setup(monkeypatch, err)
+        tg = gateway.tg_config()
+        assert tg["threads"] == {"#crons": 5} and tg["session_threads"] == {"s1": {"tid": 7, "name": "a"}}
+
+
+def test_threads_left_to_delete_get_no_message_and_are_purged_by_the_sync_loop(mx_state, monkeypatch):
+    gateway.mutate_tg(lambda t: t.update(mode="simple", chat_id=555, threads={"#alerts": 5}, session_threads={}))
+    assert gateway._target("#alerts") == (555, None)             # simple = one chat, the leftover thread is not used
+    assert gateway.threads_to_delete() == 1
+    gw = gateway.Gateway.__new__(gateway.Gateway)
+    gw._stopping = False
+    asked = []
+
+    async def purge() -> int:
+        asked.append(1)
+        gw._stopping = True
+        gateway.bus.invalidate("workspace")                      # the loop wakes up and ends
+        return 1
+    gw.purge_threads = purge
+    monkeypatch.setattr(gateway, "RECONCILE_EVERY", 0)
+    asyncio.run(asyncio.wait_for(gw._watch_sessions(), 40))
+    assert asked == [1]
+    gateway.mutate_tg(lambda t: t.update(mode="threads"))
+    assert gateway._target("#alerts") == (555, 5) and gateway.threads_to_delete() == 0
+
+
+def test_a_purge_forgets_the_threads_telegram_deleted_or_refused(mx_state, monkeypatch):
+    calls = _purge_setup(monkeypatch, gateway.TelegramError(400, "Bad Request: message thread not found"))
+    assert calls == [7, 5]                                       # no retry on a refusal
+    tg = gateway.tg_config()
+    assert not tg["threads"] and not tg["session_threads"]
+
+
+def test_the_cli_fails_when_telegram_was_unreachable(mx_state, monkeypatch, capsys):
+    from maxxing import cli
+    gateway.mutate_tg(lambda t: t.update(mode="threads", chat_id=555, threads={"#crons": 5}, session_threads={}))
+    monkeypatch.setattr(gateway, "token", lambda: "tok")
+
+    async def unreachable() -> int:
+        return 0
+    monkeypatch.setattr(gateway, "_purge_direct", unreachable)   # the thread stays in the config
+    assert cli.main(["telegram", "mode", "simple"]) == 1
+    assert "Telegram was unreachable: 1 thread(s) kept" in capsys.readouterr().err

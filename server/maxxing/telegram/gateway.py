@@ -348,8 +348,10 @@ def token() -> str:
 
 def _target(key: str) -> tuple[int | None, int | None]:
     """(chat_id, thread_id) of a special thread ("#crons", "#alerts", "#feed"); the main chat when it has none
-    (mode "simple", threads refused, ROOT)."""
+    (mode "simple" - even when a thread is left there to delete -, threads refused, ROOT)."""
     tg = tg_config()
+    if key in NOTIFY_ONLY and mode(tg) == "simple":
+        return tg.get("chat_id"), None
     return tg.get("chat_id"), (tg.get("threads") or {}).get(key)
 
 
@@ -1040,6 +1042,9 @@ class Gateway:
                     if tg_config().get("chat_id") and uses_threads() and time.monotonic() - last >= RECONCILE_EVERY:
                         last = time.monotonic()
                         await self.sync_threads()
+                    elif threads_to_delete() and time.monotonic() - last >= RECONCILE_EVERY:
+                        last = time.monotonic()             # Telegram was unreachable when "simple" was chosen
+                        await self.purge_threads()
                     try:
                         topics = await asyncio.wait_for(q.get(), timeout=30)
                     except TimeoutError:
@@ -2932,9 +2937,18 @@ async def sync_threads_with(call: Callable[..., Awaitable[Any]]) -> dict:
             "notice": notice}
 
 
+def threads_to_delete() -> int:
+    """Mode "simple": session and special threads still in Telegram (it could not be reached when they were purged)."""
+    tg = tg_config()
+    if mode(tg) != "simple" or not tg.get("chat_id"):
+        return 0
+    return len(session_threads()) + sum(1 for k in (tg.get("threads") or {}) if k in NOTIFY_ONLY)
+
+
 async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
     """Delete the session threads and the special threads (Crons, Alerts, Notifications) with `call`; agents'
-    threads stay. A thread already gone counts as done. Returns how many Telegram deleted."""
+    threads stay. A thread already gone or refused by Telegram counts as done; one that failed on the network or a 429
+    stays in the config, so the next purge retries it. Returns how many Telegram deleted."""
     tg = tg_config()
     chat = tg.get("chat_id")
     if not chat:
@@ -2942,6 +2956,7 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
     tids = [v["tid"] for v in session_threads().values()] + \
         [t for k, t in (tg.get("threads") or {}).items() if k in NOTIFY_ONLY]
     done = 0
+    kept: set[int] = set()                             # tids Telegram could not be asked about
     for tid in tids:
         for _ in range(4):
             try:
@@ -2953,11 +2968,13 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
                     continue
                 log.info("deleteForumTopic %s failed: %s", tid, e.description)   # gone, or no right
             break
+        else:
+            kept.add(tid)                              # still unreachable after the retries
         await asyncio.sleep(PURGE_PAUSE)
 
     def fn(t: dict) -> None:
-        t["session_threads"] = {}
-        t["threads"] = {k: v for k, v in (t.get("threads") or {}).items() if k not in NOTIFY_ONLY}
+        t["session_threads"] = {k: v for k, v in (t.get("session_threads") or {}).items() if v.get("tid") in kept}
+        t["threads"] = {k: v for k, v in (t.get("threads") or {}).items() if k not in NOTIFY_ONLY or v in kept}
     mutate_tg(fn)
     bus.invalidate("telegram", "workspace")
     log.info("telegram: %d thread(s) deleted for the simple mode", done)
@@ -2975,7 +2992,8 @@ async def _purge_direct() -> int:
 def set_mode(new: str, wait: bool = False) -> dict:
     """Choose the mode. To "simple": the session threads and Crons / Alerts / Notifications are deleted in the
     background (wait=True: before returning - the CLI); to a threads mode: the threads are made at the next sync.
-    Returns {mode, deleting: number of threads being deleted} (wait=True: and deleted, how many Telegram did delete)."""
+    Returns {mode, deleting: number of threads being deleted} (wait=True: and deleted, how many Telegram did delete,
+    and kept, how many could not be reached and stay for a later retry)."""
     if new not in MODES:
         raise ValueError("mode must be simple, threads or mirror")
     mutate_tg(lambda tg: tg.__setitem__("mode", new))
@@ -2990,6 +3008,7 @@ def set_mode(new: str, wait: bool = False) -> dict:
             gw.submit(gw.purge_threads())
         elif wait:
             out["deleted"] = asyncio.run(_purge_direct())
+            out["kept"] = threads_to_delete()
         else:
             threading.Thread(target=lambda: asyncio.run(_purge_direct()), daemon=True).start()
     elif new != "simple" and running:
