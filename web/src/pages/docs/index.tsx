@@ -5,7 +5,7 @@ import { BookOpen, FileQuestion, ListTree, Search } from 'lucide-react'
 import { useAllDocs, useDoc, useDocs } from '@/lib/queries'
 import type { DocMeta } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { docLink, headingId, nodeText } from '@/lib/docsLinks'
+import { docLink, headingId, nodeText, snippet } from '@/lib/docsLinks'
 import { useT } from '@/i18n'
 import { Button, EmptyState, Input, Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, Skeleton, SkeletonText } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -20,14 +20,6 @@ function groupDocs(docs: DocMeta[]) {
     else out.push({ section: d.section, docs: [d] })
   }
   return out
-}
-
-function snippet(md: string, q: string) {
-  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`|[\]()-]+/g, ' ').replace(/\s+/g, ' ')
-  const i = text.toLowerCase().indexOf(q.toLowerCase())
-  if (i < 0) return null
-  const s = Math.max(0, i - 40)
-  return { before: (s > 0 ? '…' : '') + text.slice(s, i), match: text.slice(i, i + q.length), after: text.slice(i + q.length, i + q.length + 60) + '…' }
 }
 
 function DocIndex({ docs, current, onPick }: { docs: DocMeta[]; current?: string; onPick?: () => void }) {

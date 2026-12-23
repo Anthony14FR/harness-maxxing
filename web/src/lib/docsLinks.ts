@@ -32,3 +32,17 @@ export function nodeText(n: { value?: unknown; children?: unknown[] } | undefine
   if (typeof n.value === 'string') return n.value
   return (n.children ?? []).map((c) => nodeText(c as { value?: unknown; children?: unknown[] })).join('')
 }
+
+/** The search hit of `q` in a page: the text around it (Markdown marks removed, names like GITHUB_TOKEN or --flag kept), or null. */
+export function snippet(md: string, q: string) {
+  const text = md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*`|[\]()]+/g, ' ')
+    .replace(/(?<!\w)_+|_+(?!\w)/g, ' ')
+    .replace(/(^|\s)-+(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+  const i = text.toLowerCase().indexOf(q.toLowerCase())
+  if (i < 0) return null
+  const s = Math.max(0, i - 40)
+  return { before: (s > 0 ? '…' : '') + text.slice(s, i), match: text.slice(i, i + q.length), after: text.slice(i + q.length, i + q.length + 60) + '…' }
+}

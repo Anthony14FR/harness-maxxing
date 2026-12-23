@@ -3353,3 +3353,9 @@ def test_text_typed_while_the_memory_saves_keeps_the_editor_open(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "agents" / "memorySave.ts", """
         return [m.afterMemorySave('sent', 'sent', 5), m.afterMemorySave('sent', 'sent plus last sentence', 5)]""")
     assert out == [{"edit": None}, {"edit": "sent plus last sentence", "mtime": 5}]
+def test_the_docs_search_finds_names_with_underscores_and_dashes(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "docsLinks.ts", """const md = '| Key | Use |\\n|---|---|\\n| `GITHUB_TOKEN` | **a** _soft_ |\\n\\n- set RESTORE_FROM or --dry-run\\n'
+        const hit = (q) => { const s = m.snippet(md, q); return s && s.match }
+        return [hit('GITHUB_TOKEN'), hit('RESTORE_FROM'), hit('--dry-run'), hit('soft'), hit('_soft'), m.snippet(md, 'absent'),
+          m.snippet(md, 'Use').after.includes('---')]""")
+    assert out == ["GITHUB_TOKEN", "RESTORE_FROM", "--dry-run", "soft", None, None, False]
