@@ -6071,7 +6071,7 @@ export const fr: Record<keyof typeof en, string> = {
   'devices.add.android': "Android",
   'devices.add.cmdWindows': "Sur le PC, ouvrez PowerShell (menu Démarrer, tapez PowerShell) et collez :",
   'devices.add.cmdMac': "Sur le Mac, ouvrez Terminal (Spotlight, tapez Terminal) et collez :",
-  'devices.add.cmdLinux': "Ouvrez un terminal et collez. X11 marche entièrement ; un bureau Wayland n'est pas encore pris en charge (choisissez une session X11 à la connexion).",
+  'devices.add.cmdLinux': "Ouvrez un terminal et collez. X11 et Wayland marchent : sous Wayland, acceptez la fenêtre de partage d'écran de votre bureau.",
   'devices.add.macHelp': "macOS donne l’Enregistrement de l’écran et l’Accessibilité à l’app de terminal, pas à Harness Link : activez Terminal (ou iTerm…) dans Réglages Système -> Confidentialité et sécurité sous les deux, quittez-le (cmd+Q), rouvrez-le et tapez harness-link.",
   'devices.add.macApp': "Télécharger Harness Link pour Mac",
   'devices.add.macAppChip': "Apple Silicon (M1 et suivants)",

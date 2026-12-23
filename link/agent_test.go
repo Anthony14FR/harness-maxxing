@@ -197,6 +197,9 @@ func (c *sconn) call(t *testing.T, req map[string]any) map[string]any {
 	req["id"] = id
 	c.send(t, req)
 	m := c.recv(t)
+	for m["t"] == "hello" { // it changed (a local model found, for one): sent again at any time
+		m = c.recv(t)
+	}
 	if m["id"] != id {
 		t.Fatalf("reply id %v, want %s (%v)", m["id"], id, m)
 	}

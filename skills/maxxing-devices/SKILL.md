@@ -110,7 +110,11 @@ Refusals and what to do:
 - **paused** on the device, **locked**, **protected screen**: say so, or `ask_human`.
 - Mac, black pictures or clicks ignored: the terminal app (Terminal, iTerm, Warp) needs **Screen Recording** and
   **Accessibility** (macOS 27+: "Device Control and Data Access") in System Settings -> Privacy & Security, then quit it (cmd+Q) and type `harness-link` again.
-- Linux on Wayland: no screen yet (the device says so; an X11 session is needed).
+- Linux on Wayland (Harness Link 0.5+; before it: no screen, an X11 session is needed): GNOME and KDE show the person a
+  window to share the screen when Harness Link starts (choose the screens, allow the remote control, tick remember). Until
+  they accept, the device says so. Refused or stopped: they type `allow screen` in Harness Link or restart it. No `app`
+  parameter, no `ui_tree`, no private mode there; the active screen is unknown (look at the others with `screen`). A
+  text refused for a character the keyboard lacks: write it without, or `wl-copy` with `run`, then ctrl+v.
 - No tools at all: the feature is off, no device is allowed for this project, or the agent does not have the device in its settings (its page -> Devices).
 
 ## Setting up (the `maxxing devices` command)

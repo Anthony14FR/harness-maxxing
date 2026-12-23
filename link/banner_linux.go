@@ -122,7 +122,8 @@ func bannerOffForCapture() func() {
 // startPilotBanner shows the banner while the banner file says Claude drives (dir: the configuration folder); stop
 // ends it.
 func startPilotBanner(dir string, be backend, logf func(string, ...any)) (stop func()) {
-	if _, ok := be.(*x11Backend); !ok {
+	_, x11 := be.(*x11Backend)
+	if _, wl := be.(*waylandBackend); !x11 && !wl {
 		return func() {}
 	}
 	quit := make(chan struct{})
@@ -147,7 +148,7 @@ func startPilotBanner(dir string, be backend, logf func(string, ...any)) (stop f
 					notified = pb.DoneAt
 					go desktopNotify("Harness Link", tr("Harness is done on this computer", "Harness a fini sur cet ordinateur"))
 				}
-				if !show {
+				if !show || !x11 { // Wayland: nothing can be drawn over the other windows; the notification remains
 					banner.hide()
 					return
 				}
@@ -264,7 +265,7 @@ func (b *xBanner) newWin(x, y, w, h int, bg uint32) (xproto.Window, error) {
 func (b *xBanner) show(text string, done bool, col [3]float64, accent string, ds []display) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(ds) == 0 { // no X11 screen (Wayland, no display)
+	if len(ds) == 0 { // no X11 screen (no display)
 		return nil
 	}
 	if err := b.connect(); err != nil {

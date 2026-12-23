@@ -36,9 +36,19 @@ The live log shows every command, file and render.
 | | screenshots | mouse / keyboard | apps |
 |---|---|---|---|
 | Linux X11 | X11 `GetImage` (pure Go, `jezek/xgb`) | XTEST; characters missing from the layout are typed through a spare keycode | `.desktop` files |
-| Linux Wayland | not yet (hello `note`) | not yet | `.desktop` files |
+| Linux Wayland: Sway, Hyprland, river, labwc... | `wlr-screencopy` | `zwlr_virtual_pointer`, `zwp_virtual_keyboard` with a keymap of our own | `.desktop` files |
+| Linux Wayland: GNOME, KDE... | the desktop portal (`ScreenCast`), pictures through PipeWire | the desktop portal (`RemoteDesktop`), by keysym | `.desktop` files |
 | Windows 10/11 | GDI `BitBlt`, the chosen monitor (`display`), per-monitor DPI aware | `SendInput` (Unicode text) | Start Menu shortcuts |
 | macOS 10.15+ | `screencapture -x` (`-D n` for the chosen screen) | CoreGraphics events (`purego`, no cgo), shortcuts follow the keyboard layout | `.app` bundles, `open -a` |
+
+**Wayland** (`wayland_linux.go` picks the engine, `wlroots_linux.go` or `portal_linux.go`) has no library to link: the
+Wayland wire (`wlwire_linux.go`), PipeWire's native protocol (`pipewire_linux.go`, `spapod_linux.go`) and D-Bus are spoken
+in Go, so the binary stays static. With the portal the person accepts the share in a window of their desktop; the answer
+is remembered (`wayland-share.json`, a token good for one start, renewed each time) when the portal can (version 2 of
+`RemoteDesktop`: not Ubuntu 22.04). A share they refuse or stop is not asked again by itself. The portal types the keys
+of the layout in use only: a character without a key goes through the dead keys, else into the focused field through
+AT-SPI, else the text is refused before anything is typed. An app is never told where the windows are, hence no private
+mode, no element tree, no app in the background and no active window.
 
 macOS gives its two permissions to the *responsible* process, which is the terminal app (Terminal, iTerm, Warp...,
 named from `TERM_PROGRAM`): **Accessibility** (input) and **Screen Recording** (without it `screencapture` writes
@@ -64,6 +74,7 @@ signature; the server's trailer is appended after it (the kernel only checks the
 ```sh
 go test ./...                               # unit + protocol against an in-process fake server and fake screen
 go test -tags xvfb -run X11 -v              # real X11: starts Xvfb :77 + xterm (apt install xvfb xterm)
+go test -tags wayland -run Wayland -v       # in a Wayland session (headless works): see wayland_real_test.go
 ./build.sh && go test -tags idle -run Idle -v   # idle CPU / RSS of the Linux binary (60 s)
 ```
 

@@ -67,7 +67,7 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
     `[{"id":"demo","version":"1.2","caps":["render"]}]`. Sent again after an install or a removal.
   - `screen`: full size of a capture in **pixels** and the system scale (pixels per point: 2 on Retina,
     1.5 at 150 %). Absent when there is no usable screen.
-  - `note` (optional): why something is missing, for the user ("Wayland session: ...", "Accessibility is off
+  - `note` (optional): why something is missing, for the user ("Accept the screen sharing window open on this computer...", "Accessibility is off
     ..."). Show it in Harness.
   - **`hello` is sent again whenever it changes** (checked every 30 s: screen resized, a permission granted):
     the server treats a later hello as an update of the same device.
@@ -88,7 +88,7 @@ never run on the next one (the server retries them); one that waited more than 2
   `"display":n` (the screen of the picture) and the app picks the screen itself (`link/screen.go`): `"display":n` in
   the request = that screen; else a zoom stays on the current screen, a live picture (`live`) while Claude acts
   (`state` by `claude`) too, and any other picture shows the screen of the active window (else of the pointer;
-  macOS: frontmost layer-0 window, Windows: foreground window, X11: `_NET_ACTIVE_WINDOW`). A change sends the hello
+  macOS: frontmost layer-0 window, Windows: foreground window, X11: `_NET_ACTIVE_WINDOW`; unknown on Wayland). A change sends the hello
   again. `input` with `"display":n` acts on screen `n` (the server sends the screen of Claude's last picture).
 - `{"t":"input","id","a":<action>, ...}` -> `{"t":"ok","id"}`. Coordinates `x`,`y` (`x2`,`y2`) are in the
   space of a capture of size `sw` x `sh` (send back the `w`,`h` of the screenshot the coordinates come from);
@@ -243,7 +243,7 @@ answered on the connection it came on, only once the device is accepted (`refuse
 | code | meaning |
 |---|---|
 | `bad_request` | missing / invalid field, unknown action, key or button |
-| `unsupported` | not possible on this device (Wayland, no XTEST, `tree` on Windows or Wayland, unknown request) |
+| `unsupported` | not possible on this device (no XTEST, `tree` on Wayland, a character its Wayland keyboard cannot type, unknown request) |
 | `permission` | an OS permission is missing (macOS Accessibility); see the hello `note` |
 | `no_display` | no graphical session / screen |
 | `protected` | the screen cannot be captured now (locked, secure desktop, Android FLAG_SECURE) |

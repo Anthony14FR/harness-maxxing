@@ -6071,7 +6071,7 @@ export const zh: Record<keyof typeof en, string> = {
   "devices.add.android": "Android",
   "devices.add.cmdWindows": "在电脑上打开 PowerShell（开始菜单，输入 PowerShell）并粘贴：",
   "devices.add.cmdMac": "在 Mac 上打开“终端”（Spotlight，输入 Terminal）并粘贴：",
-  "devices.add.cmdLinux": "打开终端并粘贴。X11 完全支持；暂不支持 Wayland 桌面（登录时请选择 X11 会话）。",
+  "devices.add.cmdLinux": "打开终端并粘贴。X11 和 Wayland 均可使用：在 Wayland 上，请在桌面弹出的屏幕共享窗口中点击允许。",
   "devices.add.macHelp": "macOS 会把“屏幕录制”和“辅助功能”权限授予终端应用，而不是 Harness Link：请在“系统设置 -> 隐私与安全性”中为两项都开启 Terminal（或 iTerm…），退出它（cmd+Q），重新打开后输入 harness-link。",
   "devices.add.macApp": "下载 Mac 版 Harness Link",
   "devices.add.macAppChip": "Apple Silicon（M1 及更新机型）",

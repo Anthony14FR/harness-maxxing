@@ -6125,7 +6125,7 @@ export const en = {
   'devices.add.android': "Android",
   'devices.add.cmdWindows': "On the PC, open PowerShell (Start menu, type PowerShell) and paste:",
   'devices.add.cmdMac': "On the Mac, open Terminal (Spotlight, type Terminal) and paste:",
-  'devices.add.cmdLinux': "Open a terminal and paste. X11 works fully; a Wayland desktop is not supported yet (choose an X11 session at login).",
+  'devices.add.cmdLinux': "Open a terminal and paste. X11 and Wayland both work: on Wayland, accept the screen sharing window of your desktop.",
   'devices.add.macHelp': "macOS gives Screen Recording and Accessibility to the terminal app, not to Harness Link: turn on Terminal (or iTerm...) in System Settings -> Privacy & Security under both, quit it (cmd+Q), open it again and type harness-link.",
   'devices.add.macApp': "Download Harness Link for Mac",
   'devices.add.macAppChip': "Apple Silicon (M1 and later)",

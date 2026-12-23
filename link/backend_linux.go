@@ -23,11 +23,9 @@ import (
 	"github.com/jezek/xgb/xtest"
 )
 
-// Linux: X11 only in this version, pure Go (xgb): capture with GetImage on the root window, input with XTEST.
+// Linux, X11 session (Wayland: wayland_linux.go), pure Go (xgb): capture with GetImage on the root window, input with
+// XTEST.
 // The app runs from a terminal of the graphical session, so DISPLAY / XAUTHORITY come from it.
-
-const waylandNote = "This computer uses a Wayland session: screenshots and mouse / keyboard control are not " +
-	"supported yet. Choose an X11 session at login (for example \"Ubuntu on Xorg\") to let Harness see and use it."
 
 func init() { xgb.Logger = log.New(io.Discard, "", 0) }
 
@@ -52,11 +50,10 @@ type x11Backend struct {
 }
 
 func newBackend(dir string, logf func(string, ...any)) backend {
+	if isWayland() {
+		return &waylandBackend{dir: dir, logf: logf, want: -1}
+	}
 	return &x11Backend{logf: logf, scratch: map[xproto.Keycode]xproto.Keysym{}, want: -1}
-}
-
-func isWayland() bool {
-	return os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"
 }
 
 // connect opens the X connection if needed (called with mu held).
@@ -114,13 +111,11 @@ func (b *x11Backend) Info() backendInfo {
 		return b.info
 	}
 	b.mu.Unlock()
-	tree := !isWayland() && os.Getenv("DISPLAY") != "" && a11yCap() // outside the lock: D-Bus calls (ax_linux.go)
+	tree := os.Getenv("DISPLAY") != "" && a11yCap() // outside the lock: D-Bus calls (ax_linux.go)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	inf := backendInfo{Apps: true, Tree: tree}
-	if isWayland() {
-		inf.Note, inf.Code = waylandNote, "unsupported"
-	} else if err := b.connect(); err != nil {
+	if err := b.connect(); err != nil {
 		inf.Note, inf.Code = "Cannot reach the screen: "+err.Error()+".", "no_display"
 	} else if g, err := xproto.GetGeometry(b.conn, xproto.Drawable(b.root)).Reply(); err != nil {
 		b.drop()
@@ -621,8 +616,10 @@ func (b *x11Backend) Text(s string) error {
 
 func (b *x11Backend) Apps() ([]app, error) { return desktopApps(xdgAppDirs()), nil }
 
-// Launch starts the Exec line of a listed .desktop file, detached from the app (own session, no stdio).
-func (b *x11Backend) Launch(a app) error {
+func (b *x11Backend) Launch(a app) error { return launchDesktopApp(a) }
+
+// launchDesktopApp starts the Exec line of a listed .desktop file, detached from the app (own session, no stdio).
+func launchDesktopApp(a app) error {
 	f, err := os.Open(a.target)
 	if err != nil {
 		return &opError{"not_found", "app file is gone"}

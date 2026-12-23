@@ -82,7 +82,7 @@ def test_app_in_the_background_needs_a_mac_with_harness_link_0_4_0(dv):
         _online(dv, lin["device_id"])
         tok = turns.write_turn("sess02", T)
         r = _call(dv, "sess02", "key", {"device": "box", "keys": "ctrl+w", "app": "Firefox"}, tok)
-        assert r.get("isError") and "too old" in _text(r), r   # a Linux Link without "bgapp"
+        assert r.get("isError") and "Wayland" in _text(r) and "too old" in _text(r), r   # a Linux Link without "bgapp"
         r = _call(dv, "sess02", "act", {"device": "box", "then": "none",
                                         "steps": [{"tool": "type", "text": "x", "app": "Firefox"}]}, tok)
         assert "0 of 1" in _text(r) and "too old" in _text(r), r      # act tells the step that stopped it
