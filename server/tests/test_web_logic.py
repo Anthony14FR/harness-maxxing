@@ -3125,3 +3125,11 @@ def test_a_list_badge_initials_never_cut_an_emoji_in_half(tmp_path):
     mod.write_text("export " + m.group(0), encoding="utf-8")
     out = _run_ts(tmp_path, mod, """return ['😀 Smile', '𝒜cme beta', '😀', 'acme-corp', 'solo', '', 'a'].map(m.initials)""")
     assert out == ["😀S", "𝒜B", "😀", "AC", "SO", "?", "A"]
+def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
+        const t = (c) => m.toolLabel('Bash', 'shell', { command: c }, (k, v) => k + JSON.stringify(v || {}), (p) => p).title
+        return ['cat "my file (1).txt"', 'grep -A 3 foo f.txt', 'rg -t py foo', 'grep -rn "a|b" src', 'cat a.txt && cat b.txt',
+                "grep 'x;y' f", 'ls | grep foo'].map(t)""")
+    assert out == ['tl.bash.read{"file":"my file (1).txt"}', 'tl.bash.search{"what":"foo"}', 'tl.bash.search{"what":"foo"}',
+                   'tl.bash.search{"what":"a|b"}', 'tl.bash.read{"file":"a.txt"}', 'tl.bash.search{"what":"x;y"}',
+                   'tl.bash.list{}']

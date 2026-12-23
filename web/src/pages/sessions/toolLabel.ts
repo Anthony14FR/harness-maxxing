@@ -62,10 +62,11 @@ function dropPrefixes(words: string[]): string[] {
 function mainCommand(command: string): string[] {
   // redirections and here-documents are not arguments (`cat a 2>/dev/null`, `python3 - <<EOF`)
   const line = command.slice(0, PARSE_MAX).split('\n', 1)[0].replace(/\d*>&\d/g, '').replace(/\d*>>?\s*\S+/g, '').replace(/<<-?\s*['"]?\w+['"]?/g, '-').replace(/<\s*\S+/g, '')
-  const parts = line.split(/&&|\|\||;|\|/) // no \s* around: quadratic on a long run of spaces
+  // split on the operators outside quotes (`grep "a|b" src` is one command); no \s* around: quadratic on a long run of spaces
+  const parts = line.match(/(?:'[^']*'|"(?:\\.|[^"\\])*"|[^'"&|;]|(?<!&)&(?!&)|["'])+/g) || []
   for (const part of parts) {
     // control words and subshells around the real command (`for f in …; do convert …`, `(cd x; ls)`)
-    const words = part.trim().replace(/^[({]+\s*/, '').replace(/^(do|then|else)\s+/, '').split(/\s+/).filter(Boolean)
+    const words = shellWords(part.trim().replace(/^[({]+\s*/, '').replace(/^(do|then|else)\s+/, ''))
     if (/^(for|if|elif|fi|done|esac|case|[)}]+)$/.test(words[0] || '')) continue
     dropPrefixes(words)
     if (words[0] === 'cd' && parts.length === 1) return words
@@ -77,11 +78,13 @@ function mainCommand(command: string): string[] {
 
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() || p
 const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, '$2')
-/** First argument that is not an option (`grep -rn "x" src` -> "x"). */
+const OPTION_WITH_VALUE = /^(-[ABCmtTgdD]|--(include|exclude|exclude-dir|max-count|after-context|before-context|context|type|type-not|glob|iglob|max-depth|binary-files|devices|directories))$/
+/** First argument that is not an option (`grep -rn "x" src` -> "x"; `grep -A 3 x f` -> "x"). */
 const firstArg = (args: string[]) => {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
     if (a === '-e' || a === '--regexp') return unquote(args[i + 1] || '')
+    if (OPTION_WITH_VALUE.test(a)) { i++; continue }
     if (!a.startsWith('-')) return unquote(a)
   }
   return ''
