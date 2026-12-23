@@ -393,7 +393,7 @@ function CleanupDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     })
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('system.cleanup')}</DialogTitle>
           <DialogDescription>{t('system.cleanupDesc')}</DialogDescription>

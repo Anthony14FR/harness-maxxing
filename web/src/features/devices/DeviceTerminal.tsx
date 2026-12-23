@@ -13,7 +13,7 @@ export default function DeviceTerminal({ d, open, onOpenChange }: { d: Device; o
   const t = useT()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl gap-3" data-testid="device-terminal">
+      <DialogContent className="md:max-w-4xl gap-3" data-testid="device-terminal">
         <DialogHeader>
           <DialogTitle>{t('devices.terminal.title', { name: d.name })}</DialogTitle>
           <DialogDescription>{t('devices.terminal.desc')}</DialogDescription>

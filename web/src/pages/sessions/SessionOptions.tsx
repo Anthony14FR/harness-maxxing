@@ -135,7 +135,7 @@ export function SessionOptions({
     )
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 p-0 sm:max-w-sm" onCloseAutoFocus={(e) => keepFocus?.() && e.preventDefault()} data-testid="session-options">
+      <DialogContent className="gap-0 p-0 md:max-w-sm" onCloseAutoFocus={(e) => keepFocus?.() && e.preventDefault()} data-testid="session-options">
         <div className="px-5 pt-5 pb-3 max-md:pt-1">
           <DialogTitle className="truncate pr-6">{session.title ? <Sensitive>{session.title}</Sensitive> : t('sessions.options.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('sessions.options.desc')}</DialogDescription>

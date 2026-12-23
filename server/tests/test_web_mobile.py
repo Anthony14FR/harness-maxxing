@@ -633,3 +633,14 @@ def test_the_settings_tabs_centre_the_active_one_again_when_they_change_width():
     assert "[data-active]" in eff and "scrollTo" in eff
     assert "pointerdown" in eff and "wheel" in eff and "touchstart" in eff      # a hand on the strip is left alone
     assert "behavior" not in eff                                                # instant: no smooth scroll to chase
+
+
+def test_a_dialog_width_applies_to_the_desktop_layout_only():
+    """The touch layout (md is off) shows every dialog as a full-width sheet: a width kept by sm:max-w-* or max-w-*
+    left it glued to the left on a tablet or a phone on its side."""
+    bad = []
+    for f in WEB.rglob("*.tsx"):
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if "<DialogContent" in line and re.search(r'["\s](sm:)?max-w-(?!none)', line):
+                bad.append(f"{f.relative_to(WEB)}:{n}")
+    assert not bad, bad

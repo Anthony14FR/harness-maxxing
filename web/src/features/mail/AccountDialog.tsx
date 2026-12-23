@@ -203,7 +203,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? t('mail.acc.editTitle') : t('mail.acc.addTitle')}</DialogTitle>

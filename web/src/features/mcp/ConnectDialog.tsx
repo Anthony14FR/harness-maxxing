@@ -106,7 +106,7 @@ export function ConnectDialog({ server, onClose }: { server: McpServer | null; o
   }
   return (
     <Dialog open={!!server} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('mcp.connectTitle', { name: server?.name || '' })}</DialogTitle>
           <DialogDescription>{t('mcp.connectDesc')}</DialogDescription>
