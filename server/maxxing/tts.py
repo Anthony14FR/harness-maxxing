@@ -280,8 +280,11 @@ def _cut(text: str, n: int, ragged: bool = False) -> str:
     if len(text) <= n and not ragged:
         return text
     part, n = text[:n], min(n, len(text))
-    end = max(part.rfind(". "), part.rfind("? "), part.rfind("! "))
-    return part[: end + 1] if end > n // 3 else part.rsplit(" ", 1)[0] + "…"
+    end = max(part.rfind(". "), part.rfind("? "), part.rfind("! "), *(part.rfind(c) for c in "。！？"))
+    if end > n // 3:
+        return part[: end + 1]
+    word = part.rsplit(" ", 1)[0]
+    return (word if len(word) > n // 3 else part) + "…"      # no space near the end (Chinese): not back to a title
 
 
 _STOP = {

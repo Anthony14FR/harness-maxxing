@@ -269,3 +269,11 @@ def test_a_long_sentence_is_read_after_the_text_before_it():
         parts, cut = tts.chunks(md, limit)
         assert not cut
         assert " ".join(parts).split() == tts.spoken_text(md).split()
+
+
+def test_a_long_chinese_answer_with_a_title_is_read_past_the_title():
+    body = "今天的天气非常好，我们出门吧。" * 520
+    for md in (body, "第一节\n\n" + body):
+        parts, cut = tts.chunks(md)
+        assert cut
+        assert sum(len(p) for p in parts) > tts.LISTEN_CHARS * 0.9
