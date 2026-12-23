@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import sys
 
 from . import cli, config
@@ -32,7 +33,10 @@ def _clean(s: str) -> str:
 
 def _rel(path: str) -> str:
     """A path relative to the workspace: sessions give "projects/<p>/topics/<t>", files and memories their full path."""
-    p, ws = path.strip("/"), str(config.workspace()).strip("/")
+    def norm(x: str) -> str:                                   # "./a//b/." -> "a/b"; the root (".", "/") -> ""
+        x = posixpath.normpath(x.strip()).strip("/") if x.strip() else ""
+        return "" if x == "." else x
+    p, ws = norm(path), norm(str(config.workspace()))
     return "" if p == ws else p[len(ws) + 1:] if p.startswith(ws + "/") else p
 
 

@@ -781,3 +781,18 @@ def test_a_folder_search_keeps_its_only_hit_behind_better_ones_elsewhere(client,
     assert len(cmd_search.find("horizon", ["file"], 8)[0]) == 8   # without --in: unchanged
     res, _ = cmd_search.find("horizon", ["file"], 5, "projects/acme/topics/bl_g")
     assert res == []                                              # a wildcard character is literal
+
+
+def test_a_folder_given_with_dots_and_slashes_is_the_same_folder(client, mx):
+    from maxxing import cmd_search
+    ws = config.workspace()
+    d = ws / "projects" / "acme" / "topics" / "blog"
+    d.mkdir(parents=True)
+    (d / "test.md").write_text("an albatros over the sea\n")
+    search.refresh()
+    rel = "projects/acme/topics/blog"
+    for within in (rel, "./" + rel, "projects//acme/topics/./blog/", f"{ws}/./{rel}", f"{ws}//{rel}"):
+        res, _ = cmd_search.find("albatros", ["file"], 8, within)
+        assert [r["title"] for r in res] == ["test.md"], within
+    for root in (".", "./", str(ws), f"{ws}/."):
+        assert [r["title"] for r in cmd_search.find("albatros", ["file"], 8, root)[0]] == ["test.md"], root
