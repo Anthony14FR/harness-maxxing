@@ -91,6 +91,10 @@ Five fields: `minute hour day-of-month month day-of-week`.
 | `0 */6 * * *` | every 6 hours |
 | `@daily`, `@hourly`, `@weekly`, `@monthly`, `@reboot` | shortcuts |
 
+When neither day field starts with `*`, a match in **either** field is enough. For example,
+`0 9 1 * 1-7` runs every day at 09:00 because `1-7` covers the whole week. With `0 9 1 * *`,
+only the first day of each month matches.
+
 ### Time zone
 
 The cron daemon fires jobs in the **server's system time zone**, while the UI (schedule preview,

@@ -23,6 +23,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - Sessions: retire a warm process when launch settings change, including engine_choice. A queued message still wins under the session lock. Idle model labels follow the selection while real_model retains the last response.
 
 - Harness Link: `toolchain go1.26.12` in `link/go.mod` (GO-2026-7049, -7051, -7052 in `net/http`). `link/VERSION` is not raised: the published 0.4.0 binaries are unchanged until the next Link release.
+- `crons.humanize()` follows the same day rule as `CronExpr.day_matches()`: when either field can match, an explicit full range covers every day. Tests include named ranges, a restricted month and `*/1` controls.
 - `PUT /api/backup/settings` returns `503 schedule_failed` if cron refuses the schedule. The server applies the schedule before saving either field. Invalid input still returns `400`. Tests cover a refused crontab, a write error, retry, config failure and setup without a repository.
 - Codex uses the shared instruction loader, forwards max effort and subtracts the starting counters from cumulative turn.completed usage when rollout writes lag.
 

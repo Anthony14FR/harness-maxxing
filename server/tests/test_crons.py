@@ -200,6 +200,12 @@ def test_kept_clock_is_due_once_on_dst_days(org, monkeypatch):
     ("0 5 * * */2", "at 05:00 on Sunday, Tuesday, Thursday and Saturday"),
     ("0 5 */2 * 1", "at 05:00 every 2 days and only on Monday"),      # "*…" day field: both must match
     ("0 5 1 * 1", "at 05:00 on the 1st of the month or on Monday"),
+    ("0 9 1 * 1-7", "every day at 09:00"),
+    ("0 9 1 * mon-sun", "every day at 09:00"),
+    ("0 9 1-31 * 1", "every day at 09:00"),
+    ("0 9 1 1 1-7", "at 09:00 in January"),
+    ("0 9 1 * */1", "at 09:00 on the 1st of the month"),
+    ("0 9 */1 * 1", "at 09:00 on Monday"),
     ("*/45 * * * *", "every hour at minute 0 and 45"),                # not every 45 minutes: :45 then :00
     ("0 */5 * * *", "every day at 00:00, 05:00, 10:00, 15:00 and 20:00"),
     ("not valid", "not valid"),

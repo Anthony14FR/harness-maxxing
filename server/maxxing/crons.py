@@ -371,6 +371,9 @@ def humanize(expr: str) -> str:
 
     # -- days (dom_star / dow_star are cron's matching rule: "*/2" is still a restriction to describe)
     dom_any, dow_any = c.doms == frozenset(range(1, 32)), c.dows == frozenset(range(7))
+    either_day = not c.dom_star and not c.dow_star
+    if either_day and (dom_any or dow_any):        # e.g. the 1st OR Monday through Sunday
+        dom_any = dow_any = True
     days = ""
     if not dom_any:
         if (s := _step(f[2], 1)):
@@ -387,7 +390,7 @@ def humanize(expr: str) -> str:
         else:
             dow_txt = "on " + _names(c.dows, DAY_NAMES)
         if days:                                   # both restricted and neither "*…": either day runs it
-            days = f"{days} or {dow_txt}" if not c.dom_star and not c.dow_star else f"{days} and only {dow_txt}"
+            days = f"{days} or {dow_txt}" if either_day else f"{days} and only {dow_txt}"
         else:
             days = dow_txt
     if not days and when.startswith("at "):
