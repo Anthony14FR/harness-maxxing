@@ -1954,7 +1954,19 @@ def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):
         return [await m.play(a, 'refused', signal), await m.play(a, 'ok.wav', signal), made.length]""")
     assert out == ["NotAllowedError", None, 1]
     src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
-    assert "heard === 0) fail(" in src and "unlockedAudio()" in src
+    assert "'failed'" in src and "fail({ code: 'failed'" in src and "unlockedAudio()" in src
+
+
+def test_a_partial_listen_is_said_unless_it_was_stopped(tmp_path):
+    """A part that fails (503) or a stream cut short used to close the card without a word once one part was heard."""
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """
+        const o = (s) => m.listenOutcome({ parts: 3, said: 3, heard: 3, done: true, stopped: false, errored: false, ...s })
+        return [o({}), o({ heard: 2 }), o({ said: 1, heard: 1, done: false }), o({ said: 1, heard: 1 }), o({ done: false }),
+                o({ heard: 0 }), o({ heard: 1, stopped: true }), o({ said: 1, heard: 1, done: false, errored: true }),
+                o({ parts: undefined, said: 2, heard: 2 })]""")
+    assert out == ["ok", "incomplete", "incomplete", "incomplete", "incomplete", "failed", "ok", "ok", "ok"]
+    src = (WEB / "features" / "voice" / "listen.tsx").read_text(encoding="utf-8")
+    assert "listenOutcome({" in src and "'listen.incomplete'" in src
 
 
 def test_a_chart_scale_stays_finite_at_the_ends_of_the_float_range(tmp_path):

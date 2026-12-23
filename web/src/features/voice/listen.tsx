@@ -8,7 +8,7 @@ import { useT, useLang, translate } from '@/i18n'
 import type { Language } from '@/lib/types'
 import { Button, DropdownMenuItem, Spinner, toast } from '@/components/ui'
 import { useVoice } from './api'
-import { isJapanese, play, unlockedAudio } from './listen-audio'
+import { isJapanese, listenOutcome, play, unlockedAudio } from './listen-audio'
 
 export type SpeakLine = {
   language?: string
@@ -109,14 +109,20 @@ export async function startListening(text: string, language: Language) {
   let said = 0
   let heard = 0
   let refused: string | null = null
+  let parts: number | undefined
+  let done = false
+  let errored = false
   void (async () => {
     try {
       for await (const line of speak(text, language, c.signal)) {
         if (line.error) {
+          errored = true
           if (said === 0) fail(line, language)
           else toast.error(translate(language, 'listen.incomplete')) // read in part: the rest could not be
           break
         }
+        if (line.parts !== undefined) parts = line.parts
+        if (line.done) done = true
         if (line.url) queue.push(line)
         w.wake?.()
       }
@@ -140,7 +146,9 @@ export async function startListening(text: string, language: Language) {
     if (why === null) heard++
     else refused = why
   }
-  if (!c.signal.aborted && said > 0 && heard === 0) fail({ code: 'failed', error: refused || undefined }, language)
+  const outcome = listenOutcome({ parts, said, heard, done, stopped: c.signal.aborted, errored })
+  if (outcome === 'failed') fail({ code: 'failed', error: refused || undefined }, language)
+  else if (outcome === 'incomplete') toast.error(translate(language, 'listen.incomplete')) // some parts were skipped
   if (ctrl === c) stopListening()
 }
 
