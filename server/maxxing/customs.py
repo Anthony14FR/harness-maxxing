@@ -18,6 +18,9 @@ conflict -> done; conflict -> nothing changes and the topic system/harness lets 
 """
 from __future__ import annotations
 
+import email.errors
+import email.parser
+import email.policy
 import fcntl
 import functools
 import json
@@ -487,14 +490,22 @@ def preview(from_dir: Path | None = None) -> list[dict[str, Any]]:
     for p in patches:
         if _patch_id(p) in have:
             continue
-        try:
-            m = re.search(r"^Subject:\s*(?:\[PATCH[^\]]*\]\s*)?(.+)$", p.read_text(errors="replace"), re.M)
-        except OSError:
-            m = None
+        title = _patch_title(p) or p.stem
         code, stat = git("apply", "--stat", "--", str(p))
-        out.append({"file": p.name, "id": _patch_id(p), "title": (m.group(1).strip() if m else p.stem),
+        out.append({"file": p.name, "id": _patch_id(p), "title": title,
                     "stat": stat.strip() if code == 0 else "(cannot be read as a patch)"})
     return out
+
+
+def _patch_title(p: Path) -> str:
+    """The subject of a saved patch as a mail reader shows it: folded lines joined, MIME words decoded, no [PATCH n/m]."""
+    try:
+        with open(p, "rb") as f:
+            msg = email.parser.BytesHeaderParser(policy=email.policy.default).parse(f)
+        subject = " ".join(str(msg["Subject"] or "").split())
+    except (OSError, ValueError, LookupError, email.errors.MessageError):
+        return ""
+    return re.sub(r"^(?:\[PATCH[^\]]*\]\s*)+", "", subject).strip()
 
 
 def _patch_id(p: Path) -> str:

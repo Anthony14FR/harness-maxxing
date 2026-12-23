@@ -600,3 +600,21 @@ def test_web_files_with_quotes_spaces_and_accents_are_seen_as_web(code):
     want = sorted("web/public/" + n for n in names)
     assert sorted(customs.list_customs()[0]["files"]) == want
     assert webbuild.customized_files() == want
+
+
+def test_the_preview_shows_the_subject_of_each_patch_as_git_mailinfo_reads_it(code, tmp_path):
+    """An accented subject came out as MIME words and a long one was cut at its first line."""
+    clone, ws = code["clone"], code["ws"]
+    titles = ["Short one", "Modifier la catégorie des écrans", "Raise the limit of every list on the home page in the long form of the title"]
+    for i, title in enumerate(titles):
+        (clone / "server" / f"extra{i}.py").write_text(f"X = {i}\n")
+        customs.save(title, why="test")
+    _git("reset", "-q", "--hard", "origin/main", cwd=clone)              # the patches stay, the code does not have them
+    shown = [it["title"] for it in customs.preview()]
+    want = []
+    for p in sorted((ws / "customizations").glob("*.patch")):
+        r = subprocess.run(["git", "mailinfo", str(tmp_path / "m"), str(tmp_path / "p")], stdin=p.open("rb"),
+                           capture_output=True, text=True, encoding="utf-8")
+        want.append(next(l for l in r.stdout.splitlines() if l.startswith("Subject:")).removeprefix("Subject:").strip())
+    assert shown == want and len(shown) == 3
+    assert any("é" in t for t in shown) and any(len(t) > 72 for t in shown)
