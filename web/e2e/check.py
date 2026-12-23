@@ -1010,7 +1010,23 @@ def j_browser_proxy(r: Run) -> None:
         raise Failure("Save stays active after the exit was saved")
 
 
-
+def j_browser_profile_phone(r: Run) -> None:
+    """Settings -> Browser -> a profile, on a small phone: the Watch button of a running session is on the screen, 40 px high."""
+    r.mock.scenario("ready")
+    r.mock.call("PUT", "/api/settings", {"browser_feature": True})
+    pg = r.page(SMALL_PHONE)
+    now = int(time.time())
+    _browser_api(pg, [], [{"session": "s1", "title": "Research the competitors", "path": "projects/acme/topics/blog", "first": now - 600,
+                           "last": now - 60, "actions": 5, "sites": ["example.com", "example.org"], "open": True, "turns": 0}])
+    r.go(pg, "/settings/browser?profile=main")
+    watch = pg.get_by_test_id("browser-temporary").get_by_role("button", name="Watch")
+    watch.first.wait_for()
+    box = watch.first.bounding_box()
+    width = pg.evaluate("window.innerWidth")
+    if box["x"] + box["width"] > width + 1:
+        raise Failure(f"the Watch button of a running session ends at {box['x'] + box['width']:.0f} px on a {width} px screen")
+    if box["height"] < 39:
+        raise Failure(f"the Watch button is {box['height']:.0f} px high on a phone (40 at least)")
 
 
 def j_pager_two_fingers(r: Run) -> None:
@@ -1110,7 +1126,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
-    "browser-proxy": j_browser_proxy, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
+    "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
 
 
