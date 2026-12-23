@@ -8,8 +8,9 @@ import { feedFilter, feedReadUpto, useFeedPages, useFeedSettings, useMarkFeedRea
 import type { FeedEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
-import { Button, Card, CountBadge, EmptyState } from '@/components/ui'
+import { Button, Card, CountBadge, EmptyState, Tooltip } from '@/components/ui'
 import { Page } from '@/components/shell/Page'
+import { useIsMobile } from '@/stores/media'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
 import { dayKey, dayLabel } from '@/lib/workspaceTime'
 import { ListChips, PageList } from '@/components/shell/PageList'
@@ -25,6 +26,7 @@ export default function FeedPage() {
   const t = useT()
   const lang = useLang()
   const navigate = useNavigate()
+  const mobile = useIsMobile()
   const [params, setParams] = useSearchParams()
   const source = params.get('source')
   const pendingOnly = params.get('pending') === '1'
@@ -68,12 +70,15 @@ export default function FeedPage() {
       description={t('feed.pageDesc')}
       actions={
         <>
-          <Button variant="outline" size="sm" disabled={!shownUnread || !events.length} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), ...feedReadUpto(events) })}>
-            <CheckCheck /> <span className="max-lg:sr-only">{t('feed.markAllRead')}</span>
+          {/* touch: two plain icons side by side, as in the panel of Home; the title keeps the room */}
+          <Button variant={mobile ? 'ghost' : 'outline'} size={mobile ? 'icon-sm' : 'sm'} disabled={!shownUnread || !events.length} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), ...feedReadUpto(events) })} aria-label={t('feed.markAllRead')}>
+            <CheckCheck /> {!mobile && <span className="max-lg:sr-only">{t('feed.markAllRead')}</span>}
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={() => navigate('/settings/feed')} aria-label={t('feed.settings')}>
-            <Settings2 />
-          </Button>
+          <Tooltip content={t('feed.settings')}>
+            <Button variant="ghost" size="icon-sm" onClick={() => navigate('/settings/feed')} aria-label={t('feed.settings')}>
+              <Settings2 />
+            </Button>
+          </Tooltip>
         </>
       }
     >
