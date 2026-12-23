@@ -3125,6 +3125,8 @@ def test_a_list_badge_initials_never_cut_an_emoji_in_half(tmp_path):
     mod.write_text("export " + m.group(0), encoding="utf-8")
     out = _run_ts(tmp_path, mod, """return ['😀 Smile', '𝒜cme beta', '😀', 'acme-corp', 'solo', '', 'a'].map(m.initials)""")
     assert out == ["😀S", "𝒜B", "😀", "AC", "SO", "?", "A"]
+
+
 def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tmp_path):
     out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "toolLabel.ts", """
         const t = (c) => m.toolLabel('Bash', 'shell', { command: c }, (k, v) => k + JSON.stringify(v || {}), (p) => p).title
@@ -3133,3 +3135,31 @@ def test_a_bash_title_reads_quoted_files_and_patterns_and_skips_option_values(tm
     assert out == ['tl.bash.read{"file":"my file (1).txt"}', 'tl.bash.search{"what":"foo"}', 'tl.bash.search{"what":"foo"}',
                    'tl.bash.search{"what":"a|b"}', 'tl.bash.read{"file":"a.txt"}', 'tl.bash.search{"what":"x;y"}',
                    'tl.bash.list{}']
+
+
+def test_a_touch_cancelled_by_the_system_sends_no_click_to_the_live_browser(tmp_path):
+    (tmp_path / "react2.mjs").write_text(REACT_STUB + """export function useState(v) { return [v, () => {}] }
+export function useCallback(f) { return f }
+""", encoding="utf-8")
+    src = WEB / "features" / "browser" / "useLiveTouch.ts"
+    out = _run_ts_stubbed(tmp_path, src, """
+        const sent = []
+        const box = { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }
+        const h = {}
+        const pane = { current: { addEventListener: (n, f) => { h[n] = f }, removeEventListener() {}, getBoundingClientRect: () => box, clientWidth: 100, clientHeight: 100 } }
+        const img = { current: { getBoundingClientRect: () => box, style: {}, offsetLeft: 0, offsetTop: 0, offsetWidth: 100, offsetHeight: 100 } }
+        m.useLiveTouch(pane, img, (x) => sent.push(x), true)
+        const t = (i, x, y) => ({ identifier: i, clientX: x, clientY: y })
+        const ev = (touches) => ({ target: img.current, touches, preventDefault() {} })
+        const clicks = () => sent.filter((x) => x.t === 'mouse' && x.type === 'up').length
+        const run = (fingers, end) => {
+          const before = clicks()
+          h.touchstart(ev(fingers))
+          h[end](ev([]))
+          return clicks() - before
+        }
+        const one = [t(1, 50, 50)], two = [t(1, 30, 50), t(2, 70, 50)]
+        const res = [run(one, 'touchcancel'), run(two, 'touchcancel'), run(one, 'touchend')]
+        return res""", prelude="globalThis.setInterval = () => 0\nglobalThis.ResizeObserver = class { observe() {} disconnect() {} }\nglobalThis.requestAnimationFrame = () => 1\nglobalThis.cancelAnimationFrame = () => {}\n",
+        swap={"import * as React from 'react'": "import * as React from './react2.mjs'", "import './live-touch.css'\n": ""})
+    assert out == [0, 0, 1]

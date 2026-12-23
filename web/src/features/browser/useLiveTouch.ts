@@ -256,11 +256,17 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
       clearTimeout(asked)
       asked = setTimeout(ask, 400)
     }
+    // the system took the gesture (edge swipe, notification shade, call): nothing was meant, so no click
+    const onCancel = () => {
+      one = null
+      pinch = null
+      multi = false
+    }
     const opts = { passive: false, capture: true } as const
     b.addEventListener('touchstart', onStart, opts)
     b.addEventListener('touchmove', onMove, opts)
     b.addEventListener('touchend', onEnd, opts)
-    b.addEventListener('touchcancel', onEnd, opts)
+    b.addEventListener('touchcancel', onCancel, opts)
     // a new size of the view: the picture is laid out again, back to fit
     const ro = new ResizeObserver(() => fit())
     ro.observe(b)
@@ -272,7 +278,7 @@ export function useLiveTouch(pane: React.RefObject<HTMLElement | null>, img: Rea
       b.removeEventListener('touchstart', onStart, true)
       b.removeEventListener('touchmove', onMove, true)
       b.removeEventListener('touchend', onEnd, true)
-      b.removeEventListener('touchcancel', onEnd, true)
+      b.removeEventListener('touchcancel', onCancel, true)
     }
   }, [pane, img, ask, fit]) // eslint-disable-line react-hooks/exhaustive-deps
 
