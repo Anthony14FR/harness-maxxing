@@ -911,13 +911,14 @@ def _delete(prefix: str, kind: str) -> None:
     from . import agents
     inside = agents.under(prefix) if kind in ("project", "topic") else [prefix] if kind == "agent" else []
     hooks = agents.hook_ids(inside)                 # read while their agent.json is still there
+    jobs = agents.job_ids(prefix)                   # the one list of cron jobs that goes to the Trash and is deleted
     dest = move_to_trash(root() / prefix, label=f"{kind}-{prefix.rsplit('/', 1)[-1]}", kind=kind)
     from .sessions import service
     service.trash_sessions([s["id"] for s in sessions], dest.parent / (dest.name + ".sessions"))
-    whole = prefix if kind in ("project", "topic") else ""
-    agents.to_trash(inside, dest, whole)            # their thread, state and cron jobs go with them (back with a restore)
+    agents.to_trash(inside, dest, jobs)             # their thread, state and cron job ids go with them (back with a restore)
+    agents.drop_jobs(jobs, prefix)
     agents.drop_hooks(hooks)                        # their webhook URLs stop answering
-    if kind in ("project", "topic"):                # its cron jobs, its agents' jobs and Telegram threads go too
+    if kind in ("project", "topic"):                # its agents' Telegram threads and places go too
         agents.deleted_with(prefix, inside)
     if kind == "project":                           # its agent groups' conversations go to the Trash with it
         from . import agent_rooms

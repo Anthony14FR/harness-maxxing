@@ -962,6 +962,25 @@ def delete_job(cid: str) -> bool:
     return True
 
 
+def under(topic_path: object, prefix: str) -> bool:
+    """Is a job's folder `prefix` or something below it?"""
+    tp = str(topic_path or "")
+    return bool(tp) and (tp == prefix or tp.startswith(prefix + "/"))
+
+
+def remove_under(ids: list[str], prefix: str) -> list[str]:
+    """Delete the jobs `ids` that are still in `prefix` (a deleted folder), in one save under the lock: a job moved
+    elsewhere, or created since `ids` was read, stays. Returns the ids removed."""
+    with _lock:
+        jobs = _load_for_write()
+        gone = [j["id"] for j in jobs if j["id"] in ids and under(j.get("topic_path"), prefix)]
+        if gone:
+            _commit(jobs, [j for j in jobs if j["id"] not in gone], "deleted")
+            for cid in gone:
+                _forget_job(cid)
+    return gone
+
+
 def _forget_job(cid: str) -> None:
     """A removed job leaves no waiting retry and no remembered Claude session."""
     _drop_retry(cid)
