@@ -32,7 +32,7 @@ It is off until you turn it on: **Settings -> Features -> Devices** (or **Settin
   After `harness-link uninstall` and a new install, macOS keeps the old Screen Recording / Accessibility entries tied
   to the old signature: remove them with **-**, add `~/Applications/Harness Link.app` with **+**, turn it on, then
   choose **Restart** from the menu bar icon.
-- **Linux**: paste the command in a terminal. On an X11 desktop Claude can do everything; a Wayland desktop is not supported yet (choose an X11 session at login, for example "Ubuntu on Xorg").
+- **Linux**: paste the command in a terminal. X11 and Wayland desktops both work. On Wayland, GNOME and KDE ask you to share the screen: see [Linux with Wayland](#linux-with-wayland).
 - **Android**: scan the QR code with the phone's camera, download and install the app from the page, then tap
   **Open in Harness Link**. No camera at hand? **Download the app (APK)** under the QR code gets the app directly (tap it
   from the phone, or copy the file to it), then type the server and the code in the app yourself. The app then asks you to
@@ -62,7 +62,7 @@ what happens, line by line:
   and the live log says *Screen: <name>*. Claude knows every screen and can look at another one when what it looks
   for is not there. Its clicks always go to the screen of its last picture, even if the active window moved meanwhile.
   Watch shows the same screen as Claude while it works, and follows your active window when it does not. Linux: with
-  X11; on Wayland Harness Link cannot see the active window. Harness Link before 0.2 keeps a **Screen** menu in the
+  X11; on Wayland Harness Link cannot see the active window: Claude looks at the other screens by itself. Harness Link before 0.2 keeps a **Screen** menu in the
   device's row (and `maxxing devices screen ID N`).
 - In a terminal the log is in colour: green when connected, yellow when something is missing (a permission, the
   connection), red when an action is refused or Harness Link stops. The same action repeated is folded into one line
@@ -283,11 +283,32 @@ mode ID view|power|control | screen ID N|main | access ID --all|--project NAME|-
 enable | disable`. See the
 [CLI reference](cli-reference).
 
+## Linux with Wayland
+
+Wayland is the default session of recent Ubuntu, Fedora and Debian. Harness Link picks the right way by itself:
+
+- **GNOME, KDE and most desktops**: a window of your desktop asks to share the screen when Harness Link starts. Choose the
+  screens, allow the remote control and tick the option to remember, then accept. The next starts do not ask again
+  (Ubuntu 22.04 has no such option: it asks at each start). Your desktop shows its own sharing icon meanwhile: stopping
+  the share there stops Claude. Harness Link does not ask again until you type `allow screen` in its window (or
+  `harness-link allow screen` in any terminal), or restart it.
+- **Sway, Hyprland, river, labwc**: nothing to accept.
+
+Good to know:
+- Without the remote control in that window, Claude looks but cannot click nor type.
+- On GNOME and KDE, Claude types the characters of your keyboard layout, the accents of its dead keys included. Any other one
+  goes straight into the text field; where that is impossible (a terminal), Claude is told which characters are the
+  problem and nothing is typed.
+- A locked computer stops the share; it comes back when you unlock it.
+- Nothing happens, or "cannot share its screen"? Install `xdg-desktop-portal` with the portal of your desktop
+  (`xdg-desktop-portal-gnome`, `xdg-desktop-portal-kde`...) and PipeWire, then log in again.
+
 ## Limits
 
 - The device must be on, awake and running Harness Link (on a computer: a terminal window with `harness-link`). A
   computer that sleeps or a phone that locks is offline.
-- On a Linux Wayland desktop Claude cannot see the screen yet: choose an X11 session at login.
+- On a Linux Wayland desktop there is no private mode, no work in an app in the background and no list of the elements
+  on the screen: the desktop does not tell an app where the windows are. An X11 session has them all.
 - Claude sees what is on the screen: it cannot read a window hidden behind another one.
 - One person at a time: while you have the device, Claude waits, and the other way round. One session at a time too:
   while a session acts on a device, another one waits about 15 seconds after its last action.

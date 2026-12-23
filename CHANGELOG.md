@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Harness Link works on Wayland desktops**, the default of recent Ubuntu, Fedora and Debian: Claude sees and uses the screen on GNOME, KDE, Sway, Hyprland and others. GNOME and KDE ask you to accept the share once. It comes with the next release of the app (`harness-link update`). No private mode, element list or background app there.
 - **See a key from the conversation.** When an answer names a key of your vault (`OPENAI_API_KEY`), click the name to see and copy its value, without opening Settings.
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 

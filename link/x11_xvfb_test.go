@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,9 +160,10 @@ func TestX11Binary(t *testing.T) {
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	c := fs.next(t)
 	h := c.recv(t)
-	if h["t"] != "hello" || fmt.Sprint(h["caps"]) != "[screen input apps relay]" || fmt.Sprint(h["screen"]) != "map[h:800 scale:1 w:1280]" {
+	if h["t"] != "hello" || !strings.HasPrefix(fmt.Sprint(h["caps"]), "[screen input apps ") || fmt.Sprint(h["screen"]) != "map[h:800 scale:1 w:1280]" {
 		t.Fatalf("hello %v", h)
 	}
+	c.send(t, map[string]any{"t": "access", "ok": true, "mode": "control"})
 	m := c.call(t, map[string]any{"t": "shot", "max_w": 640})
 	if m["t"] != "ok" || m["w"] != 640.0 || m["h"] != 400.0 || m["sw_screen"] != 1280.0 {
 		t.Fatalf("shot %v %v %v", m["t"], m["w"], m["code"])

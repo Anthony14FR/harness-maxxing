@@ -31,7 +31,8 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-const privateSupported = true
+// privateSupported: a Wayland desktop does not tell an app where the windows are, so nothing could be masked.
+var privateSupported = !isWayland()
 
 var (
 	postMu  sync.Mutex
@@ -313,11 +314,16 @@ func a11yInsertText(pid int32, s string) bool {
 	if target.null() {
 		return false
 	}
+	return atInsert(c, target, s, target == focused)
+}
+
+// atInsert puts s in a field: at its caret, or at its end.
+func atInsert(c *dbus.Conn, target atspiRef, s string, atCaret bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), atspiCallTimeout)
 	defer cancel()
 	obj := c.Object(target.Bus, target.Path)
 	var caret int32 = -1
-	if target == focused { // the field with the focus: at its caret; another one: at its end
+	if atCaret { // the field with the focus: at its caret; another one: at its end
 		if v, err := atspiGetProp(ctx, c, target, atspiText, "CaretOffset"); err == nil {
 			caret, _ = v.Value().(int32)
 		}
@@ -335,6 +341,41 @@ func a11yInsertText(pid int32, s string) bool {
 	}
 	_ = obj.CallWithContext(ctx, atspiText+".SetCaretOffset", 0, caret+n).Err
 	return true
+}
+
+// atActiveField is the field with the keyboard focus, whatever its app (Wayland does not say which app is in front): the
+// one of the active window, else the only one that says it has the focus (the dialogs of GTK 4 never say they are
+// active); null when no app says so, or two do.
+func atActiveField(c *dbus.Conn) atspiRef {
+	apps, _, err := atspiApps(c)
+	if err != nil {
+		return atspiRef{}
+	}
+	var others []atspiRef
+	for _, app := range apps {
+		var wins []atspiRef
+		if app.null() || atspiCall(c, app, atspiAccessible+".GetChildren").Store(&wins) != nil {
+			continue
+		}
+		for _, w := range wins {
+			var st []uint32
+			if w.null() || atspiCall(c, w, atspiAccessible+".GetState").Store(&st) != nil || !stateOn(atspiStates(st), stShowing) {
+				continue
+			}
+			f, _ := atspiFields(c, w, 1500*time.Millisecond)
+			if f.null() {
+				continue
+			}
+			if stateOn(atspiStates(st), stActive) {
+				return f
+			}
+			others = append(others, f)
+		}
+	}
+	if len(others) == 1 {
+		return others[0]
+	}
+	return atspiRef{}
 }
 
 // atspiFields walks the app's showing elements (within budget): its focused editable field (null when none, as in a

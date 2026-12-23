@@ -6071,7 +6071,7 @@ export const de: Record<keyof typeof en, string> = {
   "devices.add.android": "Android",
   "devices.add.cmdWindows": "Öffne auf dem PC PowerShell (Startmenü, PowerShell eingeben) und füge ein:",
   "devices.add.cmdMac": "Öffne auf dem Mac das Terminal (Spotlight, Terminal eingeben) und füge ein:",
-  "devices.add.cmdLinux": "Öffne ein Terminal und füge ein. X11 funktioniert vollständig; ein Wayland-Desktop wird noch nicht unterstützt (wähle beim Anmelden eine X11-Sitzung).",
+  "devices.add.cmdLinux": "Öffne ein Terminal und füge ein. X11 und Wayland funktionieren beide: Bestätige unter Wayland das Fenster zur Bildschirmfreigabe deines Desktops.",
   "devices.add.macHelp": "macOS erteilt Bildschirmaufnahme und Bedienungshilfen der Terminal-App, nicht Harness Link: Aktiviere Terminal (oder iTerm...) in Systemeinstellungen -> Datenschutz & Sicherheit bei beiden, beende es (cmd+Q), öffne es erneut und gib harness-link ein.",
   "devices.add.macApp": "Harness Link für Mac herunterladen",
   "devices.add.macAppChip": "Apple Silicon (M1 und neuer)",

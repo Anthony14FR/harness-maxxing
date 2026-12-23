@@ -246,6 +246,10 @@ def _need_background(dev: dict, args: dict) -> None:
     if dev.get("os") not in ("darwin", "windows", "linux"):
         raise Refused(f"app (an app in the background) works on a computer only: on {dev['name']}, open the app in "
                       "front (open_app), then act without app.")
+    if dev.get("os") == "linux" and link_lacks(dev, "bgapp"):
+        raise Refused(f"{dev['name']} cannot work in an app in the background (app): a Wayland desktop does not allow it (X11 "
+                      f"does), or its Harness Link is too old (version {MIN_LINK} or later). Open the app in front "
+                      "(open_app), then act without app.")
     if link_lacks(dev, "bgapp") and (dev.get("os") != "darwin" or link_lacks(dev, "settle")):
         raise _too_old(dev, "working in an app in the background (app)")
 

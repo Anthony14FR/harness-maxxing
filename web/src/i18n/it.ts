@@ -6071,7 +6071,7 @@ export const it: Record<keyof typeof en, string> = {
   "devices.add.android": "Android",
   "devices.add.cmdWindows": "Sul PC apri PowerShell (menu Start, digita PowerShell) e incolla:",
   "devices.add.cmdMac": "Sul Mac apri Terminale (Spotlight, digita Terminale) e incolla:",
-  "devices.add.cmdLinux": "Apri un terminale e incolla. X11 funziona completamente; un desktop Wayland non è ancora supportato (scegli una sessione X11 al login).",
+  "devices.add.cmdLinux": "Apri un terminale e incolla. X11 e Wayland funzionano entrambi: su Wayland, accetta la finestra di condivisione dello schermo del desktop.",
   "devices.add.macHelp": "macOS concede Registrazione schermo e Accessibilità all'app del terminale, non a Harness Link: attiva Terminale (o iTerm...) in Impostazioni di Sistema -> Privacy e sicurezza in entrambe le voci, chiudilo (cmd+Q), riaprilo e digita harness-link.",
   "devices.add.macApp": "Scarica Harness Link per Mac",
   "devices.add.macAppChip": "Apple Silicon (M1 e successivi)",

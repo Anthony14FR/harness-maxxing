@@ -6071,7 +6071,7 @@ export const ja: Record<keyof typeof en, string> = {
   "devices.add.android": "Android",
   "devices.add.cmdWindows": "PCでPowerShellを開き（スタートメニューで「PowerShell」と入力）、次を貼り付けます：",
   "devices.add.cmdMac": "MacでTerminalを開き（Spotlightで「Terminal」と入力）、次を貼り付けます：",
-  "devices.add.cmdLinux": "ターミナルを開いて貼り付けます。X11は完全に動作します。Waylandデスクトップにはまだ対応していません（ログイン時にX11セッションを選んでください）。",
+  "devices.add.cmdLinux": "ターミナルを開いて貼り付けます。X11とWaylandの両方で動作します。Waylandでは、デスクトップの画面共有ウィンドウで許可してください。",
   "devices.add.macHelp": "macOSの「画面収録」と「アクセシビリティ」の権限は、Harness Linkではなくターミナルアプリに付与されます。システム設定 -> プライバシーとセキュリティの両方でTerminal（またはiTermなど）をオンにし、終了（cmd+Q）して開き直し、harness-link と入力してください。",
   "devices.add.macApp": "Mac用 Harness Link をダウンロード",
   "devices.add.macAppChip": "Apple Silicon（M1 以降）",

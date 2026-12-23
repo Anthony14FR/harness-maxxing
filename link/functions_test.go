@@ -354,3 +354,24 @@ func TestFileWriteWithAPartReplacesTheFileOnlyAtTheEnd(t *testing.T) {
 		t.Fatalf("part left: %v", left)
 	}
 }
+
+// `allow screen` of a screen already allowed: nothing changes, but the running app is told once (Wayland asks again).
+func TestAllowScreenAgain(t *testing.T) {
+	dir := t.TempDir()
+	running := newFunctions(dir, "https://ui.example.com")
+	if running.allowedAgain() {
+		t.Error("told without a reason")
+	}
+	if err := saveFunctions(dir, "https://ui.example.com", running.snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if ch := running.reload(); len(ch) != 0 {
+		t.Errorf("changed %v", ch)
+	}
+	if !running.allowedAgain() || running.allowedAgain() {
+		t.Error("not told once")
+	}
+	if ch := running.reload(); len(ch) != 0 || running.allowedAgain() {
+		t.Error("told again")
+	}
+}

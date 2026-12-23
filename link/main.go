@@ -34,7 +34,7 @@ const usage = `Usage: harness-link [command]
   private [APP|off]     Mac, Windows, Linux (X11): Claude's pictures and clicks are limited to APP (the rest of the screen masked),
                         or the whole screen again with off; only you set it, here (the running app applies it
                         within 2 s). Commands and files (terminal function) are not limited: deny terminal too
-  background [on|off]   Mac, Windows, Linux (X11): run in the background with an icon in the menu bar (Windows: the
+  background [on|off]   Mac, Windows, Linux: run in the background with an icon in the menu bar (Windows: the
                         notification area; Linux: the tray), the terminal closed, and start at login (on); stop that (off);
                         without argument: is it on
   busy --kind K [--label T] [--exclusive] [--progress-file F] -- CMD...
@@ -116,9 +116,8 @@ func realMain(args []string) int {
 	}
 	switch cmd {
 	case "private":
-		if !privateSupported {
-			cliOutput("Private mode works on a Mac or a Windows PC only for now.")
-			cliOutput("Private mode works on a Mac and on Linux (X11) only for now.")
+		if privateRefused(args[1:]) {
+			cliOutput(privateNowhere)
 			return 1
 		}
 		if err := ensureDir(dir); err != nil {
@@ -357,6 +356,14 @@ func runAgent(ctx context.Context, o runOpts) int {
 	say(lInfo, functionsLine(a.fn.snapshot()))
 	if a.priv.get() != "" {
 		say(lInfo, privateLine(a.priv.get()))
+		if !privateSupported {
+			say(lWarn, privateNowhere+" Harness sees a black screen until you type: private off")
+		}
+	}
+	if s, ok := o.be.(sharer); ok {
+		s.OnShareChange(a.helloAgain)
+		defer s.OnShareChange(nil)
+		s.Share(a.fn.allowed("screen"))
 	}
 	go safely(logf, "sweep", func() {
 		if n := sweepWork(); n > 0 {

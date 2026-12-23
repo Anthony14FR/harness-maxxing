@@ -136,6 +136,14 @@ func parsePrivate(words []string) (string, bool) {
 	return s, true
 }
 
+const privateNowhere = "Private mode works on a Mac, a Windows PC or Linux with X11 only (not Wayland) for now."
+
+// privateRefused tells whether these words turn on a private mode this computer cannot keep ("private off" always works).
+func privateRefused(words []string) bool {
+	app, _ := parsePrivate(words)
+	return !privateSupported && app != ""
+}
+
 // cliPrivate is `harness-link private [<app>|off]` in a terminal (the running app sees it within 2 s).
 func cliPrivate(dir string, words []string) int {
 	app, ok := parsePrivate(words)

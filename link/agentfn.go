@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,6 +39,10 @@ func (a *agent) watchFunctions(ctx context.Context) {
 			a.functionsChanged(changed)
 			probed = time.Time{}
 		}
+		if s, ok := a.be.(sharer); ok && a.fn.allowedAgain() {
+			s.Share(true)
+			a.helloAgain()
+		}
 		if a.priv.reload() { // `harness-link private` in another terminal
 			a.privateChanged()
 		}
@@ -48,6 +53,9 @@ func (a *agent) watchFunctions(ctx context.Context) {
 func (a *agent) functionsChanged(changed []string) {
 	on := a.fn.snapshot()
 	for _, id := range changed {
+		if s, ok := a.be.(sharer); ok && id == "screen" {
+			s.Share(on[id])
+		}
 		if on[id] {
 			a.say(lOK, "Turned on: "+functionText[id])
 			continue
@@ -96,6 +104,11 @@ func (a *agent) typedCommands(ctx context.Context, in io.Reader) {
 				continue
 			}
 			if len(changed) == 0 {
+				if s, ok := a.be.(sharer); ok && cmd != "deny" && cmd != "off" && slices.Contains(ids, "screen") {
+					s.Share(true) // Wayland: asks again after the person refused or stopped it
+					a.helloAgain()
+					continue
+				}
 				a.say(lInfo, "Nothing to change. "+functionsLine(a.fn.snapshot()))
 				continue
 			}
@@ -109,8 +122,8 @@ func (a *agent) typedCommands(ctx context.Context, in io.Reader) {
 		case "update":
 			a.selfUpdate(ctx)
 		case "private":
-			if !privateSupported {
-				a.say(lWarn, "Private mode works on a Mac, a Windows PC or Linux (X11) only for now.")
+			if privateRefused(f[1:]) {
+				a.say(lWarn, privateNowhere)
 				continue
 			}
 			a.typedPrivate(f[1:])

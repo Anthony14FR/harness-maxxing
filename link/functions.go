@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -73,6 +75,7 @@ type functions struct {
 	server string
 	on     map[string]bool
 	mtime  time.Time
+	again  bool // the file was written again without a change (allowedAgain)
 }
 
 func newFunctions(dir, server string) *functions {
@@ -234,7 +237,17 @@ func (f *functions) reload() []string {
 		}
 	}
 	f.on, f.mtime = on, mt
+	f.again = len(changed) == 0
 	return changed
+}
+
+// allowedAgain tells, once, that the file was written again without a change: `allow screen` of a screen already allowed.
+func (f *functions) allowedAgain() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	again := f.again && f.on["screen"]
+	f.again = false
+	return again
 }
 
 // parseFunctions turns the words of a command into function ids ("all" = every one).
@@ -351,6 +364,13 @@ func cliFunctions(dir, cmd string, words []string) int {
 	if err != nil {
 		cliOutput("Harness Link: cannot save the choice: " + err.Error() + "\n")
 		return 1
+	}
+	if len(changed) == 0 && cmd == "allow" && slices.Contains(ids, "screen") && runtime.GOOS == "linux" {
+		// Wayland: the running app sees the file written again, and asks for a share that was refused or stopped
+		if err := saveFunctions(dir, server, f.snapshot()); err == nil {
+			cliOutput("The screen is already allowed. On Wayland, accept the sharing window if one opens.\n\n" + functionsText(f.snapshot()))
+			return 0
+		}
 	}
 	if len(changed) == 0 {
 		cliOutput("Nothing to change.\n\n" + functionsText(f.snapshot()))

@@ -86,7 +86,7 @@ func (i backendInfo) capsList() []string {
 	// settle (the `act` tool), modules (the `module` tool) and banner (the "Claude is driving" state fields) come with
 	// 0.4.0: the server refuses those tools on a Link that does not announce them (devices/tools.py); autoupdate: an
 	// update the owner asks for installs at once in Control mode with the Terminal on (tunnel.go autoUpdateOK)
-	if privateSupported && i.Screen != nil { // `app` (an app not in front) and private mode: Mac, Windows, Linux X11 (apptarget_*.go)
+	if privateSupported && i.Screen != nil { // `app` (an app not in front) and private mode: Mac, Windows, Linux X11, not Wayland (apptarget_*.go)
 		l = append(l, "bgapp", "bgfront") // bgfront: says when a named app is in fact in front (protocol.go)
 	}
 	return append(l, capRelay, "exec", "files", "pty", "compute", "bundles", "fm", "local", "update", "follow",
@@ -140,6 +140,13 @@ type treeBackend interface {
 	TreeOf(app string, sw, sh float64) ([]map[string]any, error) // a named app's, in front or not (apptarget.go)
 	TapNode(id string) error
 	SetText(id, text string) error
+}
+
+// sharer is a backend whose screen the person lends in a window of their desktop (Linux Wayland, wayland_linux.go).
+type sharer interface {
+	Share(on bool) // ask the person for the screen (nothing when it is already lent), or give it back
+	// OnShareChange: f is called, from another goroutine, when the screen comes or goes
+	OnShareChange(f func())
 }
 
 func sortApps(l []app) []app {
