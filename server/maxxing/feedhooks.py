@@ -278,12 +278,22 @@ def _replay_key(kind: str, lower_headers: dict, body: bytes) -> str:
 Event = tuple[str, str, str, str, "str | None"]
 
 
+# Stripe sends amounts in the smallest unit of the currency (docs.stripe.com/currencies). ISK and UGX have no decimals
+# either, but Stripe keeps sending them with two: they are left out on purpose.
+_DECIMALS = {**dict.fromkeys(("BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF",
+                              "XOF", "XPF"), 0),
+             **dict.fromkeys(("BHD", "JOD", "KWD", "OMR", "TND"), 3)}
+
+
 def _money(amount: Any, currency: Any, cents: bool = True) -> str:
+    """`cents`: the amount is in the smallest unit (Stripe), not in the currency itself (Shopify)."""
+    cur = str(currency or "").upper()
+    decimals = _DECIMALS.get(cur, 2) if cents else 2
     try:
-        v = float(amount) / (100 if cents else 1)
+        v = float(amount) / (10 ** decimals if cents else 1)
     except (OverflowError, TypeError, ValueError):
         return ""
-    return f"{v:,.2f} {str(currency or '').upper()}".strip()
+    return f"{v:,.{decimals}f} {cur}".strip()
 
 
 def _stripe(p: dict, h: dict) -> Event | None:

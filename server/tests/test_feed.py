@@ -779,3 +779,21 @@ def test_mark_all_read_reads_the_open_alerts_at_once(mx, monkeypatch):
     assert sorted(e["title"] for e in out) == sorted(f"Request {i}" for i in range(30))
     assert all(e["read"] == 1 for e in out)
     assert calls["get"] == 0 and calls["settings"] <= 1, calls
+
+
+@pytest.mark.parametrize("amount,currency,shown", [
+    (5000, "jpy", "5,000 JPY"), (12000, "xof", "12,000 XOF"),       # no smaller unit
+    (12340, "kwd", "12.340 KWD"),                                   # three decimals
+    (4900, "eur", "49.00 EUR"), (50000, "ugx", "500.00 UGX"),       # two, and Stripe's exception
+])
+def test_stripe_amounts_follow_the_decimals_of_the_currency(amount, currency, shown):
+    def title(typ, field):
+        return feedhooks._stripe({"id": "evt", "type": typ, "data": {"object": {field: amount, "currency": currency}}}, {})[0]
+    assert title("checkout.session.completed", "amount_total") == f"Sale: {shown}"
+    assert title("charge.refunded", "amount_refunded") == f"Refund: {shown}"
+    assert title("invoice.payment_failed", "amount_due") == f"Payment failed: {shown}"
+
+
+def test_shopify_amounts_are_already_in_the_currency():
+    h = {"x-shopify-topic": "orders/create"}
+    assert feedhooks._shopify({"name": "#1", "total_price": "5000", "currency": "JPY"}, h)[0] == "New order #1: 5,000.00 JPY"
