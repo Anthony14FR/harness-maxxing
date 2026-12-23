@@ -317,7 +317,7 @@ def resolve(path: str) -> Path:
 def _refs(deco: str) -> list[dict]:
     """%D with --decorate=full ("HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1")."""
     refs = []
-    for r in (x.strip() for x in deco.split(",") if x.strip()):
+    for r in (x.strip() for x in deco.split(", ") if x.strip()):   # a ref name holds no space but may hold a comma
         current = r.startswith("HEAD -> ")
         if current:
             refs.append({"name": "HEAD", "kind": "head"})

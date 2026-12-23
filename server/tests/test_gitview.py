@@ -549,6 +549,13 @@ def test_a_branch_filter_reads_the_branch_not_a_tag_of_the_same_name(repo):
     assert "merge login" in subjects and len(subjects) == 4
 
 
+def test_a_comma_in_a_branch_or_tag_name_does_not_cut_it(repo):
+    _git(repo, "branch", "task,refactor", "main")
+    _git(repo, "tag", "a,b", "main")
+    names = {r["name"] for c in gitview.graph(str(repo))["commits"] for r in c["refs"]}
+    assert {"task,refactor", "a,b"} <= names and "task" not in names and "a" not in names
+
+
 def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch):
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 1)
     _git(repo, "mv", "f1.txt", "moved.txt")
