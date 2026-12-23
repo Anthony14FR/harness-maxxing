@@ -1451,7 +1451,7 @@ def test_an_agent_file_picked_last_is_the_one_imported():
     pick = src[src.index("  const pick = async (f: File | undefined) => {"):]
     pick = pick[:pick.index("\n  }\n")]
     assert "const n = ++picked.current" in pick
-    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(")
+    assert pick.index("await f.text()") < pick.index("if (n !== picked.current) return") < pick.index("setText(body)")
     assert pick.index("if (n !== picked.current) return") < pick.index("setName(")
 
 

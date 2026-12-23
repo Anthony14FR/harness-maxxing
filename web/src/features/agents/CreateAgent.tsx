@@ -145,14 +145,20 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
   const picked = React.useRef(0)
   const typedName = React.useRef(false) // the folder's name typed by hand: a new file leaves it
   const [reading, setReading] = React.useState(false)
+  const [readError, setReadError] = React.useState<unknown>(null) // the file picked could not be read
   const pick = async (f: File | undefined) => {
     if (!f) return
     const n = ++picked.current
     setFile(f.name)
+    setText('') // the text of the previous file is never sent under the name of this one
+    setReadError(null)
     setReading(true)
     let body: string
     try {
       body = await f.text()
+    } catch (x) {
+      if (n === picked.current) setReadError(x)
+      return
     } finally {
       if (n === picked.current) setReading(false)
     }
@@ -161,7 +167,7 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
     // the file name is the agent's name in Claude Code: offered as the folder, again for each file picked
     if (!typedName.current || !name) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
   }
-  const err = imp.error ? (isApiError(imp.error) && imp.error.code === 'bad_file' ? t('agents.import.badFile', { why: errorMessage(imp.error) }) : errorMessage(imp.error)) : null
+  const err = readError ? errorMessage(readError) : imp.error ? (isApiError(imp.error) && imp.error.code === 'bad_file' ? t('agents.import.badFile', { why: errorMessage(imp.error) }) : errorMessage(imp.error)) : null
   const go = () =>
     imp.mutate(
       { topic_path: where, markdown: text, name: name.trim() || undefined },
