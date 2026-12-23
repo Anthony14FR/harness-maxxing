@@ -1243,19 +1243,23 @@ def due_bytes() -> int:
     now, big = time.time(), s["attachments_big_mb"] * MB
     slim = idx.get("slim") if isinstance(idx.get("slim"), dict) else {}
     total = 0
+    kept = st["kept"]
     for p, (size, mt, _owner) in files.items():
-        if p in ctx.held:
+        if p in ctx.held or p in kept:                  # (put back from the trash by hand: never aged again)
             continue
         kind, age = _kind(p, size, ctx, big), now - mt / 1e9
         if kind == "voice":
             at = ctx.voice_ok.get(p) if p in ctx.voice else mt / 1e9
             if at is not None and now - at >= s["attachments_voice_hours"] * 3600:
-                total += size
+                if p in ctx.voice or now - _since(p, mt) >= s["attachments_voice_hours"] * 3600:
+                    total += size
         elif kind == "big" and age >= s["attachments_big_days"] * 86400:
-            total += size
+            if now - _since(p, mt) >= s["attachments_big_days"] * 86400:    # (a stat only for a file old by its mtime)
+                total += size
         elif kind == "picture" and age >= s["attachments_image_hours"] * 3600 and size >= SLIM_MIN_BYTES:
             mark = slim.get(p)
-            if not (isinstance(mark, list) and mark[:2] == [size, mt]):
+            if not (isinstance(mark, list) and mark[:2] == [size, mt]) and \
+                    now - _since(p, mt) >= s["attachments_image_hours"] * 3600:
                 total += size // 2
     return total
 

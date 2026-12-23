@@ -489,3 +489,27 @@ def test_held_is_bounded(client, topic, monkeypatch):
         time.sleep(0.02)
         r = client.post("/api/attachments/held", json={"paths": [p]}).json()
     assert r["held"] == 2 and set(attachments._state()["held"]) == {b, c}
+
+
+def test_free_up_space_does_not_announce_what_the_pass_will_never_take(client, topic, mx, monkeypatch):
+    # a file put back from the trash is never aged again; a file that just arrived with an old date is not old
+    video = _up(client, topic, "clip.mp4", b"v" * 5000)
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL", "attachments": [video]}).json()
+    wait_idle(client, s["id"])
+    _age(video, 30)
+    assert attachments.due_bytes() == 5000
+    config.update_config(attachments_cleanup=True)
+    attachments.run_pass(True)
+    assert not Path(video).exists()
+    assert client.post(f"/api/trash/{_items(client)[0]['id']}/restore").status_code == 200
+    _age(video, 30)
+    attachments._usage["data"] = None
+    assert attachments.due_bytes() == 0
+    # arrived now, dated 30 days ago (an extracted archive)
+    monkeypatch.setattr(attachments, "_since", _REAL_SINCE)
+    other = _up(client, topic, "other.mp4", b"w" * 5000)
+    t = client.post("/api/sessions", json={"path": topic, "message": "y NOTOOL", "attachments": [other]}).json()
+    wait_idle(client, t["id"])
+    _age(other, 30)
+    attachments._usage["data"] = None
+    assert attachments.due_bytes() == 0
