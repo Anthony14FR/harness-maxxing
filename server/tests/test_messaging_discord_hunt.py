@@ -217,6 +217,21 @@ def test_guild_mention_variants(ch, api):
     assert inc.reply_to is None
 
 
+def test_a_forwarded_message_keeps_its_text_and_files(ch):
+    # Discord leaves the message itself empty and puts a copy of the original in message_snapshots
+    snap = {"message": {"type": 0, "content": "Server is down: error 502", "flags": 0, "attachments": [
+        {"id": "7", "filename": "log.txt", "size": 3, "content_type": "text/plain", "url": "https://cdn.example/log.txt"}]}}
+    ref = {"type": 1, "message_id": "1", "channel_id": "c"}
+    inc = run(ch.to_incoming(_msg(channel_id="dm7", content="", message_reference=ref, message_snapshots=[snap])))
+    assert inc.text == "Forwarded message:\nServer is down: error 502" and inc.reply_to is None
+    assert [(f.name, f.ref) for f in inc.files] == [("log.txt", "https://cdn.example/log.txt")]
+    # a forwarded voice message is still a voice message
+    voice = {"message": {"content": "", "flags": dc.IS_VOICE_MESSAGE, "attachments": [
+        {"filename": "voice-message.ogg", "content_type": "audio/ogg", "url": "https://cdn.example/v.ogg"}]}}
+    inc = run(ch.to_incoming(_msg(channel_id="dm7", content="", message_reference=ref, message_snapshots=[voice])))
+    assert inc.text == "" and [f.voice for f in inc.files] == [True]
+
+
 def test_dm_without_guild_is_private_and_never_needs_a_mention(ch):
     inc = run(ch.to_incoming(_msg(channel_id="dm7", content="yo")))
     assert inc.private and inc.mentioned and ch._kinds["dm7"] == 1
