@@ -277,3 +277,27 @@ def test_a_long_chinese_answer_with_a_title_is_read_past_the_title():
         parts, cut = tts.chunks(md)
         assert cut
         assert sum(len(p) for p in parts) > tts.LISTEN_CHARS * 0.9
+
+
+def test_a_reused_reading_lives_ten_more_minutes(tmp_path, monkeypatch):
+    """The 10 chunks of an answer heard again 530 s after the first time were purged while the queue played."""
+    import time as _time
+    real, clock = _time.time, [0.0]
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    monkeypatch.setattr(tts, "pick_voice", lambda *a, **k: "v")
+    monkeypatch.setattr(tts, "_said", {})
+
+    def synth(text, *a, **k):
+        (tmp_path / "a.wav").write_bytes(b"x")
+        return {"file": "a.wav"}
+
+    monkeypatch.setattr(tts, "synth", synth)
+    base = real()
+    monkeypatch.setattr(tts.time, "time", lambda: base + clock[0])
+    tts.say_cached("Hello there.", None, 1.0, "en")
+    clock[0] = 530
+    assert tts.say_cached("Hello there.", None, 1.0, "en") == {"file": "a.wav"}
+    clock[0] = 610                                    # 80 s after the second listen: still there
+    mtime = (tmp_path / "a.wav").stat().st_mtime
+    assert base + 610 - mtime < tts.KEEP_S
+    assert tts.say_cached("Hello there.", None, 1.0, "en") == {"file": "a.wav"}

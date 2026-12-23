@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import select
 import shutil
@@ -516,7 +517,14 @@ def say_cached(text: str, voice_id: str | None, speed: float, lang: str | None, 
     key = f"{vid}|{round(speed or 1.0, 2)}|{text}"
     with _said_lock:
         hit = _said.get(key)
-    if hit and time.time() - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+    now = time.time()
+    if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+        try:                                          # reused: it lives ten more minutes, the whole queue plays
+            os.utime(out_dir() / hit[1]["file"], (now, now))
+        except OSError:
+            pass
+        with _said_lock:
+            _said[key] = (now, hit[1])
         return hit[1]
     out = synth(text, vid, speed, lang, strict)
     now = time.time()
