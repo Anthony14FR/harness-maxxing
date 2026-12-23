@@ -33,6 +33,8 @@ os.environ["MAXXING_PRWATCH_LOOP"] = "0"           # no pull request watch in th
 for _var in [v for v in os.environ if v.startswith(("CLAUDE_CODE_", "ANTHROPIC_"))] + ["MAXXING_SESSION"]:
     os.environ.pop(_var, None)                     # sub-agent model, sign-in, the session of the turn: never theirs
 
+REAL_HOME = Path.home()
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from maxxing import config, security  # noqa: E402
@@ -44,6 +46,20 @@ def _never_the_real_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     untouched - a test creating a cron or saving a customization writes into tmp_path instead."""
     monkeypatch.setenv("MAXXING_CRONTAB_FILE", str(tmp_path / "crontab"))
     monkeypatch.setitem(config.DEFAULT_CONFIG, "workspace", str(tmp_path / "default-workspace"))
+
+
+@pytest.fixture(autouse=True)
+def _never_the_real_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test has a home folder of its own: one writing `config.claude_dir()` (~/.claude), ~/.claude.json or ~/.codex
+    replaced the real sign-ins of the machine that runs the tests, every MCP server disconnected with them."""
+    home = tmp_path_factory.mktemp("home")       # beside tmp_path: tests list what is left in theirs
+    for var, folder in (("UV_PYTHON_INSTALL_DIR", ".local/share/uv/python"), ("UV_CACHE_DIR", ".cache/uv")):
+        if not os.environ.get(var):              # what uv installed stays where it is
+            monkeypatch.setenv(var, str(REAL_HOME / folder))
+    monkeypatch.setenv("HOME", str(home))
+    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(var, raising=False)
+
 
 @pytest.fixture(autouse=True)
 def _never_the_real_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
