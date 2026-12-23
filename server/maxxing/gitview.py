@@ -334,7 +334,7 @@ def _refs(deco: str) -> list[dict]:
 
 
 GRAPH_CACHE_MAX = 32
-_graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs fingerprint) -> commits (newest used last)
+_graphs: dict[tuple, list[dict]] = {}      # (repo, selection, refs fingerprint) -> commits (newest used last)
 _summaries: dict[tuple, tuple[float, dict]] = {}   # same keys + config -> (when, summary): the changed files, for CACHE_S
 
 
@@ -411,14 +411,14 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
     except GitError:
         pass
     stamps = _stamps(repo)
-    key = ((str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
+    key = ((str(repo), tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
            if prints is not None else None)
     with _lock:
         commits = _graphs.pop(key, None) if key else None
         if commits is not None:
             _graphs[key] = commits
     if commits is None:
-        commits = _log_graph(repo, sel, limit)
+        commits = _log_graph(repo, sel, MAX_LIMIT)   # one bounded walk for every page size: 200 and 500 are prefixes of 1000
         if key:
             with _lock:
                 _graphs[key] = commits

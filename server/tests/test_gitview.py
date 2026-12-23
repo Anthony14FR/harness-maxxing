@@ -573,6 +573,18 @@ def test_the_graph_keeps_accents_whatever_the_log_encoding_of_the_repository(rep
     assert detail["author"] == "Val\u00e9rie" and detail["message"] == "progr\u00e8s"
 
 
+def test_pages_of_the_graph_are_the_start_of_the_longest_one(repo):
+    """Two branches with skewed clocks: the order, and so the first rows, must not depend on the page size."""
+    for i in range(6):
+        _commit_at(repo, f"main {i}", 1700000000 + i * 10)
+    _git(repo, "checkout", "-q", "-b", "other", "main~3")
+    for i in range(3):
+        _commit_at(repo, f"other {i}", 1700000700 + i)
+    big = [c["sha"] for c in gitview.graph(str(repo), limit=1000)["commits"]]
+    for n in (2, 4, 5):
+        assert [c["sha"] for c in gitview.graph(str(repo), limit=n)["commits"]] == big[:n]
+
+
 def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch):
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 1)
     _git(repo, "mv", "f1.txt", "moved.txt")
