@@ -15,6 +15,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **Infra: an app can write its data after a restore.** The files of a restored app or site keep their owner and permissions; they all became root's, so an app such as n8n could no longer use them.
 - **MCP servers no longer disconnect with an engine other than Claude Code.** When a sign-in expires (after an hour or two with some services), Harness now renews it before the turn instead of asking you to reconnect.
 - **Agents on a phone: the list keeps the filter you picked** (*Active*, *To read*...) when you open an agent and come back to it.
 - **Notifications on a phone: the button to their settings is there**, next to *Mark all as read*. Both are plain icons, as in the Notifications panel of Home.
