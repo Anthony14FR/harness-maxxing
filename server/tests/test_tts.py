@@ -342,6 +342,12 @@ def test_forms_the_page_draws_as_code_or_a_table_are_not_read():
     assert tts.spoken_text("Use a | b to pipe.") == "Use a | b to pipe."
 
 
+def test_a_link_address_with_parentheses_keeps_its_label_and_the_punctuation():
+    assert tts.spoken_text("Passez par [le manuel](guide_(fr).html) pour réussir.") == "Passez par le manuel pour réussir."
+    assert tts.spoken_text("Le [manuel](https://exemple.net/nom_(film)), puis la suite.") == "Le manuel, puis la suite."
+    assert tts.spoken_text("Voir ![schéma](img_(1).png) ici.") == "Voir ici."
+
+
 def test_the_markdown_cleanup_stays_linear_on_hostile_text():
     import time
     for hostile in ("[a](" * 50000, "[a](" + "(x)" * 70000, "[a](" + "(" * 200000, "|" * 200000, "a|" * 100000 + "\n" + "-|" * 100000,
@@ -349,4 +355,3 @@ def test_the_markdown_cleanup_stays_linear_on_hostile_text():
         t0 = time.time()
         tts.spoken_text(hostile)
         assert time.time() - t0 < 3, hostile[:12]
-

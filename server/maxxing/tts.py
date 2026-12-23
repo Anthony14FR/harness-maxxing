@@ -246,8 +246,9 @@ def start_install(voices: list[str] | None = None) -> dict:
 # ---- what is said --------------------------------------------------------------------------------------------
 _FENCE = re.compile(r"```.*?(?:```|$)|(?m:^)[ ]{0,3}~{3,}(?!~)[^\n]*(?:\n.*?)?(?:(?m:^)[ ]{0,3}~{3,}[ \t]*(?m:$)|\Z)", re.S)
 _TABLE = re.compile(r"(?m)^[ \t]*\|.*\|[ \t]*$\n?")         # [ \t], not \s: \s crossed empty lines (O(n²))
-_IMG = re.compile(r"!\[[^][\n]{0,500}\]\([^()\n]{0,500}\)")    # no [ or ( inside: a run of them is not O(n²)
-_LINK = re.compile(r"\[([^][\n]{1,500})\]\([^()\n]{0,500}\)")
+_DEST = r"\((?:[^()\n]|\((?:[^()\n]|\([^()\n]{0,300}\)){0,60}\)){0,500}\)"          # a link address: balanced () up to three deep, bounded, so a run of ( is not O(n²)
+_IMG = re.compile(r"!\[[^][\n]{0,500}\]" + _DEST)         # no [ inside the label: a run of them is not O(n²)
+_LINK = re.compile(r"\[([^][\n]{1,500})\]" + _DEST)
 _URL = re.compile(r"https?://\S+")
 _PATH = re.compile(r"(?<![\w.])(?:~|\.{1,2})?/(?:[\w.@+-]+/)+[\w.@+-]*")
 _CODE = re.compile(r"`([^`\n]{1,40})`|`[^`\n]*`")
