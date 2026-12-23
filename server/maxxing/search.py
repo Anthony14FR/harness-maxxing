@@ -519,6 +519,8 @@ def _layout(base: str) -> tuple[list[str], list[tuple[str, set[str]]]]:
             agents = _subdirs(adir, base, True)
             mem += agents
             buckets += [(a, set()) for a in agents]
+            if agents:                                  # files directly under agents/ stay indexed
+                buckets.append((adir, set(agents)))
             buckets.append((t, {adir} if agents else set()))
         buckets.append((pdir, {tdir}))
     buckets.append((base, {projects}))

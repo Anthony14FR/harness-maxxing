@@ -119,6 +119,19 @@ def test_a_long_text_excerpt_shows_the_word_looked_for_not_a_short_one():
     assert "\x02le\x03" in search._excerpt("rien le reste", "le", 4)          # a short word alone is still found
 
 
+def test_a_sub_folder_of_agents_does_not_hide_the_files_next_to_it(client, mx):
+    ws = config.workspace()
+    agents = ws / "projects" / "p" / "topics" / "t" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "README.md").write_text("zqxagentsreadme771\n")
+    search.refresh(True, True)
+    assert len(_q(client, "zqxagentsreadme771")) == 1
+    (agents / "writer").mkdir()
+    (agents / "writer" / "notes.md").write_text("zqxwriter772\n")
+    search.refresh(True, True)
+    assert len(_q(client, "zqxagentsreadme771")) == 1 and len(_q(client, "zqxwriter772")) == 1
+
+
 def test_query_parsing():
     assert search.fts_query("Fact  client!") == '"Fact"* "client"*'
     assert search.fts_query('a "b') == '"a" "b"'
