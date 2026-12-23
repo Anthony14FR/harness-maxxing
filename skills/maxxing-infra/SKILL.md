@@ -5,8 +5,10 @@ description: Put a site online, run an open source app in Docker (n8n, Umami, Up
 
 # Infra: see everything, create on this server the standard way
 
-The **Infra page** (Settings -> Features -> Infra, off by default) shows every site, database, bucket,
-domain and server with its status and links. After the first site, database or bucket you create, if the page is
+The **Infra page** (Settings -> Features -> Infra, off by default) shows every site, app, database, bucket,
+domain and server with its status and links, and on this server it is a hosting panel: **New** (forms for a site,
+an app of the catalogue, a database, a bucket), and on each resource made here Deploy / Update / Settings / Backups /
+Restore / Remove. The user may do it there by hand: same recipes, same result. When they ask you, use the commands. After the first site, database or bucket you create, if the page is
 off (`"infra_page": false` in the state `config.json`), tell the user in one line that Settings -> Features ->
 Infra shows it live - never switch it on yourself. The command `maxxing infra` is the same thing in the terminal **and
 the only way to create things here**: never hand-write a Caddy block, a database or a bucket - use the recipes
@@ -34,6 +36,9 @@ database: shop
 maxxing infra site add NAME --dir /path/to/folder [--project P]        # static files
 maxxing infra site add NAME --port 3100 [--project P] [--keep-prefix] # an app listening on 127.0.0.1:3100
 maxxing infra site add NAME (--dir D | --port N) --host shop.example.com [--dns]   # its own address
+maxxing infra site add NAME --new [--host H]                         # an empty folder /srv/sites/NAME with a first page
+maxxing infra site add NAME --git URL [--branch main] [--build "npm ci && npm run build"] [--output dist] [--host H]
+maxxing infra site deploy NAME                                       # a Git site: fetch, reset to the branch, build again
 maxxing infra site list | site remove NAME | reserved
 ```
 - **Default = path site**: `https://<address of Harness>/<NAME>/`, nothing to configure, works at once. The page is
@@ -54,10 +59,11 @@ maxxing infra site list | site remove NAME | reserved
 
 ## Databases
 ```bash
-maxxing infra db install               # PostgreSQL, localhost only, + the nightly job "Infra: database backups"
+maxxing infra db install               # PostgreSQL, localhost only, + the nightly job "Infra: backups"
 maxxing infra db create NAME [--project P]   # role + database NAME; URL in the vault: DB_<NAME>_URL (not exposed)
 maxxing infra db sqlite /path/app.db [--project P]   # declare a SQLite file: shown and backed up
-maxxing infra db backup                # dump everything now into /var/backups/maxxing-db (7 kept per database)
+maxxing infra db backup                # dump every database now into /var/backups/maxxing-db (7 kept per database)
+maxxing infra db remove NAME           # ask first: dumped, then the database, its role and its vault key dropped
 ```
 - Ask before `db install` (it installs a package). The app reads its URL with `maxxing keys get DB_<NAME>_URL`
   (put it in the app's own env file, mode 600) - never print the password in the chat.
@@ -68,6 +74,7 @@ maxxing infra db backup                # dump everything now into /var/backups/m
 ```bash
 maxxing infra bucket install                       # Garage, single node, every port on 127.0.0.1
 maxxing infra bucket create NAME [--public] [--project P]
+maxxing infra bucket remove NAME                   # ask first: an empty bucket, its key and vault keys
 ```
 - Keys in the vault: `S3_<NAME>_ACCESS_KEY_ID`, `S3_<NAME>_SECRET_ACCESS_KEY`, `S3_<NAME>_ENDPOINT`
   (`http://127.0.0.1:3900`), `S3_<NAME>_BUCKET`, `S3_<NAME>_REGION` (`garage`). Any S3 client works
@@ -77,7 +84,14 @@ maxxing infra bucket create NAME [--public] [--project P]
   Cloudflare R2 (free egress) - check the free disk first (`maxxing infra list --kind server`).
 
 ## Docker apps (open source apps: n8n, Umami, Uptime Kuma, Vaultwarden...)
-No catalogue: you write the compose file from the app's **official docs** (its reference `docker-compose.yml`),
+**Catalogue first**: `maxxing infra app catalog` lists the apps that install in one click (n8n, Uptime Kuma,
+Vaultwarden, Umami, Gitea, WordPress, Ghost, Nextcloud, Memos, Metabase), already written to the rules, with their
+passwords generated into the vault:
+```bash
+maxxing infra app add NAME --from n8n --host n8n.example.com [--dns] [--project P]   # some need --host (catalog says)
+maxxing infra app update NAME                      # pull the newest build of the same version line, restart
+```
+Another app: you write the compose file from the app's **official docs** (its reference `docker-compose.yml`),
 adapted to the rules below, then the recipe checks, installs and serves it.
 ```bash
 maxxing infra docker status                        # installed? running? safe defaults?
@@ -111,6 +125,18 @@ Rules of the compose file (the check refuses or rewrites):
   accordingly (`NAME.<Harness's domain>`).
 - Containers not installed this way are shown read-only on the page; to take one over, write its compose file to the
   rules, `docker compose down` the old one (ask first), then `app add`.
+
+## Backups
+```bash
+maxxing infra backup run                 # the nightly job "Infra: backups": every database, the sites made here, apps marked nightly
+maxxing infra backup now ID | list ID    # one resource (id from `list --json`): pg dump, SQLite copy, .tar.gz of a site / app folder
+maxxing infra backup restore ID FILE     # ask first: the current state is backed up, then FILE put back
+maxxing infra backup nightly app:local:NAME on|off   # an app in the nightly job (it stops during the copy)
+maxxing infra backup remote [S3_<NAME>] [--test] [--off]   # also send every backup to that bucket (vault keys S3_<NAME>_*)
+```
+Backups on this server die with it: when the user cares about their data, propose a remote (a Cloudflare R2 bucket:
+its keys in the vault as `S3_<NAME>_ACCESS_KEY_ID/_SECRET_ACCESS_KEY/_ENDPOINT/_BUCKET/_REGION`, endpoint
+`https://<account>.r2.cloudflarestorage.com`, region `auto`), then `backup remote S3_<NAME> --test`.
 
 ## Other servers
 ```bash
@@ -152,6 +178,6 @@ provider and host come from RDAP and the public DNS. Use it for every domain the
 leave a note, hide noise. The page's resource panel does the same, plus "Ask Claude".
 
 ## Alerts
-While the page is on: a site/server going down (and back up), a certificate expiring within 14 days, a domain
-expiring within 30 then 7 days (not auto-renewed), a failed backup -> the notifications feed (and Telegram if the
-feed thread is on).
+While the page is on: a site/server or an app of this server going down (and back up; not an app stopped on
+purpose), a certificate expiring within 14 days, a domain expiring within 30 then 7 days (not auto-renewed), a disk
+90 % full, a failed backup or copy off the server -> the notifications feed (and Telegram if the feed thread is on).

@@ -207,8 +207,22 @@ def hostinger_mail() -> dict:
 
 
 # ---- routes: address -> where it goes -----------------------------------------------------------
-def routes(boxes: list[dict], cf: dict, hs: dict) -> list[dict]:
+def _own_addresses() -> tuple[list[dict], list[dict], list[str]]:
+    """(mailboxes, aliases, domains) of this installation's mail server. postmaster@ and abuse@ aliases are left out:
+    it makes them by itself for every domain."""
+    try:
+        from ..mailserver import store
+        if not store.ready():
+            return [], [], []
+        aliases = [a for a in store.list_aliases() if a["source"].partition("@")[0] not in store.RESERVED]
+        return store.list_mailboxes(), aliases, [d["name"] for d in store.list_domains()]
+    except Exception:  # noqa: BLE001 - the view never fails for the mail server
+        return [], [], []
+
+
+def routes(boxes: list[dict], cf: dict, hs: dict, own: tuple[list[dict], list[dict]] = ((), ())) -> list[dict]:
     """One line per address: {domain, address, via, kind, enabled, account, to: [{address, verified, account}], worker}.
+    own: (mailboxes, aliases) of the mail server of this machine (via "server").
     `account` = id of the E-mail page mailbox with that address (the end of the chain)."""
     acc = {(b.get("address") or "").lower(): b["id"] for b in boxes if b.get("address")}
     verified = {a["email"]: a["verified"] for a in cf.get("addresses") or []}
@@ -219,6 +233,12 @@ def routes(boxes: list[dict], cf: dict, hs: dict) -> list[dict]:
                     "account": acc.get(address), "worker": worker,
                     "to": [{"address": t, "verified": v, "account": acc.get(t)} for t, v in to]})
 
+    for m in own[0]:
+        add(m["domain"], m["address"], "server", "mailbox", m.get("enabled", True))
+    for a in own[1]:
+        everything = a["source"].startswith("@")
+        add(a["domain"], f"*{a['source']}" if everything else a["source"], "server", "catchall" if everything else "alias",
+            True, [(t, None) for t in a["targets"]])
     for z in cf.get("zones") or []:
         for r in z.get("rules") or []:
             address = f"*@{z['name']}" if r["catch_all"] else r["from"]
@@ -623,6 +643,7 @@ def _providers(refresh: bool) -> tuple[dict, bool]:
 def view(refresh: bool = False) -> dict:
     from .. import mail
     boxes = mailboxes()
+    own_boxes, own_aliases, own_domains = _own_addresses()
     prov, cached = _providers(refresh)
     cf, hs = prov["cloudflare"], prov["hostinger"]
     from ..mail import KNOWN
@@ -645,6 +666,8 @@ def view(refresh: bool = False) -> dict:
         want(o.get("domain"), "hostinger", True)
     for b in boxes:
         want(b.get("domain"), "mail_page", True)
+    for d in own_domains:
+        want(d, "server", True)
     rua_of: dict[str, str] = {}
     smtp_of: dict[str, list[str]] = {}
     for b in boxes:
@@ -652,11 +675,13 @@ def view(refresh: bool = False) -> dict:
             rua_of.setdefault(b["domain"], b["address"])
             if b.get("smtp_host"):
                 smtp_of.setdefault(b["domain"], []).append(str(b["smtp_host"]))
+    for m in own_boxes:
+        rua_of.setdefault(m["domain"], m["address"])
     for d in wanted:                # reports only reach a mailbox of the same domain (or a parent): else dmarc@<domain>
         if d not in rua_of:
             parent = next((a for bd, a in rua_of.items() if d.endswith("." + bd)), None)
             if parent:
                 rua_of[d] = parent
     return {"generated_at": prov.get("at"), "cached": cached, "mail_page": mail.enabled(),
-            "mailboxes": boxes, "cloudflare": cf, "hostinger": hs, "routes": routes(boxes, cf, hs),
+            "mailboxes": boxes, "cloudflare": cf, "hostinger": hs, "routes": routes(boxes, cf, hs, (own_boxes, own_aliases)),
             "domains": domains_health(wanted, refresh, rua_of, smtp_of)}

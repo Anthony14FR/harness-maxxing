@@ -41,7 +41,9 @@ GARAGE_SHA256 = {
 }
 GARAGE_BIN = "/usr/local/bin/garage"
 GARAGE_CONF = "/etc/garage.toml"
-BACKUP_JOB = "Infra: database backups"
+BACKUP_JOB = "Infra: backups"
+OLD_BACKUP_JOB = "Infra: database backups"
+BACKUP_CMD = "maxxing infra backup run"
 
 
 class ActionError(Exception):
@@ -164,96 +166,145 @@ def pg_create(name: str, project: str | None = None) -> dict:
     return {"id": rid, "name": name, "vault_key": key, "url_hint": f"postgresql://{name}:…@127.0.0.1:5432/{name}"}
 
 
-def ensure_backup_job() -> dict | None:
+def migrate_backup_job() -> bool:
+    """The job of older versions ("Infra: database backups", `maxxing infra db backup`) runs the backup of everything
+    now (`maxxing infra backup run`); its schedule and on/off stay the owner's. True when it was moved."""
     from .. import crons
     for j in crons.list_jobs():
+        if j.get("name") == OLD_BACKUP_JOB and (j.get("command") or "").strip() == "maxxing infra db backup":
+            crons.update_job(j["id"], {"name": BACKUP_JOB, "command": BACKUP_CMD})
+            return True
+    return False
+
+
+def ensure_backup_job() -> dict | None:
+    """The nightly job of Infra's backups (databases, sites made here, apps marked nightly: backups.run_all). The job
+    of older versions ("Infra: database backups", `maxxing infra db backup`) is moved to the new command."""
+    from .. import crons
+    if migrate_backup_job():
+        return None
+    for j in crons.list_jobs():
+        cmd = (j.get("command") or "").strip()
         # our job by its name (switched off by the owner: their choice, not recreated); another job only when it is
         # an enabled run of exactly this command, not any command that happens to contain it
-        if j.get("name") == BACKUP_JOB or (j.get("kind") == "shell" and j.get("enabled", True)
-                                           and (j.get("command") or "").strip() == "maxxing infra db backup"):
+        if j.get("name") in (BACKUP_JOB, OLD_BACKUP_JOB) or (j.get("kind") == "shell" and j.get("enabled", True)
+                                                             and cmd in (BACKUP_CMD, "maxxing infra db backup")):
             return None
     return crons.create_job({"name": BACKUP_JOB, "schedule": "30 3 * * *", "kind": "shell",
-                             "command": "maxxing infra db backup", "notify": "failure", "timeout_s": 3600})
+                             "command": BACKUP_CMD, "notify": "failure", "timeout_s": 3600})
 
 
 def _rotate(prefix: str) -> None:
     # exact names only: "pg-app-*" would also match pg-app-v2-…, and [ or * in a name are glob wildcards
-    own = re.compile(re.escape(prefix) + r"-\d{8}-\d{4}b?\.(dump|db)")       # "b": the repeated hour of a clock change
+    own = re.compile(re.escape(prefix) + r"-\d{8}-\d{4}(?:\d{2})?b?\.(dump|db|tar\.gz)")       # "b": the repeated hour of a clock change
     files = sorted((p for p in backup_dir().iterdir() if own.fullmatch(p.name)), key=lambda p: p.stat().st_mtime,
                    reverse=True)
     for old in files[KEEP_BACKUPS:]:
         old.unlink(missing_ok=True)
 
 
-def backup_all() -> list[dict]:
-    """Dump every local PostgreSQL database (not the `postgres` one) and every declared SQLite file."""
-    from . import registry
+def _stamp(seconds: bool = False) -> str:
+    """The time part of a backup's name, in the workspace's time; the second pass of the hour repeated in autumn
+    gets "b" (never the first one's file). seconds: a backup asked by hand (two in one minute keep two files)."""
+    from .. import workspace_time
+    now = workspace_time.at()
+    return now.strftime("%Y%m%d-%H%M%S" if seconds else "%Y%m%d-%H%M") + ("b" if now.fold else "")
+
+
+def _backup_root() -> Path:
     d = backup_dir()
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
-    from .. import workspace_time
-    now = workspace_time.at()
-    # the workspace's time; the second pass of the hour repeated in autumn gets "b" (never the first one's file)
-    stamp = now.strftime("%Y%m%d-%H%M") + ("b" if now.fold else "")
-    results: list[dict] = []
-    if pg_installed():
-        for db in [x for x in pg_databases() if x != "postgres"]:
-            rid = f"db:local:postgres:native:{db}"
-            # any role with CREATEDB names a database: "-f/x" must not become an option, "host=..." not a connection
-            # string, "../x" not a path. Quoted conninfo value; an odd name gets a cleaned file name + a short hash
-            safe = db if re.fullmatch(r"[A-Za-z0-9_.-]+", db) and not db.startswith(("-", ".")) else \
-                re.sub(r"[^A-Za-z0-9_-]", "_", db)[:40] + "-" + hashlib.sha1(db.encode()).hexdigest()[:8]
-            conninfo = "dbname='" + db.replace("\\", "\\\\").replace("'", "\\'") + "'"
-            target = d / f"pg-{safe}-{stamp}.dump"
-            # a second run in the same minute that fails must not empty or delete the first one: dump aside, then rename
-            part = d / f".{target.name}.{os.getpid()}.part"
-            with open(part, "wb") as fh:
-                try:
-                    r = subprocess.run(["runuser", "-u", "postgres", "--", "pg_dump", "-Fc", f"--dbname={conninfo}"],
-                                       stdout=fh, stderr=subprocess.PIPE, timeout=3000)
-                    ok, err = r.returncode == 0, r.stderr.decode(errors="replace").strip()[-300:]
-                except subprocess.TimeoutExpired:
-                    ok, err = False, "pg_dump took too long"
-            os.chmod(part, 0o600)
-            if not ok:
-                part.unlink(missing_ok=True)
-            else:
-                os.replace(part, target)
-                _rotate(f"pg-{safe}")
-            results.append({"id": rid, "name": db, "ok": ok, "file": str(target) if ok else None,
-                            "size": target.stat().st_size if ok else None, "error": None if ok else err, "at": int(time.time())})
-    for rid, r in registry.resources().items():
-        p = (r.get("details") or {}).get("path")
-        if not rid.startswith("db:local:sqlite:") or not p:
-            continue
-        # the name and a short hash of the path: two app.db files in two folders must not share their backups
-        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(p).name) + "-" + hashlib.sha1(str(p).encode()).hexdigest()[:8]
-        target = d / f"sqlite-{safe}-{stamp}.db"
-        part = d / f".{target.name}.{os.getpid()}.part"
+    return d
+
+
+def pg_prefix(db: str) -> str:
+    """The file prefix of a database's dumps. Any role with CREATEDB names a database: an odd name gets a cleaned file
+    name + a short hash ("../x" never becomes a path)."""
+    safe = db if re.fullmatch(r"[A-Za-z0-9_.-]+", db) and not db.startswith(("-", ".")) else \
+        re.sub(r"[^A-Za-z0-9_-]", "_", db)[:40] + "-" + hashlib.sha1(db.encode()).hexdigest()[:8]
+    return f"pg-{safe}"
+
+
+def sqlite_prefix(path: str) -> str:
+    # the name and a short hash of the path: two app.db files in two folders must not share their backups
+    return "sqlite-" + re.sub(r"[^A-Za-z0-9_.-]", "_", Path(path).name) + "-" + hashlib.sha1(str(path).encode()).hexdigest()[:8]
+
+
+def dump_pg(db: str, stamp: str | None = None) -> dict:
+    """pg_dump -Fc of one local database into the backup folder (7 kept)."""
+    d = _backup_root()
+    rid = f"db:local:postgres:native:{db}"
+    # "-f/x" must not become an option, "host=..." not a connection string: quoted conninfo value
+    conninfo = "dbname='" + db.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    target = d / f"{pg_prefix(db)}-{stamp or _stamp()}.dump"
+    # a second run in the same minute that fails must not empty or delete the first one: dump aside, then rename
+    part = d / f".{target.name}.{os.getpid()}.part"
+    with open(part, "wb") as fh:
         try:
-            part.unlink(missing_ok=True)
-            # as_uri() percent-encodes "#" and "?": a raw path would cut the URI, lose mode=ro and open another file
-            src = sqlite3.connect(Path(p).as_uri() + "?mode=ro", uri=True, timeout=30)
-            dst = sqlite3.connect(part)
-            try:
-                with dst:
-                    src.backup(dst)
-            finally:
-                src.close()
-                dst.close()
-            os.chmod(part, 0o600)
-            os.replace(part, target)
-            _rotate(f"sqlite-{safe}")
-            results.append({"id": rid, "name": Path(p).name, "ok": True, "file": str(target), "size": target.stat().st_size,
-                            "error": None, "at": int(time.time())})
-        except (sqlite3.Error, OSError) as e:
-            part.unlink(missing_ok=True)
-            results.append({"id": rid, "name": Path(p).name, "ok": False, "file": None, "size": None, "error": str(e)[:300],
-                            "at": int(time.time())})
+            r = subprocess.run(["runuser", "-u", "postgres", "--", "pg_dump", "-Fc", f"--dbname={conninfo}"],
+                               stdout=fh, stderr=subprocess.PIPE, timeout=3000)
+            ok, err = r.returncode == 0, r.stderr.decode(errors="replace").strip()[-300:]
+        except subprocess.TimeoutExpired:
+            ok, err = False, "pg_dump took too long"
+    os.chmod(part, 0o600)
+    if not ok:
+        part.unlink(missing_ok=True)
+    else:
+        os.replace(part, target)
+        _rotate(pg_prefix(db))
+    return {"id": rid, "name": db, "ok": ok, "file": str(target) if ok else None,
+            "size": target.stat().st_size if ok else None, "error": None if ok else err, "at": int(time.time())}
+
+
+def dump_sqlite(rid: str, p: str, stamp: str | None = None) -> dict:
+    d = _backup_root()
+    target = d / f"{sqlite_prefix(p)}-{stamp or _stamp()}.db"
+    part = d / f".{target.name}.{os.getpid()}.part"
+    try:
+        part.unlink(missing_ok=True)
+        # as_uri() percent-encodes "#" and "?": a raw path would cut the URI, lose mode=ro and open another file
+        src = sqlite3.connect(Path(p).as_uri() + "?mode=ro", uri=True, timeout=30)
+        dst = sqlite3.connect(part)
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+        os.chmod(part, 0o600)
+        os.replace(part, target)
+        _rotate(sqlite_prefix(p))
+        return {"id": rid, "name": Path(p).name, "ok": True, "file": str(target), "size": target.stat().st_size,
+                "error": None, "at": int(time.time())}
+    except (sqlite3.Error, OSError) as e:
+        part.unlink(missing_ok=True)
+        return {"id": rid, "name": Path(p).name, "ok": False, "file": None, "size": None, "error": str(e)[:300],
+                "at": int(time.time())}
+
+
+def record_backups(results: list[dict]) -> None:
+    """The last backup of each resource (shown in Infra, alerts on failure)."""
+    if not results:
+        return
     state = config.read_json(config.state_dir("infra") / "backups.json", {}) or {}
     for x in results:
-        state[x["id"]] = {k: x[k] for k in ("ok", "at", "file", "size", "error")}
+        state[x["id"]] = {k: x.get(k) for k in ("ok", "at", "file", "size", "error")}
     config.write_json(config.state_dir("infra") / "backups.json", state)
+
+
+def backup_all() -> list[dict]:
+    """Dump every local PostgreSQL database (not the `postgres` one) and every declared SQLite file."""
+    from . import registry
+    stamp = _stamp()
+    results: list[dict] = []
+    if pg_installed():
+        results += [dump_pg(db, stamp) for db in pg_databases() if db != "postgres"]
+    for rid, r in registry.resources().items():
+        p = (r.get("details") or {}).get("path")
+        if rid.startswith("db:local:sqlite:") and p:
+            results.append(dump_sqlite(rid, p, stamp))
+    record_backups(results)
     return results
 
 

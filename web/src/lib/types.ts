@@ -1601,6 +1601,8 @@ export type InfraResource = {
   declared: boolean
   missing: boolean
 }
+/** What the page that asks for a key tells the form of Settings -> Keys (`?add=<NAME>`, router state `connect`). */
+export type KeyConnect = { label: string; tokenUrl?: string; from: string }
 export type InfraSource = {
   connected: boolean
   key: string | null

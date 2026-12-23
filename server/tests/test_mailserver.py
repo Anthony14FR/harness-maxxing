@@ -1342,3 +1342,23 @@ def test_the_certificate_links_are_made_one_at_a_time(ms):
         t.join()
     assert not errors
     assert not list((store.root() / "certs").glob("*.new")) and not list((store.root() / "certs").glob(".*.new"))
+
+
+def test_infra_lists_the_addresses_of_this_mail_server(ms, monkeypatch):
+    from maxxing.infra import mailinfo
+    wanted = {}
+    monkeypatch.setattr(mailinfo, "domains_health", lambda w, *a: wanted.update(w) or [])
+    nothing = {"at": 1, "cloudflare": {"connected": False, "zones": []}, "hostinger": {"connected": False, "orders": []}}
+    monkeypatch.setattr(mailinfo, "_providers", lambda refresh: (nothing, True))
+    assert mailinfo.view()["routes"] == []                                 # not installed
+    mailserver.install("example.com", None)
+    mailserver.add_domain("example.org")
+    mailserver.create_mailbox("me@example.com", "Me", "a-long-password-1", False)
+    store.set_alias("sales@example.com", ["me@example.com"])
+    store.set_alias("@example.org", ["me@example.com"])
+    v = mailinfo.view()
+    assert [(r["address"], r["via"], r["kind"], [t["address"] for t in r["to"]]) for r in v["routes"]] == [
+        ("me@example.com", "server", "mailbox", []),                       # postmaster@ and abuse@ are not listed
+        ("sales@example.com", "server", "alias", ["me@example.com"]),
+        ("*@example.org", "server", "catchall", ["me@example.com"])]
+    assert set(wanted) == {"example.com", "example.org"} and wanted["example.org"]["sources"] == {"server"}
