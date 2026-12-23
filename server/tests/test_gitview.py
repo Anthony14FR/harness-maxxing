@@ -343,6 +343,26 @@ def test_github_graph_finds_a_branch_past_the_first_hundred(monkeypatch):
     assert e.value.code == "no_branch"
 
 
+def test_github_graph_keeps_the_newest_branches_and_offers_more_only_for_more_history(monkeypatch):
+    """14 branches with one commit each, the newest last in the list: it is shown, and "more" is not offered for it."""
+    names = [f"b{i:02d}" for i in range(14)]
+    tips = {n: {"sha": f"{i + 1:040x}", "parents": [], "commit": {"message": n, "author": {"name": "Ann", "date": f"2026-10-{i + 1:02d}T10:00:00Z"},
+                                                                  "committer": {"date": f"2026-10-{i + 1:02d}T10:00:00Z"}}}
+            for i, n in enumerate(names)}
+
+    def gh(full, path, params=None):
+        if path.endswith("/branches"):
+            return [{"name": n, "commit": {"sha": tips[n]["sha"]}} for n in names]
+        if path.endswith("/commits"):
+            return [tips[params["sha"]]]
+        return {"name": "site", "default_branch": "b00"}
+    monkeypatch.setattr(gitview, "_gh_repo", gh)
+    for limit in (200, 500, 1000):
+        g = gitview.github_graph("acme/site", limit)
+        assert "b13" in [c["subject"] for c in g["commits"]] and "b01" not in [c["subject"] for c in g["commits"]]
+        assert g["repo"]["branches"] == 14 and g["repo"]["branches_shown"] == 13 and g["truncated"] is False
+
+
 def test_github_odd_answers(org, monkeypatch):
     """A rate limit is not "not found", a broken answer costs one key, not the whole page."""
     import httpx

@@ -774,8 +774,8 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
         if not wanted:
             raise GitError(404, "no_branch", f"none of these branches exist: {', '.join(branches)}")
         wanted = wanted[: max_branches + 1]
-    else:
-        wanted = ([default] + [b for b in heads if b != default])[: max_branches + 1]
+    else:                                                 # the other branches: the newest tips (judged on a few more)
+        wanted = [default] + [b for b in heads if b != default][: 3 * max_branches]
 
     deeper = []                                           # the default branch has more history than what was read
 
@@ -793,6 +793,10 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         lists = list(ex.map(fetch, wanted))
+    if not branches and len(wanted) > max_branches + 1:   # keep the branches whose last commit is the newest
+        tip = lambda i: _ts(((lists[i][0].get("commit") or {}).get("committer") or {}).get("date")) if lists[i] else 0
+        keep = sorted(sorted(range(1, len(wanted)), key=lambda i: -tip(i))[:max_branches])
+        wanted, lists = [wanted[0]] + [wanted[i] for i in keep], [lists[0]] + [lists[i] for i in keep]
     by_sha: dict[str, dict] = {}
     for lst in lists:
         for c in lst:
@@ -812,7 +816,7 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
          "branch": default, "private": bool(info.get("private")), "permission": _perm(info.get("permissions")),
          "url": info.get("html_url"), "description": info.get("description") or "",
          "branches": len(heads), "branches_shown": len(wanted)}
-    return {"repo": s, "commits": commits[:limit], "truncated": tip_count > limit or len(heads) > len(wanted) or bool(deeper)}
+    return {"repo": s, "commits": commits[:limit], "truncated": tip_count > limit or bool(deeper)}
 
 
 def _topo(commits: list[dict]) -> list[dict]:
