@@ -272,8 +272,28 @@ def _walk(v: Any, a: set, voice: set, depth: int = 0) -> None:
 _TEXT_PATH = re.compile(r"(/[^\s`'\"<>()\[\]]+/attachments/[^\s`'\"<>()\[\]]+)")
 
 
+# (the path starts right after the quote: the apostrophe of "l'ancien" opens nothing)
+_QUOTED = re.compile(r"`(/[^`\n]{1,1000})`|\"(/[^\"\n]{1,1000})\"|'(/[^'\n]{1,1000})'")
+_REFS_V = 2                                      # 2: a path with spaces, quoted or alone on its line, is read whole
+
+
+def _text_paths(text: str) -> set[str]:
+    """The attachment paths a message names: up to the next space, or whole (spaces included) when between quotes
+    or backticks, or alone on its line (alone or after the `>` of a quote). Linear in the text."""
+    found = {m.rstrip(".,;:!?") for m in _TEXT_PATH.findall(text)}
+    spans = [next(g for g in m.groups() if g is not None) for m in _QUOTED.finditer(text)]
+    for line in text.split("\n"):
+        spans.append(line.strip().removeprefix(">"))
+    for sp in spans:
+        sp = sp.strip()
+        i = sp.find("/attachments/")
+        if sp.startswith("/") and 0 < i < len(sp) - len("/attachments/"):
+            found.add(sp)
+    return found
+
+
 def _new_entry(ino: int) -> dict:
-    return {"ino": ino, "off": 0, "a": [], "v": [], "ok": {}, "pend": []}
+    return {"ino": ino, "off": 0, "a": [], "v": [], "ok": {}, "pend": [], "q": _REFS_V}
 
 
 def _scan_source(refs: dict, key: str, path: Path) -> None:
@@ -283,7 +303,8 @@ def _scan_source(refs: dict, key: str, path: Path) -> None:
     except OSError:
         return
     e = refs.get(key)
-    if not isinstance(e, dict) or e.get("ino") != st.st_ino or st.st_size < int(e.get("off") or 0):
+    if not isinstance(e, dict) or e.get("ino") != st.st_ino or e.get("q") != _REFS_V \
+            or st.st_size < int(e.get("off") or 0):
         e = _new_entry(st.st_ino)               # a new file, or rewritten (compacted): read from the start
     refs[key] = e
     off = int(e.get("off") or 0)
@@ -325,7 +346,7 @@ def _scan_source(refs: dict, key: str, path: Path) -> None:
                     _walk(ev, a, va)
                     voice |= va
                     if ev.get("type") == "mx_user" and isinstance(ev.get("text"), str):
-                        a |= {m.rstrip(".,;:!?") for m in _TEXT_PATH.findall(ev["text"][:200_000])}   # a quoted file
+                        a |= _text_paths(ev["text"][:200_000])   # a quoted file
                     if ev.get("type") == "mx_user":
                         pend = sorted(va)
                 off += end + 1

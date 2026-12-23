@@ -513,3 +513,42 @@ def test_free_up_space_does_not_announce_what_the_pass_will_never_take(client, t
     _age(other, 30)
     attachments._usage["data"] = None
     assert attachments.due_bytes() == 0
+
+
+def test_a_quoted_file_with_spaces_keeps_it_for_that_session(client, topic, mx):
+    _on()
+    f = _up(client, topic, "Rapport final.pdf", b"quoted")
+    assert Path(f).name == "Rapport final.pdf"
+    a = client.post("/api/sessions", json={"path": topic, "message": "a NOTOOL", "attachments": [f]}).json()
+    b = client.post("/api/sessions", json={"path": topic, "message": f"Compare with `{f}` please NOTOOL"}).json()
+    wait_idle(client, a["id"])
+    wait_idle(client, b["id"])
+    client.patch(f"/api/sessions/{a['id']}", json={"archived": True})
+    attachments.run_pass()
+    assert Path(f).exists()                            # b names it between backticks, spaces and all
+
+
+def test_paths_with_spaces_are_read_whole_and_in_linear_time():
+    p = "/w/proj/attachments/2026-12/Rapport final.pdf"
+    assert p in attachments._text_paths(f"look `{p}` ok")
+    assert p in attachments._text_paths(f'look "{p}" ok')
+    assert p in attachments._text_paths(f"l'ancien `{p}` n'est plus bon")      # an apostrophe opens no quote
+    assert p in attachments._text_paths(f"> {p}\nmore")
+    assert p in attachments._text_paths(f"x\n{p}\n")
+    assert "/w/proj/attachments/2026-12/Rapport" in attachments._text_paths(f"see {p}")   # the old rule stays
+    t0 = time.time()
+    attachments._text_paths("`/a/attachments/" * 12000 + "\n" + "/attachments/" * 14000 + "/x" * 50000)
+    assert time.time() - t0 < 2
+
+
+def test_refs_read_before_the_spaces_fix_are_read_again(client, topic, mx):
+    f = _up(client, topic, "Old name.pdf", b"o")
+    s = client.post("/api/sessions", json={"path": topic, "message": f"see `{f}` NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    refs = {}
+    attachments._scan_source(refs, "s", store.log_path(s["id"]))
+    assert f in refs["s"]["a"]
+    refs["s"].pop("q")                                  # an entry from an older version
+    refs["s"]["a"], refs["s"]["off"] = [], os.path.getsize(store.log_path(s["id"]))
+    attachments._scan_source(refs, "s", store.log_path(s["id"]))
+    assert f in refs["s"]["a"]
