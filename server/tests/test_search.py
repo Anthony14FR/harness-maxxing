@@ -814,3 +814,11 @@ def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
     search.refresh()
     one = cmd_search._in_session("Pistache", sid, 1)
     assert len(one) == 1 and "fournisseur" in one[0]["text"]       # not the empty title row
+
+
+def test_session_search_is_strict_first_and_keeps_short_words(client, mx):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    search.refresh()
+    assert any("IA" in h["text"] for h in cmd_search._in_session("IA", sid, 5))
+    assert "verte" in cmd_search._in_session("navette verte", sid, 1)[0]["text"]   # both words before "Navette" alone

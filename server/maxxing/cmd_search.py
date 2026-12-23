@@ -59,19 +59,23 @@ def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet:
 
 def _in_session(q: str, sid: str, limit: int) -> list[dict]:
     from . import search
-    match = search.fts_query_any(q)
-    if not match:
-        return []
     search.search(q, ["session"], 1)                           # brings the index up to date
     from . import jarvis
     like = sid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"   # the id's start, literally
-    rows = search._reader().execute(
-        "SELECT items.body, items.at, items.path FROM fts JOIN items ON items.id = fts.rowid WHERE fts MATCH ? "
-        "AND items.kind='session' AND items.body != '' AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?",
-        (match, like, limit)).fetchall()
-    words = [w.lower() for w in q.split() if len(w) > 2]
+    rows = []
+    for match in (search.fts_query(q), search.fts_query_any(q)):     # every word first, then any of them
+        if not match:
+            continue
+        # body != '': the title row of the session is no message; the highlight marks what the engine matched
+        rows = search._reader().execute(
+            "SELECT items.body, items.at, items.path, '' FROM fts "
+            "JOIN items ON items.id = fts.rowid WHERE fts MATCH ? AND items.kind='session' AND items.body != '' "
+            "AND items.ref LIKE ? ESCAPE '\\' ORDER BY bm25(fts) LIMIT ?", (match, like, limit)).fetchall()
+        if rows:
+            break
     out = []
-    for body, at, path in rows:
+    words = [w.lower() for w in q.split() if len(w) > 2]
+    for body, at, path, marked in rows:
         if jarvis.hides(path):                                 # as `search`: Jarvis's sessions stay hidden
             continue
         low = body.lower()
