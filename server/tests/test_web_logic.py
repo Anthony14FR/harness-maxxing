@@ -3180,3 +3180,16 @@ def test_a_name_with_letters_that_have_no_accent_form_is_written_in_plain_letter
     out = _run_ts(tmp_path, WEB / "lib" / "slug.ts", """return ['Œuvres', 'Straße', 'Łódź', 'Ørsted', 'Café Été', 'Æther Þor',
         'Đà Nẵng', '  --Hello, World!  '].map(m.slugify)""")
     assert out == ["oeuvres", "strasse", "lodz", "orsted", "cafe-ete", "aether-thor", "da-nang", "hello-world"]
+
+
+def test_a_webhook_body_is_indented_without_changing_its_numbers(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "prettyJson.ts", """return [
+        m.prettyJson('{"id": 1234567890123456789, "user": {"id": 7350012345678901234}, "e": {}, "l": []}'),
+        m.prettyJson('{"p": 10.00, "s": "a,b:{c}\\\\"d", "n": [1, 2]}'),
+        m.prettyJson('{"a":1,"b":[true,null],"c":"\\\\u00e9"}'),
+        m.prettyJson('not json {1}'), m.prettyJson('')]""")
+    assert out[0] == ('{\n  "id": 1234567890123456789,\n  "user": {\n    "id": 7350012345678901234\n  },\n'
+                      '  "e": {},\n  "l": []\n}')
+    assert out[1] == '{\n  "p": 10.00,\n  "s": "a,b:{c}\\"d",\n  "n": [\n    1,\n    2\n  ]\n}'
+    assert out[2] == '{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ],\n  "c": "é"\n}'   # plain JSON: as before
+    assert out[3] == "not json {1}" and out[4] == ""
