@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { Button, Spinner, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
-import { planVerdict, planView } from '@/lib/updateState'
+import { currentReport, planVerdict, planView } from '@/lib/updateState'
 
 const sessionHref = (s: Session) => `/sessions?path=${encodeURIComponent(s.path)}&session=${s.id}`
 
@@ -135,7 +135,7 @@ export function UpdateReportView({ v }: { v: VersionInfo }) {
   const navigate = useNavigate()
   const fix = useUpdateFix()
   const verify = useVerifyUpdate()
-  const r = v.report
+  const r = currentReport(v)   // the report of an older version says nothing about this one
   const notes = v.after?.notes_session && v.after.to === v.version ? v.after : null
   const recheck = (
     <Button
@@ -162,7 +162,7 @@ export function UpdateReportView({ v }: { v: VersionInfo }) {
           {t('update.problemsDesc')}
         </Callout>
       )}
-      {r?.ok && r.version === v.version && (
+      {r?.ok && (
         <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground" data-testid="update-verified">
           <PackageCheck className="size-3.5 text-success" /> {t('update.verified')}
           {recheck}

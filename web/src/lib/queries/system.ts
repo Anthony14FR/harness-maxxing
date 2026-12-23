@@ -3,7 +3,7 @@ import { api, seg } from '../api'
 import type { AttachmentsInfo, Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, SubscriptionPlan, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
-import { preflightKeyPart } from '../updateState'
+import { awaitingReport, preflightKeyPart } from '../updateState'
 
 /** Health is pushed by the bus ("health" topic) and also refreshed every 60 s as a safety net. */
 export const healthQuery = () => ({ queryKey: qk.health, queryFn: () => api.get<Health>('/api/system/health') })
@@ -62,7 +62,7 @@ export const versionQuery = () => ({ queryKey: qk.system.version, queryFn: () =>
 export function useVersion() {
   return useQuery({
     ...versionQuery(),
-    refetchInterval: (q) => (q.state.data?.checking ? 2_000 : false),   // the server is asking GitHub
+    refetchInterval: (q) => (q.state.data?.checking ? 2_000 : awaitingReport(q.state.data, Date.now()) ? 5_000 : false),   // the server is asking GitHub / verifying the new version
   })
 }
 /** Check GitHub now (the server waits for the answer) and store the result. */

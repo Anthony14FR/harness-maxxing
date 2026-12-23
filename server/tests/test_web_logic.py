@@ -3524,3 +3524,15 @@ def test_a_rollback_that_failed_is_never_shown_as_a_restored_version(tmp_path):
                 m.pendingKind({ pending: { reason: 'health', rollback_failed: true } }), m.pendingKind({ pending: { reason: 'conflict' } }),
                 m.pendingKind({ pending: null, custom: { rebase: true } })]""")
     assert out == ["rolled_back", "rollback_failed", "rollback_failed", "conflict", "conflict"]
+
+
+def test_a_report_of_the_previous_version_is_hidden_until_the_new_one_arrives(tmp_path):
+    out = _run_ts(tmp_path, UPDATE_STATE, """
+        const old = { at: 1, version: '2.3.9', ok: false, problems: 1 }, now = 1_000_000 * 1000
+        const v = (report, to, at) => ({ version: '2.4.0', report, after: { to, at } })
+        return [m.currentReport(v(old, '2.4.0', 1_000_000)), m.currentReport(v({ ...old, version: '2.4.0', ok: true }, '2.4.0', 1_000_000)) !== null,
+                m.awaitingReport(v(old, '2.4.0', 1_000_000 - 30), now), m.awaitingReport(v({ ...old, version: '2.4.0' }, '2.4.0', 1_000_000 - 30), now),
+                m.awaitingReport(v(null, '2.4.0', 1_000_000 - 3600), now), m.awaitingReport(v(null, '2.3.9', 1_000_000 - 30), now)]""")
+    assert out == [None, True, True, False, False, False]
+    src = (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+    assert "awaitingReport(q.state.data, Date.now())" in src                               # the page asks again meanwhile

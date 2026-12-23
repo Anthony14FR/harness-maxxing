@@ -19,3 +19,10 @@ export function pendingKind(v: Pick<VersionInfo, 'pending' | 'custom'>): Pending
   if (v.pending?.rollback_failed) return 'rollback_failed'
   return v.pending?.reason === 'conflict' || v.custom?.rebase ? 'conflict' : 'rolled_back'
 }
+/** A report of an older version is not the verdict of the running one. */
+export const currentReport = (v: Pick<VersionInfo, 'report' | 'version'>) => (v.report && v.report.version === v.version ? v.report : null)
+/** Just updated and the verification of this version has not arrived yet: the page asks again (10 min at most). */
+export function awaitingReport(v: Pick<VersionInfo, 'report' | 'version' | 'after'> | undefined, nowMs: number): boolean {
+  const a = v?.after
+  return !!v && !!a && a.to === v.version && !currentReport(v) && nowMs - a.at * 1000 < 10 * 60_000
+}
