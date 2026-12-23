@@ -13,6 +13,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **After an update, the check of your page extensions is right.** On a server with an older Node.js of its own, every page was reported broken; elsewhere, a page with a syntax error was reported fine.
 - **MCP servers no longer disconnect with an engine other than Claude Code.** When a sign-in expires (after an hour or two with some services), Harness now renews it before the turn instead of asking you to reconnect.
 - **Agents on a phone: the list keeps the filter you picked** (*Active*, *To read*...) when you open an agent and come back to it.
 - **Notifications on a phone: the button to their settings is there**, next to *Mark all as read*. Both are plain icons, as in the Notifications panel of Home.
