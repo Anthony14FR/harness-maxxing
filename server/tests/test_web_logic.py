@@ -3116,3 +3116,12 @@ def test_a_chart_scale_keeps_a_value_that_is_a_power_of_ten_even_when_tiny(tmp_p
         return [bad, m.chartScale([0.0001], 100), m.niceMax(0.00035), m.niceMax(3), m.niceMax(70)]""")
     assert out == [[], {"min": 0, "max": 0.0001, "ticks": [0, 0.00005, 0.0001]}, 0.0005, 5, 100]
 
+
+def test_a_list_badge_initials_never_cut_an_emoji_in_half(tmp_path):
+    src = (WEB / "pages" / "dashboard" / "rich.tsx").read_text(encoding="utf-8")
+    m = re.search(r"^function initials\(.*?^}\n", src, re.S | re.M)
+    assert m, "initials() not found"
+    mod = tmp_path / "src.ts"
+    mod.write_text("export " + m.group(0), encoding="utf-8")
+    out = _run_ts(tmp_path, mod, """return ['😀 Smile', '𝒜cme beta', '😀', 'acme-corp', 'solo', '', 'a'].map(m.initials)""")
+    assert out == ["😀S", "𝒜B", "😀", "AC", "SO", "?", "A"]
