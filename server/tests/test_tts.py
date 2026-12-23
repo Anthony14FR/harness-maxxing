@@ -329,3 +329,24 @@ def test_a_voice_that_cannot_start_is_an_unavailable_error_and_counted(tmp_path,
     assert e.value.status == 503 and e.value.code == "tts_unavailable" and seen == [False]
     assert tts._lock.acquire(timeout=1)
     tts._lock.release()
+
+
+def test_forms_the_page_draws_as_code_or_a_table_are_not_read():
+    """Tilde fences, indented blocks and tables without outer pipes, like the backtick and piped forms."""
+    for block in ("~~~\nprint(7)\n~~~", "~~~py\nprint(7)\n\nprint(8)\n~~~", "    print(7)\n\n    print(8)", "\tprint(7)",
+                  "a | b\n-- | --\n1 | 2\n3 | 4", "```\nprint(7)\n```", "|a|b|\n|-|-|\n|1|2|"):
+        assert tts.spoken_text(f"Avant.\n\n{block}\n\nAprès.") == "Avant. Après.", block
+    # an indented line is not code in a paragraph, a list item, nor a table-less pipe line
+    assert tts.spoken_text("Avant.\n    suite.\nAprès.") == "Avant. suite. Après."
+    assert tts.spoken_text("- item\n\n    suite de l'item.\n\nAprès.") == "item. suite de l'item. Après."
+    assert tts.spoken_text("Use a | b to pipe.") == "Use a | b to pipe."
+
+
+def test_the_markdown_cleanup_stays_linear_on_hostile_text():
+    import time
+    for hostile in ("[a](" * 50000, "[a](" + "(x)" * 70000, "[a](" + "(" * 200000, "|" * 200000, "a|" * 100000 + "\n" + "-|" * 100000,
+                    "~" * 200000, "~~~a\n" * 40000, "    x\n" * 40000, "[a]((x)" * 30000):
+        t0 = time.time()
+        tts.spoken_text(hostile)
+        assert time.time() - t0 < 3, hostile[:12]
+
