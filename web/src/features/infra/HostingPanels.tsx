@@ -14,7 +14,7 @@ import { fmtBytes, fmtRelative } from '@/lib/format'
 import { tDyn, useLang, useT } from '@/i18n'
 import { Badge, Button, Checkbox, CopyButton, FormField, Input, Select, Switch, confirm } from '@/components/ui'
 import { JobView } from './JobView'
-import { recordTest, type RemoteTest } from './hostingLogic'
+import { recordTest, remoteGone, type RemoteTest } from './hostingLogic'
 import { Fold } from './shared'
 
 type Git = { repo: string; branch: string; build: string; output: string; commit?: string; deployed?: number; hook?: string | null }
@@ -250,6 +250,7 @@ export function RemoteBackups() {
   const [pick, setPick] = React.useState<string>('')
   React.useEffect(() => setPick(h?.remote || ''), [h?.remote])
   if (!h) return null
+  const gone = remoteGone(h.remote, h.remotes)
   const shown = pick ? tests[pick] : undefined
   return (
     <div className="grid gap-2.5" data-testid="infra-remote-backups">
@@ -273,7 +274,15 @@ export function RemoteBackups() {
       )}
       {shown?.key && <p className="text-xs text-success">{t('infra.bk.testOk', { key: shown.key })}</p>}
       {(shown?.error || set.error) && <p className="text-xs text-destructive">{errorMessage(shown?.error || set.error)}</p>}
-      {h.remote && <Badge variant="muted" className="justify-self-start">{t('infra.bk.remoteOn', { name: h.remote })}</Badge>}
+      {gone && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive" role="alert" data-testid="infra-remote-gone">
+          <span className="min-w-0 flex-1 break-words">{t('infra.bk.remoteGone', { name: h.remote })}</span>
+          <Button size="sm" variant="outline" loading={set.isPending} onClick={() => set.mutate({ name: '' })} data-testid="infra-remote-local">
+            {t('infra.bk.remoteNone')}
+          </Button>
+        </div>
+      )}
+      {h.remote && !gone && <Badge variant="muted" className="justify-self-start">{t('infra.bk.remoteOn', { name: h.remote })}</Badge>}
     </div>
   )
 }

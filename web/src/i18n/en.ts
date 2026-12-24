@@ -1819,6 +1819,7 @@ export const en = {
   'infra.bk.remoteOff': 'Kept on this server only: set up a copy elsewhere',
   'infra.bk.remoteTitle': 'Backups off the server',
   'infra.bk.remoteDesc': 'Backups on this server are lost with it. Each new backup can also be sent to a bucket elsewhere (Cloudflare R2, another S3).',
+  'infra.bk.remoteGone': '{name} is not available any more (its keys are missing): backups cannot be copied off the server.',
   'infra.bk.remoteNone': 'This server only',
   'infra.bk.remoteHowTo': 'Add the keys of a bucket in Settings -> Keys as S3_<NAME>_ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _ENDPOINT, _BUCKET (and _REGION), or ask Claude to set up an R2 bucket for your backups.',
   'infra.bk.test': 'Test',

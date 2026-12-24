@@ -10,3 +10,6 @@ export function recordTest(tests: Record<string, RemoteTest | undefined>, name: 
   else delete next[name]
   return next
 }
+
+/** The destination of the backup copies is set, but its keys are not usable any more (it is not among the available ones). */
+export const remoteGone = (remote: string | null | undefined, remotes: string[]): boolean => !!remote && !remotes.includes(remote)

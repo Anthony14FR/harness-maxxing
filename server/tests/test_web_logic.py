@@ -327,6 +327,15 @@ def test_a_backup_destination_test_result_belongs_to_the_destination_tested(tmp_
     assert "tests[pick]" in src and "test.data" not in src and "test.error" not in src
 
 
+def test_a_configured_backup_destination_with_no_keys_left_can_be_switched_off(tmp_path):
+    out = _run_ts(tmp_path, HOSTING, "return [m.remoteGone('S3_A', []), m.remoteGone('S3_A', ['S3_B']), m.remoteGone('S3_A', ['S3_A']), m.remoteGone('', []), m.remoteGone(null, ['S3_A'])]")
+    assert out == [True, True, False, False, False]
+    src = (WEB / "features" / "infra" / "HostingPanels.tsx").read_text(encoding="utf-8")
+    # outside the list of destinations, so it shows with no other one to pick; the button sends the empty name
+    gone = src[src.index("{gone && ("):src.index("{h.remote && !gone")]
+    assert "set.mutate({ name: '' })" in gone and "infra.bk.remoteGone" in gone
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"

@@ -1804,6 +1804,7 @@ export const fr: Record<keyof typeof en, string> = {
   'infra.bk.remoteOff': 'Gardé sur ce serveur seulement : mettre une copie ailleurs',
   'infra.bk.remoteTitle': 'Sauvegardes hors du serveur',
   'infra.bk.remoteDesc': 'Les sauvegardes sur ce serveur disparaissent avec lui. Chaque nouvelle sauvegarde peut aussi partir dans un bucket ailleurs (Cloudflare R2, un autre S3).',
+  'infra.bk.remoteGone': '{name} n\'est plus disponible (ses clés manquent) : les sauvegardes ne peuvent pas être copiées hors du serveur.',
   'infra.bk.remoteNone': 'Ce serveur seulement',
   'infra.bk.remoteHowTo': 'Ajoutez les clés d\'un bucket dans Réglages -> Clés sous S3_<NOM>_ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _ENDPOINT, _BUCKET (et _REGION), ou demandez à Claude de préparer un bucket R2 pour vos sauvegardes.',
   'infra.bk.test': 'Tester',
