@@ -232,7 +232,7 @@ export function ImportWizard({
                 </button>
               ))}
             </div>
-            {prompt.data ? <PromptBox text={prompt.data.prompt} /> : prompt.error ? <LoadFailed error={prompt.error} onRetry={() => void prompt.refetch()} busy={prompt.isFetching} /> : <Skeleton className="h-40" />}
+            {prompt.data ? <PromptBox key={prompt.data.prompt} text={prompt.data.prompt} /> : prompt.error ? <LoadFailed error={prompt.error} onRetry={() => void prompt.refetch()} busy={prompt.isFetching} /> : <Skeleton className="h-40" />}
           </div>,
           <div key="2" className="grid gap-3">
             <span>{t('import.step2')}</span>
