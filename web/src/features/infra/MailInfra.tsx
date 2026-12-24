@@ -285,7 +285,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
 /** The mail server of this machine: running or not, how many mailboxes, and the way to its page. */
 function ServerLine({ count }: { count: number }) {
   const t = useT()
-  const { data: s } = useMailServer()
+  const { data: s, error, refetch, isFetching } = useMailServer()
   const here = useLocation()
   const down = s?.installed ? Object.values(s.services).some((up) => !up) : false
   return (
@@ -300,16 +300,29 @@ function ServerLine({ count }: { count: number }) {
             <>
               <Sensitive>{s.host}</Sensitive> · {t('infra.mail.nBoxes', { count })}
             </>
-          ) : (
+          ) : s ? (
             t('infra.mail.serverDesc')
+          ) : error ? (
+            <span className="text-destructive">{errorMessage(error)}</span>
+          ) : (
+            '…'
           )}
         </span>
       </span>
-      <Button variant={s?.installed ? 'outline' : 'default'} size="sm" asChild>
-        <Link to="/mail/server" state={{ from: here.pathname + here.search }} data-testid="infra-mail-server-open">
-          {t(s?.installed ? 'infra.mail.serverOpen' : 'infra.mail.serverSetup')}
-        </Link>
-      </Button>
+      {/* "Set up" only once the server said it is not installed: not while it is asked, nor when it did not answer */}
+      {s ? (
+        <Button variant={s.installed ? 'outline' : 'default'} size="sm" asChild>
+          <Link to="/mail/server" state={{ from: here.pathname + here.search }} data-testid="infra-mail-server-open">
+            {t(s.installed ? 'infra.mail.serverOpen' : 'infra.mail.serverSetup')}
+          </Link>
+        </Button>
+      ) : (
+        error && (
+          <Button variant="outline" size="sm" loading={isFetching} onClick={() => void refetch()}>
+            {t('common.retry')}
+          </Button>
+        )
+      )}
     </div>
   )
 }

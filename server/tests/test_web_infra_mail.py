@@ -103,3 +103,18 @@ out(res)
         assert "new.org" in o["without"] and "infra.mail.p.no_mx" in o["without"], f"{at}: the domain without an address is hidden"
         assert "new.org" in o["routed"] and "new.org" in o["all"] and "other.org" in o["all"]
         assert "other.org" not in o["without"] and "new.org" not in o["elsewhere"], f"{at}: a domain of another place shows"
+
+
+def test_the_mail_server_is_offered_for_install_only_once_known_to_be_missing(tmp_path):
+    out = run(tmp_path, r"""
+const go = (s) => { server = { refetch: () => {}, ...s }; return text(ctx.ServerLine({ count: 2 })) }
+const up = { installed: true, host: 'mail.a.org', services: { postfix: true } }
+out({ loading: go({ isLoading: true }), error: go({ error: 'offline' }), absent: go({ data: { installed: false, host: '', services: {} } }),
+      up: go({ data: up }), stopped: go({ data: { ...up, services: { postfix: false } } }), stale: go({ data: up, error: 'offline' }) })
+""")
+    assert "infra.mail.serverSetup" in out["absent"] and "infra.mail.serverDesc" in out["absent"]
+    for k in ("loading", "error"):
+        assert "infra.mail.serverSetup" not in out[k] and "infra.mail.serverDesc" not in out[k], f"{k}: the install is offered"
+    assert "offline" in out["error"] and "common.retry" in out["error"] and "common.retry" not in out["loading"]
+    for k in ("up", "stopped", "stale"):
+        assert "infra.mail.serverOpen" in out[k] and "mail.a.org" in out[k] and "infra.mail.serverSetup" not in out[k]
