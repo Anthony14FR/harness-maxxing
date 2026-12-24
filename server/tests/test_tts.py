@@ -399,3 +399,131 @@ def test_the_piper_usage_counts_only_the_characters_the_voice_read(tmp_path, mon
     with pytest.raises(tts.TTSError):
         tts.synth("Read me please")
     assert seen == [(True, 14), (True, 14), (False, 0)]
+
+
+def test_restarts_of_the_worker_keep_a_single_idle_timer(monkeypatch, tmp_path):
+    import time
+    timers = []
+
+    class Timer:
+        def __init__(self, delay, fn, args=()):
+            self.fn, self.args, self.alive, self.daemon = fn, args, False, False
+            timers.append(self)
+
+        def start(self):
+            self.alive = True
+
+        def cancel(self):
+            self.alive = False
+
+    class Proc:
+        dead = False
+
+        def __init__(self, *a, **k):
+            self.stdin = self
+
+        def poll(self):
+            return 1 if self.dead else None
+
+        def close(self):
+            pass
+
+        def wait(self, timeout=None):
+            pass
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(tts.threading, "Timer", Timer)
+    monkeypatch.setattr(tts.subprocess, "Popen", Proc)
+    monkeypatch.setattr(tts, "root", lambda: tmp_path)
+    monkeypatch.setattr(tts, "_worker", None)
+    monkeypatch.setattr(tts, "_reaper", None, raising=False)
+    live = lambda: [t for t in timers if t.alive]
+    first = tts._get_worker()
+    for _ in range(3):                                   # three crashes, each followed by a restart
+        tts._worker.dead = True
+        tts._get_worker()
+    assert len(live()) == 1
+    old = timers[0]
+    monkeypatch.setattr(tts, "_worker_used", time.time())
+    old.fn(*old.args)                                    # the late check of a worker that is gone
+    assert len(live()) == 1 and tts._worker is not first and tts._worker is not None
+    live()[0].fn(*live()[0].args)                        # the real check: busy recently, it comes back once
+    assert len(live()) == 1
+    monkeypatch.setattr(tts, "_worker_used", 0.0)
+    live()[0].fn(*live()[0].args)                        # idle: the worker stops and no check stays
+    assert tts._worker is None and live() == []
+
+
+def test_the_same_words_said_together_are_synthesized_once(monkeypatch, tmp_path):
+    import threading
+    gate, calls, asked = threading.Event(), [], []
+    lock = threading.Lock()
+    fail = [True]
+
+    def pick(text, wanted=None, lang=None, strict=False):
+        with lock:
+            asked.append(text)
+        return "v"
+
+    def synth(text, vid, speed, lang, strict):
+        calls.append(text)
+        gate.wait(5)
+        if fail[0]:
+            raise tts.TTSError(500, "tts_failed", "boom")
+        (tmp_path / f"say-{len(calls)}.wav").touch()
+        return {"file": f"say-{len(calls)}.wav", "seconds": 1, "voice": vid}
+
+    monkeypatch.setattr(tts, "pick_voice", pick)
+    monkeypatch.setattr(tts, "synth", synth)
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    monkeypatch.setattr(tts, "_said", {})
+    monkeypatch.setattr(tts, "_flying", {}, raising=False)
+
+    def together(n):
+        got = []
+        def run():
+            try:
+                got.append(tts.say_cached("Hello there.", None, 1.0, "en"))
+            except tts.TTSError as e:
+                got.append(e)
+        ts = [threading.Thread(target=run) for _ in range(n)]
+        for t in ts:
+            t.start()
+        while len(asked) < n:                       # every call is in, the first synthesis is still running
+            time.sleep(0.01)
+        gate.set()
+        for t in ts:
+            t.join(5)
+        return got
+
+    import time
+    got = together(6)                               # one synthesis fails: every waiting call gets that error
+    assert len(calls) == 1 and len(got) == 6 and all(isinstance(g, tts.TTSError) for g in got)
+    fail[0] = False
+    asked.clear()
+    gate.clear()
+    got = together(6)                               # a later call retries; the six share one file
+    assert len(calls) == 2 and len({g["file"] for g in got}) == 1 and tts._flying == {}
+
+
+def test_reading_one_audio_file_does_not_examine_the_others(client, monkeypatch):
+    import os
+    import pathlib
+    import time
+    d = tts.out_dir()
+    for i in range(300):
+        (d / f"say-{i + 1000}.wav").write_bytes(b"RIFF")
+    old = d / "say-1.wav"
+    old.write_bytes(b"RIFF")
+    os.utime(old, (time.time() - tts.KEEP_S - 5,) * 2)
+    real_stat, seen = pathlib.Path.stat, []
+    monkeypatch.setattr(pathlib.Path, "stat", lambda self, **k: (seen.append(self.name), real_stat(self, **k))[1])
+    monkeypatch.setattr(tts, "_purged_at", time.time(), raising=False)               # purged a moment ago
+    assert client.get("/api/voice/said/say-1000.wav").status_code == 200
+    assert len([n for n in seen if n.startswith("say-")]) <= 3
+    assert client.get("/api/voice/said/say-1.wav").status_code == 404   # expired, even before the next purge
+    monkeypatch.setattr(tts, "_purged_at", 0.0, raising=False)                         # the regular purge still removes it
+    assert client.get("/api/voice/said/say-1000.wav").status_code == 200
+    assert not old.exists()

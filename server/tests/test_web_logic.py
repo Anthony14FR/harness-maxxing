@@ -4124,3 +4124,39 @@ def test_every_dictation_setting_says_what_the_release_does(tmp_path):
     mic = (WEB / "features" / "voice" / "VoiceButton.tsx").read_text(encoding="utf-8")
     assert "sendsAll(end) ? t('voice.stopSend')" in mic and "sendsAll(end) ? t('voice.releaseSend')" in mic
     assert out == [["attach", False], ["send", True], ["draft", False], ["text", True], ["attach", False]]
+
+
+def test_the_filter_bar_of_the_palette_scrolls_just_enough_to_show_the_chosen_filter(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "scrollToShow.ts", """return [
+        m.scrollToShow(0, 300, 20, 120),      // already inside: stays
+        m.scrollToShow(0, 300, 250, 363),     // cut on the right: moves right, keeps an 8 px edge
+        m.scrollToShow(200, 300, -90, 10),    // cut on the left: moves left, keeps an 8 px edge
+        m.scrollToShow(0, 100, -5, 195),      // wider than the bar: its start wins
+    ]""")
+    assert out == [0, 71, 102, -13]
+
+
+def test_dozens_of_git_branches_fold_their_lanes_instead_of_pushing_the_commit_text_away(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "git" / "laneFit.ts", """const f = (w, b) => m.laneFit(w, b, 16, 7, 0.34, 12)
+        return [f(3, 314), f(14, 314), f(46, 1000), f(46, 314), f(46, 0)]""")
+    few, fourteen, wide, many, unmeasured = out
+    assert few == {"lane": 16, "cols": 3}                          # few branches: as before
+    assert fourteen == {"lane": 7, "cols": 12}                     # squeezed to the minimum, the last two share a column
+    assert many["lane"] == 7 and 2 <= many["cols"] < 46            # folded
+    assert 24 + many["lane"] * (many["cols"] - 1) <= 314 * 0.34    # within the share of the list
+    assert wide == {"lane": 7, "cols": 46} and unmeasured == {"lane": 16, "cols": 46}
+
+
+def test_the_seen_toggle_of_a_health_issue_is_at_least_40_px_wide_on_touch_with_its_icon_centered():
+    src = (WEB / "components" / "shell" / "HealthIndicator.tsx").read_text(encoding="utf-8")
+    panel = src[src.index("function IssueList("):src.index("function Metric(")]
+    btn = panel[panel.index("<button"):panel.index("</button>")]
+    cls = re.search(r'className="([^"]*)"', btn)[1].split()
+    assert "pointer-coarse:h-10" in cls and "pointer-coarse:min-w-10" in cls and "justify-center" in cls
+
+
+def test_the_detail_of_a_system_alert_in_settings_opens_without_a_hover():
+    src = (WEB / "components" / "shell" / "HealthIndicator.tsx").read_text(encoding="utf-8")
+    panel = src[src.index("function IssueList("):src.index("function Metric(")]
+    assert "<details" in panel and "<summary" in panel and "{i.detail}</p>" in panel    # a real disclosure: keyboard, screen reader, touch
+    assert "{i.detail && (" in panel and "t('health.more')" in panel                    # same words as the health window

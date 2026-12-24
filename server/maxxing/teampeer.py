@@ -926,6 +926,9 @@ def _run_outbox() -> None:
             log.exception("team outbox")
 
 
+PROFILE_BATCH = 50                                      # profile answers saved together
+
+
 def _outbox_round() -> None:
     """One pass over the due events. A failed address waits for its next try, the others still go."""
     from . import team
@@ -933,31 +936,50 @@ def _outbox_round() -> None:
     with _lock:
         due = [o for o in _peek()["outbox"] if o["next"] <= now]
     down: set[str] = set()                     # failed this round: its other events wait
-    for o in due:
-        if o["to"] in down:
-            continue
-        try:
-            ok = _deliver_now(o["to"], o["event"])
-        except Exception:                      # one bad entry never stops the others
-            log.exception("team outbox entry %s", o.get("id"))
-            ok = False
-        if ok is False:
-            down.add(o["to"])
+    waiting: list[tuple[dict, bool | None]] = []   # profile answers not saved yet (one write for many)
+
+    def settle(batch: list[tuple[dict, bool | None]]) -> list[tuple[dict, bool | None, bool]]:
+        done = []
         with _lock:
             doc = _load()
-            cur = next((x for x in doc["outbox"] if x["id"] == o["id"]), None)
-            if cur is None:
+            for o, ok in batch:
+                cur = next((x for x in doc["outbox"] if x["id"] == o["id"]), None)
+                if cur is None:
+                    continue
+                gone = ok is not False or now - cur["created"] > OUTBOX_DAYS * 86400
+                if gone:
+                    doc["outbox"].remove(cur)  # delivered, never deliverable (None) or too old
+                else:
+                    cur["tries"] += 1
+                    cur["next"] = now + RETRY[min(cur["tries"] - 1, len(RETRY) - 1)]
+                done.append((o, ok, gone))
+            if done:
+                config.write_json(_path(), doc, mode=0o600)
+        return done
+
+    try:
+        for o in due:
+            if o["to"] in down:
                 continue
-            gone = ok is not False or now - cur["created"] > OUTBOX_DAYS * 86400
-            lost = gone and ok is not True
-            if gone:
-                doc["outbox"].remove(cur)      # delivered, never deliverable (None) or too old
-            else:
-                cur["tries"] += 1
-                cur["next"] = now + RETRY[min(cur["tries"] - 1, len(RETRY) - 1)]
-            config.write_json(_path(), doc, mode=0o600)
-        if gone and o.get("msg"):          # delivered, or given up: the message no longer waits for that person
-            team.delivered(o["chat"], o["msg"], pid(o["to"]), failed=lost)
+            try:
+                ok = _deliver_now(o["to"], o["event"])
+            except Exception:                  # one bad entry never stops the others
+                log.exception("team outbox entry %s", o.get("id"))
+                ok = False
+            if ok is False:
+                down.add(o["to"])
+            if not o.get("msg") and (o.get("event") or {}).get("type") == "profile":
+                waiting.append((o, ok))        # a crash before the save only sends that profile again
+                if len(waiting) >= PROFILE_BATCH:
+                    settle(waiting)
+                    waiting = []
+                continue
+            for o, ok, gone in settle([(o, ok)]):
+                if gone and o.get("msg"):      # delivered, or given up: the message no longer waits for that person
+                    team.delivered(o["chat"], o["msg"], pid(o["to"]), failed=ok is not True)
+    finally:
+        if waiting:
+            settle(waiting)
 
 
 def start() -> None:
@@ -998,9 +1020,24 @@ def photo_for(frm: str, scope: str) -> tuple[Path, str]:
 PHOTO_DEADLINE = 20                                     # seconds for the whole photo, not per read
 
 
+_by_pid: tuple[dict, int, dict] | None = None     # (peers it was built from, their count, person id -> (address, peer))
+
+
+def _by_person(peers: dict) -> dict[str, tuple[str, dict]]:
+    """The contacts by person id, built once per version of peers.json (`_peek` returns a new dict when it changes)."""
+    global _by_pid
+    cached = _by_pid
+    if cached is None or cached[0] is not peers or cached[1] != len(peers):
+        index: dict[str, tuple[str, dict]] = {}
+        for a, p in peers.items():
+            index.setdefault(pid(a), (a, p))        # the first one, as a linear search finds it
+        cached = _by_pid = (peers, len(peers), index)
+    return cached[2]
+
+
 def _photo_peer(person: str, version: str) -> tuple[str, dict] | None:
     with _lock:
-        hit = next(((a, p) for a, p in _peek()["peers"].items() if pid(a) == person), None)
+        hit = _by_person(_peek()["peers"]).get(person)
     return hit if hit and _known(hit[1]) and str(hit[1].get("photo") or "") == version else None
 
 

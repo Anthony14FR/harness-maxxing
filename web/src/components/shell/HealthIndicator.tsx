@@ -72,14 +72,24 @@ function IssueList({ issues }: { issues: Health['issues'] }) {
           {issues.map((i) => (
             <li key={i.id || i.code} className={cn('group flex items-start gap-2 text-[13px]', i.seen && 'text-muted-foreground')}>
               {i.seen ? <Check className="mt-0.5 size-3.5 shrink-0" /> : i.level === 'error' ? <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> : i.level === 'warn' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" title={i.detail}>{i.text}</span>
+              <div className="min-w-0 flex-1">
+                <span className="[overflow-wrap:anywhere]" title={i.detail}>{i.text}</span>
+                {i.detail && (
+                  <details data-testid="issue-detail" className="group text-xs text-muted-foreground">
+                    <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9 [&::-webkit-details-marker]:hidden">
+                      <ChevronRight className="size-3 transition-transform group-open:rotate-90" /> {t('health.more')}
+                    </summary>
+                    <p className="mt-0.5 leading-snug [overflow-wrap:anywhere]">{i.detail}</p>
+                  </details>
+                )}
+              </div>
               {i.id && (
                 <Tooltip content={i.seen ? t('health.unsee') : t('health.seenHint')}>
                   <button
                     type="button"
                     onClick={() => mark.mutate({ id: i.id!, seen: !i.seen })}
                     aria-label={i.seen ? t('health.unsee') : t('health.markSeen')}
-                    className="-my-0.5 flex h-6 shrink-0 pointer-coarse:h-10 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="-my-0.5 flex h-6 shrink-0 pointer-coarse:h-10 pointer-coarse:min-w-10 items-center justify-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     {i.seen ? <Undo2 className="size-3.5" /> : <><Check className="size-3.5" /> {t('health.markSeen')}</>}
                   </button>

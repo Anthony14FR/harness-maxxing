@@ -377,16 +377,28 @@ def _lang(text: str) -> str:
 
 
 # ---- synthesis -----------------------------------------------------------------------------------------------
-def out_dir() -> Path:
-    d = config.state_dir("voice", "tts", "out")
+_purged_at = 0.0
+
+
+def purge(min_gap: float = 0) -> None:
+    """Delete the generated audio older than KEEP_S (at most once per `min_gap` seconds)."""
+    global _purged_at
     now = time.time()
+    if now - _purged_at < min_gap:
+        return
+    _purged_at = now
+    d = config.state_dir("voice", "tts", "out")
     for f in [*d.glob("*.mp3"), *d.glob("*.wav"), *d.glob("*.ogg")]:
         try:
             if now - f.stat().st_mtime > KEEP_S:
                 f.unlink()
         except OSError:
             pass
-    return d
+
+
+def out_dir() -> Path:
+    purge()
+    return config.state_dir("voice", "tts", "out")
 
 
 def pick_voice(text: str, wanted: str | None = None, lang: str | None = None, strict: bool = False) -> str:
@@ -421,9 +433,24 @@ _worker_used = 0.0
 WORKER_IDLE_S = 600
 
 
+_reaper: threading.Timer | None = None      # the one idle check, of the worker that runs (under _lock)
+
+
+def _arm_reaper(w: subprocess.Popen) -> None:
+    global _reaper
+    if _reaper is not None:
+        _reaper.cancel()
+    _reaper = threading.Timer(60, _reap_worker, args=(w,))
+    _reaper.daemon = True
+    _reaper.start()
+
+
 def _stop_worker() -> None:
-    global _worker
+    global _worker, _reaper
     w, _worker = _worker, None
+    if _reaper is not None:
+        _reaper.cancel()
+        _reaper = None
     if w is not None:
         try:
             w.stdin.close()  # type: ignore[union-attr]
@@ -432,14 +459,14 @@ def _stop_worker() -> None:
             w.kill()
 
 
-def _reap_worker() -> None:
+def _reap_worker(w: subprocess.Popen | None = None) -> None:
     with _lock:
+        if w is not None and _worker is not w:
+            return                               # the check of a worker that is gone: the new one has its own
         if _worker is not None and time.time() - _worker_used > WORKER_IDLE_S:
             _stop_worker()
-    if _worker is not None:
-        t = threading.Timer(60, _reap_worker)
-        t.daemon = True
-        t.start()
+        if _worker is not None:
+            _arm_reaper(_worker)
 
 
 def _get_worker() -> subprocess.Popen:
@@ -450,9 +477,7 @@ def _get_worker() -> subprocess.Popen:
         _worker = subprocess.Popen([str(root() / "venv" / "bin" / "python"), "-I", str(script)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, bufsize=1, cwd=str(root()))
-        t = threading.Timer(60, _reap_worker)
-        t.daemon = True
-        t.start()
+        _arm_reaper(_worker)
     return _worker
 
 
@@ -526,6 +551,16 @@ _said: dict[str, tuple[float, dict]] = {}     # (chunk, voice, speed) -> the WAV
 _said_lock = threading.Lock()                 # two Listen at once (or one and a Telegram voice note)
 
 
+class _Flight:
+    """A synthesis under way: the others asking for the same words wait for it instead of repeating it."""
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.error: TTSError | None = None
+
+
+_flying: dict[str, _Flight] = {}              # same key as _said
+
+
 def language_of(plain: str, hint: str | None = None) -> str:
     """The language a whole answer is read in: its own when plain, else the hint (interface), else fr / en."""
     return detect_language(plain) or (hint if hint in DEFAULT_VOICE or hint in NO_VOICE else None) or _lang(plain)
@@ -571,24 +606,47 @@ def say_cached(text: str, voice_id: str | None, speed: float, lang: str | None, 
     to one answer, a Telegram note then the web)."""
     vid = pick_voice(text, voice_id, lang, strict)
     key = f"{vid}|{round(speed or 1.0, 2)}|{text}"
-    with _said_lock:
-        hit = _said.get(key)
-    now = time.time()
-    if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
-        try:                                          # reused: it lives ten more minutes, the whole queue plays
-            os.utime(out_dir() / hit[1]["file"], (now, now))
-        except OSError:
-            pass
+    while True:
         with _said_lock:
-            _said[key] = (now, hit[1])
-        return hit[1]
-    out = synth(text, vid, speed, lang, strict)
-    now = time.time()
-    with _said_lock:
-        for k in [k for k, (t, _) in _said.items() if now - t > KEEP_S]:
-            _said.pop(k, None)
-        _said[key] = (now, out)
-    return out
+            hit = _said.get(key)
+        now = time.time()
+        if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+            try:                                      # reused: it lives ten more minutes, the whole queue plays
+                os.utime(out_dir() / hit[1]["file"], (now, now))
+            except OSError:
+                pass
+            with _said_lock:
+                _said[key] = (now, hit[1])
+            return hit[1]
+        with _said_lock:
+            if _said.get(key) is not hit:             # said since the look above: take it
+                continue
+            flight = _flying.get(key)
+            if flight is None:
+                flight = _flying[key] = _Flight()
+                mine = True
+            else:
+                mine = False
+        if not mine:                                  # the same words are being said right now: wait for them
+            flight.done.wait()
+            if flight.error is not None:
+                raise flight.error
+            continue                                  # said: the cache has it (gone already: said again)
+        try:
+            out = synth(text, vid, speed, lang, strict)
+            now = time.time()
+            with _said_lock:
+                for k in [k for k, (t, _) in _said.items() if now - t > KEEP_S]:
+                    _said.pop(k, None)
+                _said[key] = (now, out)
+            return out
+        except TTSError as e:
+            flight.error = e
+            raise
+        finally:
+            with _said_lock:
+                _flying.pop(key, None)
+            flight.done.set()
 
 
 def voice_note(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str | None = None,

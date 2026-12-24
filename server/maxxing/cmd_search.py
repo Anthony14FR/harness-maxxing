@@ -59,7 +59,7 @@ def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet:
 
 def _in_session(q: str, sid: str, limit: int) -> list[dict]:
     from . import search
-    search.search(q, ["session"], 1)                           # brings the index up to date
+    search.refresh(full=False)                                 # the messages up to date, without walking every file
     from . import jarvis
     like = sid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"   # the id's start, literally
     rows = []

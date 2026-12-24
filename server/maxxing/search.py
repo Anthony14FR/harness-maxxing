@@ -325,11 +325,13 @@ def _index_groups(con: sqlite3.Connection) -> None:
             sig = {"ino": ino, "offset": 0, "group": list(stamp[1])}
             con.execute(_ADD,
                         (key, "group", path, path, _clean(g.get("name") or parts[1]), "", stamp[0][1] / 1e9))
+        read = sig["offset"]                                 # how far the file was read (an unfinished last line included)
         if sig["offset"] < size:
             with open(f, "rb") as fh:
                 fh.seek(sig["offset"])
                 chunk = fh.read(READ_CHUNK)
             end = chunk.rfind(b"\n") + 1                     # complete lines only
+            read += len(chunk)
             for line in chunk[:end].decode("utf-8", "replace").split("\n"):
                 try:
                     m = json.loads(line)
@@ -346,7 +348,7 @@ def _index_groups(con: sqlite3.Connection) -> None:
                              m.get("at") if isinstance(m.get("at"), (int, float)) else None))
             sig["offset"] += end
         con.execute(_SIGN, (key, json.dumps(sig)))
-        if sig["offset"] >= size:
+        if read >= size:                                     # nothing left to read until the size or the date changes
             _seen[key] = stamp
     for key in known - alive:
         _drop(con, key)
@@ -556,10 +558,28 @@ def _walk_bucket(con: sqlite3.Connection, base: str, root: str, skip: set[str], 
     """Index up to `budget` text files under `root`; memory files met on the way (deeper than the known places)
     are indexed outside the budget. -> (files counted, the walk was cut by a cap)."""
     count = scanned = 0
-    for cur, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
-                         and os.path.join(cur, d) not in skip)
-        scanned += len(files) + len(dirs)
+    todo = [root]
+    while todo:
+        cur = todo.pop()
+        dirs, files = [], []
+        try:
+            with os.scandir(cur) as it:
+                for e in it:                                # entries are counted as they are read: a flat folder stops at the cap
+                    try:
+                        is_dir = e.is_dir()
+                    except OSError:
+                        is_dir = False
+                    if is_dir:
+                        if e.name in SKIP_DIRS or e.name.startswith(".") or e.path in skip:
+                            continue
+                        dirs.append(e)
+                    else:
+                        files.append(e.name)
+                    scanned += 1
+                    if scanned >= MAX_SCAN_ENTRIES:
+                        break
+        except OSError:
+            continue
         for name in sorted(files):
             if count >= budget:
                 return count, True
@@ -571,6 +591,7 @@ def _walk_bucket(con: sqlite3.Connection, base: str, root: str, skip: set[str], 
                 count += 1
         if scanned >= MAX_SCAN_ENTRIES:
             return count, True
+        todo += [e.path for e in sorted(dirs, key=lambda e: e.name, reverse=True) if not e.is_symlink()]   # a linked folder is not entered
     return count, False
 
 
@@ -774,7 +795,11 @@ def _reader() -> sqlite3.Connection:
 SNIPPET_SQL_MAX = 64 * 1024        # characters of a text above which its excerpt is cut in Python (_excerpt)
 
 
-def _excerpt(body: str, q: str, n_words: int, loose: bool = False) -> str:
+class _Cancelled(Exception):
+    """The query was cancelled while its excerpts were being cut (outside the reader lock)."""
+
+
+def _excerpt(body: str, q: str, n_words: int, loose: bool = False, gone: Callable[[], bool] | None = None) -> str:
     """snippet() of FTS5 for a long text: about n_words words around the first word the search matched (the same
     rules as fts_query / fts_query_any: a word of 1-2 letters whole, a longer one as a prefix), the hit between
     \x02 and \x03; the start of the text when no word is found as written (accents...)."""
@@ -787,6 +812,8 @@ def _excerpt(body: str, q: str, n_words: int, loose: bool = False) -> str:
     # words of 1-2 letters ("le", "a") only when the query has nothing else: they would win over the word looked for
     terms = [t for t in terms if len(t) >= 3] or terms
     for term in terms:
+        if gone and gone():
+            raise _Cancelled
         m = re.search(r"(?<!\w)" + re.escape(term) + (r"\w*" if len(term) >= 3 else r"(?!\w)"), body, re.IGNORECASE)
         if m and (hit is None or m.start() < hit.start()):
             hit = m
@@ -891,10 +918,7 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 f"""SELECT rowid, snippet(fts, 1, char(2), char(3), '…', {n_words}) FROM fts
                     WHERE fts MATCH ? AND rowid IN ({','.join('?' * len(small))})""",
                 (match, *small)).fetchall()) if small else {}
-            snips.update({i: _excerpt(b, q, n_words, loose) for i, b in big.items()})
-            rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
-                    for kind, ref, path, title, at, rid, score in best]
-            untitled = [f"{r[0][0]}:{r[1]}" for r in rows if r[0] in ("session", "group") and not r[3]]
+            untitled = [f"{b[0][0]}:{b[1]}" for b in best if b[0] in ("session", "group") and not b[3]]
             titles = dict(con.execute(
                 f"SELECT ref, title FROM items WHERE body='' AND src IN ({','.join('?' * len(untitled))})",
                 untitled).fetchall()) if untitled else {}
@@ -910,6 +934,17 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 pass
     finally:
         _rlock.release()
+    # the long texts were taken under the reader lock; their excerpts are cut here, so that a cancelled query
+    # stops at the next text or term and never holds the next query back
+    try:
+        for i, b in big.items():
+            if gone():
+                raise _Cancelled
+            snips[i] = _excerpt(b, q, n_words, loose, gone)
+    except _Cancelled:
+        return {"results": [], "took_ms": 0, "cancelled": True}
+    rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
+            for kind, ref, path, title, at, rid, score in best]
     out = []
     for kind, ref, path, title, at, snip, score in rows:
         if jarvis.hides(path):

@@ -109,6 +109,36 @@ def test_a_long_memory_file_answers_fast_with_its_excerpt(client, mx):
     assert search._excerpt("nothing here at all", "zz", 2) == "nothing here…"
 
 
+def test_long_excerpts_are_cut_outside_the_reader_lock_and_stop_when_cancelled(client, mx, monkeypatch):
+    """A cancelled query must not keep cutting the excerpts of long texts while holding the next query back."""
+    for name in ("a", "b", "c"):
+        d = config.workspace() / "projects" / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "memory-archive.md").write_text("# Archive\n" + "- old fact about the zanzibarite rollout\n" * 3000)
+    monkeypatch.setattr(search, "SNIPPET_SQL_MAX", 1000)
+    search.refresh(deep=True)
+    real, calls, free, state = search._excerpt, [], [], {"cancel": False}
+
+    def watch(*a, **k):
+        got = []
+        t = threading.Thread(target=lambda: got.append(search._rlock.acquire(blocking=False)))
+        t.start()
+        t.join()
+        if got[0]:
+            search._rlock.release()
+        free.append(got[0])
+        calls.append(1)
+        state["cancel"] = True                                   # the palette sent the next query
+        return real(*a, **k)
+    monkeypatch.setattr(search, "_excerpt", watch)
+    r = search.search("zanzibarite", cancelled=lambda: state["cancel"])
+    assert r["results"] == [] and r.get("cancelled")
+    assert len(calls) == 1 and free == [True]                    # one text started, the reader lock was free
+    state["cancel"] = False
+    monkeypatch.setattr(search, "_excerpt", real)
+    assert len(search.search("zanzibarite")["results"]) == 3
+
+
 def test_a_long_text_excerpt_shows_the_word_looked_for_not_a_short_one():
     body = "le début. " + "rien " * 30_000 + "the zanzibarite rollout"
     out = search._excerpt(body, "le zanzibarite", 8)
@@ -512,6 +542,36 @@ def test_a_group_line_with_a_non_text_value_does_not_stop_the_index(client, topi
     assert _q(client, "zqxgroupline") and _q(client, "zqxsurrogate")
 
 
+def test_a_group_log_ending_in_an_unfinished_line_is_left_alone_until_it_changes(client, topic, mx, monkeypatch):
+    from maxxing import agent_rooms
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    for name in ("writer", "editor"):
+        assert client.post("/api/agents", json={"topic_path": topic, "name": name, "display_name": name.capitalize(),
+                                                "sandbox": False}).status_code == 200
+    r = client.post("/api/agent-groups", json={"project": "acme", "name": "team", "display_name": "Team",
+                                               "goal": "Write.", "members": [
+                                                   {"path": f"{topic}/agents/writer", "role": "writes"},
+                                                   {"path": f"{topic}/agents/editor", "role": "edits"}]})
+    assert r.status_code == 200, r.text
+    room = config.state_dir("agents", "rooms") / "acme__team.jsonl"
+    done = json.dumps({"kind": "message", "text": "zqxfirstline", "at": 1.0}) + "\n"
+    last = json.dumps({"kind": "message", "text": "zqxlastline", "at": 2.0})
+    room.write_text(done + last[:20])                                # the writer stopped in the middle of a line
+    search.refresh(full=False)
+    assert _q(client, "zqxfirstline") and not _q(client, "zqxlastline")
+    loads, before = [], search._db().total_changes
+    real = agent_rooms.load
+    monkeypatch.setattr(agent_rooms, "load", lambda *a, **k: loads.append(1) or real(*a, **k))
+    for _ in range(10):
+        search.refresh(full=False)
+    assert loads == [] and search._db().total_changes == before     # nothing read, nothing written
+    with open(room, "a") as f:
+        f.write(last[20:] + "\n")                                    # the line is finished: indexed once
+    search.refresh(full=False)
+    search.refresh(full=False)
+    assert len(_q(client, "zqxlastline")) == 1 and len(_q(client, "zqxfirstline")) == 1
+
+
 def test_env_example_files_are_indexed(client, mx):
     d = config.workspace() / "projects" / "acme" / "topics" / "blog"
     d.mkdir(parents=True)
@@ -841,12 +901,44 @@ def _session_with_words():
         ("user", "Le point précédent. " * 85 + "Voir ALPHA-403. fin")])
 
 
+def test_the_walk_cap_counts_the_entries_of_one_flat_folder_as_they_are_read(client, mx, monkeypatch):
+    d = config.workspace() / "projects" / "acme" / "flat"
+    d.mkdir(parents=True)
+    for i in range(120):
+        (d / f"note{i:03}.md").write_text("flatword text")
+    sub = d.parent / "sub"
+    sub.mkdir()
+    (sub / "deep.md").write_text("flatword deep")
+    monkeypatch.setattr(search, "MAX_SCAN_ENTRIES", 40)
+    taken = []
+    real = search._take
+    monkeypatch.setattr(search, "_take", lambda con, base, fp, *a: taken.append(fp) or real(con, base, fp, *a))
+    search.refresh(deep=True)
+    assert len([t for t in taken if "/flat/" in t]) <= 40, len(taken)
+    monkeypatch.setattr(search, "MAX_SCAN_ENTRIES", 20_000)      # below the cap: every file and sub-folder is indexed
+    taken.clear()
+    search.refresh(deep=True)
+    assert len([t for t in taken if "/flat/" in t]) == 120 and any(t.endswith("deep.md") for t in taken)
+
+
 def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
     from maxxing import cmd_search
     sid = _session_with_words()
     search.refresh()
     one = cmd_search._in_session("Pistache", sid, 1)
     assert len(one) == 1 and "fournisseur" in one[0]["text"]       # not the empty title row
+
+
+def test_session_search_on_a_new_process_does_not_walk_the_files(client, mx, monkeypatch):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    monkeypatch.setitem(search._state, "full_at", 0.0)             # a process that has built nothing yet
+    monkeypatch.setitem(search._state, "sessions_at", 0.0)
+    walks = []
+    real = search._index_files
+    monkeypatch.setattr(search, "_index_files", lambda *a, **k: walks.append(1) or real(*a, **k))
+    assert "fournisseur" in cmd_search._in_session("Pistache", sid, 1)[0]["text"]
+    assert walks == []
 
 
 def test_session_search_is_strict_first_and_keeps_short_words(client, mx):

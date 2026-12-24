@@ -337,8 +337,13 @@ async def said(name: str):
     from .. import tts
     if not re.fullmatch(r"say-\d+\.wav", name):
         raise HTTPException(404)
-    f = tts.out_dir() / name
-    if not f.is_file():
+    f = config.state_dir("voice", "tts", "out") / name       # the folder is purged off the loop, below
+    try:
+        fresh = time.time() - f.stat().st_mtime <= tts.KEEP_S
+    except OSError:
+        fresh = False
+    await asyncio.to_thread(tts.purge, 60)
+    if not fresh:
         raise HTTPException(404)
     return FileResponse(f, media_type="audio/wav", headers={"Cache-Control": "private, max-age=600"})
 
