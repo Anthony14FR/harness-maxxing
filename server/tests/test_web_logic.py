@@ -1692,6 +1692,15 @@ def test_an_old_quota_reading_shows_its_date(tmp_path):
     assert all("Dec" in s or "Nov" in s for s in out[3:])                # past six days: the date too
 
 
+def test_a_credit_shows_more_decimals_only_when_two_would_hide_the_alert(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """return [
+        [4.999, 5], [5, 5], [0.0045, 0.004], [0.003, 0.002], [0.001, 0.002], [0, 0.002], [12.3456, 5], [0.5, 0], [1234.5, 5],
+      ].map(([v, th]) => m.fmtCredit(v, 'en', [th, th / 2]))""")
+    assert out == ["4.999", "5.00", "0.0045", "0.003", "0.001", "0.00", "12.35", "0.50", "1,234.50"]
+    plain = _run_ts(tmp_path, WEB / "lib" / "format.ts", "return [m.fmtCredit(4.999, 'en'), m.fmtCredit(0.5, 'fr')]")
+    assert plain == ["5.00", "0,50"]    # without thresholds: the usual two decimals (a plain amount of another screen)
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")

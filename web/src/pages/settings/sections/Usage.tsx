@@ -197,7 +197,7 @@ function CreditsCard({ plansReady }: { plansReady: boolean }) {
               {p.balances?.length ? p.balances.map((b) => (
                 <div key={b.currency}>
                   <div className={cn('text-xs tabular-nums', b.level === 2 ? 'text-destructive' : b.level === 1 ? 'text-warning' : 'text-muted-foreground')}>
-                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang)} {b.currency}
+                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang, [b.low, b.critical])} {b.currency}
                     {b.limit != null && ` / ${fmtCredit(b.limit, lang)} ${b.currency}`}
                     {b.granted != null && ` · ${t('stats.granted')} ${fmtCredit(b.granted, lang)}`}
                     {b.paid != null && ` · ${t('stats.paid')} ${fmtCredit(b.paid, lang)}`}

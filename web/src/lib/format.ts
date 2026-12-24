@@ -101,6 +101,10 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
   return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }
 
-export function fmtCredit(value: number, lang: string) {
-  return value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** A credit amount, two decimals. More (up to six) only when two would mislead: a small amount that would read 0.00,
+ *  or one that rounds across an alert threshold in `marks` (4.999 against an alert at 5 would read 5.00, like 5). */
+export function fmtCredit(value: number, lang: string, marks: number[] = []) {
+  const r = Math.round(value * 100) / 100
+  const misleading = (value !== 0 && r === 0) || marks.some((m) => (value < m) !== (r < m) || (value <= m) !== (r <= m))
+  return value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: misleading ? 6 : 2 })
 }
