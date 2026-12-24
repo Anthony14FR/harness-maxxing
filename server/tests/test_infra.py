@@ -1471,6 +1471,34 @@ def test_parse_nginx_regex_location_that_proxies_stays_listed():
     assert sites["^/api"]["kind"] == "proxy" and sites["^/api"]["upstreams"] == ["127.0.0.1:4000"]
 
 
+CERTBOT_NGINX = [
+    """server {
+    server_name shop.example.org;
+    location / { proxy_pass http://127.0.0.1:3000; }
+    listen 443 ssl; # managed by Certbot
+}
+""", """server {
+    if ($host = shop.example.org) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+    server_name shop.example.org;
+    listen 80;
+    return 404; # managed by Certbot
+}
+"""]
+
+
+@pytest.mark.parametrize("blocks", [CERTBOT_NGINX, CERTBOT_NGINX[::-1]], ids=["certbot-order", "redirect-first"])
+def test_an_nginx_site_is_not_hidden_by_its_redirect_to_https(org, blocks):
+    sites = probe.parse_nginx("".join(blocks))
+    assert [(s["host"], s["kind"], s["upstreams"], s["listen"]) for s in sites] == [
+        ("shop.example.org", "proxy", ["127.0.0.1:3000"], ["443 ssl"])]
+    local = {**_probes(str(org.ws))["local"], "sites": sites}
+    out = build.build({"local": local}, [], None, None, {}, {}, str(org.ws), None)
+    site = next(r for r in out if r["id"] == "site:local:shop.example.org")
+    assert site["project"] == "acme" and [s["unit"] for s in site["details"]["services"]] == ["shop.service"]
+
+
 def test_a_sqlite_file_with_a_hash_or_question_mark_in_its_name_is_backed_up_whole(org, monkeypatch, tmp_path):
     import sqlite3
     monkeypatch.setenv("MAXXING_INFRA_BACKUP_DIR", str(tmp_path / "bk"))
