@@ -302,6 +302,14 @@ def test_the_queue_card_of_the_composer_is_a_bounded_scrollable_list():
     assert "overflow-y-auto" in classes and "--vvh" in classes and "max-h-[" in classes   # bounded by the visible screen, scrolls
 
 
+def test_a_long_pseudo_in_the_profile_preview_shrinks_instead_of_pushing_the_avatar_out():
+    text = (WEB / "pages" / "settings" / "sections" / "Profile.tsx").read_text(encoding="utf-8")
+    grid = text[text.index("{t('profile.previewText')}") - 400:text.index("<Avatar profile={preview}")]
+    assert 'grid min-w-0 justify-items-end' in grid               # the column can shrink below its longest word
+    assert grid.count("[overflow-wrap:anywhere]") == 2            # the bubble and the name break inside a 32-letter word
+    assert '<span className="shrink-0">' in grid                  # the avatar keeps its size
+
+
 def test_a_photo_upload_ending_does_not_bring_the_old_pseudo_back():
     text = (WEB / "pages" / "settings" / "sections" / "Profile.tsx").read_text(encoding="utf-8")
     assert "}, [p])" not in text                                  # the whole profile refreshes with the photo
