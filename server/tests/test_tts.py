@@ -506,3 +506,24 @@ def test_the_same_words_said_together_are_synthesized_once(monkeypatch, tmp_path
     gate.clear()
     got = together(6)                               # a later call retries; the six share one file
     assert len(calls) == 2 and len({g["file"] for g in got}) == 1 and tts._flying == {}
+
+
+def test_reading_one_audio_file_does_not_examine_the_others(client, monkeypatch):
+    import os
+    import pathlib
+    import time
+    d = tts.out_dir()
+    for i in range(300):
+        (d / f"say-{i + 1000}.wav").write_bytes(b"RIFF")
+    old = d / "say-1.wav"
+    old.write_bytes(b"RIFF")
+    os.utime(old, (time.time() - tts.KEEP_S - 5,) * 2)
+    real_stat, seen = pathlib.Path.stat, []
+    monkeypatch.setattr(pathlib.Path, "stat", lambda self, **k: (seen.append(self.name), real_stat(self, **k))[1])
+    monkeypatch.setattr(tts, "_purged_at", time.time(), raising=False)               # purged a moment ago
+    assert client.get("/api/voice/said/say-1000.wav").status_code == 200
+    assert len([n for n in seen if n.startswith("say-")]) <= 3
+    assert client.get("/api/voice/said/say-1.wav").status_code == 404   # expired, even before the next purge
+    monkeypatch.setattr(tts, "_purged_at", 0.0, raising=False)                         # the regular purge still removes it
+    assert client.get("/api/voice/said/say-1000.wav").status_code == 200
+    assert not old.exists()

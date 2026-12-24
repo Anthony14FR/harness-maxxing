@@ -377,16 +377,28 @@ def _lang(text: str) -> str:
 
 
 # ---- synthesis -----------------------------------------------------------------------------------------------
-def out_dir() -> Path:
-    d = config.state_dir("voice", "tts", "out")
+_purged_at = 0.0
+
+
+def purge(min_gap: float = 0) -> None:
+    """Delete the generated audio older than KEEP_S (at most once per `min_gap` seconds)."""
+    global _purged_at
     now = time.time()
+    if now - _purged_at < min_gap:
+        return
+    _purged_at = now
+    d = config.state_dir("voice", "tts", "out")
     for f in [*d.glob("*.mp3"), *d.glob("*.wav"), *d.glob("*.ogg")]:
         try:
             if now - f.stat().st_mtime > KEEP_S:
                 f.unlink()
         except OSError:
             pass
-    return d
+
+
+def out_dir() -> Path:
+    purge()
+    return config.state_dir("voice", "tts", "out")
 
 
 def pick_voice(text: str, wanted: str | None = None, lang: str | None = None, strict: bool = False) -> str:
