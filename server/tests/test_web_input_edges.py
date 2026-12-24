@@ -193,3 +193,50 @@ def test_damaged_interface_preferences_fall_back_to_the_defaults(tmp_path):
                swap=UI_SWAP)
     assert out == ["dark", "comfortable", True, "inter", "system", False, True, None,
                    "light", "compact", "fr", "geist", True]
+
+
+# ------------------------------------------------------------------ pinch zoom: a new pair of fingers, a cancelled drag
+
+def _zoom(tmp_path, body):
+    prelude = GESTURE + """
+globalThis.cancelAnimationFrame = () => {}
+globalThis.requestAnimationFrame = () => 1
+"""
+    swap = {"import * as React from 'react'":
+            "const React: any = { useRef: (v: any) => ({ current: v }), useEffect: (f: any) => f() }"}
+    setup = """
+      const h = {}
+      const el = { setAttribute() {}, removeAttribute() {}, addEventListener: (k, f) => (h[k] = f), removeEventListener() {} }
+      const log = { repair: [], panEnd: [] }
+      m.useTouchZoom({ current: el }, {
+        pinchStart: () => {}, pinch: () => {}, pinchEnd: () => {}, pinchRepair: (mid) => log.repair.push(mid.x),
+        pan: () => true, panEnd: (vx, vy) => log.panEnd.push([vx, vy]),
+      })
+      const t = (id, x) => ({ identifier: id, clientX: x, clientY: 0 })
+      const ev = (type, ...touches) => ({ type, touches, cancelable: true, preventDefault() {} })
+"""
+    return _run(tmp_path, WEB / "lib" / "touch-zoom.ts", setup + body, prelude=prelude, swap=swap)
+
+
+def test_a_new_pair_of_fingers_is_the_new_anchor_of_the_zoom(tmp_path):
+    out = _zoom(tmp_path, """
+      h.touchstart(ev('touchstart', t(1, 170)))
+      h.touchstart(ev('touchstart', t(1, 170), t(2, 220)))
+      h.touchmove(ev('touchmove', t(1, 80), t(2, 310)))
+      h.touchstart(ev('touchstart', t(1, 80), t(2, 310), t(3, 30)))
+      h.touchend(ev('touchend', t(1, 80), t(3, 30)))
+      return log""")
+    assert out["repair"] == [55]                          # the midpoint of the pair (80, 30)
+
+
+def test_a_drag_cancelled_by_the_system_throws_nothing(tmp_path):
+    out = _zoom(tmp_path, """
+      for (const [at, end] of [[1000, 'touchcancel'], [2000, 'touchend']]) {
+        setNow(at); h.touchstart(ev('touchstart', t(4, 200)))
+        setNow(at + 10); h.touchmove(ev('touchmove', t(4, 150)))
+        setNow(at + 20); h.touchmove(ev('touchmove', t(4, 100)))
+        setNow(at + 30); h.touchend(ev(end))
+      }
+      return log""")
+    assert out["panEnd"][0] == [0, 0]                     # cancelled: no launch
+    assert out["panEnd"][1][0] < -1                       # released by the finger: still thrown

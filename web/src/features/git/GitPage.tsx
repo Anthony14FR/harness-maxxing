@@ -451,12 +451,12 @@ function RepoView({ repo, onSwitch, refresh }: { repo: string; onSwitch: (repo: 
                 onGithub={r?.kind === 'github'}
                 clones={r?.kind === 'local' && r.path ? [r.path] : overview?.github.repos.find((g) => g.full_name === r?.github)?.local_paths}
               />
-              {data.truncated && (
+              {(data.truncated || (isGh && r?.branches && r.branches_shown && r.branches > r.branches_shown)) && (
                 <div className="flex items-center justify-center gap-3 p-2 text-xs text-muted-foreground">
                   {isGh && r?.branches && r.branches_shown && r.branches > r.branches_shown
                     ? t('git.branchesShown', { shown: r.branches_shown, total: r.branches })
                     : t('git.truncated', { count: data.commits.length })}
-                  {limit < 1000 && (
+                  {data.truncated && limit < 1000 && (
                     <Button variant="outline" size="sm" loading={isFetching} onClick={() => setLimit((l) => Math.min(1000, l * 2.5))}>
                       {t('git.more')}
                     </Button>

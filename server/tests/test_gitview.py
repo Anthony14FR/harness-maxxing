@@ -320,6 +320,49 @@ def test_github_graph_of_one_named_branch_honours_the_limit(monkeypatch):
     assert len(gitview.github_graph("acme/site", 500, ["dev"])["commits"]) == 250
 
 
+def test_github_graph_finds_a_branch_past_the_first_hundred(monkeypatch):
+    """102 branches: the branch list is read page by page, so the last one is found and counted; an absent one is a 404."""
+    names = [f"b{i:03d}" for i in range(101)] + ["stage"]
+    tips = {n: {"sha": f"{i + 1:040x}", "parents": [], "commit": {"message": n, "author": {"name": "Ann", "date": "2026-10-01T10:00:00Z"}}}
+            for i, n in enumerate(names)}
+    pages = []
+
+    def gh(full, path, params=None):
+        if path.endswith("/branches"):
+            pages.append(params["page"])
+            per, page = params["per_page"], params["page"]
+            return [{"name": n, "commit": {"sha": tips[n]["sha"]}} for n in names[(page - 1) * per: page * per]]
+        if path.endswith("/commits"):
+            return [tips[params["sha"]]]
+        return {"name": "site", "default_branch": "b000"}
+    monkeypatch.setattr(gitview, "_gh_repo", gh)
+    g = gitview.github_graph("acme/site", 200, ["stage"])
+    assert [c["subject"] for c in g["commits"]] == ["stage"] and g["repo"]["branches"] == 102 and pages == [1, 2]
+    with pytest.raises(gitview.GitError) as e:
+        gitview.github_graph("acme/site", 200, ["nope"])
+    assert e.value.code == "no_branch"
+
+
+def test_github_graph_keeps_the_newest_branches_and_offers_more_only_for_more_history(monkeypatch):
+    """14 branches with one commit each, the newest last in the list: it is shown, and "more" is not offered for it."""
+    names = [f"b{i:02d}" for i in range(14)]
+    tips = {n: {"sha": f"{i + 1:040x}", "parents": [], "commit": {"message": n, "author": {"name": "Ann", "date": f"2026-10-{i + 1:02d}T10:00:00Z"},
+                                                                  "committer": {"date": f"2026-10-{i + 1:02d}T10:00:00Z"}}}
+            for i, n in enumerate(names)}
+
+    def gh(full, path, params=None):
+        if path.endswith("/branches"):
+            return [{"name": n, "commit": {"sha": tips[n]["sha"]}} for n in names]
+        if path.endswith("/commits"):
+            return [tips[params["sha"]]]
+        return {"name": "site", "default_branch": "b00"}
+    monkeypatch.setattr(gitview, "_gh_repo", gh)
+    for limit in (200, 500, 1000):
+        g = gitview.github_graph("acme/site", limit)
+        assert "b13" in [c["subject"] for c in g["commits"]] and "b01" not in [c["subject"] for c in g["commits"]]
+        assert g["repo"]["branches"] == 14 and g["repo"]["branches_shown"] == 13 and g["truncated"] is False
+
+
 def test_github_odd_answers(org, monkeypatch):
     """A rate limit is not "not found", a broken answer costs one key, not the whole page."""
     import httpx
@@ -542,6 +585,49 @@ def test_graph_puts_children_first_without_topo_order_and_is_cached_until_refs_m
     assert len(gitview.graph(str(repo), limit=2)["commits"]) == 2
 
 
+def test_a_branch_filter_reads_the_branch_not_a_tag_of_the_same_name(repo):
+    _git(repo, "tag", "release", "main~1")
+    _git(repo, "branch", "release", "main")
+    subjects = [c["subject"] for c in gitview.graph(str(repo), branches=["release"])["commits"]]
+    assert "merge login" in subjects and len(subjects) == 4
+
+
+def test_a_comma_in_a_branch_or_tag_name_does_not_cut_it(repo):
+    _git(repo, "branch", "task,refactor", "main")
+    _git(repo, "tag", "a,b", "main")
+    names = {r["name"] for c in gitview.graph(str(repo))["commits"] for r in c["refs"]}
+    assert {"task,refactor", "a,b"} <= names and "task" not in names and "a" not in names
+
+
+def _commit_at(repo, msg, when, author="Ann"):
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", msg], check=True, capture_output=True,
+                   env={"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": author,
+                        "GIT_COMMITTER_EMAIL": "a@example.com", "HOME": str(repo), "PATH": "/usr/bin:/bin",
+                        "GIT_AUTHOR_DATE": f"{when} +0000", "GIT_COMMITTER_DATE": f"{when} +0000"})
+
+
+def test_the_graph_keeps_accents_whatever_the_log_encoding_of_the_repository(repo):
+    _commit_at(repo, "progr\u00e8s", 1700000000, author="Val\u00e9rie")
+    _git(repo, "config", "i18n.logOutputEncoding", "iso-8859-1")
+    gitview.clear_cache()
+    top = gitview.graph(str(repo))["commits"][0]
+    assert (top["author"], top["subject"]) == ("Val\u00e9rie", "progr\u00e8s")
+    detail = gitview.commit(str(repo), top["sha"])
+    assert detail["author"] == "Val\u00e9rie" and detail["message"] == "progr\u00e8s"
+
+
+def test_pages_of_the_graph_are_the_start_of_the_longest_one(repo):
+    """Two branches with skewed clocks: the order, and so the first rows, must not depend on the page size."""
+    for i in range(6):
+        _commit_at(repo, f"main {i}", 1700000000 + i * 10)
+    _git(repo, "checkout", "-q", "-b", "other", "main~3")
+    for i in range(3):
+        _commit_at(repo, f"other {i}", 1700000700 + i)
+    big = [c["sha"] for c in gitview.graph(str(repo), limit=1000)["commits"]]
+    for n in (2, 4, 5):
+        assert [c["sha"] for c in gitview.graph(str(repo), limit=n)["commits"]] == big[:n]
+
+
 def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch):
     monkeypatch.setattr(gitview, "RENAMES_MAX_FILES", 1)
     _git(repo, "mv", "f1.txt", "moved.txt")
@@ -553,6 +639,85 @@ def test_commit_detail_of_a_huge_commit_skips_rename_detection(repo, monkeypatch
     gitview.clear_cache()                               # a commit's detail is cached
     small = gitview.commit(str(repo), sha)
     assert [f["path"] for f in small["files"]] == ["f1.txt => moved.txt"]
+
+
+
+def test_summary_counts_every_untracked_file_not_one_per_folder(repo):
+    (repo / "posts").mkdir()
+    for i in range(7):
+        (repo / "posts" / f"p{i}.md").write_text("x")
+    (repo / ".gitignore").write_text("*.log\n")
+    (repo / "posts" / "a.log").write_text("ignored")
+    gitview.clear_cache()
+    assert gitview.summary(repo)["untracked"] == 9          # new.txt, .gitignore and the seven posts
+
+
+def test_summary_falls_back_to_grouped_untracked_when_the_full_listing_times_out(repo, monkeypatch):
+    (repo / "posts").mkdir()
+    for i in range(3):
+        (repo / "posts" / f"p{i}.md").write_text("x")
+    real = gitview._git
+
+    def slow(r, *args, **kw):
+        if "--untracked-files=all" in args:
+            raise gitview.GitError(504, "git_timeout", "too slow")
+        return real(r, *args, **kw)
+    monkeypatch.setattr(gitview, "_git", slow)
+    s = gitview.summary(repo)
+    assert not s["error"] and s["untracked"] == 2           # new.txt and the posts folder
+
+
+def test_unicode_line_separators_in_a_file_name_do_not_split_it(repo):
+    names = ["guide\u2028texte.txt", "guide\u0085texte2.txt"]
+    for n in names:
+        (repo / n).write_text("x")
+    gitview.clear_cache()
+    assert gitview.summary(repo)["untracked"] == 3          # new.txt + the two files
+    _git(repo, "add", *names)
+    _git(repo, "commit", "-qm", "odd names")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert sorted(f["path"] for f in gitview.commit(str(repo), sha)["files"]) == sorted(names)
+    (repo / names[0]).write_text("y")
+    gitview.clear_cache()
+    s = gitview.summary(repo)
+    assert s["changed"] == 2 and s["untracked"] == 1        # f0.txt and the one edited file
+
+
+def test_commit_detail_in_a_sha256_repository(org):
+    gitview.clear_cache()
+    r = config.files_root() / "sites" / "hash256"
+    r.mkdir(parents=True)
+    try:
+        _git(r, "init", "-q", "-b", "main", "--object-format=sha256")
+    except subprocess.CalledProcessError:
+        pytest.skip("this git has no SHA-256 object format")
+    (r / "a.txt").write_text("1")
+    _git(r, "add", ".")
+    _git(r, "commit", "-qm", "first")
+    sha = subprocess.run(["git", "-C", str(r), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert len(sha) == 64
+    assert gitview.commit(str(r), sha)["files"][0]["path"] == "a.txt"
+    gitview.clear_cache()
+    assert gitview.commit(str(r), sha[:12])["sha"] == sha
+    assert not gitview.summary(r)["error"]
+
+
+def test_commit_detail_totals_cover_every_file_before_the_cut(repo):
+    for i in range(301):
+        (repo / f"z{i:03}.txt").write_text("1\n")
+    (repo / "z300.txt").write_text("1\n" * 95)             # the last one, after the 300th
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "many")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    c = gitview.commit(str(repo), sha)
+    # new.txt (1 line) is also in the commit: 300 one-line files + 95 + new.txt + f0.txt change
+    total = int(subprocess.run(["git", "-C", str(repo), "show", "--format=", "--numstat", sha], capture_output=True,
+                               text=True).stdout.count("\n"))
+    assert len(c["files"]) == 300 and c["files_total"] == total > 300
+    add = sum(int(l.split("\t")[0]) for l in subprocess.run(["git", "-C", str(repo), "show", "--format=", "--numstat", sha],
+              capture_output=True, text=True).stdout.splitlines() if l)
+    assert c["additions"] == add and c["additions"] > sum(f["additions"] for f in c["files"])
+    assert c["deletions"] == 1                               # f0.txt: "1" -> "changed" is not a removal-only change
 
 
 def test_unknown_user_home_is_a_git_error(client, org):

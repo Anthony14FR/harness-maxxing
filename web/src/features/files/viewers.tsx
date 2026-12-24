@@ -213,6 +213,14 @@ export function usePanZoom(
         const r = el.getBoundingClientRect()
         pinching.current = { z0: o.current, fx: (mid.x - r.left) / (r.width || 1), fy: (mid.y - r.top) / (r.height || 1), last: o.current }
       },
+      pinchRepair: (mid) => {
+        const p = pinching.current
+        const el = box.current?.querySelector<HTMLElement>('[data-zoomable]')
+        if (!p || !el) return
+        const r = el.getBoundingClientRect()
+        p.fx = (mid.x - r.left) / (r.width || 1)
+        p.fy = (mid.y - r.top) / (r.height || 1)
+      },
       pinch: (scale, mid) => {
         const p = pinching.current
         const o = tz.current

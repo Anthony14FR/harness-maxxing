@@ -26,7 +26,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from typing import Any
 
 import httpx
@@ -48,6 +48,8 @@ PRUNE = {"node_modules", "__pycache__", "venv", "site-packages", "dist", "build"
 # not a project, so the Git page does not list it; its graph still opens by its path
 THROWAWAY = {"tmp", "temp", "scratch"}
 SHA_RE = re.compile(r"\A[0-9a-fA-F]{4,40}\Z")
+LOCAL_SHA_RE = re.compile(r"\A[0-9a-fA-F]{4,64}\Z")     # a local clone may use the SHA-256 object format
+EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 FULL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 GH_PATH_RE = re.compile(r"/*([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
 SCP_REMOTE_RE = re.compile(r"(?:[^@/:]+@)?([^/:]+):(.*)")
@@ -123,8 +125,12 @@ def _git(repo: Path, *args: str, timeout: int = GIT_TIMEOUT) -> str:
            "GIT_ATTR_SOURCE": EMPTY_TREE}
     try:
         env.update(_filter_overrides(repo))
-        r = subprocess.run(["git", *SAFE_GIT, "-C", str(repo), *args],
+        r = subprocess.run(["git", *SAFE_GIT, "-c", "i18n.logOutputEncoding=UTF-8", "-C", str(repo), *args],
                            capture_output=True, text=True, timeout=timeout, env=env, errors="replace")
+        if r.returncode != 0 and "attr-source" in r.stderr:      # a SHA-256 repository: its empty tree has another id
+            env["GIT_ATTR_SOURCE"] = EMPTY_TREE_SHA256
+            r = subprocess.run(["git", *SAFE_GIT, "-c", "i18n.logOutputEncoding=UTF-8", "-C", str(repo), *args],
+                               capture_output=True, text=True, timeout=timeout, env=env, errors="replace")
     except FileNotFoundError:
         raise GitError(500, "no_git", "git is not installed on this server") from None
     except ValueError:                                 # a NUL byte in an argument
@@ -203,8 +209,13 @@ def summary(repo: Path) -> dict:
                            "behind": 0, "changed": 0, "untracked": 0, "last_commit": None, "last_subject": "",
                            "remote": None, "github": None, "error": None}
     try:
-        st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
-        lines = st.splitlines()
+        try:                       # every untracked file, not one per folder; a huge untracked tree falls back to grouped
+            st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=all")
+        except GitError as e:
+            if e.code != "git_timeout":
+                raise
+            st = _git(repo, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+        lines = st.split("\n")                # not splitlines(): U+2028 or U+0085 in a file name is not a line end
         head = lines[0][3:] if lines and lines[0].startswith("## ") else ""
         m = re.match(r"(?:No commits yet on |Initial commit on )?([^.\s]+(?:\.[^.\s]+)*?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$", head)
         if head.startswith("HEAD (no branch)"):
@@ -317,7 +328,7 @@ def resolve(path: str) -> Path:
 def _refs(deco: str) -> list[dict]:
     """%D with --decorate=full ("HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1")."""
     refs = []
-    for r in (x.strip() for x in deco.split(",") if x.strip()):
+    for r in (x.strip() for x in deco.split(", ") if x.strip()):   # a ref name holds no space but may hold a comma
         current = r.startswith("HEAD -> ")
         if current:
             refs.append({"name": "HEAD", "kind": "head"})
@@ -334,7 +345,7 @@ def _refs(deco: str) -> list[dict]:
 
 
 GRAPH_CACHE_MAX = 32
-_graphs: dict[tuple, list[dict]] = {}      # (repo, limit, selection, refs fingerprint) -> commits (newest used last)
+_graphs: dict[tuple, list[dict]] = {}      # (repo, selection, refs fingerprint) -> commits (newest used last)
 _summaries: dict[tuple, tuple[float, dict]] = {}   # same keys + config -> (when, summary): the changed files, for CACHE_S
 
 
@@ -376,12 +387,12 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
         prints = None
     if branches:
         # a branch or remote branch is found in the refs list; anything else (a tag, a sha, HEAD~2) asks git
-        known = set()
+        known = {}                  # short name -> full ref name (a tag may share the short name)
         for ln in (prints or "").splitlines():
             name = ln.rpartition(" ")[2]
             for pre in ("refs/heads/", "refs/remotes/"):
                 if name.startswith(pre):
-                    known.add(name[len(pre):])
+                    known[name[len(pre):]] = name
         refs = []
         for b in branches[:MAX_BRANCHES]:
             b = b.strip()
@@ -389,7 +400,7 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
                 continue
             for cand in (b, f"origin/{b}"):
                 if cand in known:
-                    refs.append(cand)
+                    refs.append(known[cand])
                     continue
                 if cand != b and prints is not None:    # origin/<b> is a remote branch or nothing
                     continue
@@ -411,14 +422,14 @@ def graph(path: str, limit: int = DEFAULT_LIMIT, branches: list[str] | None = No
     except GitError:
         pass
     stamps = _stamps(repo)
-    key = ((str(repo), limit, tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
+    key = ((str(repo), tuple(sel), head, hashlib.sha1(prints.encode()).hexdigest(), stamps[:1])
            if prints is not None else None)
     with _lock:
         commits = _graphs.pop(key, None) if key else None
         if commits is not None:
             _graphs[key] = commits
     if commits is None:
-        commits = _log_graph(repo, sel, limit)
+        commits = _log_graph(repo, sel, MAX_LIMIT)   # one bounded walk for every page size: 200 and 500 are prefixes of 1000
         if key:
             with _lock:
                 _graphs[key] = commits
@@ -485,7 +496,7 @@ COMMIT_CACHE_MAX = 64
 
 def commit(path: str, sha: str) -> dict:
     repo = resolve(path)
-    if not SHA_RE.match(sha or ""):
+    if not LOCAL_SHA_RE.match(sha or ""):
         raise GitError(400, "bad_sha", "invalid commit id")
     try:  # a tree, blob or annotated tag id would be "shown" as raw content with an empty author
         found = _git(repo, "rev-parse", "--verify", "--quiet", sha + "^{commit}").strip()
@@ -509,15 +520,18 @@ def commit(path: str, sha: str) -> dict:
     raw = _git(repo, *(a for a in show if a != "--numstat"), "--raw", "--no-renames", sha)
     small = raw.count("\n") <= RENAMES_MAX_FILES  # rename detection pairs every file: only on a commit of normal size
     stat = _git(repo, *show, "-M" if small else "--no-renames", sha)
-    for ln in stat.splitlines():
+    for ln in stat.split("\n"):                    # not splitlines(): U+2028 or U+0085 in a file name is not a line end
         cols = ln.split("\t")
         if len(cols) == 3:
             add, rem, name = cols
             files.append({"path": name, "additions": int(add) if add.isdigit() else None,
                           "deletions": int(rem) if rem.isdigit() else None})
+    add = sum(f["additions"] or 0 for f in files)
+    rem = sum(f["deletions"] or 0 for f in files)
     out = {"sha": h, "parents": parents.split(), "author": an, "email": ae,
            "date": int(ct) if ct.isdecimal() and ct.isascii() else 0,
-           "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files)}
+           "message": _clip(body.strip(), MESSAGE_MAX), "files": files[:300], "files_total": len(files),
+           "additions": add, "deletions": rem}
     with _lock:
         _commits[key] = out
         while len(_commits) > COMMIT_CACHE_MAX:
@@ -741,15 +755,27 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
     limit = max(1, min(MAX_LIMIT, int(limit or DEFAULT_LIMIT)))
     info = _gh_repo(full, f"/repos/{full}")
     default = info.get("default_branch") or "main"
-    all_b = _gh_repo(full, f"/repos/{full}/branches", {"per_page": 100})
+    all_b: list = []
+    for page in range(1, 6):                              # 100 a page, 500 branches at most
+        batch = _gh_repo(full, f"/repos/{full}/branches", {"per_page": 100, "page": page})
+        all_b += batch if isinstance(batch, list) else []
+        if not isinstance(batch, list) or len(batch) < 100:
+            break
     heads = {b["name"]: b["commit"]["sha"] for b in all_b}
     if branches:
+        for b in (x.strip() for x in branches):           # a branch past the pages read: ask for it by name
+            if b and b not in heads and len(all_b) >= 500:
+                try:
+                    one = _gh_repo(full, f"/repos/{full}/branches/{quote(b, safe='/')}")
+                    heads[b] = one["commit"]["sha"]
+                except (GitError, KeyError, TypeError):
+                    pass
         wanted = [b for b in (x.strip() for x in branches) if b in heads]
         if not wanted:
             raise GitError(404, "no_branch", f"none of these branches exist: {', '.join(branches)}")
-    else:
-        wanted = [default] + [b for b in heads if b != default]
-    wanted = wanted[: max_branches + 1]
+        wanted = wanted[: max_branches + 1]
+    else:                                                 # the other branches: the newest tips (judged on a few more)
+        wanted = [default] + [b for b in heads if b != default][: 3 * max_branches]
 
     deeper = []                                           # the default branch has more history than what was read
 
@@ -767,6 +793,10 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         lists = list(ex.map(fetch, wanted))
+    if not branches and len(wanted) > max_branches + 1:   # keep the branches whose last commit is the newest
+        tip = lambda i: _ts(((lists[i][0].get("commit") or {}).get("committer") or {}).get("date")) if lists[i] else 0
+        keep = sorted(sorted(range(1, len(wanted)), key=lambda i: -tip(i))[:max_branches])
+        wanted, lists = [wanted[0]] + [wanted[i] for i in keep], [lists[0]] + [lists[i] for i in keep]
     by_sha: dict[str, dict] = {}
     for lst in lists:
         for c in lst:
@@ -786,7 +816,7 @@ def github_graph(full_name: str, limit: int = DEFAULT_LIMIT, branches: list[str]
          "branch": default, "private": bool(info.get("private")), "permission": _perm(info.get("permissions")),
          "url": info.get("html_url"), "description": info.get("description") or "",
          "branches": len(heads), "branches_shown": len(wanted)}
-    return {"repo": s, "commits": commits[:limit], "truncated": tip_count > limit or len(heads) > len(wanted) or bool(deeper)}
+    return {"repo": s, "commits": commits[:limit], "truncated": tip_count > limit or bool(deeper)}
 
 
 def _topo(commits: list[dict]) -> list[dict]:
@@ -823,7 +853,9 @@ def github_commit(full_name: str, sha: str) -> dict:
     return {"sha": c["sha"], "parents": [p["sha"] for p in c.get("parents") or []],
             "author": (cm.get("author") or {}).get("name") or "", "email": (cm.get("author") or {}).get("email") or "",
             "date": _ts((cm.get("author") or {}).get("date")), "message": _clip((cm.get("message") or "").strip(), MESSAGE_MAX),
-            "files": files[:300], "files_total": len(files), "url": c.get("html_url")}
+            "files": files[:300], "files_total": len(files), "url": c.get("html_url"),
+            **({"additions": c["stats"].get("additions") or 0, "deletions": c["stats"].get("deletions") or 0}
+               if isinstance(c.get("stats"), dict) else {})}
 
 
 OWN_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")

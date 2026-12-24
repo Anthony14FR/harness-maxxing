@@ -1576,6 +1576,9 @@ export type GitCommitDetail = {
   message: string
   files: { path: string; additions: number | null; deletions: number | null }[]
   files_total: number
+  /** Totals over every file, before the list is cut; absent from an older server. */
+  additions?: number
+  deletions?: number
   url?: string
 }
 export type GitPull = { number: number; title: string; author: string | null; head: string | null; base: string | null; draft: boolean; url: string; updated: number; state?: 'open' | 'closed' | 'merged'; /** By someone who is not owner, member or collaborator. */ outside?: boolean; /** A review is asked from one of the server's GitHub accounts. */ review_me?: boolean }
