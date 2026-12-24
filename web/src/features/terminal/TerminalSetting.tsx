@@ -17,6 +17,8 @@ export function TerminalSetting({ on }: { on: boolean }) {
   const [pw, setPw] = React.useState('')
   const [err, setErr] = React.useState('')
   const [busy, setBusy] = React.useState(false)
+  // each opening of the window has a number: the answer of a submit from an opening that is over must not touch the new one
+  const opening = React.useRef(0)
   // an account of a Hub: decided by its organization (asked before the password, not after)
   const { data: s } = useSettings()
   const locked = !!s?.managed && 'code_mode' in s.managed.locked
@@ -26,11 +28,14 @@ export function TerminalSetting({ on }: { on: boolean }) {
   }
   // the password typed is never kept once the window is closed
   const close = () => {
+    opening.current++
+    setBusy(false)
     setAsking(false)
     setPw('')
     setErr('')
   }
   const enable = async () => {
+    const mine = opening.current
     setBusy(true)
     setErr('')
     try {
@@ -38,9 +43,9 @@ export function TerminalSetting({ on }: { on: boolean }) {
       close()
       refresh()
     } catch (e) {
-      setErr(isApiError(e, 'bad_password') ? t('term.badPassword') : errorMessage(e))
+      if (mine === opening.current) setErr(isApiError(e, 'bad_password') ? t('term.badPassword') : errorMessage(e))
     } finally {
-      setBusy(false)
+      if (mine === opening.current) setBusy(false)
     }
   }
   return (
@@ -53,7 +58,10 @@ export function TerminalSetting({ on }: { on: boolean }) {
             checked={on}
             disabled={locked}
             onCheckedChange={(v) => {
-              if (v) return setAsking(true)
+              if (v) {
+                opening.current++
+                return setAsking(true)
+              }
               termApi.disable().then(refresh, (e) => toast.error(errorMessage(e)))
             }}
           />
