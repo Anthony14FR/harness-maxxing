@@ -3790,3 +3790,10 @@ def test_the_usage_table_is_empty_from_its_rows_not_from_the_session_count():
     table = src[src.index('<tbody className="divide-y">'):]
     empty = table[:table.index("stats.period.none")]
     assert "{!rows.length && (" in empty and "totals.sessions" not in empty
+
+
+def test_the_secret_field_of_a_device_request_is_named_like_its_placeholder(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "secretLabel.ts", "return [m.secretLabelKey(true), m.secretLabelKey(false), m.secretLabelKey()]")
+    bar = (WEB / "features" / "devices" / "SessionDevices.tsx").read_text(encoding="utf-8")
+    assert "placeholder={label}" in bar and "aria-label={label}" in bar
+    assert out == ["devices.ask.secretReplace", "devices.ask.secretNew", "devices.ask.secretNew"]
