@@ -4,6 +4,7 @@ import { setWorkspaceZone } from '../format'
 import type { Ok, Profile, RegisterState, Settings } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
+import { orderedOptions } from './ordered'
 
 export const settingsQuery = () => ({ queryKey: qk.settings, queryFn: () => api.get<Settings>('/api/settings').then((s) => (setWorkspaceZone(s?.timezone), s)) })
 export function useSettings(enabled = true) {
@@ -39,24 +40,11 @@ const profileQuery = () => ({ queryKey: qk.profile, queryFn: () => api.get<Profi
 export function useProfile() {
   return useQuery(profileQuery())
 }
-/** Optimistic: the pseudo changes everywhere at once; rolled back on error. */
+/** Optimistic: the pseudo changes everywhere at once. One request at a time (a late answer must not put an older
+ *  colour back): the profile is read again from the server once the last one has settled. */
 export function useSaveProfile() {
   const qc = useQueryClient()
-  return useMut((p: Profile) => api.put<Profile>('/api/settings/profile', p), {
-    onMutate: async (p) => {
-      await qc.cancelQueries({ queryKey: qk.profile })
-      const prev = qc.getQueryData<Profile>(qk.profile)
-      qc.setQueryData<Profile>(qk.profile, p)
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      const c = ctx as { prev?: Profile } | undefined
-      if (c?.prev) qc.setQueryData(qk.profile, c.prev)
-    },
-    onSuccess: (p) => {
-      qc.setQueryData(qk.profile, p)
-    },
-  })
+  return useMut((p: Profile) => api.put<Profile>('/api/settings/profile', p), orderedOptions<Profile, Profile>(qc, 'profile-save', qk.profile, (p) => (old) => ({ ...old, ...p })))
 }
 
 /** The profile photo (the UI sends a 256 px square, see Settings -> Profile); removing it brings back emoji / initials. */

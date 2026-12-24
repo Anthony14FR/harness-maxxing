@@ -734,6 +734,12 @@ const out = {{ ok: await run(false), failed: await run(true) }}
     assert "orderedOptions" in (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
 
 
+def test_the_profile_is_saved_one_request_at_a_time_and_read_again_at_the_end():
+    src = (WEB / "lib" / "queries" / "settings.ts").read_text(encoding="utf-8")
+    body = src[src.index("export function useSaveProfile()"):][:600]
+    assert "orderedOptions<Profile, Profile>(qc, 'profile-save', qk.profile" in body and "setQueryData(qk.profile, p)" not in body
+
+
 def test_the_reading_position_is_saved_when_the_page_is_hidden_or_left_within_400_ms(tmp_path):
     _read_pos_module(tmp_path, "a")
     out = _run_main(tmp_path, """
