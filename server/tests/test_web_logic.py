@@ -336,6 +336,16 @@ def test_a_configured_backup_destination_with_no_keys_left_can_be_switched_off(t
     assert "set.mutate({ name: '' })" in gone and "infra.bk.remoteGone" in gone
 
 
+def test_a_failed_or_interrupted_job_of_the_infra_panels_can_be_closed_to_try_again():
+    jv = (WEB / "features" / "infra" / "JobView.tsx").read_text(encoding="utf-8")
+    assert "onClose && !running" in jv     # the close button shows once the job is no longer running
+    for f in (WEB / "features" / "infra").glob("*.tsx"):
+        for tag in re.findall(r"<JobView\b.*?/>", f.read_text(encoding="utf-8")):
+            assert "onClose=" in tag, f"{f.name}: {tag}"     # else the id of a failed job keeps the button of its action disabled
+    panels = (WEB / "features" / "infra" / "HostingPanels.tsx").read_text(encoding="utf-8")
+    assert "disabled={!!job}" in panels[panels.index("infra-remove") - 300:panels.index("infra-remove")]   # still blocked while it runs
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"

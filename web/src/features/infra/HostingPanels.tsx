@@ -316,7 +316,7 @@ export function DangerZone({ r, onGone }: { r: InfraResource; onGone: () => void
       <Button size="sm" variant="outline" className="justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10" disabled={!!job} loading={remove.isPending} onClick={go} data-testid="infra-remove">
         <Trash2 /> {t('infra.rm.remove')}
       </Button>
-      {job && <JobView id={job} onDone={(j) => j.status === 'done' && setTimeout(onGone, 1200)} />}
+      {job && <JobView id={job} onDone={(j) => j.status === 'done' && setTimeout(onGone, 1200)} onClose={() => setJob(null)} />}
     </Fold>
   )
 }
