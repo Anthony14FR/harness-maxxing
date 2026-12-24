@@ -531,6 +531,32 @@ def test_a_purge_keeps_and_retries_a_thread_after_a_temporary_server_error(mx_st
     assert gateway.threads_to_delete() == 0
 
 
+def test_a_purge_keeps_a_thread_made_while_it_ran(mx_state, monkeypatch):
+    gateway.mutate_tg(lambda t: t.update(mode="simple", chat_id=555, threads={"#crons": 5},
+                                         session_threads={"s1": {"tid": 11, "name": "a"}}))
+
+    async def nap(_s):
+        return None
+    monkeypatch.setattr(gateway, "PURGE_PAUSE", 0)
+    monkeypatch.setattr(gateway.asyncio, "sleep", nap)
+
+    async def call(method, **params):
+        if params["message_thread_id"] == 11:                    # a sync stores 22 and re-creates s1 meanwhile
+            gateway.mutate_tg(lambda t: t["session_threads"].update({"s2": {"tid": 22, "name": "b"}}))
+        if params["message_thread_id"] == 5:
+            gateway.mutate_tg(lambda t: t["session_threads"].update({"s1": {"tid": 33, "name": "a"}}))
+        return True
+    assert asyncio.run(gateway.purge_with(call)) == 2
+    assert gateway.tg_config()["session_threads"] == {"s2": {"tid": 22, "name": "b"}, "s1": {"tid": 33, "name": "a"}}
+    assert gateway.tg_config()["threads"] == {}
+    assert gateway.threads_to_delete() == 2
+
+    async def ok(method, **params):
+        return True
+    assert asyncio.run(gateway.purge_with(ok)) == 2
+    assert gateway.threads_to_delete() == 0
+
+
 def test_threads_left_to_delete_get_no_message_and_are_purged_by_the_sync_loop(mx_state, monkeypatch):
     gateway.mutate_tg(lambda t: t.update(mode="simple", chat_id=555, threads={"#alerts": 5}, session_threads={}))
     assert gateway._target("#alerts") == (555, None)             # simple = one chat, the leftover thread is not used
