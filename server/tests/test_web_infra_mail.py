@@ -188,3 +188,20 @@ out({ a: a.count, b: b.count, same: a.boxes.split(',').length === 100 && a.doms 
 """)
     assert out["same"], "the filtered view lost mailboxes or domains"
     assert out["b"] <= out["a"] * 2.5, f"reads of r.account grow faster than the data: {out['a']} for 100, {out['b']} for 200"
+
+
+def test_a_domain_card_finds_the_mailbox_of_each_route_without_scanning_the_list(tmp_path):
+    out = run(tmp_path, r"""
+const reads = (n) => {
+  let count = 0
+  const routes = Array.from({ length: n }, (_, i) => ({ via: 'server', kind: 'mailbox', domain: 'a.org', address: `a${i}@a.org`, account: 'b' + i, to: [] }))
+  const mailboxes = Array.from({ length: n }, (_, i) => ({ get id() { count++; return 'b' + i }, domain: 'a.org', address: `a${i}@a.org` }))
+  const card = ctx.DomainCard({ domain: 'a.org', v: view({ routes, mailboxes, domains: [{ ...none, domain: 'a.org' }] }) })
+  const lines = (function n(x) { return Array.isArray(x) ? x.reduce((s, y) => s + n(y), 0) : x && typeof x === 'object' ? (x.tag === 'li' ? 1 : 0) + n(x.children) : 0 })(card)
+  return { count, lines }
+}
+const a = reads(100), b = reads(200)
+out({ a: a.count, b: b.count, la: a.lines, lb: b.lines })
+""")
+    assert (out["la"], out["lb"]) == (100, 200), "one line per mailbox expected"
+    assert out["b"] <= out["a"] * 2.5, f"reads of b.id grow faster than the mailboxes: {out['a']} for 100, {out['b']} for 200"
