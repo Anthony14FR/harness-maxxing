@@ -202,15 +202,16 @@ def cached(pid: str, version: str) -> tuple[Path, str] | None:
             if not data or not sniff(data) or oversized(data) or hashlib.sha256(data).hexdigest()[:16] != version:
                 _remember_failure(key)
                 return None
-            d.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{pid}-", suffix=".part")
+            tmp = ""
 
             def publish() -> None:
                 for old in d.glob(f"{pid}-*"):  # one version per person
                     if old.name != p.name:
                         old.unlink(missing_ok=True)
                 os.replace(tmp, p)
-            try:
+            try:                                # a full or read-only disk anywhere below: unavailable, not a 500
+                d.mkdir(parents=True, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{pid}-", suffix=".part")
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
                 # published under the lock that guards the peers: a version announced no more (replaced, removed)
@@ -219,7 +220,8 @@ def cached(pid: str, version: str) -> tuple[Path, str] | None:
                     Path(tmp).unlink(missing_ok=True)
                     return None
             except OSError:
-                Path(tmp).unlink(missing_ok=True)
+                if tmp:
+                    Path(tmp).unlink(missing_ok=True)
                 return None
         finally:
             with _busy_lock:

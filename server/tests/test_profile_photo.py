@@ -261,6 +261,25 @@ def test_a_download_finished_late_never_puts_back_a_replaced_or_removed_photo(cl
         _contact(monkeypatch, photo=v)
 
 
+def test_a_full_cache_disk_makes_the_photo_unavailable_not_a_server_error(client, monkeypatch):
+    import errno
+    import tempfile
+    v = hashlib.sha256(PNG).hexdigest()[:16]
+    _contact(monkeypatch, photo=v)
+    monkeypatch.setattr(teampeer, "_http", lambda: _Http(PNG))
+    monkeypatch.setattr(profile_photo, "_failed", {})
+    url = f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}"
+    real = tempfile.mkstemp
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+    assert client.get(url).status_code == 404 and _cache_files() == []
+    assert not profile_photo._busy and not teampeer._lock._depth       # nothing left held
+    monkeypatch.setattr(tempfile, "mkstemp", real)
+    assert client.get(url).status_code == 200
+
+
 def test_a_forgotten_contacts_photo_is_deleted_and_never_served(client, monkeypatch):
     v = hashlib.sha256(PNG).hexdigest()[:16]
     _contact(monkeypatch, photo=v)
