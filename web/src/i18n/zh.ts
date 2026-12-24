@@ -1756,6 +1756,7 @@ export const zh: Record<keyof typeof en, string> = {
   "infra.srv.host": "地址（IP 或主机名）",
   "infra.srv.user": "SSH 用户",
   "infra.srv.port": "端口",
+  "infra.srv.badPort": "端口是 1 到 65535 之间的数字。",
   "infra.srv.pasteKey": "该服务器尚未接受本服务器的任何密钥。请在该服务器上运行：",
   "infra.srv.pasteThen": "然后点击重试。",
   "infra.srv.retry": "重试",

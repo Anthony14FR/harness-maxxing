@@ -7,6 +7,7 @@ import { useInfraConnect, useInfraDomainAdd, useInfraDomainRemove, useInfraServe
 import type { InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { useT } from '@/i18n'
+import { sshPort } from './port'
 import {
   Button, CopyButton, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input, confirm, useMask, usePresentation,
 } from '@/components/ui'
@@ -95,16 +96,20 @@ export function AddServer() {
   const t = useT()
   const [open, setOpen] = React.useState(false)
   const [f, setF] = React.useState({ host: '', user: 'root', port: '22', label: '' })
+  const [badPort, setBadPort] = React.useState(false)
   const connect = useInfraConnect()
   const out = connect.data
   const close = () => {
     setOpen(false)
     connect.reset()
     setF({ host: '', user: 'root', port: '22', label: '' })
+    setBadPort(false)
   }
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port: Number(f.port) || 22, label: f.label.trim() }, { onSuccess: (o) => o.connected && close() })
+    const port = sshPort(f.port)
+    if (port === null) return setBadPort(true)
+    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port, label: f.label.trim() }, { onSuccess: (o) => o.connected && close() })
   }
   return (
     <>
@@ -126,9 +131,14 @@ export function AddServer() {
                 <Input value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
               </FormField>
               <FormField label={t('infra.srv.port')}>
-                <Input value={f.port} onChange={(e) => setF({ ...f, port: e.target.value.replace(/\D/g, '') })} inputMode="numeric" />
+                <Input aria-invalid={badPort || undefined} value={f.port} onChange={(e) => (setBadPort(false), setF({ ...f, port: e.target.value.replace(/\D/g, '') }))} inputMode="numeric" />
               </FormField>
             </div>
+            {badPort && (
+              <p className="-mt-1.5 text-[13px] leading-snug text-destructive" role="alert">
+                {t('infra.srv.badPort')}
+              </p>
+            )}
             <FormField label={t('infra.srv.label')}>
               <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('infra.srv.labelPlaceholder')} />
             </FormField>

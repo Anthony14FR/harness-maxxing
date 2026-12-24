@@ -1756,6 +1756,7 @@ export const ja: Record<keyof typeof en, string> = {
   "infra.srv.host": "アドレス（IP またはホスト名）",
   "infra.srv.user": "SSH ユーザー",
   "infra.srv.port": "ポート",
+  "infra.srv.badPort": "ポートは1～65535の数値です。",
   "infra.srv.pasteKey": "このサーバーでは、ここからのキーがまだ受け入れられていません。そのサーバーで次を実行してください：",
   "infra.srv.pasteThen": "その後、「再試行」をクリックしてください。",
   "infra.srv.retry": "再試行",

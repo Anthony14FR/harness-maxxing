@@ -310,6 +310,15 @@ def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     assert "daysLeftShown(d.cert.days_left)" in (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text(encoding="utf-8")
 
 
+def test_the_ssh_port_of_a_new_server_is_22_only_when_the_field_is_empty(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "infra" / "port.ts", """
+        return ['', '  ', '22', '2200', '0', '00', '65535', '65536', '99999', '123456', 'abc', '1e3', '0x16', '-1', '22.5'].map((v) => m.sshPort(v))""")
+    assert out == [22, 22, 22, 2200, None, None, 65535, None, None, None, None, None, None, None, None]
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text(encoding="utf-8")
+    assert "Number(f.port) || 22" not in src and "sshPort(f.port)" in src
+    assert "if (port === null) return setBadPort(true)" in src       # nothing is sent for a refused port
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"

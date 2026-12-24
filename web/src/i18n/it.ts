@@ -1756,6 +1756,7 @@ export const it: Record<keyof typeof en, string> = {
   "infra.srv.host": "Indirizzo (IP o nome host)",
   "infra.srv.user": "Utente SSH",
   "infra.srv.port": "Porta",
+  "infra.srv.badPort": "Una porta è un numero da 1 a 65535.",
   "infra.srv.pasteKey": "Questo server non accetta ancora nessuna chiave da qui. Su quel server, esegui:",
   "infra.srv.pasteThen": "Poi clicca su Riprova.",
   "infra.srv.retry": "Riprova",
