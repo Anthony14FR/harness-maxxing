@@ -43,7 +43,9 @@ const bare = (s: string) => {
 
 export function matchInfra(spec: InfraBlockSpec, all: InfraResource[]): InfraResource[] {
   const out: InfraResource[] = []
+  const seen = new Set<InfraResource>()
   for (const p of spec.picks) {
+    if (out.length >= MAX) break
     const v = bare(p.value)
     const low = v.toLowerCase()
     const same = (r: InfraResource, fold: boolean) => {
@@ -59,20 +61,27 @@ export function matchInfra(spec: InfraBlockSpec, all: InfraResource[]): InfraRes
           ofKind.find((r) => same(r, false)) ||
           ofKind.find((r) => same(r, true)) ||
           ofKind.find((r) => bare(r.name).toLowerCase().includes(low))
-    if (hit && !out.includes(hit)) out.push(hit)
+    if (hit && !seen.has(hit)) {
+      seen.add(hit)
+      out.push(hit)
+    }
   }
   if (spec.project || spec.kind || spec.location)
-    for (const r of all)
+    for (const r of all) {
+      if (out.length >= MAX) break
       if (
         (!spec.project || r.project === spec.project) &&
         (!spec.kind || r.kind === spec.kind) &&
         (!spec.location || r.location === spec.location) &&
         !r.hidden &&
         !r.details.system &&
-        !out.includes(r)
-      )
+        !seen.has(r)
+      ) {
+        seen.add(r)
         out.push(r)
-  return out.slice(0, MAX)
+      }
+    }
+  return out
 }
 
 function InfraBlock({ code, className }: { code: string; className?: string }) {
