@@ -215,6 +215,108 @@ def test_a_site_from_git_builds_and_deploys(on, fake_caddy, tmp_path):
     assert registry.resources()[rid]["recipe"]["git"]["build"] == "sh build.sh && true"
 
 
+@pytest.fixture
+def git_site(on, fake_caddy, tmp_path):
+    """A site made from a local repository: (resource id, its clone, push(build.sh) = a new commit)."""
+    src = tmp_path / "src"
+    src.mkdir()
+
+    def push(build):
+        (src / "build.sh").write_text(build)
+        for a in (["add", "."], ["commit", "-qm", "change"]):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=src, check=True,
+                           capture_output=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=src, check=True)
+    push("mkdir -p dist node_modules/pkg && echo v1 > dist/index.html\n")
+    s = hosting.check_site({"name": "handbook", "source": "git", "repo": "https://example.com/acme/docs.git",
+                            "branch": "main", "build": "sh build.sh", "output": "dist"})
+    s["repo"] = str(src)                                     # a local repository: no network in tests
+    res = hosting.create_site(s, print)
+    return res["id"], hosting.sites_root() / "handbook", push
+
+
+@pytest.mark.parametrize("build", ["exit 1\n", "true\n"], ids=["build-fails", "nothing-to-publish"])
+def test_a_failed_deploy_keeps_the_site_online(git_site, build):
+    rid, clone, push = git_site
+    push(build)
+    with pytest.raises(ActionError):
+        hosting.deploy_site(rid, print)
+    assert (clone / "dist" / "index.html").read_text() == "v1\n"
+    assert (clone / "node_modules" / "pkg").is_dir()
+    assert [p.name for p in clone.parent.iterdir()] == ["handbook"]
+    push("mkdir -p dist && echo v3 > dist/index.html\n")      # the next good push goes online
+    hosting.deploy_site(rid, print)
+    assert (clone / "dist" / "index.html").read_text() == "v3\n"
+
+
+def test_a_site_is_served_while_it_builds(git_site, tmp_path):
+    rid, clone, push = git_site
+    (clone / "dist" / "old.html").write_text("stale")
+    push(f"cat {clone}/dist/index.html > {tmp_path}/seen; ls node_modules >> {tmp_path}/seen\n"
+         "mkdir -p dist && echo v2 > dist/index.html\n")
+    hosting.deploy_site(rid, print)
+    assert (tmp_path / "seen").read_text() == "v1\npkg\n"    # the old page during the build, packages kept for it
+    assert [p.name for p in (clone / "dist").iterdir()] == ["index.html"]
+    assert (clone / "dist" / "index.html").read_text() == "v2\n" and (clone / "node_modules" / "pkg").is_dir()
+    assert [p.name for p in clone.parent.iterdir()] == ["handbook"]
+
+
+def test_the_served_packages_stay_in_place_during_a_build(git_site, tmp_path):
+    rid, clone, push = git_site
+    (clone / "node_modules" / "pkg" / "a.js").write_text("a")
+    (clone / "node_modules" / "own").symlink_to(clone / "dist")   # a link of an earlier build, to its own folder
+    push(f"cat {clone}/node_modules/pkg/a.js > {tmp_path}/seen; mkdir -p dist && echo v2 > dist/index.html\n"
+         f"cat node_modules/own/index.html >> {tmp_path}/seen; rm node_modules/pkg/a.js\nexit 1\n")
+    with pytest.raises(ActionError):
+        hosting.deploy_site(rid, print)
+    assert (tmp_path / "seen").read_text() == "av2\n"
+    assert (clone / "node_modules" / "pkg" / "a.js").read_text() == "a"
+
+
+def test_absolute_links_of_a_build_work_once_online(git_site):
+    rid, clone, push = git_site
+    push('mkdir -p dist assets && echo v2 > dist/index.html && echo logo > assets/logo.txt\n'
+         'ln -s "$PWD/assets" dist/assets; ln -s "$PWD/assets/logo.txt" dist/logo.txt; ln -s /etc dist/other\n')
+    hosting.deploy_site(rid, print)
+    assert (clone / "dist" / "assets" / "logo.txt").read_text() == "logo\n"
+    assert (clone / "dist" / "logo.txt").read_text() == "logo\n"
+    assert os.readlink(clone / "dist" / "other") == "/etc"
+
+
+def test_settings_saved_during_a_deploy_are_kept(git_site, monkeypatch):
+    rid, clone, push = git_site
+    real = hosting._build
+    monkeypatch.setattr(hosting, "_build",
+                        lambda *a: (real(*a), hosting.site_git_settings(rid, "next", None, None)))
+    hosting.deploy_site(rid, print)
+    git = hosting.site_of(rid)["recipe"]["git"]
+    assert git["branch"] == "next" and git["commit"]
+
+
+def test_a_waiting_deploy_uses_the_settings_of_its_turn(git_site, monkeypatch):
+    rid, clone, push = git_site
+    push("mkdir -p dist && echo v2 > dist/index.html\n")
+    real = hosting._deploy_lock
+
+    @contextlib.contextmanager
+    def lock(name):
+        with real(name):                                     # saved while this deploy was waiting
+            hosting.site_git_settings(rid, None, "sh build.sh && echo late >> dist/index.html", None)
+            yield
+    monkeypatch.setattr(hosting, "_deploy_lock", lock)
+    hosting.deploy_site(rid, print)
+    assert (clone / "dist" / "index.html").read_text() == "v2\nlate\n"
+
+
+def test_a_deploy_cut_between_two_folders_is_repaired_by_the_next(git_site):
+    rid, clone, push = git_site
+    os.rename(clone, clone.with_name(".handbook.previous"))
+    push("mkdir -p dist && echo v2 > dist/index.html\n")
+    hosting.deploy_site(rid, print)
+    assert (clone / "dist" / "index.html").read_text() == "v2\n"
+    assert [p.name for p in clone.parent.iterdir()] == ["handbook"]
+
+
 @pytest.mark.parametrize("spec,code", [
     ({"name": "Bad_name", "source": "empty"}, "invalid_name"),
     ({"name": "handbook", "source": "git", "repo": "file:///etc"}, "invalid_repo"),
