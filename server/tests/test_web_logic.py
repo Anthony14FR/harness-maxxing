@@ -340,7 +340,16 @@ def test_a_hidden_address_of_an_app_is_neither_its_link_nor_its_state(tmp_path):
     page = (infra / "InfraPage.tsx").read_text(encoding="utf-8")
     assert "const shown = new Map(visible.map((r) => [r.id, r]))" in page
     assert not re.search(r"(problemsOf|linesOf)\(.*byId\)", page) and "shown={shown}" in page
-    assert "toRows(\n    items.filter((r) => project === '_all' || r.project === project),\n    shown,\n  )" in src
+    assert "toRows(\n    items.filter((r) => !project || r.project === project),\n    shown,\n  )" in src
+
+
+def test_a_project_filter_of_infra_stays_visible_while_it_hides_something(tmp_path):
+    out = _run_ts(tmp_path, PLACES, "return [[['alpha', 'beta'], '_all'], [['alpha', 'beta'], 'alpha'], [['alpha'], 'alpha'], [['alpha'], '_all'], [['beta'], 'alpha'], [[], 'alpha']].map((x) => m.projectFilter(...x))")
+    assert [(x["project"], x["field"]) for x in out] == [(None, True), ("alpha", True), ("alpha", True), (None, False), (None, False), (None, False)]
+    src = (WEB / "features" / "infra" / "ResourceList.tsx").read_text(encoding="utf-8")
+    assert "projectFilter(projects, filter.project)" in src and "{field && (" in src and "(search || field) && (" in src
+    # "Nothing down, nothing to check" speaks of the whole place; on a phone the field shows once a project is picked
+    assert "!bad.length && !needle && !project && (" in src and "!project && 'max-sm:hidden'" in src
 
 
 def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):

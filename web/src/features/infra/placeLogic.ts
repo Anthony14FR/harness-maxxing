@@ -22,3 +22,10 @@ export function placesOf(r: Placed, byId: Map<string, Placed>): string[] {
   const hosts = [d.hosted_by, d.www_hosted_by].filter((x) => x !== 'server')
   return [...new Set([r.location, d.registrar, d.dns, ...hosts, ...linked].filter((x): x is string => !!x))]
 }
+
+/** The project filter of a list whose resources are in `projects`: the one applied, and whether its field shows. A filter
+ *  at work always shows, also when the place now open has a single project: it can hide a resource that is down. */
+export function projectFilter(projects: string[], picked: string): { project: string | null; field: boolean } {
+  const project = projects.includes(picked) ? picked : null
+  return { project, field: projects.length > 1 || project !== null }
+}

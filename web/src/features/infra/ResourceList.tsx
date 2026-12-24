@@ -8,6 +8,7 @@ import { useT, type TFn } from '@/i18n'
 import { Badge, Input, Select, Sensitive, StatusDot, useMask, usePresentation } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { KIND_ICON, STATUS_TONE, isProblem, statusText, subtitle } from './shared'
+import { projectFilter } from './placeLogic'
 import { placeInfo, placeOf, type Place } from './places'
 
 const ORDER: Record<string, number> = { down: 0, warn: 1, unknown: 2, ok: 3 }
@@ -144,10 +145,10 @@ export function ResourceList({ items, where, groups, v, byId, shown, filter, onF
   const t = useT()
   const mask = useMask()
   const projects = [...new Set(items.map((r) => r.project).filter(Boolean))].sort() as string[]
-  const project = projects.includes(filter.project) ? filter.project : '_all'
+  const { project, field } = projectFilter(projects, filter.project)
   const needle = filter.q.trim().toLowerCase()
   const rows = toRows(
-    items.filter((r) => project === '_all' || r.project === project),
+    items.filter((r) => !project || r.project === project),
     shown,
   )
     .filter((x) => !needle || [x.r, ...frontsOf(x.r, shown)].some((r) => haystack(r, t).includes(needle)))
@@ -159,7 +160,7 @@ export function ResourceList({ items, where, groups, v, byId, shown, filter, onF
   const search = items.length > 8 || !!filter.q
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      {(search || projects.length > 1) && (
+      {(search || field) && (
         <div className="flex flex-wrap items-center gap-2" data-testid="infra-filters">
           {search && (
             <div className="relative min-w-0 flex-1 basis-56 max-sm:basis-32">
@@ -167,12 +168,12 @@ export function ResourceList({ items, where, groups, v, byId, shown, filter, onF
               <Input value={filter.q} onChange={(e) => onFilter({ q: e.target.value })} placeholder={t('infra.search')} aria-label={t('infra.search')} className="h-9 pl-9" data-testid="infra-search" />
             </div>
           )}
-          {projects.length > 1 && (
+          {field && (
             <Select
-              value={project}
+              value={project ?? '_all'}
               onValueChange={(x) => onFilter({ project: x })}
               options={[{ value: '_all', label: t('infra.allProjects') }, ...projects.map((p) => ({ value: p, label: mask(p) }))]}
-              className="h-9 w-auto min-w-36 max-sm:hidden"
+              className={cn('h-9 w-auto min-w-36', !project && 'max-sm:hidden')}
               aria-label={t('infra.project')}
             />
           )}
@@ -183,7 +184,7 @@ export function ResourceList({ items, where, groups, v, byId, shown, filter, onF
         <Group key={g.title} title={parts.length > 1 || bad.length ? g.title : undefined} rows={g.rows} limit={SHOWN} line={line} />
       ))}
       {!rows.length && <p className="rounded-xl border border-dashed px-4 py-8 text-center text-[13px] text-muted-foreground">{t('infra.noMatch')}</p>}
-      {rows.length > 0 && !bad.length && !needle && (
+      {rows.length > 0 && !bad.length && !needle && !project && (
         <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <CheckCircle2 className="size-4 text-success" /> {t('infra.noProblem')}
         </p>
