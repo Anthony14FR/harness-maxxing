@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, seg } from '../api'
+import { api, isApiError, seg } from '../api'
 import { useMut } from './util'
 
 // The hosting panel of Infra (server/maxxing/infra/hosting.py, backups.py, jobs.py): create, change, back up and
@@ -70,13 +70,17 @@ export function useInfraHosting(on = true) {
 export function useInfraCreate() {
   return useMut((b: CreateSpec) => api.post<JobStart>('/api/infra/hosting/create', b), { invalidate: [['infra', 'hosting']], errorToast: false })
 }
-/** One job, polled every second while it runs; the snapshot and the lists are refetched when it ends. */
+/** The server no longer knows this job (it keeps the last 50): nothing more to follow. */
+export const jobIsGone = (e: unknown) => isApiError(e) && e.status === 404
+/** One job, polled every second while it runs; the snapshot and the lists are refetched when it ends. A 404 ends the
+ *  following even when a running state is cached; a network error or a 5xx keeps it going. */
 export function useInfraJob(id: string | null) {
   return useQuery({
     queryKey: ['infra', 'job', id],
     queryFn: () => api.get<InfraJob>(`/api/infra/jobs/${seg(id || '')}`),
     enabled: !!id,
-    refetchInterval: (q) => (!q.state.data || q.state.data.status === 'running' ? 1000 : false),
+    retry: (n, e) => !jobIsGone(e) && n < 3,
+    refetchInterval: (q) => (jobIsGone(q.state.error) ? false : !q.state.data || q.state.data.status === 'running' ? 1000 : false),
   })
 }
 export function useInfraJobs(target: string | null) {

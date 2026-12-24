@@ -1715,6 +1715,7 @@ export const en = {
   'infra.job.done': 'Done',
   'infra.job.failed': 'Failed',
   'infra.job.interrupted': 'Interrupted',
+  'infra.job.gone': 'Result unavailable: the server no longer lists this action.',
   'infra.home.jobs': 'Last actions',
   'infra.new.title': 'New',
   'infra.new.site': 'New site',

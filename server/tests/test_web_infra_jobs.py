@@ -138,3 +138,77 @@ out({ values: values(n), disabled: saveBtn(n).props.disabled, button: !!saveBtn(
 """)
     assert out["values"] == ["LANGUAGE", "fr", "THEME", "light"], "the draft is lost after a failure"
     assert out["button"] is True and not out["disabled"], "the user cannot try again"
+
+
+JOBVIEW = HOOKS + r"""
+class ApiError extends Error { constructor(status) { super('e' + status); this.name = 'ApiError'; this.status = status } }
+const isApiError = (e) => e instanceof ApiError
+let job, error, invalidated = [], closed = 0, done = []
+const ctx = vm.createContext({
+  React, isApiError, useT: () => (x) => x, errorMessage: (e) => e.message, cn: (...a) => a.filter(Boolean).join(' '),
+  useQueryClient: () => ({ invalidateQueries: (q) => invalidated.push(q.queryKey) }),
+  useInfraJob: () => ({ data: job, error }),
+  Button: 'Button', Spinner: 'Spinner', CheckCircle2: 'CheckCircle2', CircleAlert: 'CircleAlert', X: 'X',
+})
+const hosting = read('lib/queries/infraHosting.ts')
+load(ctx, hosting.match(/export const jobIsGone = .*\n/)[0])
+load(ctx, read('features/infra/JobView.tsx').match(/function JobView\([\s\S]*?\n\}\n/)[0])
+const view = (els) => mount(ctx.JobView, () => ({ id: 'j1', onClose: () => closed++, onDone: (j) => done.push(j.status) }), els)
+"""
+
+
+def test_a_job_the_server_forgot_ends_the_following_and_can_be_closed(tmp_path):
+    out = _node(tmp_path, JOBVIEW + r"""
+const show = (n) => ({ status: n['infra-job'].props['data-status'], spinner: !!n.Spinner, text: n.all.filter((x) => x.tag === 'span').map((x) => x.children[0]), close: n.all.find((x) => x.props['aria-label'] === 'common.close')?.props.onClick === undefined ? false : true })
+// nothing known yet, then a 404
+error = new ApiError(404)
+let n = view().flush()
+const direct = show(n)
+// a running state is cached, then a 404
+job = { id: 'j1', status: 'running', title: 'Backup', log: [] }
+n = view().flush()
+const cached = show(n)
+out({ direct, cached, invalidated })
+""")
+    for k in ("direct", "cached"):
+        assert out[k]["spinner"] is False, f"{k}: still shown as running"
+        assert out[k]["text"][-1] == "infra.job.gone", f"{k}: no 'result unavailable' text"
+        assert out[k]["close"] is True, f"{k}: the panel cannot be closed"
+    assert out["invalidated"] == [["infra"], ["infra"]], "the lists are not refreshed"
+
+
+def test_a_passing_error_keeps_the_job_followed(tmp_path):
+    out = _node(tmp_path, JOBVIEW + r"""
+job = { id: 'j1', status: 'running', title: 'Backup', log: [] }
+const seen = []
+for (const e of [new TypeError('Failed to fetch'), new ApiError(502)]) {
+  error = e
+  const n = view().flush()
+  seen.push({ status: n['infra-job'].props['data-status'], spinner: !!n.Spinner })
+}
+out({ seen, invalidated })
+""")
+    assert out["seen"] == [{"status": "running", "spinner": True}] * 2
+    assert out["invalidated"] == []
+
+
+def test_the_polling_of_a_job_stops_on_404_only(tmp_path):
+    out = _node(tmp_path, HOOKS + r"""
+class ApiError extends Error { constructor(status) { super('e' + status); this.name = 'ApiError'; this.status = status } }
+const ctx = vm.createContext({ isApiError: (e) => e instanceof ApiError, useQuery: (o) => o, api: {}, seg: (x) => x })
+const src = read('lib/queries/infraHosting.ts')
+load(ctx, src.match(/export const jobIsGone = .*\n/)[0] + src.match(/export function useInfraJob[\s\S]*?\n\}\n/)[0])
+const o = ctx.useInfraJob('j1')
+const q = (data, error) => ({ state: { data, error } })
+const running = { status: 'running' }
+out({
+  gone: o.refetchInterval(q(undefined, new ApiError(404))), goneCached: o.refetchInterval(q(running, new ApiError(404))),
+  net: o.refetchInterval(q(running, new TypeError('x'))), s5: o.refetchInterval(q(undefined, new ApiError(503))), ok: o.refetchInterval(q(running, null)),
+  done: o.refetchInterval(q({ status: 'done' }, null)),
+  retry404: o.retry(0, new ApiError(404)), retryNet: o.retry(0, new TypeError('x')),
+})
+""")
+    assert out["gone"] is False and out["goneCached"] is False, "a 404 keeps the polling going"
+    assert out["net"] == 1000 and out["s5"] == 1000 and out["ok"] == 1000, "a passing error stops the following"
+    assert out["done"] is False
+    assert out["retry404"] is False and out["retryNet"] is True

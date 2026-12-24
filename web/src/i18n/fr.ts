@@ -1700,6 +1700,7 @@ export const fr: Record<keyof typeof en, string> = {
   'infra.job.done': 'Terminé',
   'infra.job.failed': 'Échec',
   'infra.job.interrupted': 'Interrompu',
+  'infra.job.gone': 'Résultat indisponible : le serveur ne garde plus cette action.',
   'infra.home.jobs': 'Dernières actions',
   'infra.new.title': 'Créer',
   'infra.new.site': 'Nouveau site',
