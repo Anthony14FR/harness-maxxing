@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -274,6 +275,40 @@ def test_site_page_in_a_thread_gets_the_quote_bridge(client, tree):  # noqa: F81
     assert r.status_code == 200 and r.text.startswith("<p>hello</p>") and "quote-selection" in r.text
     assert r.headers["content-security-policy"] == plain.headers["content-security-policy"]   # same sandbox
     assert client.get(url.rsplit("/", 1)[0] + "/a.css?quote=1").text == "p{}"   # pages only
+
+
+_BRIDGE_JS = """
+const vm = require('node:vm');
+const bridge = process.argv[1], steps = JSON.parse(process.argv[2]);
+const h = {}, sent = [], q = []; let now = 0, id = 0;
+const on = (k, f) => { h[k] = f; };
+const w = {addEventListener: on, document: {addEventListener: on}, parent: {postMessage: o => sent.push(o.text)},
+  setTimeout: (f, ms) => { q.push({id: ++id, f, at: now + ms}); return id; },
+  clearTimeout: i => { const k = q.findIndex(x => x.id === i); if (k >= 0) q.splice(k, 1); },
+  getSelection: () => ({rangeCount: 1, isCollapsed: false, toString: () => 'Cafe', getRangeAt: () => ({getBoundingClientRect: () => ({top: 1, left: 1, width: 1, height: 1})})})};
+w.window = w; vm.runInNewContext(bridge, w);
+const run = to => { for (;;) { q.sort((a, b) => a.at - b.at); if (!q.length || q[0].at > to) break; const t = q.shift(); now = t.at; t.f(); } now = to; };
+for (const [ev, at] of steps) { run(at); h[ev] && h[ev]({}); }
+run(2000); console.log(JSON.stringify(sent));
+"""
+
+
+def _bridge_messages(steps):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    page = filesite.QUOTE_BRIDGE.decode()
+    code = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    out = subprocess.run([node, "-e", _BRIDGE_JS, code, json.dumps(steps)], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_quote_bridge_sends_a_keyboard_selection_after_a_cancelled_touch():
+    plain = _bridge_messages([["selectionchange", 0]])
+    assert plain[-1] == "Cafe"
+    cancelled = _bridge_messages([["pointerdown", 0], ["pointercancel", 20], ["selectionchange", 40]])
+    assert cancelled[-1] == "Cafe"            # a cancelled gesture is not a press that is still held
 
 
 def test_utf16_site_page_is_served_as_it_is_without_the_quote_bridge(client, tree):  # noqa: F811
