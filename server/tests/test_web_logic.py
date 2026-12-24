@@ -3962,3 +3962,13 @@ def test_every_dictation_setting_says_what_the_release_does(tmp_path):
     mic = (WEB / "features" / "voice" / "VoiceButton.tsx").read_text(encoding="utf-8")
     assert "sendsAll(end) ? t('voice.stopSend')" in mic and "sendsAll(end) ? t('voice.releaseSend')" in mic
     assert out == [["attach", False], ["send", True], ["draft", False], ["text", True], ["attach", False]]
+
+
+def test_the_filter_bar_of_the_palette_scrolls_just_enough_to_show_the_chosen_filter(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "scrollToShow.ts", """return [
+        m.scrollToShow(0, 300, 20, 120),      // already inside: stays
+        m.scrollToShow(0, 300, 250, 363),     // cut on the right: moves right, keeps an 8 px edge
+        m.scrollToShow(200, 300, -90, 10),    // cut on the left: moves left, keeps an 8 px edge
+        m.scrollToShow(0, 100, -5, 195),      // wider than the bar: its start wins
+    ]""")
+    assert out == [0, 71, 102, -13]

@@ -10,6 +10,7 @@ import type { FileSearchHit, SearchHit, SearchResult } from '@/lib/types'
 import { useUI, resolveTheme } from '@/stores/ui'
 import { useCompact } from '@/stores/media'
 import { cn, fold } from '@/lib/utils'
+import { scrollToShow } from '@/lib/scrollToShow'
 import { tDyn, useT, type TKey } from '@/i18n'
 import { useCommandStore, type Command } from '@/commands/registry'
 import { Kbd, Spinner, usePresentation } from '@/components/ui'
@@ -312,6 +313,16 @@ export function CommandPalette() {
   const SHOWN = 6
   const sessions = chip === 'all' || chip === 'sessions' ? [...byTitle, ...found.filter((c) => isSession(c) && !titleIds.has(c.id))] : []
   const moreSessions = !!q.trim() && chip === 'all' && sessions.length > SHOWN + 1
+  const chipBar = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    const bar = chipBar.current
+    const el = bar?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!bar || !el) return
+    const b = bar.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const to = scrollToShow(bar.scrollLeft, bar.clientWidth, r.left - b.left - bar.clientLeft, r.right - b.left - bar.clientLeft)
+    if (to !== bar.scrollLeft) bar.scrollLeft = to
+  }, [chip, chips.length])
   const onInputKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'Tab' || chips.length < 2) return
     e.preventDefault()
@@ -349,7 +360,7 @@ export function CommandPalette() {
               <Kbd className="max-md:hidden">Esc</Kbd>
             </div>
             {chips.length > 1 && (
-              <div role="tablist" aria-label={t('palette.filter')} className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-3 py-2 [scrollbar-width:none]" data-testid="palette-chips">
+              <div ref={chipBar} role="tablist" aria-label={t('palette.filter')} className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-3 py-2 [scrollbar-width:none]" data-testid="palette-chips">
                 {chips.map((c) => {
                   const on = c.key === chip
                   const n = c.key === 'all' ? 0 : chipN(c.key)
