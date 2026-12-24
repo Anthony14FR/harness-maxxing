@@ -1,7 +1,8 @@
 import * as React from 'react'
-import { Brush, ChevronRight, HardDrive, Paperclip, Play, RefreshCw, RotateCw, Sparkles, Square } from 'lucide-react'
+import { AlertTriangle, Brush, ChevronRight, HardDrive, Paperclip, Play, RefreshCw, RotateCw, Sparkles, Square } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { useAttachmentsInfo, useCleanup, useCleanupScan, useHealth, useLogs, useMetrics, useNewMetricsToken, useServiceAction, useServices, useSetMetrics, useSettings, useSaveSettings } from '@/lib/queries'
+import { errorMessage } from '@/lib/api'
 import { fmtBytes, fmtRelative } from '@/lib/format'
 import type { CleanupPartId, MetricsStatus, ServiceAction } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -16,6 +17,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   FormField,
   ProgressBar, Input, Select, Sensitive, Skeleton, Spinner, StatusDot, Switch, confirm, toast } from '@/components/ui'
 import { SettingRow } from '@/features/common'
@@ -142,7 +144,7 @@ function LogsCard() {
     const id = window.setTimeout(() => setQ(text.trim()), 300)
     return () => window.clearTimeout(id)
   }, [text])
-  const { data, isFetching, refetch, isLoading } = useLogs(unit, lines, { since: since === 'all' ? '' : since, level: level === 'all' ? '' : level, q })
+  const { data, isFetching, refetch, isLoading, isError, error } = useLogs(unit, lines, { since: since === 'all' ? '' : since, level: level === 'all' ? '' : level, q })
   const box = React.useRef<HTMLPreElement>(null)
   React.useLayoutEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
@@ -166,9 +168,15 @@ function LogsCard() {
         <Select value={level} onValueChange={(v) => setLevel(v as typeof level)} options={LOG_LEVELS.map((v) => ({ value: v, label: t(`system.logLevel.${v}`) }))} className="h-8 w-44" aria-label={t('system.logLevelLabel')} data-testid="logs-level" />
         <Select value={since} onValueChange={(v) => setSince(v as typeof since)} options={LOG_SINCE.map((v) => ({ value: v, label: t(`system.logSince.${v}`) }))} className="h-8 w-40" aria-label={t('system.logSinceLabel')} />
       </div>
+      {isError && (
+        // a failed search is not an empty journal; the lines already shown (a refetch that fails) stay under it
+        <div className="mb-2" role="alert" data-testid="logs-error">
+          <EmptyState compact tone="error" icon={AlertTriangle} title={errorMessage(error)} action={<Button variant="outline" size="sm" onClick={() => void refetch()}>{t('common.retry')}</Button>} />
+        </div>
+      )}
       <Sensitive block placeholder={<div className="h-80 rounded-lg bg-muted" />}>
         <pre ref={box} className={cn('h-80 overflow-auto rounded-lg border bg-fill-1 p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all', isLoading && 'animate-shimmer')} data-testid="logs-box">
-          {data?.lines.length ? data.lines.join('\n') : isLoading ? '' : t('system.noLogs')}
+          {data?.lines.length ? data.lines.join('\n') : isLoading || isError ? '' : t('system.noLogs')}
         </pre>
       </Sensitive>
       {data?.matched != null && (

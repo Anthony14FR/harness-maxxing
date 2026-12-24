@@ -692,6 +692,24 @@ def j_logs_search(r: Run) -> None:
     pg.locator('[data-testid="metrics-url"]').wait_for()
     if "/metrics" not in pg.locator('[data-testid="metrics-url"]').inner_text():
         raise Failure("the metrics address is not shown once the switch is on")
+    # a search that fails is not an empty journal: the error and a retry, then the lines once the journal answers
+    down = {"on": True}
+
+    def logs(route):
+        if down["on"] and "q=wait" in route.request.url:
+            route.fulfill(status=503, content_type="application/json", body='{"error":{"code":"down","message":"Journal unavailable"}}')
+        else:
+            route.fallback()
+
+    pg.route("**/api/system/logs*", logs)
+    pg.locator('main input[maxlength="200"]').fill("wait")      # a text not searched yet (the answers are cached)
+    pg.get_by_test_id("logs-error").wait_for(timeout=20000)
+    if "No log lines" in pg.get_by_test_id("logs-box").inner_text():
+        raise Failure("a failed log search says there are no log lines")
+    down["on"] = False
+    pg.get_by_test_id("logs-error").get_by_role("button", name="Retry").click()
+    pg.get_by_test_id("logs-error").wait_for(state="detached")
+    r.errors.clear()                                          # the 503 above were asked for
     r.healthy(pg)
 
 
