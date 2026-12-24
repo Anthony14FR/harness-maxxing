@@ -3805,3 +3805,12 @@ def test_team_delivery_marks_have_a_place_for_files_polls_and_summaries(tmp_path
     chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
     assert "mine && !m.deleted && !textBubble(m) && (" in chat and chat.count("<DeliveryMarks ") == 2
     assert out == [True, False, False, False, False]
+
+
+def test_every_dictation_setting_says_what_the_release_does(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "voice" / "end.ts", """const s = (r, a) => ({ send_recording: r, auto_send: a })
+        return [m.voiceEnd(true, s(false, false)), m.voiceEnd(true, s(true, false)), m.voiceEnd(false, s(false, false)),
+          m.voiceEnd(false, s(false, true)), m.voiceEnd(true, undefined)].map((e) => [e, m.sendsAll(e)])""")
+    mic = (WEB / "features" / "voice" / "VoiceButton.tsx").read_text(encoding="utf-8")
+    assert "sendsAll(end) ? t('voice.stopSend')" in mic and "sendsAll(end) ? t('voice.releaseSend')" in mic
+    assert out == [["attach", False], ["send", True], ["draft", False], ["text", True], ["attach", False]]

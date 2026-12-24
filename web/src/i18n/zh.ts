@@ -2852,6 +2852,8 @@ export const zh: Record<keyof typeof en, string> = {
   "voice.allowMic": "请允许使用麦克风…",
   "voice.tapHint": "正在录音 - 完成后点按 ✓，按 Esc 取消",
   "voice.releaseHint": "松开以转写 · 向左滑动取消",
+  "voice.releaseSend": "松开发送整条消息 · 向左滑动取消",
+  "voice.stopSend": "发送整条消息",
   "voice.tooShort": "录音时间过短",
   "voice.noSpeech": "未检测到语音",
   "voice.failed": "转写失败",

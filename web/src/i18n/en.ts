@@ -2898,6 +2898,8 @@ export const en = {
   'voice.allowMic': 'Allow the microphone…',
   'voice.tapHint': 'Recording - tap ✓ when done, Esc to cancel',
   'voice.releaseHint': 'Release to transcribe · slide left to cancel',
+  'voice.releaseSend': 'Release to send the whole message · slide left to cancel',
+  'voice.stopSend': 'Send the whole message',
   'voice.tooShort': 'Recording too short',
   'voice.noSpeech': 'No speech detected',
   'voice.failed': 'Transcription failed',
