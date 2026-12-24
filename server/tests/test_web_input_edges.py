@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -291,6 +292,14 @@ def test_a_drag_cancelled_by_the_system_throws_nothing(tmp_path):
       return log""")
     assert out["panEnd"][0] == [0, 0]                     # cancelled: no launch
     assert out["panEnd"][1][0] < -1                       # released by the finger: still thrown
+
+
+def test_the_queue_card_of_the_composer_is_a_bounded_scrollable_list():
+    text = (WEB / "pages" / "sessions" / "Composer.tsx").read_text(encoding="utf-8")
+    ol = re.search(r'<ol className="([^"]*)">\s*\{queuedShown', text)
+    assert ol, "queue list not found"
+    classes = ol[1]
+    assert "overflow-y-auto" in classes and "--vvh" in classes and "max-h-[" in classes   # bounded by the visible screen, scrolls
 
 
 def test_a_photo_upload_ending_does_not_bring_the_old_pseudo_back():

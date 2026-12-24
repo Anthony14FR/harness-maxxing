@@ -795,7 +795,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
         </div>
         {/* @container: in Zones a column is narrow on a wide screen, so the labels follow the card's width, not the screen's */}
         <div className="@container flex items-center gap-2 px-3 pt-1 pb-5">
-          <ol className="grid min-w-0 flex-1 gap-0.5 text-[14px] leading-relaxed text-foreground">
+          {/* bounded to a share of the visible screen (--vvh follows the keyboard) and scrollable: the box stays on screen with many waiting messages */}
+          <ol className="grid max-h-[max(5rem,calc(var(--vvh,100dvh)*0.32))] min-w-0 flex-1 gap-0.5 overflow-y-auto overscroll-contain text-[14px] leading-relaxed text-foreground">
             {queuedShown.map((p) => (
               <li key={p.key} className="line-clamp-2 break-words">
                 {p.from && <span className="mr-1.5 text-xs font-normal text-muted-foreground">{p.from} ·</span>}

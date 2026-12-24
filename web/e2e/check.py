@@ -416,6 +416,31 @@ def j_session_phone(r: Run) -> None:
     r.healthy(pg, phone=True)
 
 
+def j_queue_bounded(r: Run) -> None:
+    """Twenty waiting messages: the queue card is a scrollable list (first and last message reachable) and the message box stays on screen."""
+    r.mock.scenario("ready")
+    sid = next(x["id"] for x in r.mock.call("GET", "/api/sessions") if x["title"] == SESSION)
+    for i in range(1, 21):
+        r.mock.call("POST", f"/api/sessions/{sid}/messages", {"text": f"{i} - Prepare a review of the weekly sales curves, confirm the totals of each sheet, then detail the goals."})
+    for size in (SMALL_PHONE, PHONE, {"width": 820, "height": 1180}, DESKTOP):
+        pg = r.page(size)
+        r.go(pg, f"/sessions?session={sid}")
+        box = pg.locator("textarea:visible").last
+        box.wait_for()
+        pg.wait_for_timeout(600)
+        got = pg.evaluate("""() => { const ol = document.querySelector('[aria-live] ol'); if (!ol) return null
+            const top = (e) => e.getBoundingClientRect().top, bottom = (e) => e.getBoundingClientRect().bottom, li = ol.querySelectorAll('li')
+            ol.scrollTop = 0; const first = top(li[0]) >= top(ol) - 1
+            ol.scrollTop = 1e5; const last = bottom(li[li.length - 1]) <= bottom(ol) + 1
+            const t = document.querySelector('textarea:not([hidden])').getBoundingClientRect()
+            return { n: li.length, first, last, scroll: ol.scrollHeight > ol.clientHeight, inside: t.top >= 0 && t.bottom <= innerHeight } }""")
+        if not got or got["n"] < 20:
+            raise Failure(f"{size['width']} px: the queue of 20 messages is not shown ({got})")
+        if not (got["first"] and got["last"] and got["scroll"] and got["inside"]):
+            raise Failure(f"{size['width']} px: the queue is not a bounded scrollable list with the message box on screen ({got})")
+        pg.context.close()
+
+
 def j_agent_phone(r: Run) -> None:
     """On a small phone the agent's name fits in its header, a tap on the avatar opens the profile, and the x of a
     special character is big enough for a finger."""
@@ -1137,7 +1162,7 @@ JOURNEYS = {
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
     "pages-translated-phone": j_pages_translated_phone, "not-found": j_not_found, "docs-links": j_docs_links, "setup": j_setup, "login": j_login,
     "onboarding": j_onboarding, "session": j_session, "session-reload": j_session_reload,
-    "new-session": j_new_session, "session-phone": j_session_phone, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
+    "new-session": j_new_session, "session-phone": j_session_phone, "queue-bounded": j_queue_bounded, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
