@@ -499,3 +499,15 @@ def test_fenced_code_under_a_list_item_may_be_indented_by_four_or_more():
     assert mfmt.convert(md, "markdown") == "10. Step\n```bash\necho **x** _a_\n```\n    after"
     # no list before: four spaces make an indented code block, not a fence (unchanged)
     assert mfmt.convert("text\n\n    ```bash\n    x\n    ```", "markdown") == "text\n\n    ```bash\n    x\n    ```"
+
+
+def test_a_free_attachment_name_builds_no_fallback_names(tmp_path, monkeypatch):
+    """The 998 numbered names and the random one were all built before the first try, for every file received."""
+    import pathlib
+    made = []
+    real = pathlib.PurePath.with_name
+    monkeypatch.setattr(pathlib.PurePath, "with_name", lambda self, n: made.append(n) or real(self, n))
+    assert mcore._unique(tmp_path / "report.txt").name == "report.txt" and not made
+    assert mcore._unique(tmp_path / "report.txt").name == "report-2.txt" and len(made) == 1
+    (tmp_path / "x.txt").touch()
+    assert mcore._unique(tmp_path / "x.txt").name == "x-2.txt"
