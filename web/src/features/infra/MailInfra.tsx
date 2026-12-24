@@ -46,6 +46,7 @@ function Sources({ v }: { v: InfraMailView }) {
       <KeyRound className="size-3" /> {t('infra.connect', { name })}
     </Link>
   )
+  const hsFailed = hs.orders.filter((o) => o.error)
   const on = cf.zones.filter((z) => z.routing?.enabled).length
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="infra-mail-sources">
@@ -59,7 +60,7 @@ function Sources({ v }: { v: InfraMailView }) {
         ? connect('HOSTINGER_API_TOKEN', 'Hostinger')
         : hs.error
           ? pill('hs', 'error', 'Hostinger', tDyn(t, `infra.why.${hs.error}`, hs.message || hs.error))
-          : pill('hs', hs.orders.length ? 'ok' : 'idle', 'Hostinger Email', hs.orders.length ? t('infra.mail.nPlans', { count: hs.orders.length }) : t('infra.mail.noHostingerPlan'))}
+          : pill('hs', hsFailed.length ? (hsFailed.length === hs.orders.length ? 'error' : 'warn') : hs.orders.length ? 'ok' : 'idle', 'Hostinger Email', hs.orders.length ? [t('infra.mail.nPlans', { count: hs.orders.length }), ...(hsFailed.length ? [tDyn(t, `infra.why.${hsFailed[0].error}`, hsFailed[0].message || hsFailed[0].error || '')] : [])].join(' · ') : t('infra.mail.noHostingerPlan'))}
       <span className="text-xs text-muted-foreground">{t('infra.mail.others')}</span>
     </div>
   )
@@ -166,6 +167,8 @@ function Health({ h }: { h: MailDomainHealth }) {
   const t = useT()
   const lang = useLang()
   const shown = h.problems.filter((p) => p.code !== 'no_mail').sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level])
+  const down = !!h.error // DNS did not answer: nothing below is known, not absent
+  const unknown = t('infra.mail.unknown')
   const chip = (label: string, good: boolean | null, value: string) => (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs">
       <StatusDot tone={good === null ? 'idle' : good ? 'ok' : 'warn'} />
@@ -181,10 +184,10 @@ function Health({ h }: { h: MailDomainHealth }) {
     <div className="grid gap-2 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-xs font-semibold text-muted-foreground">{t('infra.mail.dns')}</span>
-        {chip('MX', h.mx.length > 0 && h.mx[0] !== '', h.mx.length ? h.mx.join(', ') : t('infra.mail.none'))}
-        {chip('SPF', h.spf.count === 1, h.spf.count === 1 ? h.spf.record || '' : h.spf.count ? t('infra.mail.nRecords', { count: h.spf.count }) : t('infra.mail.none'))}
-        {chip('DKIM', h.dkim.length ? true : null, h.dkim.length ? h.dkim.join(', ') : t('infra.mail.notFound'))}
-        {chip('DMARC', h.dmarc.count === 1 && !!h.dmarc.policy, h.dmarc.policy ? `p=${h.dmarc.policy}` : h.dmarc.count ? t('infra.mail.nRecords', { count: h.dmarc.count }) : t('infra.mail.none'))}
+        {chip('MX', down ? null : h.mx.some((m) => m !== '' && m !== '.'), down ? unknown : h.mx.length ? h.mx.map((m) => (m === '' || m === '.' ? '0 .' : m)).join(', ') : t('infra.mail.none'))}
+        {chip('SPF', down ? null : h.spf.count === 1, down ? unknown : h.spf.count === 1 ? h.spf.record || '' : h.spf.count ? t('infra.mail.nRecords', { count: h.spf.count }) : t('infra.mail.none'))}
+        {chip('DKIM', h.dkim.length ? true : null, down ? unknown : h.dkim.length ? h.dkim.join(', ') : t('infra.mail.notFound'))}
+        {chip('DMARC', down ? null : h.dmarc.count === 1 && !!h.dmarc.policy, down ? unknown : h.dmarc.policy ? `p=${h.dmarc.policy}` : h.dmarc.count ? t('infra.mail.nRecords', { count: h.dmarc.count }) : t('infra.mail.none'))}
         {h.checked && <span className="ml-auto text-[11px] text-muted-foreground">{t('infra.mail.checked', { when: fmtRelative(h.checked, lang) })}</span>}
       </div>
       {shown.length > 0 ? (
@@ -232,6 +235,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
             Hostinger · <Sensitive>{order.plan || order.status || ''}</Sensitive>
           </Badge>
         )}
+        {order?.error && <Badge variant="destructive">Hostinger · {tDyn(t, `infra.why.${order.error}`, order.message || order.error)}</Badge>}
         {health && !noMail && (
           <button
             type="button"
@@ -271,7 +275,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
           ))}
         </ul>
       )}
-      {!routes.length && !boxes.length && zone?.routing?.enabled && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.noRule')}</p>}
+      {!routes.length && !boxes.length && zone?.routing?.enabled && !zone.error && !zone.missing_permission && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.noRule')}</p>}
       {health ? (dns || noMail) && <Health h={health} /> : <p className="px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.publicDomain')}</p>}
     </section>
   )

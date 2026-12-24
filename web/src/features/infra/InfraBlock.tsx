@@ -8,7 +8,7 @@ import { useInfra, useSettings } from '@/lib/queries'
 import type { InfraKind, InfraResource } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { CodeBlock, Sensitive, Skeleton, StatusDot } from '@/components/ui'
+import { Button, CodeBlock, Sensitive, Skeleton, StatusDot } from '@/components/ui'
 import { KIND_ICON, STATUS_TONE, locationLabel, rememberServers, statusText } from './shared'
 
 const KINDS: InfraKind[] = ['site', 'database', 'bucket', 'domain', 'server', 'worker', 'pages']
@@ -31,22 +31,34 @@ export function parseInfraBlock(code: string): InfraBlockSpec | null {
   return spec.picks.length || spec.project || spec.kind || spec.location ? spec : null
 }
 
+// scheme and trailing slashes dropped; the host reads in any case, the path keeps its own (example.test/Shop is not /shop)
 const bare = (s: string) => {
-  const v = s.toLowerCase().replace(/^https?:\/\//, '')
+  const v = s.replace(/^https?:\/\//i, '')
   let end = v.length
   while (end > 0 && v[end - 1] === '/') end--   // not /\/+$/: quadratic on a long run of slashes
-  return v.slice(0, end)
+  const cut = v.slice(0, end)
+  const slash = cut.indexOf('/')
+  return slash < 0 ? cut.toLowerCase() : cut.slice(0, slash).toLowerCase() + cut.slice(slash)
 }
 
 export function matchInfra(spec: InfraBlockSpec, all: InfraResource[]): InfraResource[] {
   const out: InfraResource[] = []
   for (const p of spec.picks) {
     const v = bare(p.value)
+    const low = v.toLowerCase()
+    const same = (r: InfraResource, fold: boolean) => {
+      const eq = (x: string) => (fold ? bare(x).toLowerCase() === low : bare(x) === v)
+      return eq(r.name) || r.urls.some(eq)
+    }
+    const ofKind = all.filter((r) => r.kind === p.kind)
+    // an exact match wins, then the same in another case, then a part of the name; a server's stable id comes before its label
     const hit =
       p.kind === 'id'
         ? all.find((r) => r.id === p.value)
-        : all.find((r) => r.kind === p.kind && (bare(r.name) === v || r.urls.some((u) => bare(u) === v))) ||
-          all.find((r) => r.kind === p.kind && bare(r.name).includes(v))
+        : (p.kind === 'server' ? ofKind.find((r) => r.id === `server:${p.value.trim()}`) : undefined) ||
+          ofKind.find((r) => same(r, false)) ||
+          ofKind.find((r) => same(r, true)) ||
+          ofKind.find((r) => bare(r.name).toLowerCase().includes(low))
     if (hit && !out.includes(hit)) out.push(hit)
   }
   if (spec.project || spec.kind || spec.location)
@@ -68,7 +80,7 @@ function InfraBlock({ code, className }: { code: string; className?: string }) {
   const { data: settings } = useSettings()
   const on = !!settings?.infra_page
   const spec = parseInfraBlock(code)
-  const { data, isLoading } = useInfra(on && !!spec)
+  const { data, isLoading, isError, refetch } = useInfra(on && !!spec)
   rememberServers(data?.servers)
   if (!spec || !on) return <CodeBlock code={code} language="yaml" className={className} />
   const items = data ? matchInfra(spec, data.resources) : []
@@ -79,6 +91,11 @@ function InfraBlock({ code, className }: { code: string; className?: string }) {
       </Link>
       {isLoading ? (
         <Skeleton className="h-10" />
+      ) : isError && !data ? (
+        <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted-foreground">
+          <span>{t('infra.blockError')}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>{t('common.retry')}</Button>
+        </div>
       ) : !items.length ? (
         <p className="px-1.5 py-1 text-xs text-muted-foreground">{t('infra.blockNone')}</p>
       ) : (

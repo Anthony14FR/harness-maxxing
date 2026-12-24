@@ -1870,6 +1870,32 @@ def test_a_relative_time_switches_unit_on_the_rounded_value(tmp_path):
     assert out[0] == out[1]
 
 
+def test_a_relative_day_counts_calendar_days_of_the_workspace_zone(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """
+        const at = (iso) => Date.parse(iso) / 1000
+        m.setWorkspaceZone('Europe/Paris')
+        const now = at('2026-12-23T18:00:00Z')               // 19:00 in Paris on the 23rd
+        const r = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' })
+        const past = ['2026-12-22T05:00:00Z', '2026-12-22T18:00:00Z', '2026-12-21T22:00:00Z', '2026-12-20T10:00:00Z'].map((d) => m.fmtRelative(at(d), 'en', now))
+        const future = ['2026-12-24T20:00:00Z', '2026-12-25T01:00:00Z'].map((d) => m.fmtRelative(at(d), 'en', now))
+        // across the autumn change: 36 h are still "yesterday" for the 26th at 23:00 -> 25th at 10:00 (Paris)
+        const dst = m.fmtRelative(at('2026-10-25T09:00:00Z'), 'en', at('2026-10-26T22:00:00Z'))
+        // a full day away but the same calendar day: hours, never "today"
+        const same = m.fmtRelative(at('2026-12-23T22:50:00Z'), 'en', at('2026-12-22T23:10:00Z'))
+        m.setWorkspaceZone('Mars/Base')                       // unknown zone: no throw (UTC)
+        const unknown = m.fmtRelative(at('2026-12-22T05:00:00Z'), 'en', now)
+        return [past, future, dst, same, unknown, [r.format(-1, 'day'), r.format(-2, 'day'), r.format(1, 'day'), r.format(2, 'day')],
+                m.fmtRelative(now - 7200, 'en', now), m.fmtRelative(now - 600, 'en', now)]""")
+    past, future, dst, same, unknown, words, hours, minutes = out
+    y, b4, t, tt = words
+    assert past == [y, y, b4, "3 days ago"], past
+    assert future == [t, tt], future
+    assert dst == y, dst
+    assert "hr" in same, same
+    assert unknown == y, unknown
+    assert (hours, minutes) == ("2 hr. ago", "10 min. ago")
+
+
 GUIDE_API_SWAP = {
     "import { useQuery, useQueryClient } from '@tanstack/react-query'":
         "const useQuery = (o: any) => o, useQueryClient = () => (globalThis as any).QC",

@@ -1,0 +1,78 @@
+"""Infra -> E-mail (MailInfra.tsx): the cards must not say "nothing" when a provider or the DNS failed to answer."""
+from __future__ import annotations
+
+import re
+
+from test_web_forms import _node
+
+HEAD = r"""
+const src = read('features/infra/MailInfra.tsx').replace(/^import .*$/gm, '')
+const el = (tag, props, ...children) => (typeof tag === 'function' ? tag({ ...props, children }) : { tag, props, children })
+const text = (n) => (n == null || n === false ? '' : Array.isArray(n) ? n.map(text).join(' ') : typeof n === 'object' ? text(n.children) : String(n))
+const dots = (n, acc = []) => { if (Array.isArray(n)) n.forEach((x) => dots(x, acc)); else if (n && typeof n === 'object') { if (n.tag === 'StatusDot') acc.push(n.props.tone); dots(n.children, acc) } return acc }
+const ctx = vm.createContext({
+  React: { createElement: el }, useT: () => (k, v) => (v ? k + JSON.stringify(v) : k), useLang: () => 'en', tDyn: (t, k, d) => k + ':' + d,
+  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => ({}),
+  ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot Callout AlertTriangle ArrowRight Check Inbox KeyRound Mail Plus RefreshCw Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
+})
+load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health')
+const none = { spf: { record: null, count: 0, lookups: null }, dmarc: { record: null, count: 0, policy: null }, dkim: [], mx: [], problems: [], error: null, checked: null, sources: [], expects: true }
+const view = (o = {}) => ({ mail_page: true, mailboxes: [], routes: [], domains: [], cloudflare: { connected: true, zones: [] }, hostinger: { connected: true, orders: [] }, ...o })
+"""
+
+
+def run(tmp_path, body):
+    return _node(tmp_path, HEAD + body)
+
+
+def test_a_hostinger_plan_that_failed_to_read_is_flagged(tmp_path):
+    out = run(tmp_path, r"""
+const order = (e) => ({ id: '1', domain: 'a.org', plan: 'Starter', status: 'active', mailboxes: [], aliases: [], forwarders: [], catchalls: [], ...e })
+const go = (o) => {
+  const v = view({ hostinger: { connected: true, orders: [order(o)] }, domains: [{ ...none, domain: 'a.org' }] })
+  return { sources: text(ctx.Sources({ v })), dots: dots(ctx.Sources({ v })), card: text(ctx.DomainCard({ domain: 'a.org', v })) }
+}
+out({ ok: go({}), timeout: go({ error: 'timeout' }), down: go({ error: 'unreachable' }) })
+""")
+    assert "infra.why." not in out["ok"]["sources"] and "infra.why." not in out["ok"]["card"]
+    for k, why in (("timeout", "infra.why.timeout"), ("down", "infra.why.unreachable")):
+        assert why in out[k]["sources"], f"{k}: the Hostinger source says nothing about the failed plan"
+        assert why in out[k]["card"], f"{k}: the domain card says nothing about the failed plan"
+        assert "warn" in out[k]["dots"] or "error" in out[k]["dots"], f"{k}: the Hostinger light stays green"
+
+
+def test_cloudflare_says_no_rule_only_when_the_rules_were_read(tmp_path):
+    out = run(tmp_path, r"""
+const go = (zone) => text(ctx.DomainCard({ domain: 'a.org', v: view({ cloudflare: { connected: true, zones: [{ zone: 'z', name: 'a.org', routing: { enabled: true, status: 'ready' }, rules: [], ...zone }] } }) }))
+out({ empty: go({}), denied: go({ missing_permission: true }), timeout: go({ error: 'timeout' }),
+      off: go({ routing: { enabled: false, status: null } }) })
+""")
+    assert "infra.mail.noRule" in out["empty"], "a successful empty read must say that there is no rule"
+    assert "infra.mail.rulesHidden" in out["denied"] and "infra.mail.noRule" not in out["denied"], "denied read claims no rule"
+    assert "infra.why.timeout" in out["timeout"] and "infra.mail.noRule" not in out["timeout"], "failed read claims no rule"
+    assert "infra.mail.noRule" not in out["off"]
+
+
+def test_a_dns_outage_does_not_show_the_records_as_missing(tmp_path):
+    out = run(tmp_path, r"""
+const go = (h) => { const n = ctx.Health({ h: { ...none, domain: 'a.org', ...h } }); return { text: text(n), dots: dots(n).slice(0, 4) } }
+out({ outage: go({ error: 'timeout', problems: [{ level: 'warn', code: 'dns_unreachable', text: 'x', fix: '', params: {} }] }),
+      absent: go({}), full: go({ mx: ['mx.a.org'], spf: { record: 'v=spf1 ~all', count: 1, lookups: 0 }, dkim: ['s1'], dmarc: { record: 'r', count: 1, policy: 'none' } }) })
+""")
+    t = out["outage"]["text"]
+    assert t.count("infra.mail.unknown") == 4, f"outage: the four records are not all unknown: {t}"
+    assert "infra.mail.none" not in t and "infra.mail.notFound" not in t, "outage: records shown as absent"
+    assert out["outage"]["dots"] == ["idle"] * 4
+    assert "infra.mail.none" in out["absent"]["text"] and "infra.mail.notFound" in out["absent"]["text"] and "infra.mail.unknown" not in out["absent"]["text"]
+    assert out["full"]["dots"] == ["ok"] * 4 and "infra.mail.unknown" not in out["full"]["text"]
+
+
+def test_a_null_mx_shows_its_value_and_stays_apart_from_a_missing_mx(tmp_path):
+    out = run(tmp_path, r"""
+const mx = (h) => { const n = ctx.Health({ h: { ...none, domain: 'a.org', ...h } }); return { text: text(n).split('SPF')[0], dot: dots(n)[0], problems: text(n) } }
+out({ nul: mx({ mx: [''], problems: [{ level: 'error', code: 'null_mx', text: 't', fix: '', params: {} }] }), empty: mx({}), host: mx({ mx: ['mx.example.org'] }) })
+""")
+    assert "0 ." in out["nul"]["text"] and "infra.mail.none" not in out["nul"]["text"], f"null MX shows no value: {out['nul']['text']}"
+    assert out["nul"]["dot"] == "warn" and "infra.mail.p.null_mx" in out["nul"]["problems"]
+    assert "infra.mail.none" in out["empty"]["text"] and "0 ." not in out["empty"]["text"]
+    assert "mx.example.org" in out["host"]["text"] and out["host"]["dot"] == "ok"
