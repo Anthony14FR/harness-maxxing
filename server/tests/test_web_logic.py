@@ -3268,8 +3268,8 @@ def test_an_animated_avatar_is_watched_and_the_css_pauses_the_ones_marked_off():
 
 def test_a_team_message_never_delivered_is_not_shown_as_delivered():
     chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
-    i = chat.index("m.undelivered?.length")                           # its own mark, apart from the clock of `pending`
-    assert "team.undelivered" in chat[i:i + 400] and "m.undelivered.map" in chat[i:i + 400]
+    i = chat.index("m.undelivered?.length", chat.index("function DeliveryMarks("))   # its own mark, not the clock of `pending`
+    assert "team.undelivered" in chat[i:i + 400] and "names(m.undelivered)" in chat[i:i + 400]
     assert "team.undelivered" in (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
 
 
@@ -3797,3 +3797,11 @@ def test_the_secret_field_of_a_device_request_is_named_like_its_placeholder(tmp_
     bar = (WEB / "features" / "devices" / "SessionDevices.tsx").read_text(encoding="utf-8")
     assert "placeholder={label}" in bar and "aria-label={label}" in bar
     assert out == ["devices.ask.secretReplace", "devices.ask.secretNew", "devices.ask.secretNew"]
+
+
+def test_team_delivery_marks_have_a_place_for_files_polls_and_summaries(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "team" / "delivery.ts", """return [m.textBubble({ text: 'hi' }), m.textBubble({ text: '' }),
+        m.textBubble({ kind: 'poll', text: 'q' }), m.textBubble({ kind: 'summary', text: 's' }), m.textBubble({ text: 'x', deleted: true })]""")
+    chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
+    assert "mine && !m.deleted && !textBubble(m) && (" in chat and chat.count("<DeliveryMarks ") == 2
+    assert out == [True, False, False, False, False]
