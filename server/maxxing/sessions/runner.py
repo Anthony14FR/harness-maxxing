@@ -1633,7 +1633,12 @@ class Runner:
             self.note(STEER_WAITS, wait="turn")
             return False
         if pr.turn_done:                               # nothing (left) to interrupt: only background tasks run
+            if pr.holds():                             # a launch not confirmed yet (or a sub-agent): the message stays
+                return False                           # queued and goes in once the process can take it
             self.steer_pending = False
+            if not (_head(store.read_cached(self.sid)) or {}).get("steer"):
+                self.interrupted = False               # taken back while it waited: nothing to hand over
+                return False
             return True
         if pr.interrupt_at is None:
             if pr.busy():

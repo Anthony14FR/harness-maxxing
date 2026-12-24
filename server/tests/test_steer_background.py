@@ -158,6 +158,23 @@ def test_a_steered_message_taken_back_never_stops_the_turn(monkeypatch, mode):
     assert not r.stop_flag.is_set() and not r.steer_pending and not r.interrupted
 
 
+def test_a_steer_waits_for_a_background_launch_to_be_confirmed(monkeypatch):
+    """The turn answered but a background launch is not announced yet: the steered message is not written (a message
+    now would cut the launch short); it stays queued and goes in once the task is announced, or the launch expires."""
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    pr.agents.clear()
+    pr.turn_done = True
+    pr.launching = {"a1": None}
+    r.steer_pending = True
+    assert r._steer_step(pr) is False and r.steer_pending and meta["queue"][0]["steer"] is True
+    pr.launching.clear()                                                              # the task was announced
+    assert r._steer_step(pr) is True and not r.steer_pending
+    assert meta["queue"][0]["steer"] is True                                          # still queued for the next turn
+    r.steer_pending = True
+    meta["queue"].clear()                                                             # taken back while it waited
+    assert r._steer_step(pr) is False and not r.steer_pending
+
+
 def test_stop_still_kills_the_background_task(client, topic, mx, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_BG_S", "3")
     sid = client.post("/api/sessions", json={"path": topic, "message": "SLOW BGTASK:stop job"}).json()["id"]
