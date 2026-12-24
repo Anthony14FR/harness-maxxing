@@ -16,6 +16,7 @@ import { Callout } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { DevicesFeature } from './DevicesFeature'
 import { DeviceWindow } from './DeviceWindow'
+import { offlineHelpKey } from './addHelp'
 import { ScreenPick, followsScreens } from './DeviceLive'
 
 type Tab = 'windows' | 'darwin' | 'linux' | 'android'
@@ -169,7 +170,7 @@ function Row({ d, st, onWatch, onAddAgain }: { d: Device; st: DevicesStatus; onW
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {!d.online && <p className="text-[12px] text-muted-foreground sm:pl-12">{t(d.os === 'android' ? 'devices.offlineHelp.android' : 'devices.offlineHelp')}</p>}
+      {!d.online && <p className="text-[12px] text-muted-foreground sm:pl-12">{t(offlineHelpKey(d.os) as TKey)}</p>}
       <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:pl-12">
         <Field label={t('devices.mode.label')}>
           <Mode d={d} onChange={(mode) => save.mutate({ id: d.id, mode })} />

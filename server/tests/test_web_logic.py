@@ -1997,6 +1997,15 @@ def test_the_help_after_adding_a_device_does_not_list_the_modes_of_the_selector(
         assert "View only" not in text and "Control" not in text and "Power" not in text
 
 
+def test_the_add_help_after_a_mac_app_does_not_ask_for_a_terminal(tmp_path):
+    src = WEB / "features" / "devices" / "addHelp.ts"
+    out = _run_ts(tmp_path, src, "return ['darwin', 'android', 'linux', 'windows'].map(m.offlineHelpKey)")
+    assert out == ["devices.offlineHelp.mac", "devices.offlineHelp.android", "devices.offlineHelp", "devices.offlineHelp"]
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert "terminal" not in re.search(r"'devices.add.readyDesc': \"([^\"]*)\"", en).group(1)
+    assert "menu bar" in re.search(r"'devices.offlineHelp.mac': \"([^\"]*)\"", en).group(1)
+
+
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
 
 
