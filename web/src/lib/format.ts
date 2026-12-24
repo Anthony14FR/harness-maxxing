@@ -90,7 +90,21 @@ export function windowSpan(minutes: number): { unit: 'day' | 'hour' | 'minute'; 
   return { unit: 'minute', n: minutes }
 }
 
-/** "3 min ago" / "in 2 h" — `at` in Unix seconds. */
+/** The calendar day of `at` in the workspace zone (the browser's while unset; UTC for a zone it does not know), as a day number. */
+function dayNumber(at: number): number {
+  const o: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: workspaceTz || undefined }
+  const f = cached('D', 'en-US', o, () => {
+    try {
+      return new Intl.DateTimeFormat('en-US', o)
+    } catch {
+      return new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' })
+    }
+  })
+  const p = Object.fromEntries(f.formatToParts(new Date(at * 1000)).map((x) => [x.type, x.value]))
+  return Date.UTC(+p.year, +p.month - 1, +p.day) / 86400000
+}
+
+/** "3 min ago" / "in 2 h" — `at` in Unix seconds. Days count calendar days of the workspace zone (yesterday, tomorrow). */
 export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): string {
   if (typeof at !== 'number' || !Number.isFinite(at)) return ''   // a damaged date: nothing rather than a crash
   const diff = at - now
@@ -103,7 +117,14 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
     [60, 60, 'minute'], [3600, 24, 'hour'], [86400, 30, 'day'], [86400 * 30, 12, 'month']]
   for (const [size, max, unit] of units) {
     const k = Math.round(abs / size)
-    if (k < max) return rtf.format(sign * k, unit)
+    if (k < max) {
+      if (unit === 'day' && Number.isFinite(new Date(at * 1000).getTime()) && Number.isFinite(new Date(now * 1000).getTime())) {
+        const days = dayNumber(at) - dayNumber(now)
+        if (days !== 0) return rtf.format(days, 'day')
+        return rtf.format(sign * Math.round(abs / 3600), 'hour')   // a full day away but still today: hours
+      }
+      return rtf.format(sign * k, unit)
+    }
   }
   return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }
