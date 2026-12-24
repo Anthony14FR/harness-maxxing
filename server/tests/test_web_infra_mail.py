@@ -135,3 +135,20 @@ out(Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, [go(v, 'local
     local = "infra.mail.emptyHintLocal"
     assert out == {"none": [local, "infra.mail.emptyHint"], "imap": [local, "cards"], "cloudflare": [local, "cards"],
                    "hostinger": [local, "cards"], "server": ["cards", "cards"]}
+
+
+def test_a_forward_of_this_server_offers_to_add_its_outside_destination(tmp_path):
+    out = run(tmp_path, PLACES + r"""
+const links = (n) => Array.isArray(n) ? n.flatMap(links) : n && typeof n === 'object' ? [...(n.tag === 'Link' ? [n.props.to] : []), ...links(n.children)] : []
+const go = (via, kind, address, account = null) => {
+  const v = view({ routes: [route('own.org', via, { kind, address: kind === 'catchall' ? '*@own.org' : 'hello@own.org', to: [{ address, verified: null, account }] })],
+                   domains: [{ ...none, domain: 'own.org', sources: ['server'] }, { ...none, domain: 'second.org', sources: ['server'] }] })
+  return links(ctx.DomainCard({ domain: 'own.org', v }))
+}
+const kinds = [['server', 'alias'], ['server', 'catchall'], ['hostinger', 'alias'], ['cloudflare', 'forward']]
+out({ outside: kinds.map(([v, k]) => go(v, k, 'me@else.org')), known: kinds.map(([v, k]) => go(v, k, 'me@else.org', 'a1')),
+      inside: ['ann@own.org', 'ann@second.org'].flatMap((a) => [go('server', 'alias', a), go('server', 'catchall', a)]) })
+""")
+    assert out["outside"] == [["/mail?add=me%40else.org"]] * 4, "a forward of this server has no link to add its destination"
+    assert out["known"] == [["/mail?account=a1"]] * 4
+    assert out["inside"] == [[]] * 4, "an alias to an address of this server is not a mailbox to add"

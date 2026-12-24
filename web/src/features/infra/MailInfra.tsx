@@ -109,8 +109,9 @@ function LastCheck({ b }: { b: InfraMailbox }) {
   )
 }
 
-/** `box`: the same address on the E-mail page (one line for both). */
-function RouteLine({ r, box }: { r: MailRoute; box?: InfraMailbox }) {
+/** `box`: the same address on the E-mail page (one line for both). `hosted`: the domains of this server's mail server;
+ *  an alias to one of its own addresses is a step on the way (that address has its line), not a mailbox to add. */
+function RouteLine({ r, box, hosted }: { r: MailRoute; box?: InfraMailbox; hosted: Set<string> }) {
   const t = useT()
   const via = r.via === 'server' ? t('infra.thisServer') : r.via === 'cloudflare' ? 'Cloudflare' : 'Hostinger'
   return (
@@ -136,7 +137,7 @@ function RouteLine({ r, box }: { r: MailRoute; box?: InfraMailbox }) {
             <Sensitive>{d.address}</Sensitive>
           </span>
           {d.verified === false && <Badge variant="warning">{t('infra.mail.notVerified')}</Badge>}
-          {(d.account || r.via !== 'server') && <AddressLink address={d.address} account={d.account} />}
+          {(d.account || r.via !== 'server' || !hosted.has(d.address.slice(d.address.lastIndexOf('@') + 1).toLowerCase())) && <AddressLink address={d.address} account={d.account} />}
         </span>
       ))}
       {!r.enabled && <Badge variant="muted">{t('infra.mail.off')}</Badge>}
@@ -213,6 +214,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
   const inRoutes = new Set(routes.map((r) => boxOf(r)?.id))
   const boxes = v.mailboxes.filter((b) => b.domain === domain && !inRoutes.has(b.id))
   const health = v.domains.find((d) => d.domain === domain)
+  const hosted = new Set([...v.domains.filter((d) => d.sources.includes('server')), ...v.routes.filter((r) => r.via === 'server')].map((d) => d.domain))
   const bad = (health?.problems || []).filter((p) => p.level === 'error').length
   const warn = (health?.problems || []).filter((p) => p.level === 'warn').length
   const noMail = !!health?.problems.some((p) => p.code === 'no_mail')
@@ -259,7 +261,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
       {(routes.length > 0 || boxes.length > 0) && (
         <ul className="divide-y not-last:border-b">
           {routes.map((r, i) => (
-            <RouteLine key={`${r.via}-${r.kind}-${r.address}-${i}`} r={r} box={boxOf(r)} />
+            <RouteLine key={`${r.via}-${r.kind}-${r.address}-${i}`} r={r} box={boxOf(r)} hosted={hosted} />
           ))}
           {boxes.map((b) => (
             <li key={b.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-[13px]" data-testid="infra-mail-box">
