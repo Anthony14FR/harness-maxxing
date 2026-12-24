@@ -201,7 +201,7 @@ An anonymous counter (once a day: a random id, the version, the system and a few
 content) is on by default; turn it off in Settings → Profile, or with `MAXXING_NO_TELEMETRY=1` (or `DO_NOT_TRACK=1`)
 in the service environment - see [docs/user/23-license.md](docs/user/23-license.md#saying-hello-optional).
 
-**Without root**: the same command as a normal user (everything in your home folder, no system change).
+**Without root**: the same command as a normal user, ending with `| bash -s -- --user` (everything in your home folder, no system change).
 **macOS** (13 or later, no `sudo`): the same command in the Terminal; the service starts when you sign in and sleeps with the Mac.
 **Windows 10 / 11** (through WSL 2), in PowerShell:
 

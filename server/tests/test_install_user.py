@@ -146,6 +146,16 @@ def test_secrets_of_the_caller_stay_off_the_command_line():
     assert r.returncode == 7                          # the code of the run made as root
 
 
+def test_the_help_and_the_readme_give_the_user_option():
+    """Without --user a normal user is offered root and the run stops on a refusal: the help and the README must name it."""
+    usage = sh("usage").stdout
+    assert "bash -s -- --user" in usage
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    line = next(ln for ln in readme.splitlines() if ln.startswith("**Without root**"))
+    assert "bash -s -- --user" in line
+    assert "bash -s -- --user" in (ROOT / "docs" / "user" / "02-installation.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.skipif(not shutil.which("script"), reason="needs script (util-linux) for a terminal")
 def test_going_on_as_root_hands_over_what_the_caller_gave_not_the_user_mode_values(tmp_path):
     """USERMODE forced FIREWALL, SSH_HARDEN, SWAP and SYSTEM_CLOCK to their no-change values before want_root copied the
