@@ -250,7 +250,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
           ))}
         </ul>
       )}
-      {!routes.length && !boxes.length && zone?.routing?.enabled && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.noRule')}</p>}
+      {!routes.length && !boxes.length && zone?.routing?.enabled && !zone.error && !zone.missing_permission && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.noRule')}</p>}
       {health ? <Health h={health} /> : <p className="px-3 py-2 text-xs text-muted-foreground">{t('infra.mail.publicDomain')}</p>}
     </section>
   )

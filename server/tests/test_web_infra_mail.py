@@ -39,3 +39,15 @@ out({ ok: go({}), timeout: go({ error: 'timeout' }), down: go({ error: 'unreacha
         assert why in out[k]["sources"], f"{k}: the Hostinger source says nothing about the failed plan"
         assert why in out[k]["card"], f"{k}: the domain card says nothing about the failed plan"
         assert "warn" in out[k]["dots"] or "error" in out[k]["dots"], f"{k}: the Hostinger light stays green"
+
+
+def test_cloudflare_says_no_rule_only_when_the_rules_were_read(tmp_path):
+    out = run(tmp_path, r"""
+const go = (zone) => text(ctx.DomainCard({ domain: 'a.org', v: view({ cloudflare: { connected: true, zones: [{ zone: 'z', name: 'a.org', routing: { enabled: true, status: 'ready' }, rules: [], ...zone }] } }) }))
+out({ empty: go({}), denied: go({ missing_permission: true }), timeout: go({ error: 'timeout' }),
+      off: go({ routing: { enabled: false, status: null } }) })
+""")
+    assert "infra.mail.noRule" in out["empty"], "a successful empty read must say that there is no rule"
+    assert "infra.mail.rulesHidden" in out["denied"] and "infra.mail.noRule" not in out["denied"], "denied read claims no rule"
+    assert "infra.why.timeout" in out["timeout"] and "infra.mail.noRule" not in out["timeout"], "failed read claims no rule"
+    assert "infra.mail.noRule" not in out["off"]
