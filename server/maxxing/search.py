@@ -325,11 +325,13 @@ def _index_groups(con: sqlite3.Connection) -> None:
             sig = {"ino": ino, "offset": 0, "group": list(stamp[1])}
             con.execute(_ADD,
                         (key, "group", path, path, _clean(g.get("name") or parts[1]), "", stamp[0][1] / 1e9))
+        read = sig["offset"]                                 # how far the file was read (an unfinished last line included)
         if sig["offset"] < size:
             with open(f, "rb") as fh:
                 fh.seek(sig["offset"])
                 chunk = fh.read(READ_CHUNK)
             end = chunk.rfind(b"\n") + 1                     # complete lines only
+            read += len(chunk)
             for line in chunk[:end].decode("utf-8", "replace").split("\n"):
                 try:
                     m = json.loads(line)
@@ -346,7 +348,7 @@ def _index_groups(con: sqlite3.Connection) -> None:
                              m.get("at") if isinstance(m.get("at"), (int, float)) else None))
             sig["offset"] += end
         con.execute(_SIGN, (key, json.dumps(sig)))
-        if sig["offset"] >= size:
+        if read >= size:                                     # nothing left to read until the size or the date changes
             _seen[key] = stamp
     for key in known - alive:
         _drop(con, key)

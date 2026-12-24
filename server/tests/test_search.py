@@ -542,6 +542,36 @@ def test_a_group_line_with_a_non_text_value_does_not_stop_the_index(client, topi
     assert _q(client, "zqxgroupline") and _q(client, "zqxsurrogate")
 
 
+def test_a_group_log_ending_in_an_unfinished_line_is_left_alone_until_it_changes(client, topic, mx, monkeypatch):
+    from maxxing import agent_rooms
+    assert client.put("/api/settings", json={"agents_page": True}).status_code == 200
+    for name in ("writer", "editor"):
+        assert client.post("/api/agents", json={"topic_path": topic, "name": name, "display_name": name.capitalize(),
+                                                "sandbox": False}).status_code == 200
+    r = client.post("/api/agent-groups", json={"project": "acme", "name": "team", "display_name": "Team",
+                                               "goal": "Write.", "members": [
+                                                   {"path": f"{topic}/agents/writer", "role": "writes"},
+                                                   {"path": f"{topic}/agents/editor", "role": "edits"}]})
+    assert r.status_code == 200, r.text
+    room = config.state_dir("agents", "rooms") / "acme__team.jsonl"
+    done = json.dumps({"kind": "message", "text": "zqxfirstline", "at": 1.0}) + "\n"
+    last = json.dumps({"kind": "message", "text": "zqxlastline", "at": 2.0})
+    room.write_text(done + last[:20])                                # the writer stopped in the middle of a line
+    search.refresh(full=False)
+    assert _q(client, "zqxfirstline") and not _q(client, "zqxlastline")
+    loads, before = [], search._db().total_changes
+    real = agent_rooms.load
+    monkeypatch.setattr(agent_rooms, "load", lambda *a, **k: loads.append(1) or real(*a, **k))
+    for _ in range(10):
+        search.refresh(full=False)
+    assert loads == [] and search._db().total_changes == before     # nothing read, nothing written
+    with open(room, "a") as f:
+        f.write(last[20:] + "\n")                                    # the line is finished: indexed once
+    search.refresh(full=False)
+    search.refresh(full=False)
+    assert len(_q(client, "zqxlastline")) == 1 and len(_q(client, "zqxfirstline")) == 1
+
+
 def test_env_example_files_are_indexed(client, mx):
     d = config.workspace() / "projects" / "acme" / "topics" / "blog"
     d.mkdir(parents=True)
