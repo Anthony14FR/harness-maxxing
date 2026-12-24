@@ -4531,3 +4531,47 @@ def test_the_tools_move_only_the_windows_of_their_own_tabs():
     assert v.outgoing({"id": 23, "method": "Browser.setWindowBounds", "params": {"windowId": True}})
     # through a session of its own page, no targetId: the page of that session
     assert v.outgoing({"id": 24, "method": "Browser.getWindowForTarget", "params": {}}) is None
+
+
+def test_a_hand_back_describes_the_tab_the_person_is_on_not_the_last_one_of_the_tools(mx, monkeypatch):
+    from maxxing.browser import pool as pool_mod
+    p, b = _browser()
+    t = pool_mod.Turn("s1", f"topic:{T}")
+    b.turns["s1"] = t
+    monkeypatch.setattr(p, "profile_of", lambda sid: "main")
+    b.state = "running"
+    pages = {"A": {"url": "https://a.example/", "title": "Page A"}, "B": {"url": "https://b.example/", "title": "Page B"}}
+    b.trail = {"A": [{"url": "https://a.example/", "title": "Page A", "at": 5}],
+               "B": [{"url": "https://b.example/", "title": "Page B", "at": 6}]}
+    seen: list[str | None] = []
+
+    class FakeWatcher:
+        def __init__(self):
+            self.pages, self.fronts = dict(pages), {t.nav: "A"}
+
+        def front(self, nav):
+            return self.fronts.get(nav)
+
+        async def picture(self, quality=0, width=0, tid=None):
+            seen.append(tid)
+            return b"jpeg"
+    b.watcher = w = FakeWatcher()
+    t.last_target = "A"
+
+    def back():
+        t.told_at = 0
+        seen.clear()
+        return asyncio.run(p.hand_back("s1", f"topic:{T}"))
+    r = back()
+    assert r["page"]["title"] == "Page A" and seen == ["A"]
+    w.fronts[t.nav] = "B"                                       # the person selected B
+    r = back()
+    assert r["page"]["title"] == "Page B" and seen == ["B"] and [e["url"] for e in r["trail"]] == ["https://b.example/"]
+    w.fronts[t.nav] = None
+    del w.pages["A"]                                            # A closed, nothing in front: no closed page described
+    t.last_target = "A"
+    r = back()
+    assert r["page"]["title"] == "" and seen == [None] and r["trail"] == []
+    t.last_target = "B"                                         # the last target is the fallback while it is open
+    r = back()
+    assert r["page"]["title"] == "Page B" and seen == ["B"]

@@ -110,3 +110,34 @@ def test_a_private_key_over_several_lines_is_masked_whole():
     text = "\n".join(r["text"] for r in rows)
     assert "FAKEFAKE" not in text and "fakefake" not in text and "END PRIVATE" not in text
     assert text.startswith("failed") and text.endswith("after")
+
+
+def test_a_user_install_filters_on_the_user_service_not_on_user_at_uid(monkeypatch):
+    def entry(msg, **f):
+        return json.dumps({"MESSAGE": msg, "PRIORITY": "6", "__REALTIME_TIMESTAMP": "1700000000000000", **f})
+    user = "\n".join([
+        entry("other turn", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+        entry("started for 12345678", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+        entry("another turn", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+    ])
+    monkeypatch.setattr(logsearch, "_run", lambda args: user)
+    r = logsearch.search(["claude-maxxing"], mention={"claude-maxxing": "12345678"})
+    assert [x["unit"] for x in r["rows"]] == ["claude-maxxing"] and r["matched"] == 1
+    system = "\n".join(entry(m, _SYSTEMD_UNIT="claude-maxxing.service") for m in ("a", "b for 12345678", "c"))
+    monkeypatch.setattr(logsearch, "_run", lambda args: system)
+    assert logsearch.search(["claude-maxxing"], mention={"claude-maxxing": "12345678"})["matched"] == 1
+
+
+@pytest.mark.parametrize("n,refused", [(199, False), (200, False), (201, True), (240, True)])
+def test_cli_grep_longer_than_the_api_limit_is_refused_not_cut(monkeypatch, capsys, n, refused):
+    import argparse
+
+    from maxxing import cmd_observe
+    monkeypatch.setattr(logsearch, "_run", lambda args: JOURNAL)
+    a = argparse.Namespace(unit="", session="", since="", level="", grep="x" * n, lines=200, json=True)
+    code = cmd_observe._logs(a)
+    out = capsys.readouterr()
+    if refused:
+        assert code == 2 and "at most 200 characters" in out.err and out.out == ""
+    else:
+        assert code == 0 and json.loads(out.out)["matched"] == 0

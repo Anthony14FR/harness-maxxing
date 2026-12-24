@@ -17,7 +17,7 @@ const ctx = vm.createContext({
   ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot AlertTriangle ArrowRight Check ChevronDown Inbox KeyRound Mail Plus RefreshCw Server Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
 })
 load(ctx, read('features/infra/placeLogic.ts').replace(/^import .*$/gm, ''))
-load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health; this.MailInfra = MailInfra; this.ServerLine = ServerLine')
+load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health; this.MailInfra = MailInfra; this.ServerLine = ServerLine; this.splitDomains = splitDomains')
 const none = { spf: { record: null, count: 0, lookups: null }, dmarc: { record: null, count: 0, policy: null }, dkim: [], mx: [], problems: [], error: null, checked: null, sources: [], expects: true }
 const view = (o = {}) => ({ mail_page: true, mailboxes: [], routes: [], domains: [], cloudflare: { connected: true, zones: [] }, hostinger: { connected: true, orders: [] }, ...o })
 """
@@ -152,3 +152,22 @@ out({ outside: kinds.map(([v, k]) => go(v, k, 'me@else.org')), known: kinds.map(
     assert out["outside"] == [["/mail?add=me%40else.org"]] * 4, "a forward of this server has no link to add its destination"
     assert out["known"] == [["/mail?account=a1"]] * 4
     assert out["inside"] == [[]] * 4, "an alias to an address of this server is not a mailbox to add"
+
+
+def test_the_domains_in_use_come_first_and_are_found_without_rescanning_the_routes(tmp_path):
+    out = run(tmp_path, r"""
+const N = 2000
+let reads = 0
+const counted = (o) => Object.defineProperty(o, 'domain', { get: () => { reads++; return o.d } })
+const names = Array.from({ length: N }, (_, i) => 'd' + String(i).padStart(4, '0') + '.test')
+const routes = names.map((d) => counted({ d }))
+const v = view({ routes, mailboxes: [{ domain: 'z.test' }], domains: names.map((d) => ({ ...none, domain: d, problems: [] })) })
+const all = [...names, 'z.test', 'idle.test', 'quiet.test']
+v.domains.push({ ...none, domain: 'quiet.test', problems: [{ code: 'no_mail' }] }, { ...none, domain: 'idle.test', problems: [{ code: 'warn' }] })
+const r = ctx.splitDomains(v, all)
+const small = view({ routes: [{ domain: 'b.test' }], mailboxes: [{ domain: 'c.test' }], domains: [{ ...none, domain: 'a.test', problems: [{ code: 'no_mail' }] }, { ...none, domain: 'b.test', problems: [{ code: 'no_mail' }] }, { ...none, domain: 'd.test', problems: [{ code: 'no_mail' }] }] })
+out({ reads, N, head: r.cards.slice(0, 3), tail: r.cards.slice(-2), quiet: r.quiet, n: r.cards.length, small: ctx.splitDomains(small, ['d.test', 'a.test', 'c.test', 'b.test', 'e.test']) })""")
+    assert out["reads"] <= out["N"], out["reads"]           # one pass over the routes, not one per domain and comparison
+    assert out["head"] == ["d0000.test", "d0001.test", "d0002.test"] and out["tail"] == ["z.test", "idle.test"] and out["n"] == out["N"] + 2
+    assert out["quiet"] == ["quiet.test"]
+    assert out["small"] == {"cards": ["b.test", "c.test", "e.test"], "quiet": ["d.test", "a.test"]}

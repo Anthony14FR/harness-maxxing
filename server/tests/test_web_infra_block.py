@@ -91,3 +91,19 @@ out({
     assert out["stable"] == [["server:paris"], ["server:paris2"]], out
     assert out["label"] == [["server:paris"], ["server:paris2"], ["server:paris2"]], out
     assert out["location"] == ["server:paris"] and out["kind"] == ["server:paris", "server:paris2"], out
+
+
+def test_a_block_stops_looking_once_it_has_twelve_resources(tmp_path):
+    out = _node(tmp_path, r"""
+let late = 0
+const all = Array.from({ length: 5000 }, (_, i) => {
+  const r = res('site:' + i, 'site', 's' + i + '.test')
+  return i < 12 ? r : Object.defineProperty(r, 'hidden', { get: () => { late++; return false } })
+})
+const first = names('kind: site', all)
+const picks = names(Array.from({ length: 14 }, (_, i) => 'site: s' + (i % 13) + '.test').join('\n'), all.slice(0, 20))
+out({ first, late, picks, dup: names('site: s1.test\nsite: s1.test\nkind: site', all.slice(0, 3)) })""")
+    assert out["first"] == [f"site:{i}" for i in range(12)]
+    assert out["late"] == 0, out["late"]                  # the 13th site and the following ones are never looked at
+    assert out["picks"] == [f"site:{i}" for i in range(12)]
+    assert out["dup"] == ["site:1", "site:0", "site:2"]

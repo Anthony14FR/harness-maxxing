@@ -1202,7 +1202,11 @@ class Pool:
             return {}
         t = b.turns.get(sid or "")
         nav = t.nav if t else navs.of_turn(sid or "", owner)
-        target = (t.last_target if t else None) or b.watcher.front(nav)
+        # the tab the person drives or sees now, then the last one the tools used while it is still open
+        live = b.watcher.pages
+        last = t.last_target if t else None
+        target = next((x for x in ((b.control.get(nav) or {}).get("tab"), b.watcher.front(nav),
+                                   last if last in live else None) if x and x in live), None)
         entries = b.trail.get(target or "", [])
         since = t.told_at if t else 0
         out: dict = {"trail": [e for e in entries if e["at"] > since][-15:]}

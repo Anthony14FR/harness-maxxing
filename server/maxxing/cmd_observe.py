@@ -66,6 +66,9 @@ def _logs(a) -> int:
     import re
 
     from . import health, logsearch
+    if len(a.grep) > logsearch.Q_MAX:
+        print(f"--grep takes at most {logsearch.Q_MAX} characters ({len(a.grep)} given)", file=sys.stderr)
+        return 2
     units, mention = [a.unit or health.SELF_UNIT], None
     if a.unit and a.unit not in health.service_names() and not re.match(r"^maxxing-[a-z0-9-]{1,64}\Z", a.unit):
         print(f"logs of {a.unit} are not available here (a service of Settings -> System, or a maxxing-* unit)", file=sys.stderr)
