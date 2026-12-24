@@ -547,6 +547,15 @@ def j_settings_nav(r: Run) -> None:
     r.settle(pg)
     if not pg.locator("main input[type=password]").count():
         raise Failure("Settings -> Security shows no password field")
+    # the tab strip of a narrow window follows its own width: the open section stays in view when the window shrinks
+    pg = r.page(SMALL_PHONE)               # (a touch device: its tab strip is the one shown)
+    pg.set_viewport_size({"width": 820, "height": 1180})
+    r.go(pg, "/settings/providers")
+    tab = pg.locator("ul a[data-active]:visible").first
+    tab.wait_for()
+    pg.set_viewport_size(SMALL_PHONE)
+    pg.wait_for_function("""() => { const b = [...document.querySelectorAll('ul a[data-active]')].find(x => x.offsetHeight)?.getBoundingClientRect()
+        return !!b && b.left >= 0 && b.right <= innerWidth }""", timeout=5000)
     r.healthy(pg)
 
 

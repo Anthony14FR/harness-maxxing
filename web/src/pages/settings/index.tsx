@@ -283,6 +283,7 @@ function SettingsPage({ section }: { section: string }) {
     }
     const ro = new ResizeObserver(() => { if (first) first = false; else centre() })
     ul.querySelectorAll('li').forEach((li) => ro.observe(li))
+    ro.observe(ul)         // the strip itself narrowing (a window or a tablet resized) moves the centre too; all the observed boxes report in one first call
     for (const ev of ['pointerdown', 'wheel', 'touchstart']) ul.addEventListener(ev, touched, { passive: true })
     return () => { ro.disconnect(); for (const ev of ['pointerdown', 'wheel', 'touchstart']) ul.removeEventListener(ev, touched) }
   }, [section, !!meta])
