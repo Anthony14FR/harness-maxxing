@@ -65,3 +65,14 @@ out({ outage: go({ error: 'timeout', problems: [{ level: 'warn', code: 'dns_unre
     assert out["outage"]["dots"] == ["idle"] * 4
     assert "infra.mail.none" in out["absent"]["text"] and "infra.mail.notFound" in out["absent"]["text"] and "infra.mail.unknown" not in out["absent"]["text"]
     assert out["full"]["dots"] == ["ok"] * 4 and "infra.mail.unknown" not in out["full"]["text"]
+
+
+def test_a_null_mx_shows_its_value_and_stays_apart_from_a_missing_mx(tmp_path):
+    out = run(tmp_path, r"""
+const mx = (h) => { const n = ctx.Health({ h: { ...none, domain: 'a.org', ...h } }); return { text: text(n).split('SPF')[0], dot: dots(n)[0], problems: text(n) } }
+out({ nul: mx({ mx: [''], problems: [{ level: 'error', code: 'null_mx', text: 't', fix: '', params: {} }] }), empty: mx({}), host: mx({ mx: ['mx.example.org'] }) })
+""")
+    assert "0 ." in out["nul"]["text"] and "infra.mail.none" not in out["nul"]["text"], f"null MX shows no value: {out['nul']['text']}"
+    assert out["nul"]["dot"] == "warn" and "infra.mail.p.null_mx" in out["nul"]["problems"]
+    assert "infra.mail.none" in out["empty"]["text"] and "0 ." not in out["empty"]["text"]
+    assert "mx.example.org" in out["host"]["text"] and out["host"]["dot"] == "ok"
