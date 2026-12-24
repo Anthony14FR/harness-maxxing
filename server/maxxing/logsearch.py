@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import datetime, tzinfo
 
 from . import config, logs, workspace_time
 
@@ -135,10 +136,15 @@ def search(units: list[str], *, lines: int = 200, since: str = "", level: str = 
             if LEVELS.index(r["level"]) >= floor and (not needle or needle in r["text"].casefold())
             and (r["unit"] not in mention or mention[r["unit"]] in r["text"])]
     out = keep[-lines:]
-    return {"lines": [format_row(r) for r in out], "rows": out, "matched": len(keep), "scanned": scanned,
+    tz = workspace_time.zone()
+    return {"lines": [format_row(r, tz) for r in out], "rows": out, "matched": len(keep), "scanned": scanned,
             "truncated": scanned >= SCAN_MAX}
 
 
-def format_row(r: dict) -> str:
-    when = workspace_time.fmt(r["at"], "%Y-%m-%dT%H:%M:%S%z", "-") if r["at"] else "-"
+def format_row(r: dict, tz: tzinfo | None = None) -> str:
+    """`tz`: the workspace zone, resolved once by the caller (reading it loads the config) for all the rows."""
+    try:
+        when = datetime.fromtimestamp(float(r["at"]), tz or workspace_time.zone()).strftime("%Y-%m-%dT%H:%M:%S%z") if r["at"] else "-"
+    except (TypeError, ValueError, OverflowError, OSError):
+        when = "-"                                      # out of range: as workspace_time.fmt
     return f"{when} {r['unit'] or '-'}: {r['text']}"

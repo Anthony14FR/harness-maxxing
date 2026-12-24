@@ -177,3 +177,18 @@ def test_chained_exceptions_keep_the_final_one(monkeypatch, per_line):
     assert "RuntimeError: final detail" in r["lines"][-1]
     assert not any("plain line after" in x or "before" in x for x in r["lines"])
     assert [x["level"] for x in logsearch.search(["claude-maxxing"])["rows"]][-1] == "info"
+
+
+@pytest.mark.parametrize("n", [200, 5000])
+def test_the_zone_is_resolved_once_per_search(monkeypatch, n):
+    """Each timestamped row used to ask for the workspace zone again (a config read per row)."""
+    from maxxing import workspace_time
+    journal = "\n".join([_j(f"line {k}", at=1_700_000_000 + k) for k in range(n)] +
+                        [_j("too far", at=10**17), json.dumps({"MESSAGE": "no date", "_SYSTEMD_UNIT": "claude-maxxing.service"})])
+    monkeypatch.setattr(logsearch, "_run", lambda args: journal)
+    real, calls = workspace_time.zone, []
+    monkeypatch.setattr(workspace_time, "zone", lambda: calls.append(1) or real())
+    r = logsearch.search(["claude-maxxing"], lines=n + 2)
+    assert len(calls) == 1 and len(r["lines"]) == n + 2
+    assert r["lines"][0] == f"{workspace_time.fmt(1_700_000_000, '%Y-%m-%dT%H:%M:%S%z', '-')} claude-maxxing: line 0"
+    assert r["lines"][-2].startswith("- claude-maxxing: too far") and r["lines"][-1].startswith("- claude-maxxing: no date")
