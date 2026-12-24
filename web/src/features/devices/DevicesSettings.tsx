@@ -16,7 +16,7 @@ import { Callout } from '@/features/common'
 import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { DevicesFeature } from './DevicesFeature'
 import { DeviceWindow } from './DeviceWindow'
-import { offlineHelpKey } from './addHelp'
+import { macError, macErrorText, offlineHelpKey, type MacError } from './addHelp'
 import { ScreenPick, followsScreens } from './DeviceLive'
 
 type Tab = 'windows' | 'darwin' | 'linux' | 'android'
@@ -372,7 +372,7 @@ function Outdated({ d, latest, onAddAgain }: { d: Device; latest: string; onAddA
 function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceOs; onOpenChange: (v: boolean) => void; st: DevicesStatus }) {
   const t = useT()
   const [macBusy, setMacBusy] = React.useState(false)
-  const [macError, setMacError] = React.useState('')
+  const [macErr, setMacErr] = React.useState<MacError | null>(null)
   // The Mac app is signed by the server when it is asked for: a refusal (the signing tool is not installed) comes as
   // JSON, which a plain download link would save as the app. Fetch it, show the reason, save the zip only when it is one.
   // One download per invitation: closing the dialog or a new code cancels it, and a late answer of an older one is dropped.
@@ -381,7 +381,7 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
     macRun.current.ctl?.abort()
     macRun.current = { gen: macRun.current.gen + 1 }
     setMacBusy(false)
-    setMacError('')
+    setMacErr(null)
   }, [])
   const downloadMacApp = async (code: string) => {
     macRun.current.ctl?.abort()
@@ -390,12 +390,12 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
     macRun.current = { gen, ctl }
     const mine = () => macRun.current.gen === gen
     setMacBusy(true)
-    setMacError('')
+    setMacErr(null)
     try {
       const r = await fetch(`/api/devices/download/mac-app?code=${encodeURIComponent(code)}`, { signal: ctl.signal })
       if (!r.ok) {
         const body = (await r.json().catch(() => ({}))) as { error?: string; message?: string }
-        if (mine()) setMacError(body.error === 'sign_tool_missing' ? t('devices.add.macAppNoTool') : t('devices.add.macAppFailed', { message: body.message || String(r.status) }))
+        if (mine()) setMacErr(macError(r.status, body))
         return
       }
       const blob = await r.blob()
@@ -407,7 +407,7 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch {
-      if (mine()) setMacError(t('devices.add.macAppFailed', { message: t('common.networkError') }))
+      if (mine()) setMacErr({ kind: 'network' })
     } finally {
       if (mine()) setMacBusy(false)
     }
@@ -514,7 +514,7 @@ function AddDevice({ open, os, onOpenChange, st }: { open: boolean; os?: DeviceO
               </Button>
               <Badge variant="muted">{t('devices.add.macAppChip')}</Badge>
             </div>
-            {macError && <Callout tone="warning">{macError}</Callout>}
+            {macErr && <Callout tone="warning">{macErrorText(t, macErr)}</Callout>}
             <p>{t('devices.add.macAppHelp')}</p>
             <p className="text-muted-foreground">{t('devices.add.macIntel')}</p>
             <details className="rounded-lg border" data-testid="devices-add-terminal">

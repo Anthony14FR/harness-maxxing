@@ -2006,6 +2006,22 @@ def test_the_add_help_after_a_mac_app_does_not_ask_for_a_terminal(tmp_path):
     assert "menu bar" in re.search(r"'devices.offlineHelp.mac': \"([^\"]*)\"", en).group(1)
 
 
+def test_the_mac_app_download_error_is_written_in_the_language_of_the_moment(tmp_path):
+    src = WEB / "features" / "devices" / "addHelp.ts"
+    out = _run_ts(tmp_path, src, """const en = (k, v) => k + '|' + (v ? v.message : '')
+        const zh = (k, v) => 'zh:' + k + '|' + (v ? v.message : '')
+        const errs = [m.macError(502, {}), m.macError(500, { message: 'boom' }), m.macError(500, { error: 'sign_tool_missing' }), { kind: 'network' }]
+        return errs.map((e) => [m.macErrorText(en, e), m.macErrorText(zh, e)])""")
+    assert out == [
+        ["devices.add.macAppFailed|502", "zh:devices.add.macAppFailed|502"],
+        ["devices.add.macAppFailed|boom", "zh:devices.add.macAppFailed|boom"],
+        ["devices.add.macAppNoTool|", "zh:devices.add.macAppNoTool|"],
+        ["devices.add.macAppFailed|common.networkError|", "zh:devices.add.macAppFailed|zh:common.networkError|"],
+    ]
+    page = (WEB / "features" / "devices" / "DevicesSettings.tsx").read_text(encoding="utf-8")
+    assert "setMacErr(" in page and "setMacError" not in page
+
+
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
 
 
