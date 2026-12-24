@@ -409,6 +409,27 @@ def _harness_host() -> str | None:
     return harness_host(config.load_config().get("public_url"))
 
 
+_ENV_PLAIN = re.compile(r"[\w./:@%+,=~!?*()&;<>|^\[\]{}-]*")
+_ENV_QUOTED = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
+
+
+def env_quote(value: str) -> str:
+    """A value as `.env` needs it for Compose to give it unchanged to the app: bare, `$x` is replaced by a variable and
+    ` #` starts a comment. A value typed between quotes is already in the syntax of the file: kept as it is."""
+    if _ENV_PLAIN.fullmatch(value) or _ENV_QUOTED.fullmatch(value):
+        return value
+    return '"' + re.sub(r'([\\"$])', r"\\\1", value) + '"'
+
+
+def env_unquote(raw: str) -> str:
+    """The value env_quote() wrote; a line written another way (by hand) is given as it is."""
+    if len(raw) > 1 and raw[0] == raw[-1] == '"':
+        value = re.sub(r'\\([\\"$])', r"\1", raw[1:-1])
+        if env_quote(value) == raw:
+            return value
+    return raw
+
+
 def app_add(name: str, compose: str, host: str | None = None, port: int | None = None, project: str | None = None,
             env: dict[str, str] | None = None, secrets_: list[str] | None = None, allow_socket: bool = False,
             wait: int = 120, owners: dict[str, int] | None = None, source: str | None = None) -> dict:
@@ -463,7 +484,7 @@ def app_add(name: str, compose: str, host: str | None = None, port: int | None =
                                         + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
         envf = d / ".env"
         envf.touch(mode=0o600)
-        envf.write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+        envf.write_text("".join(f"{k}={env_quote(str(v))}\n" for k, v in env.items()))
         os.chmod(envf, 0o600)
         for k in secrets_ or []:
             key = f"APP_{name.upper().replace('-', '_')}_{k}"

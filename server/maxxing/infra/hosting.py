@@ -395,7 +395,7 @@ def _read_env(name: str) -> dict[str, str]:
     for ln in f.read_text(errors="replace").splitlines() if f.exists() else []:
         if "=" in ln and not ln.lstrip().startswith("#"):
             k, v = ln.split("=", 1)
-            out[k.strip()] = v
+            out[k.strip()] = v                          # as written in the file: see docker.env_unquote
     return out
 
 
@@ -404,7 +404,7 @@ def app_env(rid: str) -> dict:
     name = _app_name(rid)
     hidden = _secret_keys(name)
     env = _read_env(name)
-    return {"name": name, "env": [{"key": k, "value": v} for k, v in env.items() if k not in hidden],
+    return {"name": name, "env": [{"key": k, "value": docker.env_unquote(v)} for k, v in env.items() if k not in hidden],
             "secrets": sorted(k for k in env if k in hidden)}
 
 
@@ -419,7 +419,8 @@ def set_app_env(rid: str, values: dict[str, str], log) -> dict:
             raise ActionError(f"{k} is a generated secret: change it in the vault", "invalid_env")
         if not docker.ENV_KEY_RE.match(k) or "\n" in str(v) or "\r" in str(v):
             raise ActionError(f"variable {k}: names use A-Z, 0-9 and _, values one line", "invalid_env")
-        new[k] = str(v)
+        # a line left as it was shown keeps its text: one written by hand may count on Compose's own syntax
+        new[k] = cur[k] if k in cur and docker.env_unquote(cur[k]) == str(v) else docker.env_quote(str(v))
     f = docker.apps_dir() / name / ".env"
     tmp = f.with_suffix(".tmp")
     tmp.touch(mode=0o600)
