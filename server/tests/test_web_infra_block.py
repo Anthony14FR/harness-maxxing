@@ -62,3 +62,19 @@ out({
     assert out["loading"] is True
     assert "a.test" in out["cached"] and "infra.blockError" not in out["cached"] and out["cachedRetry"] is False
     assert out["off"] == "CodeBlock" and out["unknown"] == "CodeBlock"
+
+
+def test_a_url_path_keeps_its_case_and_an_exact_match_wins(tmp_path):
+    out = _node(tmp_path, r"""
+const a = [res('site:1', 'site', 'example.test/Shop', ['https://Example.test/Shop']), res('site:2', 'site', 'example.test/shop', ['https://example.test/shop/']), res('site:3', 'site', 'news.example.test')]
+const b = [a[1], a[0], a[2]]
+out({
+  upper: [names('site: example.test/Shop', a), names('site: https://EXAMPLE.test/Shop', b)],
+  lower: [names('site: example.test/shop', a), names('site: https://example.test/shop/', b)],
+  both: [names('site: example.test/Shop\nsite: example.test/shop', a), names('site: example.test/shop\nsite: example.test/Shop', b)],
+  partial: [names('site: news', a), names('site: EXAMPLE.TEST/SHOP', [a[0]]), names('site: example.test/shO', [a[1]])],
+})""")
+    assert out["upper"] == [["site:1"], ["site:1"]], out
+    assert out["lower"] == [["site:2"], ["site:2"]], out
+    assert out["both"] == [["site:1", "site:2"], ["site:2", "site:1"]], out
+    assert out["partial"] == [["site:3"], ["site:1"], ["site:2"]], out

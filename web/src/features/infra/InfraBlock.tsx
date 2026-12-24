@@ -31,22 +31,33 @@ export function parseInfraBlock(code: string): InfraBlockSpec | null {
   return spec.picks.length || spec.project || spec.kind || spec.location ? spec : null
 }
 
+// scheme and trailing slashes dropped; the host reads in any case, the path keeps its own (example.test/Shop is not /shop)
 const bare = (s: string) => {
-  const v = s.toLowerCase().replace(/^https?:\/\//, '')
+  const v = s.replace(/^https?:\/\//i, '')
   let end = v.length
   while (end > 0 && v[end - 1] === '/') end--   // not /\/+$/: quadratic on a long run of slashes
-  return v.slice(0, end)
+  const cut = v.slice(0, end)
+  const slash = cut.indexOf('/')
+  return slash < 0 ? cut.toLowerCase() : cut.slice(0, slash).toLowerCase() + cut.slice(slash)
 }
 
 export function matchInfra(spec: InfraBlockSpec, all: InfraResource[]): InfraResource[] {
   const out: InfraResource[] = []
   for (const p of spec.picks) {
     const v = bare(p.value)
+    const low = v.toLowerCase()
+    const same = (r: InfraResource, fold: boolean) => {
+      const eq = (x: string) => (fold ? bare(x).toLowerCase() === low : bare(x) === v)
+      return eq(r.name) || r.urls.some(eq)
+    }
+    const ofKind = all.filter((r) => r.kind === p.kind)
+    // an exact match wins, then the same in another case, then a part of the name
     const hit =
       p.kind === 'id'
         ? all.find((r) => r.id === p.value)
-        : all.find((r) => r.kind === p.kind && (bare(r.name) === v || r.urls.some((u) => bare(u) === v))) ||
-          all.find((r) => r.kind === p.kind && bare(r.name).includes(v))
+        : ofKind.find((r) => same(r, false)) ||
+          ofKind.find((r) => same(r, true)) ||
+          ofKind.find((r) => bare(r.name).toLowerCase().includes(low))
     if (hit && !out.includes(hit)) out.push(hit)
   }
   if (spec.project || spec.kind || spec.location)
