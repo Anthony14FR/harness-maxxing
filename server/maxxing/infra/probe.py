@@ -459,7 +459,7 @@ def nginx_sites():
 
 
 def parse_nginx(txt):
-    out = []
+    out = {}
     for _, body in _blocks(txt, "server"):
         names = []
         for m in re.finditer(r"\bserver_name\s+([^;]+);", body):
@@ -488,10 +488,14 @@ def parse_nginx(txt):
                             ret.group(1) if ret else None))
         for host in names or ["*"]:
             for path, kind, up, r, red in entries:
-                out.append({"host": host, "path": "" if path == "/" else path.rstrip("/"), "kind": kind,
-                            "upstreams": [up] if up else [], "root": r or (root.group(1) if root and kind == "static" else None),
-                            "redirect": red, "sandbox": False, "server": "nginx", "listen": listen, "source": "nginx -T"})
-    return out
+                site = {"host": host, "path": "" if path == "/" else path.rstrip("/"), "kind": kind,
+                        "upstreams": [up] if up else [], "root": r or (root.group(1) if root and kind == "static" else None),
+                        "redirect": red, "sandbox": False, "server": "nginx", "listen": listen, "source": "nginx -T"}
+                # certbot adds a second block for port 80 that only sends to https: it must not hide the site itself
+                cur = out.setdefault((host, site["path"]), site)
+                if RANK[kind] >= RANK[cur["kind"]]:
+                    out[(host, site["path"])] = site
+    return list(out.values())
 
 
 # ---- databases ----------------------------------------------------------------------------------
