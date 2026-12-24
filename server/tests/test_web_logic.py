@@ -3991,3 +3991,10 @@ def test_the_seen_toggle_of_a_health_issue_is_at_least_40_px_wide_on_touch_with_
     btn = panel[panel.index("<button"):panel.index("</button>")]
     cls = re.search(r'className="([^"]*)"', btn)[1].split()
     assert "pointer-coarse:h-10" in cls and "pointer-coarse:min-w-10" in cls and "justify-center" in cls
+
+
+def test_the_detail_of_a_system_alert_in_settings_opens_without_a_hover():
+    src = (WEB / "components" / "shell" / "HealthIndicator.tsx").read_text(encoding="utf-8")
+    panel = src[src.index("function IssueList("):src.index("function Metric(")]
+    assert "<details" in panel and "<summary" in panel and "{i.detail}</p>" in panel    # a real disclosure: keyboard, screen reader, touch
+    assert "{i.detail && (" in panel and "t('health.more')" in panel                    # same words as the health window
