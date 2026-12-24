@@ -283,7 +283,7 @@ export default function InfraPage() {
           ) : open ? (
             <ResourceDetail key={open.id} r={open} v={v} all={all} byId={byId} onOpen={openRes} onBack={() => go({ tab, at })} onPlace={toTab} projects={projects} />
           ) : tab === 'mail' ? (
-            <MailInfra at={at} />
+            <MailInfra at={at} mail={mail} />
           ) : tab === 'servers' ? (
             <>
               <ul className={cn('grid grid-cols-[minmax(0,1fr)] gap-3', items.length > 1 && 'lg:grid-cols-2')}>

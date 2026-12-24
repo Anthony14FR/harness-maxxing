@@ -3,17 +3,19 @@ from __future__ import annotations
 
 import re
 
-from test_web_forms import _node
+from test_web_forms import WEB, _node
+
+WEB_SRC = WEB / "src"
 
 HEAD = r"""
-let mail = {}, server = {}
+let mail = {}, server = {}, asked = 0
 const src = read('features/infra/MailInfra.tsx').replace(/^import .*$/gm, '')
 const el = (tag, props, ...children) => (typeof tag === 'function' ? tag({ ...props, children }) : { tag, props, children })
 const text = (n) => (n == null || n === false ? '' : Array.isArray(n) ? n.map(text).join(' ') : typeof n === 'object' ? text(n.children) : String(n))
 const dots = (n, acc = []) => { if (Array.isArray(n)) n.forEach((x) => dots(x, acc)); else if (n && typeof n === 'object') { if (n.tag === 'StatusDot') acc.push(n.props.tone); dots(n.children, acc) } return acc }
 const ctx = vm.createContext({
   React: { createElement: el, useState: (v) => [v, () => {}] }, useT: () => (k, v) => (v ? k + JSON.stringify(v) : k), useLang: () => 'en', tDyn: (t, k, d) => k + ':' + d,
-  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => mail, useMailServer: () => server, useLocation: () => ({ pathname: '/infra', search: '' }),
+  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => { asked++; return mail }, useMailServer: () => server, useLocation: () => ({ pathname: '/infra', search: '' }),
   ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot AlertTriangle ArrowRight Check ChevronDown Inbox KeyRound Mail Plus RefreshCw Server Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
 })
 load(ctx, read('features/infra/placeLogic.ts').replace(/^import .*$/gm, ''))
@@ -83,7 +85,7 @@ out({ nul: mx({ mx: [''], problems: [{ level: 'error', code: 'null_mx', text: 't
 PLACES = r"""
 const route = (domain, via, o) => ({ domain, address: 'me@' + domain, via, kind: 'mailbox', enabled: true, account: null, worker: null, to: [], ...o })
 // what the page shows from one place (at) or from everywhere (null)
-const page = (v, at) => { mail = { data: view(v) }; const n = ctx.MailInfra({ at }); return text(n) }
+const page = (v, at) => { mail = { data: view(v) }; const n = ctx.MailInfra({ at, mail }); return text(n) }
 """
 
 
@@ -123,7 +125,7 @@ out({ loading: go({ isLoading: true }), error: go({ error: 'offline' }), absent:
 def test_the_empty_view_of_this_server_only_suggests_what_would_fill_it(tmp_path):
     out = run(tmp_path, PLACES + r"""
 const hint = (n) => Array.isArray(n) ? n.map(hint).find(Boolean) : n && typeof n === 'object' ? (n.tag === 'EmptyState' ? n.props.description : hint(n.children)) : undefined
-const go = (v, at) => { mail = { data: view(v) }; return hint(ctx.MailInfra({ at })) || 'cards' }
+const go = (v, at) => { mail = { data: view(v) }; return hint(ctx.MailInfra({ at, mail })) || 'cards' }
 const sources = {
   none: {}, imap: { mailboxes: [{ id: 'a1', address: 'me@imap.org', domain: 'imap.org', last_check: null }] },
   cloudflare: { routes: [route('cf.org', 'cloudflare', { kind: 'forward' })] }, hostinger: { routes: [route('hs.org', 'hostinger')] },
@@ -205,3 +207,15 @@ out({ a: a.count, b: b.count, la: a.lines, lb: b.lines })
 """)
     assert (out["la"], out["lb"]) == (100, 200), "one line per mailbox expected"
     assert out["b"] <= out["a"] * 2.5, f"reads of b.id grow faster than the mailboxes: {out['a']} for 100, {out['b']} for 200"
+
+
+def test_the_mail_tab_uses_the_query_of_the_page_instead_of_asking_again(tmp_path):
+    out = run(tmp_path, r"""
+asked = 0
+const q = { data: view(), isLoading: false, error: null, refetch() {} }
+const node = ctx.MailInfra({ at: 'local', mail: q })
+out({ asked, shown: text(node).length > 0 })
+""")
+    assert out["asked"] == 0, "MailInfra follows the mail query itself: opening the tab directly fetches it twice"
+    page = (WEB_SRC / "features/infra/InfraPage.tsx").read_text(encoding="utf-8")
+    assert "<MailInfra at={at} mail={mail} />" in page, "the page must hand its own mail query down"

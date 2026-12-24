@@ -356,10 +356,11 @@ function viewAt(v: InfraMailView, at: string): InfraMailView {
   }
 }
 
-/** `at`: the place picked in the sidebar (null: everywhere). */
-export function MailInfra({ at }: { at: string | null }) {
+/** `at`: the place picked in the sidebar (null: everywhere). `mail`: the query the page already follows (a second
+ *  observer would fetch again as it mounts). */
+export function MailInfra({ at, mail }: { at: string | null; mail: Pick<ReturnType<typeof useInfraMail>, 'data' | 'isLoading' | 'error' | 'refetch'> }) {
   const t = useT()
-  const { data: whole, isLoading, error, refetch } = useInfraMail()
+  const { data: whole, isLoading, error, refetch } = mail
   const v = whole && at ? viewAt(whole, at) : whole
 
   if (isLoading)
