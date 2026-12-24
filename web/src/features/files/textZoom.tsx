@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useTouchZoom } from '@/lib/touch-zoom'
 import { MarkdownView } from './viewers'
 import { isDiagramFile } from './kinds'
+import { wheelPixels } from './wheelDelta'
 import { fromHeading, getReadPos, headingAt, setReadPos, useTextZoom, whenRendered, type ReadPos } from './readPos'
 
 /** Ctrl/⌘ + wheel (a trackpad pinch sends the same) or a two-finger pinch on a touch screen over `ref` zooms the
@@ -27,7 +28,7 @@ function useCtrlWheelZoom(ref: React.RefObject<HTMLElement | null>) {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      acc += e.deltaY
+      acc += wheelPixels(e.deltaY, e.deltaMode)
       if (Math.abs(acc) < 30) return
       useTextZoom.getState().step(acc < 0 ? 1 : -1)
       acc = 0

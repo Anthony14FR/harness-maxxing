@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
 import { pageWindow } from './pdfWindow'
+import { wheelPixels } from './wheelDelta'
 
 const ZOOMS = [1, 1.5, 2, 3, 4]
 const MAX_ZOOM = 4
@@ -190,7 +191,7 @@ export function PdfPages({
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      acc += e.deltaY
+      acc += wheelPixels(e.deltaY, e.deltaMode)
       if (Math.abs(acc) < 30) return
       set(stepFrom(now.current, acc < 0 ? 1 : -1), { x: e.clientX, y: e.clientY })
       acc = 0

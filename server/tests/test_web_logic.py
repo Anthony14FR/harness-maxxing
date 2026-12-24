@@ -2265,6 +2265,16 @@ def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
     assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
 
 
+def test_a_ctrl_wheel_notch_in_lines_or_pages_zooms_like_one_in_pixels(tmp_path):
+    # Firefox sends deltaMode 1 (3 lines a notch) with Ctrl + wheel: 3 never reached the 30 px threshold
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "wheelDelta.ts", """
+        const notch = (dy, mode) => Math.abs(m.wheelPixels(dy, mode)) >= 30
+        return [notch(100, 0), notch(-3, 1), notch(1, 2), notch(2, 0), m.wheelPixels(7, 0)]""")
+    assert out == [True, True, True, False, 7]                     # a pinch's small pixel deltas still add up
+    for f in ("textZoom.tsx", "pdfPages.tsx"):
+        assert "acc += wheelPixels(e.deltaY, e.deltaMode)" in (WEB / "features" / "files" / f).read_text(encoding="utf-8")
+
+
 def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():
     # Usage -> Tokens with a custom period passes value='': every option had tabIndex=-1 and Tab skipped the group
     src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")
