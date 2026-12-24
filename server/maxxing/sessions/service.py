@@ -837,16 +837,26 @@ def stop(sid: str) -> None:
 
 
 def _user_items(m: dict) -> tuple[list[int], list[dict]]:
-    """Indexes of the queued user messages (not the head while a turn is starting), and the queue."""
+    """Indexes of the queued user messages (not the head while a turn is starting, not a message held behind a
+    summary: it was sent), and the queue."""
     q = m.get("queue") or []
     head = 1 if q and m.get("state") == "running" and not m.get("pid") else 0
-    return [i for i, x in enumerate(q) if i >= head and (x.get("kind") or "user") == "user"], q
+    return [i for i, x in enumerate(q) if i >= head and not x.get("held") and (x.get("kind") or "user") == "user"], q
 
 
 def _rest(q: list, idx: list[int]) -> list:
     """The queue without the items at `idx` (the set built once: the session lock is held)."""
     out = set(idx)
     return [x for i, x in enumerate(q) if i not in out]
+
+
+def _front(q: list, idx: list[int], item: dict) -> list:
+    """The queue without `idx`, `item` first - after the messages a summary holds (they were sent, they stay first)."""
+    rest = _rest(q, idx)
+    n = 0
+    while n < len(rest) and isinstance(rest[n], dict) and rest[n].get("held"):
+        n += 1
+    return rest[:n] + [item] + rest[n:]
 
 
 def take_queue(sid: str) -> dict:
@@ -956,7 +966,7 @@ def _inject_queue(m: dict) -> tuple[str, int]:
         reason = "plan"
     else:
         reason = ""
-        m["queue"] = [_merged(mine, inject=turn)] + _rest(q, idx)
+        m["queue"] = _front(q, idx, _merged(mine, inject=turn))
         m["updated"] = time.time()
     return reason, int(_num(m.get("pid")))
 
@@ -997,7 +1007,7 @@ def _steer_queue(m: dict) -> tuple[bool, int, list, str | None, bool]:
     idx, q = _user_items(m)
     if m.get("state") != "running" or not m.get("pid") or not idx:
         return True, 0, [], None, False
-    m["queue"] = [_merged([q[i] for i in idx], steer=True)] + _rest(q, idx)
+    m["queue"] = _front(q, idx, _merged([q[i] for i in idx], steer=True))
     m["updated"] = time.time()
     pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
     interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")

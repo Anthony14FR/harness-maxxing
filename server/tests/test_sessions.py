@@ -1768,3 +1768,30 @@ def test_clear_queue_keeps_the_message_a_summary_holds(client, topic, monkeypatc
         m["state"] = "idle"
     service.clear_queue(sid)
     assert _texts(sid) == [("A", False)]
+
+
+@pytest.mark.parametrize("action", ["take_queue", "steer", "inject"])
+def test_edit_steer_and_add_leave_the_held_message_alone(client, topic, monkeypatch, action):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    monkeypatch.setattr(service, "_signal", lambda *a: None)
+    sid = _summary_session(topic, _held_pair(), turn_kind="user" if action == "inject" else "compact")
+    out = getattr(service, action)(sid)
+    if action == "take_queue":
+        assert [x["text"] for x in out["messages"]] == ["B"]
+        assert _texts(sid) == [("A", True)]
+    elif action == "steer":
+        assert _texts(sid) == [("A", True), ("B", False)]     # the held one stays first, B alone is steered
+    else:
+        assert out["injected"] and _texts(sid) == [("A", True), ("B", False)]
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: False)
+    service.stop(sid)
+    assert [x["text"] for x in store.read(sid)["queue"]] == ["A"]
+    # the held message alone: nothing to take, steer or add
+    sid = _summary_session(topic, _held_pair()[:1], turn_kind="user")
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    if action == "take_queue":
+        assert service.take_queue(sid)["messages"] == []
+    else:
+        r = getattr(service, action)(sid)
+        assert not (r.get("steered") or r.get("injected"))
+    assert _texts(sid) == [("A", True)]
