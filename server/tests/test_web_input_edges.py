@@ -164,6 +164,27 @@ def test_a_screen_look_that_fails_after_the_call_ended_says_nothing(tmp_path):
       }
       return [await run(true), await run(false)]""", prelude=prelude, swap=swap)
     assert out == [0, 1]   # hung up: no alert of the old call; still on the call: the third failure is said
+def test_a_reply_audio_error_is_worded_when_it_happens_not_when_the_call_started(tmp_path):
+    # the dictionary of the voice mode may arrive after the call started: the text is read at the error
+    swap = {
+        "import { callTurn, endCall, type TurnLine } from './api'": "const callTurn: any = null, endCall: any = null\ntype TurnLine = any",
+        "import { startCapture, toWav, type Capture } from './capture'": "const startCapture: any = null, toWav: any = null\ntype Capture = any",
+        # Node only strips types: the parameter properties of the constructor are written out
+        "    private call: string,\n    private language: string,\n    private silenceMs: number,\n    private brain: Brain,\n"
+        "    private ev: VoiceEvents,\n    private speechError: () => string,\n":
+            "    call: string, language: string, silenceMs: number, brain: Brain, ev: VoiceEvents, speechError: () => string,\n",
+        "  ) {\n    this.audio.onended": "  ) {\n    Object.assign(this, { call, language, silenceMs, brain, ev, speechError })\n    this.audio.onended",
+    }
+    prelude = "globalThis.Audio = class { play() { return Promise.resolve() } pause() {} removeAttribute() {} }"
+    out = _run(tmp_path, WEB / "features" / "voice" / "call" / "local.ts", """
+      let text = ''; const errors = []
+      const ev = { phase() {}, caption() {}, error: (x) => errors.push(x), ended() {}, level() {} }
+      const v = new m.LocalVoice('c', 'en', 1800, {}, ev, () => text)
+      text = 'speech could not play'         // the dictionary arrived after the start of the call
+      v.playing = true; v.audio.src = '/api/voice/reply-audio/1'
+      v.audio.onerror()
+      return errors""", prelude=prelude, swap=swap)
+    assert out == ["speech could not play"]
 
 
 # ------------------------------------------------------------------ sheets and drawers closed by a swipe

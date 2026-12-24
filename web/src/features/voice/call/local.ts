@@ -60,11 +60,11 @@ export class LocalVoice implements Voice {
     private silenceMs: number,
     private brain: Brain,
     private ev: VoiceEvents,
-    private speechError: string,
+    private speechError: () => string,
   ) {
     this.audio.onended = () => this.playNext(true)
     this.audio.onerror = () => {
-      if (this.playing && this.audio.src.includes('/api/voice/reply-audio/')) this.ev.error(this.speechError)
+      if (this.playing && this.audio.src.includes('/api/voice/reply-audio/')) this.ev.error(this.speechError())
       this.playNext(true)
     }
   }
