@@ -36,13 +36,14 @@ def list_secrets(response: Response):
 @router.put("/{name}")
 def put_secret(name: str, body: SecretIn):
     _own(name)
+    before = infra.github_keys()
     try:
         vault.put(name, body.value, body.note, body.expose, create=body.create, topics=body.topics)
     except vault.VaultError as e:
         status = 409 if e.code in ("exists", "name_taken") else 400
         raise HTTPException(status, detail={"error": e.code, "message": str(e)}) from None
     if body.value:
-        infra.key_changed(name)
+        infra.key_changed(name, before)
     return {"ok": True}
 
 
@@ -58,9 +59,10 @@ def reveal(name: str, response: Response):
 @router.delete("/{name}")
 def delete_secret(name: str):
     _own(name)
+    before = infra.github_keys()
     if not vault.delete(name):
         raise HTTPException(404, detail={"error": "not_found", "message": f"no secret {name}"})
-    infra.key_changed(name)
+    infra.key_changed(name, before)
     return {"ok": True}
 
 

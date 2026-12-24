@@ -162,6 +162,26 @@ def infra_on(monkeypatch):
     return runs
 
 
+@pytest.mark.parametrize("name", ["GH_TOKEN", "PAGES_DEMO"])
+@pytest.mark.parametrize("method", ["add", "replace", "delete"])
+def test_a_github_key_of_any_name_refreshes_the_infra_on_add_replace_and_delete(client, org, infra_on, name, method):
+    """GitHub Pages also reads keys of a free name whose value is a GitHub token: the refresh must follow them."""
+    if method != "add":
+        client.put(f"/api/secrets/{name}", json={"value": _PAGES_TOKEN})
+    infra_on.clear()
+    if method == "delete":
+        assert client.delete(f"/api/secrets/{name}").status_code == 200
+    else:
+        assert client.put(f"/api/secrets/{name}", json={"value": _OTHER_TOKEN}).status_code == 200
+    assert infra_on == [1]
+
+
+def test_a_key_that_is_not_for_the_infra_does_not_refresh_it(client, org, infra_on):
+    client.put("/api/secrets/OPENAI_KEY", json={"value": "sk-1234567890"})
+    client.delete("/api/secrets/OPENAI_KEY")
+    assert infra_on == []
+
+
 @pytest.mark.parametrize("broken", ["state_folder", "marker"])
 def test_a_failing_infra_notification_never_fails_a_vault_change_already_made(client, org, infra_on, monkeypatch,
                                                                               broken):

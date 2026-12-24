@@ -82,9 +82,25 @@ def is_stale(snap: dict | None) -> bool:
         return False
 
 
-def key_changed(name: str) -> None:
+_UNSET: Any = object()
+
+
+def github_keys() -> frozenset | None:
+    """Which vault keys GitHub Pages reads, by label and a hash of the value (never the value): a key of a free name
+    counts when its value looks like a GitHub token. None when it cannot be read."""
+    import hashlib
+
+    from .. import gitview
+    try:
+        return frozenset((label, hashlib.sha256(v.encode()).hexdigest()) for label, v in gitview.tokens())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def key_changed(name: str, before: Any = _UNSET) -> None:
     """A key of the vault was saved or deleted: one of an account read here (Cloudflare, Hostinger, Vercel...) is
-    connected (or gone) at once, not at the next period. The vault is already written:
+    connected (or gone) at once, not at the next period. `before` = github_keys() taken before the change: a key of
+    a free name that joined, left or changed the GitHub Pages account counts too. The vault is already written:
     nothing here ever raises (a failure is logged and the next periodic refresh catches up)."""
     try:
         from . import platforms, providers
@@ -93,7 +109,8 @@ def key_changed(name: str) -> None:
         if not enabled():
             return
         if not (name in known or "GITHUB" in name.upper() or name == "GH_TOKEN"):
-            return
+            if before is _UNSET or github_keys() == before:
+                return
     except Exception as e:  # noqa: BLE001
         log.warning("infra: key change not announced (%s)", type(e).__name__)
         return
