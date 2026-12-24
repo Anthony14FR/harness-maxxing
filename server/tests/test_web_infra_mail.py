@@ -6,16 +6,18 @@ import re
 from test_web_forms import _node
 
 HEAD = r"""
+let mail = {}, server = {}
 const src = read('features/infra/MailInfra.tsx').replace(/^import .*$/gm, '')
 const el = (tag, props, ...children) => (typeof tag === 'function' ? tag({ ...props, children }) : { tag, props, children })
 const text = (n) => (n == null || n === false ? '' : Array.isArray(n) ? n.map(text).join(' ') : typeof n === 'object' ? text(n.children) : String(n))
 const dots = (n, acc = []) => { if (Array.isArray(n)) n.forEach((x) => dots(x, acc)); else if (n && typeof n === 'object') { if (n.tag === 'StatusDot') acc.push(n.props.tone); dots(n.children, acc) } return acc }
 const ctx = vm.createContext({
-  React: { createElement: el }, useT: () => (k, v) => (v ? k + JSON.stringify(v) : k), useLang: () => 'en', tDyn: (t, k, d) => k + ':' + d,
-  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => ({}),
-  ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot Callout AlertTriangle ArrowRight Check Inbox KeyRound Mail Plus RefreshCw Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
+  React: { createElement: el, useState: (v) => [v, () => {}] }, useT: () => (k, v) => (v ? k + JSON.stringify(v) : k), useLang: () => 'en', tDyn: (t, k, d) => k + ':' + d,
+  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => mail, useMailServer: () => server, useLocation: () => ({ pathname: '/infra', search: '' }),
+  ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot AlertTriangle ArrowRight Check ChevronDown Inbox KeyRound Mail Plus RefreshCw Server Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
 })
-load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health')
+load(ctx, read('features/infra/placeLogic.ts').replace(/^import .*$/gm, ''))
+load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health; this.MailInfra = MailInfra; this.ServerLine = ServerLine')
 const none = { spf: { record: null, count: 0, lookups: null }, dmarc: { record: null, count: 0, policy: null }, dkim: [], mx: [], problems: [], error: null, checked: null, sources: [], expects: true }
 const view = (o = {}) => ({ mail_page: true, mailboxes: [], routes: [], domains: [], cloudflare: { connected: true, zones: [] }, hostinger: { connected: true, orders: [] }, ...o })
 """
@@ -76,3 +78,28 @@ out({ nul: mx({ mx: [''], problems: [{ level: 'error', code: 'null_mx', text: 't
     assert out["nul"]["dot"] == "warn" and "infra.mail.p.null_mx" in out["nul"]["problems"]
     assert "infra.mail.none" in out["empty"]["text"] and "0 ." not in out["empty"]["text"]
     assert "mx.example.org" in out["host"]["text"] and out["host"]["dot"] == "ok"
+
+
+PLACES = r"""
+const route = (domain, via, o) => ({ domain, address: 'me@' + domain, via, kind: 'mailbox', enabled: true, account: null, worker: null, to: [], ...o })
+// what the page shows from one place (at) or from everywhere (null)
+const page = (v, at) => { mail = { data: view(v) }; const n = ctx.MailInfra({ at }); return text(n) }
+"""
+
+
+def test_a_domain_without_an_address_yet_keeps_its_alerts_in_the_view_of_its_place(tmp_path):
+    out = run(tmp_path, PLACES + r"""
+const bad = { problems: [{ level: 'error', code: 'no_mx', text: 'x', fix: '', params: {} }] }
+const go = (source, at, routed) => page({
+  routes: routed ? [route('new.org', source)] : [],
+  domains: [{ ...none, ...bad, domain: 'new.org', sources: [source] }, { ...none, ...bad, domain: 'other.org', sources: ['mail_page'] }],
+}, at)
+const res = {}
+for (const [source, at] of [['cloudflare', 'cloudflare'], ['hostinger', 'hostinger'], ['server', 'local']])
+  res[at] = { without: go(source, at, false), routed: go(source, at, true), elsewhere: go(source, at === 'local' ? 'cloudflare' : 'local', false), all: go(source, null, false) }
+out(res)
+""")
+    for at, o in out.items():
+        assert "new.org" in o["without"] and "infra.mail.p.no_mx" in o["without"], f"{at}: the domain without an address is hidden"
+        assert "new.org" in o["routed"] and "new.org" in o["all"] and "other.org" in o["all"]
+        assert "other.org" not in o["without"] and "new.org" not in o["elsewhere"], f"{at}: a domain of another place shows"

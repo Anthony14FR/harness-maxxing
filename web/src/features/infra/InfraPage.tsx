@@ -22,7 +22,7 @@ import { Page } from '@/components/shell/Page'
 import { KIND_ICON, TAB_KINDS, rememberServers, tabOf, type Tab } from './shared'
 import { ResourceList, linesOf, problemsOf, type ListFilter } from './ResourceList'
 import { PlaceNav, type PlaceState } from './PlaceNav'
-import { placesOf, serverKey } from './placeLogic'
+import { mailAt, placesOf, serverKey } from './placeLogic'
 import { accountTrouble, sidePlaces } from './places'
 import { ConnectVps } from './ServerConnect'
 import { Connections, ServerCard } from './Servers'
@@ -117,7 +117,7 @@ export default function InfraPage() {
   const mailHost = at === 'cloudflare' || at === 'hostinger'
   const mail = useInfraMail(on && !adding && (mailHost || (asked === 'mail' && (!at || at === 'local'))))
   // everything can be put on this server: all its tabs; elsewhere, only those with something
-  const tabs = TABS.map((x) => x.id).filter((x) => !at || at === 'local' || (x === 'mail' ? mailHost && (mail.data ? mail.data.routes.some((r) => r.via === at) : asked === 'mail') : of(x).length > 0))
+  const tabs = TABS.map((x) => x.id).filter((x) => !at || at === 'local' || (x === 'mail' ? mailHost && (mail.data ? mail.data.routes.some((r) => r.via === at) || mail.data.domains.some((d) => mailAt(d.domain, d.sources, [], at)) : asked === 'mail') : of(x).length > 0))
   const tab: Tab = open ? tabOf(open.kind) : tabs.includes(asked) ? asked : tabs[0] || 'sites'
   /** One step of the page at a time: what is not given is left (the place too: give `at` to keep it). */
   const go = (to: Record<string, string | null | undefined>) => setParams(Object.entries(to).filter((x): x is [string, string] => x[1] != null))

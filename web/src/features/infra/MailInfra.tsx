@@ -11,6 +11,7 @@ import { errorMessage } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { tDyn, useLang, useT, type TFn, type TKey, type TVars } from '@/i18n'
+import { mailAt } from './placeLogic'
 import { Badge, Button, EmptyState, Sensitive, Skeleton, StatusDot, type DotTone } from '@/components/ui'
 
 const LEVEL_TONE: Record<MailProblem['level'], DotTone> = { error: 'error', warn: 'warn', info: 'info' }
@@ -320,7 +321,7 @@ function viewAt(v: InfraMailView, at: string): InfraMailView {
     ...v,
     routes,
     mailboxes: v.mailboxes.filter((b) => routes.some((r) => r.account === b.id)),
-    domains: v.domains.filter((d) => routes.some((r) => r.domain === d.domain)),
+    domains: v.domains.filter((d) => mailAt(d.domain, d.sources, routes, at)),
     cloudflare: at === 'cloudflare' ? v.cloudflare : { ...v.cloudflare, zones: [], missing_permission_zones: 0, addresses_fix: undefined },
     hostinger: at === 'hostinger' ? v.hostinger : { ...v.hostinger, orders: [] },
   }
