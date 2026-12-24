@@ -164,6 +164,8 @@ def test_a_screen_look_that_fails_after_the_call_ended_says_nothing(tmp_path):
       }
       return [await run(true), await run(false)]""", prelude=prelude, swap=swap)
     assert out == [0, 1]   # hung up: no alert of the old call; still on the call: the third failure is said
+
+
 def test_a_reply_audio_error_is_worded_when_it_happens_not_when_the_call_started(tmp_path):
     # the dictionary of the voice mode may arrive after the call started: the text is read at the error
     swap = {
@@ -185,6 +187,21 @@ def test_a_reply_audio_error_is_worded_when_it_happens_not_when_the_call_started
       v.audio.onerror()
       return errors""", prelude=prelude, swap=swap)
     assert out == ["speech could not play"]
+
+
+def test_a_work_microsoft_mailbox_is_not_told_a_password_is_impossible_next_to_the_password_choice(tmp_path):
+    out = _run(tmp_path, WEB / "features" / "mail" / "microsoftHints.ts", """
+      const h = (personal, editing, again = false, byPassword = false) => m.microsoftHints({ personal, editing, again, byPassword })
+      return { newWork: h(false, false), newPersonal: h(true, false), editWork: h(false, true),
+               editPersonal: h(true, true), signedAgain: h(true, true, true), workByPassword: h(false, false, false, true) }""")
+    assert out == {
+        "newWork": {"desc": False, "passwordNote": True},          # the reserve sits with the password choice
+        "newPersonal": {"desc": True, "passwordNote": False},      # "no longer accepts a password" is true here
+        "editWork": {"desc": False, "passwordNote": False},
+        "editPersonal": {"desc": True, "passwordNote": False},
+        "signedAgain": {"desc": False, "passwordNote": False},
+        "workByPassword": {"desc": False, "passwordNote": False},  # the note of the password form shows instead
+    }
 
 
 # ------------------------------------------------------------------ sheets and drawers closed by a swipe

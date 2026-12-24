@@ -43,6 +43,7 @@ export function MicrosoftSignIn({
   label,
   name,
   again,
+  explain = true,
   onDone,
 }: {
   address?: string
@@ -51,6 +52,8 @@ export function MicrosoftSignIn({
   name?: string
   /** the mailbox already signs in this way */
   again?: boolean
+  /** says that Microsoft no longer takes a password (true of a personal mailbox only) */
+  explain?: boolean
   onDone: (a: MailAccount, test: MailTest) => void
 }) {
   const t = useT()
@@ -140,7 +143,7 @@ export function MicrosoftSignIn({
   return (
     <div className="rounded-lg border bg-card p-3.5" data-testid="mail-microsoft-signin">
       <Fold open={!started && !ok} className="grid gap-3">
-        {!again && <p className="text-[13px] text-muted-foreground">{t('mail.ms.desc')}</p>}
+        {!again && explain && <p className="text-[13px] text-muted-foreground">{t('mail.ms.desc')}</p>}
         <Button
           type="button"
           variant="outline"

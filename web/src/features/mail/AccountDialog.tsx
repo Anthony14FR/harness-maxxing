@@ -18,6 +18,7 @@ import { rightsText } from './agents'
 import { portNumber, portTls, type KeptTls } from './portTls'
 import { Fold } from './Fold'
 import { MicrosoftSignIn } from './MicrosoftSignIn'
+import { microsoftHints } from './microsoftHints'
 
 type Form = {
   address: string
@@ -169,6 +170,7 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
   const signedMs = editing && (account?.auth === 'microsoft' || msAccount === account?.id)
   const offerMs = editing ? signedMs || account?.imap_host === 'outlook.office365.com' : note === 'microsoft'
   const microsoft = editing ? signedMs : offerMs && (personal || !byPassword)
+  const hints = microsoftHints({ again: signedMs, personal, editing, byPassword })
   const signedInWithMicrosoft = (a: MailAccount, test: MailTest) => {
     if (test.smtp === 'error') toast.error(t('mail.acc.smtpFailed', { error: test.smtp_error || '' }))
     else if (!editing) toast.success(t('mail.acc.added', { address: a.address }))
@@ -266,10 +268,14 @@ export function AccountDialog({ open, onOpenChange, account, onSaved, onDeleted,
                 label={f.label.trim()}
                 name={f.name.trim()}
                 again={signedMs}
+                explain={hints.desc}
                 onDone={signedInWithMicrosoft}
               />
             </Fold>
             <Fold open={!editing && offerMs && !personal} className="pt-1.5">
+              {hints.passwordNote && (
+                <p className="text-[13px] text-muted-foreground">{t('mail.acc.note.microsoft')}</p>
+              )}
               <Button type="button" variant="link" size="sm" className="font-normal" onClick={() => setByPassword((x) => !x)}>
                 {t(byPassword ? 'mail.ms.signIn' : 'mail.ms.usePassword')}
               </Button>
