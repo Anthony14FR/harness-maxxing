@@ -3772,3 +3772,13 @@ def test_usage_filters_offer_nothing_while_the_facets_are_those_of_the_previous_
     src = USAGE.read_text(encoding="utf-8")
     assert "facetValues(facets[field], stale && field !== 'funding'" in src and "stale={otherMode}" in src
     assert "otherMode = q.isPlaceholderData && shownLocal.current !== local" in src   # a new period keeps the choices
+
+
+def test_a_failed_refresh_keeps_the_last_subscription_plans_and_says_so(tmp_path):
+    out = _run_ts(tmp_path, USAGE_VIEW, """const d = { plans: [{ id: 'chatgpt' }] }
+        return [m.plansShown({ data: d, isError: false }), m.plansShown({ data: d, isError: true }),
+          m.plansShown({ data: undefined, isError: true })]""")
+    assert out == [{"plans": [{"id": "chatgpt"}], "stale": False}, {"plans": [{"id": "chatgpt"}], "stale": True},
+                   {"plans": [], "stale": False}]
+    src = USAGE.read_text(encoding="utf-8")
+    assert "!plans.isError &&" not in src and "shown.plans.map(" in src and "{shown.stale && " in src

@@ -5,3 +5,9 @@
 export function facetValues(values: string[] | undefined, stale: boolean, selected = ''): string[] {
   return stale ? (selected ? [selected] : []) : values || []
 }
+
+/** The plan cards to draw: the last reading stays when a refresh fails (stale = it did not answer just now). */
+export function plansShown<P>(q: { data?: { plans: P[] } | undefined; isError: boolean }): { plans: P[]; stale: boolean } {
+  const plans = q.data?.plans || []
+  return { plans, stale: q.isError && plans.length > 0 }
+}

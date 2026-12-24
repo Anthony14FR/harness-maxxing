@@ -15,7 +15,7 @@ import { compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
 import { DayBars, PeriodBar, fmtShort, resolve, usePeriod, useRolling } from './UsagePeriod'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
-import { facetValues } from './usageView'
+import { facetValues, plansShown } from './usageView'
 
 type Group = 'models' | 'projects' | 'topics' | 'agents' | 'sessions'
 const GROUP_KEY = { models: 'stats.filter.model', projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
@@ -723,12 +723,14 @@ function TokensCard() {
 
 export function UsageSection() {
   const plans = useSubscriptionPlans()
+  const shown = plansShown(plans)
   const t = useT()
   return (
     <SectionStack>
       <SettingsCard title={t('stats.subscriptions')}>
         <QuotaCard />
-        {!plans.isError && plans.data?.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+        {shown.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+        {shown.stale && <p className="text-xs text-muted-foreground">{t('stats.stale')}</p>}
       </SettingsCard>
       <CreditsCard plansReady={!plans.isPending} />
       <TokensCard />
