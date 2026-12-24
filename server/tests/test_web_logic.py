@@ -695,6 +695,29 @@ out.none = A.getReadPos('/nothing')
     assert out == {"loaded": 0.1, "afterB": 0.9, "pending": 0.95, "saved": 0.95, "none": None}
 
 
+def test_the_reading_position_is_saved_when_the_page_is_hidden_or_left_within_400_ms(tmp_path):
+    _read_pos_module(tmp_path, "a")
+    out = _run_main(tmp_path, """
+const store = {}
+const on = {}
+globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => void (store[k] = v) }
+globalThis.window = { addEventListener: (n, f) => (on[n] = f) }
+globalThis.document = { visibilityState: 'visible', addEventListener: (n, f) => (on[n] = f) }
+const A = await import('./a.ts')
+const out = {}
+A.setReadPos('/x', { view: 'md', frac: 0.4 })
+on.visibilitychange()                                  // still visible: nothing yet
+out.visible = store['mx-read-pos'] ?? null
+document.visibilityState = 'hidden'
+on.visibilitychange()
+out.hidden = JSON.parse(store['mx-read-pos'])['/x'].frac
+A.setReadPos('/y', { view: 'md', frac: 0.7 })
+on.pagehide()                                          // a reload right after the scroll
+out.left = JSON.parse(store['mx-read-pos'])['/y'].frac
+""")
+    assert out == {"visible": None, "hidden": 0.4, "left": 0.7}
+
+
 def test_the_reading_position_waits_for_a_slow_page_whatever_the_screen_rate(tmp_path):
     src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
     (tmp_path / "w.ts").write_text(src[src.index("export function whenRendered"):], encoding="utf-8")
