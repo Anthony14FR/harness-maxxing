@@ -1893,6 +1893,7 @@ export const fr: Record<keyof typeof en, string> = {
   'infra.mail.dns': 'DNS',
   'infra.mail.none': 'aucun',
   'infra.mail.notFound': 'introuvable',
+  'infra.mail.unknown': 'inconnu',
   'infra.mail.nRecords': '{count} enregistrements',
   'infra.mail.nRecords#one': '{count} enregistrement',
   'infra.mail.checked': 'vérifié {when}',

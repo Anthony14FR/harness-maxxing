@@ -139,6 +139,8 @@ function Health({ h }: { h: MailDomainHealth }) {
   const t = useT()
   const lang = useLang()
   const shown = h.problems.filter((p) => p.code !== 'no_mail').sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level])
+  const down = !!h.error // DNS did not answer: nothing below is known, not absent
+  const unknown = t('infra.mail.unknown')
   const chip = (label: string, good: boolean | null, value: string) => (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs">
       <StatusDot tone={good === null ? 'idle' : good ? 'ok' : 'warn'} />
@@ -154,10 +156,10 @@ function Health({ h }: { h: MailDomainHealth }) {
     <div className="grid gap-2 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-xs font-semibold text-muted-foreground">{t('infra.mail.dns')}</span>
-        {chip('MX', h.mx.length > 0 && h.mx[0] !== '', h.mx.length ? h.mx.join(', ') : t('infra.mail.none'))}
-        {chip('SPF', h.spf.count === 1, h.spf.count === 1 ? h.spf.record || '' : h.spf.count ? t('infra.mail.nRecords', { count: h.spf.count }) : t('infra.mail.none'))}
-        {chip('DKIM', h.dkim.length ? true : null, h.dkim.length ? h.dkim.join(', ') : t('infra.mail.notFound'))}
-        {chip('DMARC', h.dmarc.count === 1 && !!h.dmarc.policy, h.dmarc.policy ? `p=${h.dmarc.policy}` : h.dmarc.count ? t('infra.mail.nRecords', { count: h.dmarc.count }) : t('infra.mail.none'))}
+        {chip('MX', down ? null : h.mx.length > 0 && h.mx[0] !== '', down ? unknown : h.mx.length ? h.mx.join(', ') : t('infra.mail.none'))}
+        {chip('SPF', down ? null : h.spf.count === 1, down ? unknown : h.spf.count === 1 ? h.spf.record || '' : h.spf.count ? t('infra.mail.nRecords', { count: h.spf.count }) : t('infra.mail.none'))}
+        {chip('DKIM', h.dkim.length ? true : null, down ? unknown : h.dkim.length ? h.dkim.join(', ') : t('infra.mail.notFound'))}
+        {chip('DMARC', down ? null : h.dmarc.count === 1 && !!h.dmarc.policy, down ? unknown : h.dmarc.policy ? `p=${h.dmarc.policy}` : h.dmarc.count ? t('infra.mail.nRecords', { count: h.dmarc.count }) : t('infra.mail.none'))}
         {h.checked && <span className="ml-auto text-[11px] text-muted-foreground">{t('infra.mail.checked', { when: fmtRelative(h.checked, lang) })}</span>}
       </div>
       {shown.length > 0 ? (

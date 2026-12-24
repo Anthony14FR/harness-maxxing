@@ -51,3 +51,17 @@ out({ empty: go({}), denied: go({ missing_permission: true }), timeout: go({ err
     assert "infra.mail.rulesHidden" in out["denied"] and "infra.mail.noRule" not in out["denied"], "denied read claims no rule"
     assert "infra.why.timeout" in out["timeout"] and "infra.mail.noRule" not in out["timeout"], "failed read claims no rule"
     assert "infra.mail.noRule" not in out["off"]
+
+
+def test_a_dns_outage_does_not_show_the_records_as_missing(tmp_path):
+    out = run(tmp_path, r"""
+const go = (h) => { const n = ctx.Health({ h: { ...none, domain: 'a.org', ...h } }); return { text: text(n), dots: dots(n).slice(0, 4) } }
+out({ outage: go({ error: 'timeout', problems: [{ level: 'warn', code: 'dns_unreachable', text: 'x', fix: '', params: {} }] }),
+      absent: go({}), full: go({ mx: ['mx.a.org'], spf: { record: 'v=spf1 ~all', count: 1, lookups: 0 }, dkim: ['s1'], dmarc: { record: 'r', count: 1, policy: 'none' } }) })
+""")
+    t = out["outage"]["text"]
+    assert t.count("infra.mail.unknown") == 4, f"outage: the four records are not all unknown: {t}"
+    assert "infra.mail.none" not in t and "infra.mail.notFound" not in t, "outage: records shown as absent"
+    assert out["outage"]["dots"] == ["idle"] * 4
+    assert "infra.mail.none" in out["absent"]["text"] and "infra.mail.notFound" in out["absent"]["text"] and "infra.mail.unknown" not in out["absent"]["text"]
+    assert out["full"]["dots"] == ["ok"] * 4 and "infra.mail.unknown" not in out["full"]["text"]

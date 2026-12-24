@@ -1908,6 +1908,7 @@ export const en = {
   'infra.mail.dns': 'DNS',
   'infra.mail.none': 'none',
   'infra.mail.notFound': 'not found',
+  'infra.mail.unknown': 'unknown',
   'infra.mail.nRecords': '{count} records',
   'infra.mail.nRecords#one': '{count} record',
   'infra.mail.checked': 'checked {when}',
