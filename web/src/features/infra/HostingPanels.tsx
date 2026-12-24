@@ -255,11 +255,11 @@ export function RemoteBackups() {
   const gone = remoteGone(h.remote, h.remotes)
   const shown = pick ? tests[pick] : undefined
   return (
-    <div className="grid gap-2.5" data-testid="infra-remote-backups">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-testid="infra-remote-backups">
       <p className="text-[13px] text-muted-foreground">{t('infra.bk.remoteDesc')}</p>
       {h.remotes.length ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={pick || '_none'} onValueChange={(x) => setPick(x === '_none' ? '' : x)} options={[{ value: '_none', label: t('infra.bk.remoteNone') }, ...h.remotes.map((n) => ({ value: n, label: n }))]} className="h-8 w-auto min-w-44 text-xs" aria-label={t('infra.bk.remoteTitle')} />
+          <Select value={pick || '_none'} onValueChange={(x) => setPick(x === '_none' ? '' : x)} options={[{ value: '_none', label: t('infra.bk.remoteNone') }, ...h.remotes.map((n) => ({ value: n, label: n }))]} className="h-8 w-auto max-w-full min-w-44 text-xs" aria-label={t('infra.bk.remoteTitle')} />
           {pick && (
             <Button size="sm" variant="outline" loading={test.isPending && test.variables?.name === pick} onClick={() => runTest(pick)}>
               {t('infra.bk.test')}
@@ -284,7 +284,7 @@ export function RemoteBackups() {
           </Button>
         </div>
       )}
-      {h.remote && !gone && <Badge variant="muted" className="justify-self-start">{t('infra.bk.remoteOn', { name: h.remote })}</Badge>}
+      {h.remote && !gone && <Badge variant="muted" className="max-w-full justify-self-start break-all whitespace-normal">{t('infra.bk.remoteOn', { name: h.remote })}</Badge>}
     </div>
   )
 }

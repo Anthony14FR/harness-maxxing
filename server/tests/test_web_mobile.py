@@ -661,3 +661,15 @@ def test_a_long_extension_id_wraps_inside_its_card_in_settings_pages():
     assert 'className="flex min-w-0 flex-wrap items-center gap-2"' in row    # the grid column may shrink below its content
     assert re.search(r'<span className="[^"]*\bbreak-words\b[^"]*">\{x\.name\}', row)
     assert re.search(r'<span className="[^"]*\bbreak-all\b[^"]*">\s*\{x\.id\}', row)    # 48 letters with no space
+
+
+def test_the_remote_backup_panel_shrinks_to_the_card_for_a_long_destination_name():
+    # the panel is a grid: its single column took the width of the select (no wrap) and pushed the arrow and the badge out of the card
+    src = (WEB / "features" / "infra" / "HostingPanels.tsx").read_text(encoding="utf-8")
+    panel = src[src.index("export function RemoteBackups"):]
+    root = re.search(r'<div className="([^"]*)" data-testid="infra-remote-backups">', panel)
+    assert root and "grid-cols-[minmax(0,1fr)]" in root.group(1).split() and "min-w-0" in root.group(1).split()
+    select = re.search(r'className="([^"]*)" aria-label=\{t\(\'infra.bk.remoteTitle\'\)\}', panel)
+    assert select and "max-w-full" in select.group(1).split(), "the destination select may be wider than its card"
+    badge = re.search(r'<Badge variant="muted" className="([^"]*)">\{t\(\'infra.bk.remoteOn\'', panel)
+    assert badge and {"max-w-full", "break-all", "whitespace-normal"} <= set(badge.group(1).split()), "a long name stays on one line"
