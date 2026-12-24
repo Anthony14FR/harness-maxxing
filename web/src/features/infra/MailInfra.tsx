@@ -258,6 +258,17 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
   )
 }
 
+// the domains in use (a route or a mailbox) come first; zones with nothing in use and no MX are one line at the end
+export function splitDomains(v: InfraMailView, domains: string[]) {
+  const inUse = new Set<string>([...v.routes.map((r) => r.domain), ...v.mailboxes.map((b) => b.domain)])
+  const noMail = new Set(v.domains.filter((x) => x.problems.some((p) => p.code === 'no_mail')).map((x) => x.domain))
+  const quiet: string[] = []
+  const cards: string[] = []
+  for (const d of domains) (!inUse.has(d) && noMail.has(d) ? quiet : cards).push(d)
+  cards.sort((a, b) => Number(inUse.has(b)) - Number(inUse.has(a)) || a.localeCompare(b))
+  return { cards, quiet }
+}
+
 export function MailInfra() {
   const t = useT()
   const lang = useLang()
@@ -287,10 +298,7 @@ export function MailInfra() {
   const cf = v.cloudflare
   const offZones = cf.zones.filter((z) => z.routing && !z.routing.enabled).map((z) => z.name)
   const domains = [...new Set([...v.domains.map((d) => d.domain), ...v.routes.map((r) => r.domain), ...v.mailboxes.map((b) => b.domain)])].filter(Boolean)
-  const used = (d: string) => v.routes.some((r) => r.domain === d) || v.mailboxes.some((b) => b.domain === d)
-  // zones whose rules are unreadable and that have no MX: no card, one line at the end
-  const quiet = domains.filter((d) => !used(d) && v.domains.find((x) => x.domain === d)?.problems.some((p) => p.code === 'no_mail'))
-  const cards = domains.filter((d) => !quiet.includes(d)).sort((a, b) => Number(used(b)) - Number(used(a)) || a.localeCompare(b))
+  const { cards, quiet } = splitDomains(v, domains)
 
   return (
     <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', refreshing && 'opacity-60')} data-testid="infra-mail">
