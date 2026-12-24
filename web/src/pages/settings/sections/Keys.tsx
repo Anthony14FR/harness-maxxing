@@ -52,7 +52,10 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
   const [expose, setExpose] = React.useState(false)
   const [topics, setTopics] = React.useState<string[]>([])
   const [errors, setErrors] = React.useState<{ name?: string; value?: string; form?: string }>({})
+  // each opening (and close) of the dialog has a number: the answer of a save sent from an opening that is over must not close or fill the next one
+  const opening = React.useRef(0)
   React.useEffect(() => {
+    opening.current++
     if (!open) return
     setName(editing?.name || '')
     setValue('')
@@ -71,6 +74,7 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
     if (!editing && !value) errs.value = t('keys.valueRequired')
     setErrors(errs)
     if (Object.keys(errs).length) return
+    const mine = opening.current
     put.mutate(
       // create: the server refuses (409) a name added meanwhile instead of replacing that key
       { name: n, note: note.trim(), expose, topics, ...(value ? { value } : {}), ...(editing ? {} : { create: true }) },
@@ -79,9 +83,10 @@ function SecretDialog({ open, onOpenChange, editing }: { open: boolean; onOpenCh
           toast.success(editing ? t('keys.updated') : t('keys.added'))
           // its health check (a command run with the key as $NAME), saved apart: never with the value
           if (check.trim() !== (editing?.check?.command || '')) putCheck.mutate({ name: n, command: check.trim() })
-          onOpenChange(false)
+          if (mine === opening.current) onOpenChange(false)
         },
         onError: (err) => {
+          if (mine !== opening.current) return
           if (isApiError(err, 'exists')) setErrors({ name: t('keys.exists') })
           else if (isApiError(err) && ['invalid_name', 'reserved_name'].includes(err.code)) setErrors({ name: errorMessage(err) })
           else if (isApiError(err, 'name_taken')) setErrors({ name: t('keyfiles.err.nameTakenKey') })
