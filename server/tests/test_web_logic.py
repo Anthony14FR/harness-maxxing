@@ -3731,3 +3731,27 @@ def test_the_call_screen_menu_stays_while_a_device_is_shared_even_if_it_went_off
     call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
     assert "screenMenu(liveDevices, device).show && (" in call and "!!liveDevices?.length && (" not in call
     assert out[0]["devices"] == [{"id": "a"}] and out[1]["devices"] == []
+
+
+def test_messages_taken_back_while_the_composer_is_away_land_once_in_the_draft_and_leave_without_touching_other_files(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "draftBack.ts", """
+      const memo = { path: '/w/memo.txt', name: 'memo.txt', size: 3 }
+      const photo = { path: '/w/photo.png', name: 'photo.png', size: 9 }
+      // a question refused after the composer went away: its text and files come back to the stored draft
+      const a = m.draftWith('annexe', [], { text: 'the question', attachments: ['/w/memo.txt'] })
+      // the draft already carried the photo: coming back adds nothing for it, undoing it leaves it attached
+      const b = m.draftWith('', [photo], { text: '', attachments: ['/w/photo.png', '/w/memo.txt', '/w/memo.txt'] })
+      return { a: [a.text, a.atts.map((x) => x.path), a.added],
+               b: [b.text, b.atts.map((x) => x.path), b.added],
+               undoA: m.draftWithout(a.atts, a.added).map((x) => x.path),
+               undoB: m.draftWithout(b.atts, b.added).map((x) => x.path),
+               nothing: m.draftWithout([memo], []).length }""")
+    assert out == {"a": ["the question\n\nannexe", ["/w/memo.txt"], ["/w/memo.txt"]],
+                   "b": ["", ["/w/photo.png", "/w/memo.txt"], ["/w/memo.txt"]],
+                   "undoA": [], "undoB": ["/w/photo.png"], "nothing": 1}
+
+
+def test_the_composer_and_the_column_use_the_stored_draft_when_the_box_is_away():
+    col = (WEB / "pages" / "sessions" / "Column.tsx").read_text(encoding="utf-8")
+    back = col[col.index("const back = () =>"):col.index("aside.start(")]
+    assert "else keepInDraft(sid, seed)" in back                      # not only `composer.current?.bringBack`

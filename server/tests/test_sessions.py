@@ -822,8 +822,9 @@ def test_queued_messages_asked_as_a_side_question_come_back_when_it_fails():
     assert re.search(r"\.catch\(\(e\) => \{[^}]*error: errorMessage\(e\)[^}]*\}\)\s*onFail\?\.\(\)", start)
     col = (web / "Column.tsx").read_text(encoding="utf-8")
     on_ask = col[col.index("const onAsk = async"):col.index("const compact = useCompactSession")]
-    back = re.search(r"const back = \(\) =>\s*composer\.current\?\.bringBack\(\{ text: r\.messages[^\n]*"
-                     r"attachments: r\.messages\.flatMap\(\(m\) => m\.attachments\)", on_ask)
+    back = re.search(r"const back = \(\) => \{\s*const seed = \{ text: r\.messages[^\n]*"
+                     r"attachments: r\.messages\.flatMap\(\(m\) => m\.attachments\) \}\s*"
+                     r"if \(composer\.current\) composer\.current\.bringBack\(seed\)", on_ask)
     assert back and re.search(r"aside\.start\([\s\S]*, back\)\n", on_ask)
 
 
