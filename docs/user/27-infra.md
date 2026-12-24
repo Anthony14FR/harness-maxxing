@@ -172,7 +172,7 @@ it. When it is done, **Open it** shows the new resource. Anything else: **Someth
   - **a Git repository**: cloned into `/srv/sites/<name>/`, built with your command (`npm ci && npm run build`)
     and its folder published (`dist`, `build`...), both under **Options**. On its page: **Deploy now**, and in
     **Deployment** the branch, the build command and **Deploy on each push** (a GitHub webhook, shown once with its secret to paste in GitHub: repository ->
-    Settings -> Webhooks);
+    Settings -> Webhooks). The current version stays online during the build, and after a build that failed;
   - **an existing folder** of this server, or **an app already running** (it listens on a port of `127.0.0.1`).
 
   Its address: on the address of Harness (`https://<your Harness address>/<name>/`, no DNS, sandboxed: see below) or
