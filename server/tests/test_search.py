@@ -871,6 +871,26 @@ def _session_with_words():
         ("user", "Le point précédent. " * 85 + "Voir ALPHA-403. fin")])
 
 
+def test_the_walk_cap_counts_the_entries_of_one_flat_folder_as_they_are_read(client, mx, monkeypatch):
+    d = config.workspace() / "projects" / "acme" / "flat"
+    d.mkdir(parents=True)
+    for i in range(120):
+        (d / f"note{i:03}.md").write_text("flatword text")
+    sub = d.parent / "sub"
+    sub.mkdir()
+    (sub / "deep.md").write_text("flatword deep")
+    monkeypatch.setattr(search, "MAX_SCAN_ENTRIES", 40)
+    taken = []
+    real = search._take
+    monkeypatch.setattr(search, "_take", lambda con, base, fp, *a: taken.append(fp) or real(con, base, fp, *a))
+    search.refresh(deep=True)
+    assert len([t for t in taken if "/flat/" in t]) <= 40, len(taken)
+    monkeypatch.setattr(search, "MAX_SCAN_ENTRIES", 20_000)      # below the cap: every file and sub-folder is indexed
+    taken.clear()
+    search.refresh(deep=True)
+    assert len([t for t in taken if "/flat/" in t]) == 120 and any(t.endswith("deep.md") for t in taken)
+
+
 def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
     from maxxing import cmd_search
     sid = _session_with_words()

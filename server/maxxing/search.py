@@ -556,10 +556,28 @@ def _walk_bucket(con: sqlite3.Connection, base: str, root: str, skip: set[str], 
     """Index up to `budget` text files under `root`; memory files met on the way (deeper than the known places)
     are indexed outside the budget. -> (files counted, the walk was cut by a cap)."""
     count = scanned = 0
-    for cur, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
-                         and os.path.join(cur, d) not in skip)
-        scanned += len(files) + len(dirs)
+    todo = [root]
+    while todo:
+        cur = todo.pop()
+        dirs, files = [], []
+        try:
+            with os.scandir(cur) as it:
+                for e in it:                                # entries are counted as they are read: a flat folder stops at the cap
+                    try:
+                        is_dir = e.is_dir()
+                    except OSError:
+                        is_dir = False
+                    if is_dir:
+                        if e.name in SKIP_DIRS or e.name.startswith(".") or e.path in skip:
+                            continue
+                        dirs.append(e)
+                    else:
+                        files.append(e.name)
+                    scanned += 1
+                    if scanned >= MAX_SCAN_ENTRIES:
+                        break
+        except OSError:
+            continue
         for name in sorted(files):
             if count >= budget:
                 return count, True
@@ -571,6 +589,7 @@ def _walk_bucket(con: sqlite3.Connection, base: str, root: str, skip: set[str], 
                 count += 1
         if scanned >= MAX_SCAN_ENTRIES:
             return count, True
+        todo += [e.path for e in sorted(dirs, key=lambda e: e.name, reverse=True) if not e.is_symlink()]   # a linked folder is not entered
     return count, False
 
 

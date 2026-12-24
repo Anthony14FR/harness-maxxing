@@ -1545,7 +1545,7 @@ One SQLite FTS5 index (`<state>/search.db`, `maxxing/search.py`) over session me
 files (`memory.md`/`CLAUDE.md` = kind `memory`; up to 256 KB each; vendored/build folders and data files -
 .json, .csv, .tsv, .xml, .svg - skipped) and tasks. Every memory file of the root, the projects and the topics is
 indexed (outside any cap); the other files get a fair budget per topic / project / root (`MAX_FILES` 20 000 //
-buckets, clamped 50-1 000), each walk visits at most 20 000 entries and stops at its cap. Incremental: logs from
+buckets, clamped 50-1 000), each walk visits at most 20 000 entries, counted as each folder is read (a flat folder of 40 000 files is not listed whole), and stops at its cap. Incremental: logs from
 the last indexed offset, files on mtime/size change; refreshed every 30 s (sessions, memory files, tasks) with a
 full walk of the other files every 10 min, and, for sessions, before each query. `GET /api/search/stats` adds
 `files_walked_at` and `files` (last walk: files, buckets, per_bucket, cut, dropped). A refresh (or the hourly `optimize`) that changed rows ends
