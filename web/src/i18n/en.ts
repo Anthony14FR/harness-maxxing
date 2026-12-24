@@ -1878,6 +1878,7 @@ export const en = {
   'infra.hide': 'Hide',
   'infra.notePlaceholder': 'A note (what it is for, who uses it)…',
   'infra.blockNone': 'Not found in the last inventory.',
+  'infra.blockError': 'Could not read the inventory.',
   'infra.open': 'open',
   'infra.mail.tab': 'E-mail',
   'infra.mail.hint': 'Where your addresses come from and where their mail goes, read from your providers. View only: nothing is changed here.',

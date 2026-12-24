@@ -8,7 +8,7 @@ import { useInfra, useSettings } from '@/lib/queries'
 import type { InfraKind, InfraResource } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { CodeBlock, Sensitive, Skeleton, StatusDot } from '@/components/ui'
+import { Button, CodeBlock, Sensitive, Skeleton, StatusDot } from '@/components/ui'
 import { KIND_ICON, PROVIDER_NAMES, STATUS_TONE, locationLabel, rememberServers, statusText } from './shared'
 
 const KINDS: InfraKind[] = ['site', 'database', 'bucket', 'domain', 'server', 'worker', 'pages']
@@ -68,7 +68,7 @@ function InfraBlock({ code, className }: { code: string; className?: string }) {
   const { data: settings } = useSettings()
   const on = !!settings?.infra_page
   const spec = parseInfraBlock(code)
-  const { data, isLoading } = useInfra(on && !!spec)
+  const { data, isLoading, isError, refetch } = useInfra(on && !!spec)
   rememberServers(data?.servers)
   if (!spec || !on) return <CodeBlock code={code} language="yaml" className={className} />
   const items = data ? matchInfra(spec, data.resources) : []
@@ -79,6 +79,11 @@ function InfraBlock({ code, className }: { code: string; className?: string }) {
       </Link>
       {isLoading ? (
         <Skeleton className="h-10" />
+      ) : isError && !data ? (
+        <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted-foreground">
+          <span>{t('infra.blockError')}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>{t('common.retry')}</Button>
+        </div>
       ) : !items.length ? (
         <p className="px-1.5 py-1 text-xs text-muted-foreground">{t('infra.blockNone')}</p>
       ) : (

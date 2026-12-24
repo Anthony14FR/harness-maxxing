@@ -1863,6 +1863,7 @@ export const fr: Record<keyof typeof en, string> = {
   'infra.hide': 'Masquer',
   'infra.notePlaceholder': 'Une note (à quoi ça sert, qui l\'utilise)…',
   'infra.blockNone': 'Introuvable dans le dernier inventaire.',
+  'infra.blockError': "Impossible de lire l'inventaire.",
   'infra.open': 'ouvrir',
   'infra.mail.tab': 'E-mail',
   'infra.mail.hint': 'D\'où viennent vos adresses et où part leur courrier, lu chez vos fournisseurs. Lecture seule : rien n\'est modifié ici.',
