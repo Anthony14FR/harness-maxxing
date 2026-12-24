@@ -1990,6 +1990,13 @@ def test_the_add_dialog_title_does_not_claim_a_connection_that_the_row_may_deny(
     assert "connected" not in re.search(r"'devices.add.ready': \"([^\"]*)\"", en).group(1)  # the dialog stays open while the device may go offline
 
 
+def test_the_help_after_adding_a_device_does_not_list_the_modes_of_the_selector():
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    for key in ("readyDesc", "readyPhone"):
+        text = re.search(r"'devices.add." + key + r"': \"([^\"]*)\"", en).group(1)
+        assert "View only" not in text and "Control" not in text and "Power" not in text
+
+
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
 
 
