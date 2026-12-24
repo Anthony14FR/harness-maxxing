@@ -16,10 +16,13 @@ export function JobView({ id, onDone, onClose, done }: { id: string; onDone?: (j
   const { data: job, error } = useInfraJob(id)
   const pre = React.useRef<HTMLPreElement>(null)
   const ended = React.useRef(false)
+  // Whether the reader is at the end of the log, known from the last scroll, i.e. before the new content is laid out.
+  const follow = React.useRef(true)
+  const text = job?.log?.join('\n') ?? ''
   const gone = jobIsGone(error) && (!job || job.status === 'running')   // an ended job keeps the result already read
   React.useEffect(() => {
-    if (pre.current) pre.current.scrollTop = pre.current.scrollHeight
-  }, [job?.log?.length])
+    if (pre.current && follow.current) pre.current.scrollTop = pre.current.scrollHeight
+  }, [text])
   React.useEffect(() => {
     if (job && job.status !== 'running' && !ended.current) {
       ended.current = true
@@ -48,8 +51,11 @@ export function JobView({ id, onDone, onClose, done }: { id: string; onDone?: (j
         )}
       </div>
       {!!job?.log?.length && (
-        <pre ref={pre} className="max-h-64 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
-          {job.log.join('\n')}
+        <pre
+          ref={pre}
+          onScroll={(e) => (follow.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 8)}
+          className="max-h-64 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+          {text}
         </pre>
       )}
       {job?.error && <p className="text-xs whitespace-pre-wrap text-destructive">{job.error}</p>}

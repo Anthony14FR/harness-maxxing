@@ -124,6 +124,24 @@ out({ whileRunning, beforeFresh, afterFresh, sent })
     assert out["sent"] == [{"LANGUAGE": "fr", "THEME": "light"}, {"LANGUAGE": "fr", "THEME": "dark"}], "the second save lost the first change"
 
 
+def test_what_is_typed_while_the_job_runs_is_kept(tmp_path):
+    out = _node(tmp_path, SETTINGS + r"""
+let n = page.flush()
+typeIn(n, 1, 'fr')
+n = page.flush()
+saveBtn(n).props.onClick()
+lastSave.onSuccess({ job: 'j1' })
+n = page.flush()
+typeIn(n, 3, 'dark')
+n = page.flush()
+n.JobView.props.onDone({ status: 'done' })
+env = { ...env, env: [{ key: 'LANGUAGE', value: 'fr' }, { key: 'THEME', value: 'light' }] }; updated = Date.now() + 10
+n = page.flush()
+out({ values: values(n), disabled: saveBtn(n)?.props.disabled })
+""")
+    assert out == {"values": ["LANGUAGE", "fr", "THEME", "dark"], "disabled": False}
+
+
 def test_the_settings_draft_is_kept_when_the_job_fails(tmp_path):
     out = _node(tmp_path, SETTINGS + r"""
 let n = page.flush()
@@ -146,7 +164,7 @@ const isApiError = (e) => e instanceof ApiError
 let job, error, invalidated = [], closed = 0, done = []
 const ctx = vm.createContext({
   React, isApiError, useT: () => (x) => x, errorMessage: (e) => e.message, cn: (...a) => a.filter(Boolean).join(' '),
-  useQueryClient: () => ({ invalidateQueries: (q) => invalidated.push(q.queryKey) }),
+  useQueryClient: () => ({ invalidateQueries: (q) => invalidated.push([q.queryKey, !q.predicate || q.predicate({ queryKey: ['infra', 'job', 'j1'] }), !q.predicate || q.predicate({ queryKey: ['infra', 'hosting'] })]) }),
   useInfraJob: () => ({ data: job, error }),
   Button: 'Button', Spinner: 'Spinner', CheckCircle2: 'CheckCircle2', CircleAlert: 'CircleAlert', X: 'X',
 })
@@ -168,13 +186,19 @@ const direct = show(n)
 job = { id: 'j1', status: 'running', title: 'Backup', log: [] }
 n = view().flush()
 const cached = show(n)
-out({ direct, cached, invalidated })
+const refreshed = [...invalidated]
+// a result already read stays, also once the server dropped the job
+job = { ...job, status: 'done' }
+n = view().flush()
+out({ direct, cached, invalidated: refreshed, ended: show(n).status })
 """)
     for k in ("direct", "cached"):
         assert out[k]["spinner"] is False, f"{k}: still shown as running"
         assert out[k]["text"][-1] == "infra.job.gone", f"{k}: no 'result unavailable' text"
         assert out[k]["close"] is True, f"{k}: the panel cannot be closed"
-    assert out["invalidated"] == [["infra"], ["infra"]], "the lists are not refreshed"
+    assert out["ended"] == "done"
+    # the lists, never the job itself: asked again, its 404 would start the refresh over without an end
+    assert out["invalidated"] == [[["infra"], False, True]] * 2
 
 
 def test_a_passing_error_keeps_the_job_followed(tmp_path):
@@ -212,3 +236,33 @@ out({
     assert out["net"] == 1000 and out["s5"] == 1000 and out["ok"] == 1000, "a passing error stops the following"
     assert out["done"] is False
     assert out["retry404"] is False and out["retryNet"] is True
+
+
+def test_the_log_keeps_its_end_in_view_only_for_a_reader_who_was_at_the_bottom(tmp_path):
+    out = _node(tmp_path, JOBVIEW + r"""
+// a stand-in <pre>: scrollTop is clamped like in a browser
+const pre = { scrollHeight: 4000, clientHeight: 100, _top: 0 }
+Object.defineProperty(pre, 'scrollTop', { get() { return this._top }, set(v) { this._top = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)) } })
+const lines = (from, text) => Array.from({ length: 400 }, (_, i) => text + (from + i))
+const page = view({ pre })
+const scroll = () => page.flush().all.find((x) => x.tag === 'pre').props.onScroll?.({ currentTarget: pre })
+job = { id: 'j1', status: 'running', title: 'Backup', log: lines(0, 'a') }
+page.flush(); scroll()
+// the same number of lines (400) but longer: the new content is laid out, the reader was at the bottom
+pre.scrollHeight = 11000
+job = { ...job, log: lines(100, 'a very long message that fills several visual lines ') }
+page.flush(); scroll()
+const followed = { top: pre.scrollTop, bottom: pre.scrollHeight - pre.clientHeight }
+// the reader scrolls up, then more content arrives (one more line, then the same count again)
+pre.scrollTop = 500; scroll()
+pre.scrollHeight = 12000
+job = { ...job, log: [...job.log, 'one more'] }
+page.flush()
+const afterMore = pre.scrollTop
+pre.scrollHeight = 15000
+job = { ...job, log: lines(300, 'changed ') }
+page.flush()
+out({ followed, afterMore, afterSame: pre.scrollTop })
+""")
+    assert out["followed"]["top"] == out["followed"]["bottom"], "the end of the log left the screen"
+    assert out["afterMore"] == 500 and out["afterSame"] == 500, "a reader who scrolled up was pulled back down"
