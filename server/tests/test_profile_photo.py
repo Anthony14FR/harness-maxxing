@@ -384,3 +384,14 @@ def test_an_old_photo_address_never_gets_the_new_bytes_in_an_immutable_cache(cli
     assert client.get(f"/api/settings/profile/photo?v={a}").content == PNG
     assert client.get(f"/api/settings/profile/photo?v={b}").status_code == 404
 
+
+def test_turning_team_on_shares_the_profile_changed_while_it_was_off(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(teampeer, "share_profile", lambda: sent.append(1))
+    config.update_config(team_page=False)
+    client.put("/api/settings/profile", json={"name": "Céline", "color": "", "emoji": ""})
+    assert not sent                                             # off: nothing is shared
+    assert client.put("/api/settings", json={"team_page": True}).status_code == 200
+    assert sent == [1]
+    client.put("/api/settings", json={"team_page": True})       # already on: no second send
+    assert sent == [1]

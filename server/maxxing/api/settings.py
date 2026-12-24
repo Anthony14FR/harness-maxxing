@@ -519,9 +519,13 @@ def put_settings(body: SettingsIn):
         whole = {k: changes.pop(k) for k in ("app_icons",) if k in changes}
         if whole:
             config.replace_config(**whole)
+        team_was_on = bool(config.load_config().get("team_page"))
         if changes:
             config.update_config(**changes)
         changes.update(whole)
+        if changes.get("team_page") and not team_was_on:
+            from .. import teampeer                           # name / photo changed while the page was off
+            teampeer.share_profile()
         if "timezone" in changes:
             # cron must fire at the times the UI shows: the system zone follows, else the server clock is kept and
             # the crontab lines check the schedule in the new zone
