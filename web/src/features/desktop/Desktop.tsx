@@ -18,7 +18,7 @@ import * as React from 'react'
 import { useLocation, useNavigate, useRoutes, type Location } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { AppWindow, Bell, BookOpen, Grip, Maximize2, Minimize2, Minus, PanelLeftOpen, X } from 'lucide-react'
-import { CountDot, NamedIcon, Spinner, Tooltip } from '@/components/ui'
+import { NamedIcon, Spinner, Tooltip } from '@/components/ui'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { HotkeyScope } from '@/commands/shortcuts'
 import { useT, type TFn, type TKey } from '@/i18n'
@@ -29,7 +29,8 @@ import { useSettings, useWorkspace } from '@/lib/queries'
 import { workspaceQuery } from '@/lib/queries/workspace'
 import type { WorkspaceTree } from '@/lib/types'
 import { pcVars } from '@/features/pcolor'
-import { navTourId, useNavEntries, useSessionBadge, type NavItem } from '@/components/shell/nav'
+import { SessionDots } from '@/components/shell/SessionCounters'
+import { navTourId, useNavEntries, type NavItem } from '@/components/shell/nav'
 import { AgentsNavExtra, HomeNavExtra, TeamNavExtra } from '@/components/shell/Sidebar'
 import { ListScope, SecondBar, useClosedList } from '@/components/shell/PageList'
 import { projectOfAddress, useFocusProject } from './focus'
@@ -294,18 +295,12 @@ function WindowView({ win, app, area, front, z, root, ghost, enter }: { win: Win
   )
 }
 
-/** The counter dot of a dock entry: the sidebar's own (folded form). */
+/** The counter dots of a dock entry: the sidebar's own (folded form). */
 function DockExtra({ to }: { to: string }) {
-  const badge = useSessionBadge()
   if (to === '/') return <HomeNavExtra collapsed />
   if (to === '/team') return <TeamNavExtra collapsed />
   if (to === '/agents') return <AgentsNavExtra collapsed />
-  if (to === '/sessions' && (badge.unread || badge.running))
-    return (
-      <span className="absolute top-1 right-1 flex size-4 items-center justify-center">
-        <CountDot tone={badge.unread ? (badge.errors ? 'error' : 'unread') : 'running'} />
-      </span>
-    )
+  if (to === '/sessions') return <SessionDots />
   return null
 }
 

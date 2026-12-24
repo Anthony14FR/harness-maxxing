@@ -154,7 +154,7 @@ function Workspace() {
     if (sid && params.get('browser') === '1') openBrowserOf(sid)
     // A badge was clicked: the tree shows those sessions (and comes back if it was folded away).
     const show = params.get('show')
-    if (show === 'running' || show === 'unread') {
+    if (show === 'running' || show === 'unread' || show === 'error') {
       st.setShow(show)
       if (!mobile) useUI.getState().setSecondBarOpen(true)
       if (mobile) useTouchNav.getState().setPanel('sessions')

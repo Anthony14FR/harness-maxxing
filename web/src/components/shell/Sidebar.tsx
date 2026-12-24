@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { openPalette } from '@/commands/registry'
 import { Button, CountBadge, CountDot, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, KeepTooltipShape, Kbd, MOD, NamedIcon, Tooltip } from '@/components/ui'
-import { iconBtn, navRow, navTourId, useBadgeOn, useNavEntries, useSessionBadge, type NavItem, type PinnedPage } from './nav'
+import { SessionCounters, SessionDots } from './SessionCounters'
+import { iconBtn, navRow, navTourId, useBadgeOn, useNavEntries, type NavItem, type PinnedPage } from './nav'
 import { armEntryPeek, entryPeek, SecondBar, useClosedList } from './PageList'
 import { Logo } from './Logo'
 import { ResizeEdge } from './ResizeEdge'
@@ -21,7 +22,6 @@ import { UpdateIndicator } from './UpdateIndicator'
 import { useDragOrder } from './dragOrder'
 import { useAppsPanel } from './dialog-stores'
 import { reslot, slotOrder, subGroups } from './appsLayout'
-import { useShowSessions } from '@/features/notify/showSessions'
 import { usePrefetchLink } from '@/pages/pageData'
 
 /** Team entry: its unread count (a chat goes into a bubble from the Team page: "Open in a bubble"). */
@@ -262,8 +262,6 @@ export const Sidebar = React.memo(function Sidebar() {
   // Folded (the default): an icon bar. Pinned: the labelled sidebar. Only the pin changes it.
   const pinned = !tablet && !userCollapsed
   const collapsed = !pinned
-  const badge = useSessionBadge()
-  const showSessions = useShowSessions()
   // the width dragged, narrower when the window is too small to leave the page its room (barWidths.ts)
   const maxW = sideMax(useViewportWidth(), SIDEBAR_W, SECOND_W)
   const width = Math.min(useUI((s) => s.sidebarWidth) ?? SIDEBAR_W.default, maxW)
@@ -280,8 +278,6 @@ export const Sidebar = React.memo(function Sidebar() {
     const label = t(item.label)
     const list = item.to.slice(1)
     const peek = closedList === list
-    // Unfolded: the counters stay mounted so they can animate out when they reach 0.
-    const showBadge = item.to === '/sessions' && (!collapsed || badge.unread > 0 || badge.running > 0)
     return (
       // folded: a tooltip, but not over the page's own list showing
       <Tooltip key={item.to} content={collapsed && !peek ? label : null} side="right">
@@ -305,27 +301,7 @@ export const Sidebar = React.memo(function Sidebar() {
               {item.to === '/' && <HomeNavExtra collapsed={collapsed} />}
               {item.to === '/team' && <TeamNavExtra collapsed={collapsed} />}
               {item.to === '/agents' && <AgentsNavExtra collapsed={collapsed} />}
-              {showBadge &&
-                (collapsed ? (
-                  badge.unread ? (
-                    <span data-badge onClick={showSessions('unread')} title={(badge.errors ? `${t('sessions.state.error')} - ` : '') + t('sessions.showUnread', { count: badge.unread })} className={cn(FOLDED_DOT, 'cursor-pointer')}>
-                      <CountDot tone={badge.errors ? 'error' : 'unread'} />
-                    </span>
-                  ) : (
-                    <span data-badge onClick={showSessions('running')} title={t('sessions.showRunning', { count: badge.running })} className={cn(FOLDED_DOT, 'cursor-pointer')}>
-                      <CountDot tone="running" />
-                    </span>
-                  )
-                ) : (
-                  <span className="flex items-center gap-1">
-                    <span data-badge onClick={showSessions('running')} className="cursor-pointer rounded-full transition-transform empty:hidden hover:scale-110">
-                      <CountBadge count={badge.running} tone="running" title={t('sessions.showRunning', { count: badge.running })} />
-                    </span>
-                    <span data-badge onClick={showSessions('unread')} className="cursor-pointer rounded-full transition-transform empty:hidden hover:scale-110">
-                      <CountBadge count={badge.unread} tone={badge.errors ? 'error' : 'unread'} title={(badge.errors ? `${t('sessions.state.error')} - ` : '') + t('sessions.showUnread', { count: badge.unread })} />
-                    </span>
-                  </span>
-                ))}
+              {item.to === '/sessions' && (collapsed ? <SessionDots pick /> : <SessionCounters />)}
             </>
           )}
         </NavLink>

@@ -17,6 +17,7 @@ New:
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
 
 Fixed:
+- **The counters of your sessions show each state apart.** One session in error turned the whole counter red, finished sessions included, and a phone showed one counter only. Running, finished and in error now have a counter each, on the computer, on the phone and in the session list. Click the red one to see only the sessions in error.
 - **Notifications from Stripe show the right amount in yen, won, CFA francs and other currencies without cents.** A sale of 5,000 JPY was shown as 50.00 JPY. Currencies with three decimals (Kuwaiti dinar...) are right too.
 - **Notifications from GitHub name the whole branch of a push.** A push to `feature/login` was announced as a push to `login`.
 - **Slack: a link whose address has parentheses opens the right page.** A Wikipedia link such as `Python_(programming_language)` lost its last parenthesis, which was shown after the link.

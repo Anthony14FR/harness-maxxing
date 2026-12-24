@@ -159,7 +159,8 @@ export function useBadgeOn(route: (typeof BADGE_PAGES)[number]) {
   return !s?.nav_badges_hidden?.includes(route)
 }
 
-/** Unread/running/error counters of the sessions (from the workspace tree): the Sessions nav item, the ☰ button. */
+/** Running / finished / error counters of the sessions (from the workspace tree), for the Sessions entry (SessionCounters.tsx).
+ *  A session counts once: an unread one that failed is an error, not a finished one. */
 export function useSessionBadge() {
   const { data } = useWorkspace()
   const on = useBadgeOn('/sessions')
@@ -172,5 +173,5 @@ export function useSessionBadge() {
       running += tp.running
       errors += tp.errors || 0
     }
-  return { unread, running, errors }
+  return { running, finished: Math.max(0, unread - errors), errors }
 }

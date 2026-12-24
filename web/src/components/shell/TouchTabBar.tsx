@@ -10,9 +10,10 @@ import { Bot, Grip, MessagesSquare } from 'lucide-react'
 import { useAgentsAttention, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useT, type TKey } from '@/i18n'
-import { CountBadge, CountDot } from '@/components/ui'
+import { CountBadge } from '@/components/ui'
 import { JarvisIcon } from './JarvisIcon'
-import { useBadgeOn, useSessionBadge } from './nav'
+import { useBadgeOn } from './nav'
+import { SessionCounters } from './SessionCounters'
 import { useAppsPanel } from './dialog-stores'
 import { pageListId } from './PageList'
 import { useHealthState } from './healthState'
@@ -42,7 +43,6 @@ export function TouchTabBar({ shell }: { shell?: boolean }) {
   const { data: s } = useSettings()
   const appsOpen = useAppsPanel((x) => x.open)
   const setApps = useAppsPanel((x) => x.setOpen)
-  const { unread, running, errors } = useSessionBadge()
   const attention = useAgentsAttention()
   const agentsBadge = useBadgeOn('/agents') ? attention : 0
   // an update waits or the server needs attention: a dot on Apps (Settings and Home are in the panel)
@@ -68,7 +68,7 @@ export function TouchTabBar({ shell }: { shell?: boolean }) {
         icon={MessagesSquare}
         active={!appsOpen && under(pathname, '/sessions')}
         onClick={go('/sessions')}
-        badge={unread > 0 ? <CountBadge count={unread} tone={errors ? 'error' : 'unread'} className="ring-2 ring-background" /> : running > 0 ? <CountDot tone="running" /> : null}
+        badge={<SessionCounters tab />}
       />
       {agents && (
         <Tab testid="tab-agents" label="nav.agents" icon={Bot} active={!appsOpen && under(pathname, '/agents')} onClick={go('/agents')} badge={agentsBadge > 0 ? <CountBadge count={agentsBadge} className="ring-2 ring-background" /> : null} />

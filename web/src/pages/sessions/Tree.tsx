@@ -124,6 +124,10 @@ const SESSIONS_SHOWN = 8
 const SESSIONS_SHOWN_FILTERED = 30
 const FLAT_SHOWN = 60
 const RECENT_SHOWN = 20
+/** An unread session counts once: ended in error, or finished (the counters of the tree and of the sidebar). */
+const failed = (s: Session) => !!s.unread && s.state === 'error'
+const finished = (s: Session) => !!s.unread && s.state !== 'error'
+
 /** "Open all" of a badge filter opens at most this many columns. */
 const SHOW_OPEN_MAX = 6
 
@@ -176,7 +180,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
   // The list's search (the 🔍 of its head): sessions whose title or folder has the words, unfolded like a filter.
   const q = (query || '').trim().toLowerCase()
   const shows = React.useCallback(
-    (s: Session) => (!show || show === 'recent' || (show === 'running' ? s.state === 'running' : show === 'favorites' ? !!s.favorite : !!s.unread)) && (!q || s.title.toLowerCase().includes(q) || s.path.toLowerCase().includes(q)),
+    (s: Session) => (!show || show === 'recent' || (show === 'running' ? s.state === 'running' : show === 'favorites' ? !!s.favorite : show === 'error' ? failed(s) : finished(s))) && (!q || s.title.toLowerCase().includes(q) || s.path.toLowerCase().includes(q)),
     [show, q],
   )
   const narrowing = !!show || !!q
@@ -318,7 +322,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
                 labelOf={labelOf}
                 sort={show === 'favorites' ? 'name' : 'recent'}
                 step={show === 'recent' ? RECENT_SHOWN : undefined}
-                empty={t(show === 'favorites' ? 'sessions.tree.noneFavorites' : show === 'running' ? 'sessions.tree.noneRunning' : show === 'unread' ? 'sessions.tree.noneUnread' : 'sessions.flat.empty')}
+                empty={t(show === 'favorites' ? 'sessions.tree.noneFavorites' : show === 'running' ? 'sessions.tree.noneRunning' : show === 'unread' ? 'sessions.tree.noneUnread' : show === 'error' ? 'sessions.tree.noneErrors' : 'sessions.flat.empty')}
                 favs={show === 'favorites'}
               />
             ) : listBy === 'session' && !narrowing ? (
@@ -333,7 +337,7 @@ export function SessionTree({ onOpenSession, onNewSession, activePath, openIds, 
           <>
             {filtered.length === 0 && rootSessions.length === 0 && (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {show ? t(show === 'running' ? 'sessions.tree.noneRunning' : 'sessions.tree.noneUnread') : t('common.noResults')}
+                {show ? t(show === 'running' ? 'sessions.tree.noneRunning' : show === 'error' ? 'sessions.tree.noneErrors' : 'sessions.tree.noneUnread') : t('common.noResults')}
               </p>
             )}
             {filtered.map(({ p, topics }, pi) => (
@@ -413,7 +417,8 @@ function ListHeader({
 }) {
   const t = useT()
   const running = sessions.filter((s) => s.state === 'running').length
-  const unread = sessions.filter((s) => s.unread).length
+  const unread = sessions.filter(finished).length
+  const errors = sessions.filter(failed).length
   const markAll = useMarkAllRead()
   const flat = useSessionsUI((s) => s.listBy === 'session')
   const setListBy = useSessionsUI((s) => s.setListBy)
@@ -426,12 +431,14 @@ function ListHeader({
       touch ? 'h-8 shrink-0 justify-center gap-1 rounded-full px-1 text-[13px]' : 'h-6 shrink-0 gap-1.5 rounded-full px-2 text-xs',
       on ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:text-foreground active:bg-accent',
     )
-  const pill = (on: boolean, tone: 'running' | 'unread') =>
+  const pill = (on: boolean, tone: 'running' | 'unread' | 'error') =>
     cn(
-      'flex shrink-0 items-center gap-1.5 rounded-full font-semibold tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-      touch ? 'h-8 px-3 text-[13px]' : 'h-6 px-2 text-xs',
+      'flex shrink-0 items-center justify-center rounded-full font-semibold tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+      touch ? 'h-8 min-w-8 px-2 text-[13px]' : 'h-6 min-w-6 px-1.5 text-xs',
       tone === 'running'
         ? on ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-primary hover:bg-primary/25'
+        : tone === 'error'
+          ? on ? 'bg-destructive text-background' : 'bg-destructive/15 text-destructive ring-1 ring-destructive/40 ring-inset hover:bg-destructive/25'
         : on ? 'bg-success text-background' : 'bg-success/15 text-success ring-1 ring-success/40 ring-inset hover:bg-success/25',
     )
   const newButton = touch && (
@@ -452,40 +459,45 @@ function ListHeader({
       <div className={cn('grid shrink-0', touch ? 'gap-2.5 px-3 pt-1 pb-2' : 'gap-2 px-2 pt-2 pb-1.5')} data-testid="tree-header">
         <div className={cn('flex min-w-0 items-center', touch ? 'gap-2' : 'gap-1.5')}>
           <div
-            className={cn('min-w-0 flex-1', touch ? 'flex items-center gap-1.5' : '-my-1 flex items-center gap-1.5 overflow-x-auto py-1')}
+            className="-my-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
             role="group"
             aria-label={t('sessions.filter.label')}
             data-testid="tree-filter"
-            data-hscroll-ok={touch ? undefined : true}
+            data-hscroll-ok
           >
-            <button type="button" className={cn(chip(allOn), 'px-2.5')} aria-pressed={allOn} onClick={() => { onShow(null); setListBy('project') }} aria-label={t('sessions.filter.all')} title={t('sessions.filter.all')} data-testid="chip-all">
+            <button type="button" className={cn(chip(allOn), touch ? 'px-2.5' : 'px-1.5')} aria-pressed={allOn} onClick={() => { onShow(null); setListBy('project') }} aria-label={t('sessions.filter.all')} title={t('sessions.filter.all')} data-testid="chip-all">
               <Layers className="size-3.5" />
             </button>
             {/* the list as one list of sessions (no projects or topics), on or off; its sort is in Settings -> Appearance */}
-            <button type="button" className={cn(chip(flatOn), 'px-2.5')} aria-pressed={flatOn} onClick={() => { if (show) onShow(null); setListBy(flatOn ? 'project' : 'session') }} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
+            <button type="button" className={cn(chip(flatOn), touch ? 'px-2.5' : 'px-1.5')} aria-pressed={flatOn} onClick={() => { if (show) onShow(null); setListBy(flatOn ? 'project' : 'session') }} aria-label={t('sessions.view.sessions')} title={t('sessions.view.sessions')} data-testid="chip-sessions-only">
               <List className="size-3.5" />
             </button>
             {/* only the starred sessions / only the latest ones (20, then See more); again shows all */}
-            <button type="button" className={cn(chip(show === 'favorites'), 'px-2.5')} aria-pressed={show === 'favorites'} onClick={() => onShow(show === 'favorites' ? null : 'favorites')} aria-label={t('sessions.fav.title')} title={t('sessions.fav.title')} data-testid="chip-favorites">
+            <button type="button" className={cn(chip(show === 'favorites'), touch ? 'px-2.5' : 'px-1.5')} aria-pressed={show === 'favorites'} onClick={() => onShow(show === 'favorites' ? null : 'favorites')} aria-label={t('sessions.fav.title')} title={t('sessions.fav.title')} data-testid="chip-favorites">
               <Star className="size-3.5" />
             </button>
-            <button type="button" className={cn(chip(show === 'recent'), 'px-2.5')} aria-pressed={show === 'recent'} onClick={() => onShow(show === 'recent' ? null : 'recent')} aria-label={t('sessions.recent.title')} title={t('sessions.recent.title')} data-testid="chip-recent">
+            <button type="button" className={cn(chip(show === 'recent'), touch ? 'px-2.5' : 'px-1.5')} aria-pressed={show === 'recent'} onClick={() => onShow(show === 'recent' ? null : 'recent')} aria-label={t('sessions.recent.title')} title={t('sessions.recent.title')} data-testid="chip-recent">
               <Clock className="size-3.5" />
             </button>
             {/* The counters of the sidebar's Sessions entry (CountBadge colours): a click shows only those, again shows all */}
             {(running > 0 || show === 'running') && (
               <button type="button" className={pill(show === 'running', 'running')} aria-pressed={show === 'running'} onClick={() => onShow(show === 'running' ? null : 'running')} title={t('sessions.filter.running')} aria-label={`${t('sessions.filter.running')} ${running}`} data-testid="chip-running">
-                <span className={cn('size-1.5 shrink-0 rounded-full', show === 'running' ? 'bg-primary-foreground' : 'bg-primary')} /> {running}
+                {running}
               </button>
             )}
             {(unread > 0 || show === 'unread') && (
               <button type="button" className={pill(show === 'unread', 'unread')} aria-pressed={show === 'unread'} onClick={() => onShow(show === 'unread' ? null : 'unread')} title={t('sessions.filter.unread')} aria-label={`${t('sessions.filter.unread')} ${unread}`} data-testid="chip-unread">
-                <span className={cn('size-1.5 shrink-0 rounded-full', show === 'unread' ? 'bg-background' : 'bg-success/70 ring-2 ring-success/25')} /> {unread}
+                {unread}
+              </button>
+            )}
+            {(errors > 0 || show === 'error') && (
+              <button type="button" className={pill(show === 'error', 'error')} aria-pressed={show === 'error'} onClick={() => onShow(show === 'error' ? null : 'error')} title={t('sessions.state.error')} aria-label={`${t('sessions.state.error')} ${errors}`} data-testid="chip-error">
+                {errors}
               </button>
             )}
           </div>
           {!lifted && <div className="ml-auto shrink-0">{menu}</div>}
-          {unread > 0 && (
+          {unread + errors > 0 && (
             <Button
               variant="ghost"
               size={touch ? 'icon' : 'icon-sm'}
@@ -816,11 +828,11 @@ function ProjectNode({ project, forceOpen, onDialog, stagger, onMove, children }
 const HOVER_ACTION = 'md:pointer-fine:w-0 md:pointer-fine:overflow-hidden md:pointer-fine:group-hover/row:w-7 md:pointer-fine:group-has-[:focus-visible]/row:w-7 md:pointer-fine:data-[state=open]:w-7'
 const HOVER_HIDE = 'md:pointer-fine:group-hover/row:hidden md:pointer-fine:group-has-[[data-state=open]]/row:hidden'
 
-function Badges({ running, unread, errors = 0, count = 0 }: { running: number; unread: number; /** Unread ones that failed: the counter turns red. */ errors?: number; /** Sessions in the folded topic, shown when nothing runs nor waits. */ count?: number }) {
+function Badges({ running, unread, errors = 0, count = 0 }: { running: number; unread: number; /** Among `unread`, the ones that failed: a counter of their own, in red. */ errors?: number; /** Sessions in the folded topic, shown when nothing runs nor waits. */ count?: number }) {
   const t = useT()
   const setShow = useSessionsUI((s) => s.setShow)
   // Inside the row's fold button: a click on a counter filters the tree instead of folding the row.
-  const pick = (show: 'running' | 'unread') => (e: React.MouseEvent) => {
+  const pick = (show: 'running' | 'unread' | 'error') => (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     setShow(show)
@@ -835,7 +847,10 @@ function Badges({ running, unread, errors = 0, count = 0 }: { running: number; u
         </span>
       )}
       <span onClick={pick('unread')} className="cursor-pointer rounded-full empty:hidden">
-        <CountBadge count={unread} tone={errors > 0 ? 'error' : 'unread'} title={(errors > 0 ? `${t('sessions.state.error')} - ` : '') + t('sessions.showUnread', { count: unread })} />
+        <CountBadge count={Math.max(0, unread - errors)} tone="unread" title={t('sessions.showUnread', { count: Math.max(0, unread - errors) })} />
+      </span>
+      <span onClick={pick('error')} className="cursor-pointer rounded-full empty:hidden" data-testid="tree-errors">
+        <CountBadge count={errors} tone="error" title={t('sessions.showErrors', { count: errors })} />
       </span>
     </span>
   )

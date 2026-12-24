@@ -246,8 +246,8 @@ type State = {
   showOnly: (inside: ((c: Col) => boolean) | null) => void
 }
 
-/** A chip above the list: only the sessions running, unread, starred, or the latest ones. */
-export type SessionShow = 'running' | 'unread' | 'favorites' | 'recent'
+/** A chip above the list: only the sessions running, finished (unread), ended in error (unread), starred, or the latest ones. */
+export type SessionShow = 'running' | 'unread' | 'error' | 'favorites' | 'recent'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 

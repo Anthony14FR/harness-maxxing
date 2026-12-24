@@ -7,6 +7,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Session counters (web only): `useSessionBadge` returns `running` / `finished` / `errors` (`finished` = the API's `unread` minus `errors`; the API does not change). `components/shell/SessionCounters.tsx`: `SessionCounters` (sidebar, tab bar) and `SessionDots` (folded sidebar, dock). New tree filter `SessionShow` `error` (`/sessions?show=error`, `chip-error`); `unread` leaves the failed ones out. The count pills above the list have no dot any more: three fit in the default width.
 - `features/claude/ClaudeSignIn.tsx` (`ClaudeAuthForm`, moved out of `ClaudeConnect.tsx`): questions, then the command per system. The installed program is called by its full path (`~/.local/bin/claude`): the open terminal has no PATH for it yet. White space is removed from the pasted token. Texts `csign.*`, a group of their own. `ClaudeConnect wizard` hides the status card before the first sign-in.
 - `install.sh`: `want_root` (install mode only) runs the installer again through sudo, else su. The variables of `ROOT_VARS` go through a private file in `$WORK`, never the command line. Piped, the script is downloaded again from `$REPO`/`$BRANCH`. Not asked: `--user`, `ASSUME_YES=1`, an installation already made for this user. Without a terminal and without these: it stops.
 

@@ -116,9 +116,9 @@ The top of the list is the same on a computer and on a phone:
 - **Filters**: the first button (a stack of layers) shows every session; the second (a list) shows **Sessions
   only**: every session in one list, whatever its project, instead of the tree (click it again for the tree); the
   star shows only your **Favorites** (A → Z), the clock only the **Recent** sessions (the latest first, 20 at a
-  time, **See more** under them); click again for all of them; then two counters, the same as on the
-  **Sessions** entry of the sidebar: the sessions working right now, and the answers you have not read yet (green,
-  red when one of them ended in error). Click a counter to show only those sessions, in one list (the latest first), click it again for
+  time, **See more** under them); click again for all of them; then up to three counters, the same as on the
+  **Sessions** entry of the sidebar: the sessions working right now, the finished ones you have not read yet (green)
+  and the ones that ended in error, not read yet (red). Click a counter to show only those sessions, in one list (the latest first), click it again for
   all of them; a counter at 0 is hidden. On a computer, **Open all** opens them next to the columns already open.
 - **Fold all** / **Unfold all** (the arrows at the end of the chips, tree only): every folder in one click.
 
@@ -518,9 +518,9 @@ The **…** of a session (or a right-click on its header, a long press on a phon
 - **In the browser**: Settings -> **Alerts** -> *Notify me when a session finishes* shows a
   system notification when the tab is in the background (a small banner with **Open** otherwise),
   with an optional chime. A failed turn is notified too; scheduled jobs are not. **Test** checks that
-  it works in this browser. Unread answers show a green round counter in the sidebar, on the Sessions tab of a phone and
-  the tree, red when one of those sessions ended in error; it can pulse until you read them (*Pulsing badge*).
-  Settings -> Features -> **Badges** -> Sessions hides the counter of the sidebar and of the Sessions tab.
+  it works in this browser. The sidebar, the Sessions tab of a phone and the tree show one counter per state:
+  running, finished and not read (green), ended in error (red), all three when there are some of each; the last two can pulse until you read them (*Pulsing badge*).
+  Settings -> Features -> **Badges** -> Sessions hides the counters of the sidebar and of the Sessions tab.
 - **On your phone, even with the app closed**: Settings -> **Alerts** -> **Mobile notifications** -> turn on
   *Notify on this device* (the browser asks for permission once). Every turn of yours that ends then rings on that
   device - "Harness has finished", the session title and the start of the answer - and a tap opens the session; the one
@@ -535,7 +535,7 @@ The **…** of a session (or a right-click on its header, a long press on a phon
   only** or **Nothing**.
   To keep one session quiet on your phones, turn off **Mobile notifications** in its **…** window (or untick it in
   the new-session form); the switch shows once a device is registered.
-  Click a counter - running or finished, in the sidebar or on a project / topic of the tree -
+  Click a counter - running, finished or in error, in the sidebar or on a project / topic of the tree -
   and the session tree shows only those sessions, unfolded (the matching counter above the list lights up; a click on a
   project or topic still folds it, until the filter changes). **Open all** opens them next to the columns already
   open; the first button of the filters (the layers) brings the whole tree back. The **Sessions** link
