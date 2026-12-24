@@ -13,6 +13,8 @@ Every function raises ActionError (code + message) and never prints a secret.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import re
 import shutil
@@ -22,6 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .. import config
 from . import actions, caddy, catalog, docker, jobs, registry
 from .actions import ActionError
 
@@ -254,22 +257,72 @@ def site_rid(name: str) -> str:
     raise ActionError(f"no site named {name} made by Infra (see maxxing infra site list)", "not_found")
 
 
-def deploy_site(rid: str, log) -> dict:
-    r = site_of(rid)
-    git = r["recipe"].get("git") or {}
-    clone = Path(git.get("clone") or "")
-    if not git or not (clone / ".git").is_dir():
+@contextlib.contextmanager
+def _deploy_lock(name: str):
+    """One deploy of a site at a time, also from two processes (two pushes in a row: the second one waits)."""
+    with open(config.STATE / f".deploy-{name}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)                   # freed when the file closes
+        yield
+
+
+def _repoint_links(folder: Path, src: Path, dst: Path) -> None:
+    """The absolute links in `folder` that lead into `src` lead to the same place in `dst`: a build that runs
+    `ln -s "$PWD/assets" dist/assets` still works once its folder has another name."""
+    for base, dirs, files in os.walk(folder):
+        for link in (Path(base, n) for n in dirs + files):
+            if link.is_symlink() and (to := Path(os.readlink(link))).is_absolute() and to.is_relative_to(src):
+                link.unlink()
+                link.symlink_to(dst / to.relative_to(src))
+
+
+def _deploy_clone(clone: Path, git: dict, log) -> str:
+    """Pull and build in a copy next to the served clone, which takes its place only once everything worked: visitors
+    keep the current version during the build and after a failed one. Returns the deployed commit."""
+    new, old = (clone.with_name(f".{clone.name}.{x}") for x in ("deploy", "previous"))
+    if not clone.exists() and old.is_dir():             # cut between the two renames below
+        os.rename(old, clone)
+    for d in (new, old):                                # left by a deploy that was cut
+        shutil.rmtree(d, ignore_errors=True)
+    if not (clone / ".git").is_dir():
         raise ActionError("this site does not come from a Git repository", "not_git")
-    log(f"Pulling {git['repo']} ({git['branch']})")
-    _git(["fetch", "--depth", "1", "origin", git["branch"]], clone, log)
-    _git(["reset", "--hard", "FETCH_HEAD"], clone, log)
-    _git(["clean", "-fdx", "-e", "node_modules"], clone, log)   # a stale file of an old build is never served
-    if git.get("build"):
-        _build(git["build"], clone, log)
-    _published(clone, git.get("output") or "")
-    head = subprocess.run(["git", "log", "-1", "--format=%h %s"], cwd=clone, capture_output=True, text=True).stdout.strip()
-    log(f"Deployed: {head}")
-    _set_recipe(rid, git={**git, "deployed": int(time.time()), "commit": head[:120]})
+    try:
+        new.mkdir()
+        shutil.copystat(clone, new)
+        shutil.copytree(clone / ".git", new / ".git", symlinks=True)
+        log(f"Pulling {git['repo']} ({git['branch']})")
+        _git(["fetch", "--depth", "1", "origin", git["branch"]], new, log)
+        _git(["reset", "--hard", "FETCH_HEAD"], new, log)
+        if git.get("build"):
+            modules = clone / "node_modules"            # copied: the packages are not all downloaded again
+            if modules.is_dir() and not modules.is_symlink() and not (new / "node_modules").exists():
+                shutil.copytree(modules, new / "node_modules", symlinks=True)
+                _repoint_links(new / "node_modules", clone, new)
+            _build(git["build"], new, log)
+        _published(new, git.get("output") or "")
+        head = subprocess.run(["git", "log", "-1", "--format=%h %s"], cwd=new, capture_output=True,
+                              text=True).stdout.strip()
+        _repoint_links(new, new, clone)
+        os.rename(clone, old)
+        try:
+            os.rename(new, clone)
+        except OSError:
+            os.rename(old, clone)
+            raise
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.rmtree(old, ignore_errors=True)
+    return head
+
+
+def deploy_site(rid: str, log) -> dict:
+    with _deploy_lock(site_of(rid)["recipe"]["name"]):
+        git = site_of(rid)["recipe"].get("git") or {}   # read once it is our turn: the settings may have changed
+        if not git.get("clone"):
+            raise ActionError("this site does not come from a Git repository", "not_git")
+        head = _deploy_clone(Path(git["clone"]).resolve(), git, log)
+        log(f"Deployed: {head}")
+        git = site_of(rid)["recipe"].get("git") or git  # a setting saved during the build is kept
+        _set_recipe(rid, git={**git, "deployed": int(time.time()), "commit": head[:120]})
     return {"id": rid, "commit": head}
 
 
