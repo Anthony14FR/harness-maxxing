@@ -713,6 +713,66 @@ def j_logs_search(r: Run) -> None:
     r.healthy(pg)
 
 
+def _voice_routes(pg, engine: str, wake: dict | None = None) -> list:
+    """The voice answers of the mock backend (it has none): Whisper ready; with `wake`, the voice-mode settings too
+    (a PUT sets the fields it carries, after 150 ms like a far server). Returns the list of the bodies PUT."""
+    puts: list = []
+    st = {"wake": False, "wake_phrase": ""}
+    voice = {"settings": {"engine": engine, "language": "auto", "mic": True, "call": True, "listen": True}, "ready": True, "reason": None, "ffmpeg": True,
+             "local": {"installed": True, "loaded": None, "recommended": "small", "ram_gb": 8, "cpus": 4, "models": []},
+             "keys": {"groq": False, "openai": False, "openrouter": False}, "key_names": {"groq": "G", "openai": "O", "openrouter": "R"},
+             "install": {"state": "idle"}, "max_seconds": 300}
+    call = lambda: {"settings": {"mode": "local", "provider": None, "openai_key": None, "gemini_key": None, "openai_model": "", "openai_voice": "",
+                                 "gemini_model": "", "gemini_voice": "", "reply_provider": "piper", "reply_model": "", "reply_voice": "", "talker_model": "auto",
+                                 "local_voice": "", "local_speed": 1, "silence_ms": 800, **st}, "talker_options": [], "provider": None,
+                    "keys": {"openai": {"found": [], "using": None}, "gemini": {"found": [], "using": None}},
+                    "local": {"ready": True, "reason": None, "tts": {"ready": True, "voices": [], "catalogue": [], "languages": [], "no_voice": [], "install": {"state": "idle"}}},
+                    "cloud": {"ready": False, "reason": "no_key"}, "ready": True, "voices": {"openai": [], "gemini": [], "local": []}, "silence_range": [300, 2000],
+                    "wake": {"ready": True, "reason": None, "max_seconds": 5}}
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        if path == "/api/voice":
+            route.fulfill(json=voice)
+        elif path == "/api/voice/call":
+            route.fulfill(json=call())
+        elif path == "/api/voice/call/settings":
+            body = json.loads(route.request.post_data or "{}")
+            puts.append(body)
+            time.sleep(0.15)
+            st.update(body)
+            route.fulfill(json=call())
+        else:
+            route.fallback()
+
+    pg.route("**/api/voice**", handle)
+    return puts
+
+
+def j_wake_word(r: Run) -> None:
+    """Settings -> Voice: a click on the wake-word switch right after typing the phrase (the blur saves the phrase) is not lost."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    puts = _voice_routes(pg, "local")
+    pg.add_init_script("navigator.mediaDevices && (navigator.mediaDevices.getUserMedia = async () => new MediaStream())")
+    r.go(pg, "/settings/voice")
+    pg.wait_for_selector("#mxb", state="detached")                  # the start screen is gone: the raw mouse below hits the page
+    phrase = pg.get_by_test_id("vmode-wake-phrase")
+    phrase.scroll_into_view_if_needed()
+    phrase.fill("Hey Harness")
+    switch = pg.locator("#vmode-wake")
+    switch.evaluate("e => e.scrollIntoView({ block: 'center' })")      # clear of the floating buttons of the corner
+    box = switch.bounding_box()
+    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    pg.mouse.down()                      # the blur sends the phrase; the answer comes after the click is over
+    pg.wait_for_timeout(120)
+    pg.mouse.up()
+    pg.wait_for_function("() => document.querySelector('#vmode-wake')?.getAttribute('aria-checked') === 'true'", timeout=5000)
+    if not any(b.get("wake") is True for b in puts) or not any(b.get("wake_phrase") == "Hey Harness" for b in puts):
+        raise Failure(f"the phrase and the switch were not both saved: {puts}")
+    r.healthy(pg)
+
+
 def j_community(r: Run) -> None:
     """Settings -> Community: three tabs, a listing shows what it would do, and installs only once that was read."""
     r.mock.scenario("ready")
@@ -1274,6 +1334,8 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out, "project-style": j_project_style, "task-long-title": j_task_long_title,
+    "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "wake-word": j_wake_word, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
     "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
 
