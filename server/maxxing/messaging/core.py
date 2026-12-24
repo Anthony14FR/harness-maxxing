@@ -288,6 +288,7 @@ class Core:
             buttons = None
         out: list[Sent] = []
         k = tried = 0
+        installed = False
         while k < len(parts):
             p, last = parts[k], k == len(parts) - 1
             try:
@@ -318,11 +319,12 @@ class Core:
                 out.append(s)
             k += 1
             tried = 0
+            if choice and k == len(parts):             # the part that offers them is delivered: right away, an answer
+                installed = True                       # may already be on its way (a failed send keeps the old ones)
+                self._choices[(ch.id, chat)] = (time.time(), choice, [s.msg_id for s in out], False)
         if bind and out:
             await _remember(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
-        if choice:
-            self._choices[(ch.id, chat)] = (time.time(), choice, [s.msg_id for s in out], False)
-        elif out and (got := self._choices.get((ch.id, chat))) and not got[3]:
+        if not installed and out and (got := self._choices.get((ch.id, chat))) and not got[3]:
             # a later message (an answer of Claude...): a bare number now answers it, not the older choice - unless
             # it replies to the choice itself
             self._choices[(ch.id, chat)] = (*got[:3], True)

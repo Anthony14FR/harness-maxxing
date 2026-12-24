@@ -204,6 +204,67 @@ def test_numbered_choice_without_buttons(env, monkeypatch):
     assert acted == [(7, "deny", "discord")]
 
 
+def _plain_choice_env(env, monkeypatch):
+    c, ch, _ = env
+    ch.caps = Caps(buttons=0, max_chars=60)
+    store.update("discord", enabled=True, owners=["u1"], home="dm1")
+    acted = []
+    from maxxing import feed
+    monkeypatch.setattr(feed, "act", lambda i, a, by: acted.append((i, a)) or {"id": i, "actions": []})
+    monkeypatch.setattr(mcore, "SEND_RETRIES", (0.0,))
+    return c, ch, acted
+
+
+def test_a_choice_whose_message_never_arrived_does_not_replace_the_visible_one(env, monkeypatch):
+    c, ch, acted = _plain_choice_env(env, monkeypatch)
+    real = ch.send
+    fail = []
+
+    async def send(*a, **kw):
+        if fail:
+            raise mcore.ChannelError("down", transient=True)
+        return await real(*a, **kw)
+    ch.send = send
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.say(ch, "dm1", "First", buttons=[[Button("Read", "al:11:read")]])
+        fail.append(1)
+        assert await c.say(ch, "dm1", "Second", buttons=[[Button("Save", "al:22:save")]]) == []
+        fail.clear()
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="1"))
+    run(go())
+    assert acted == [(11, "read")]
+
+
+def test_a_choice_cut_in_parts_is_installed_with_the_last_one_and_at_once(env, monkeypatch):
+    c, ch, acted = _plain_choice_env(env, monkeypatch)
+    real = ch.send
+    broken = []
+
+    async def send(chat, text, **kw):
+        if broken and "Reply with the number" in text:
+            raise mcore.ChannelError("down", transient=True)
+        return await real(chat, text, **kw)
+    ch.send = send
+
+    async def answer_during_bind(*a, **kw):                      # the person answers right after the delivery
+        await c.receive(ch, Incoming(chat="dm1", user="u1", text="1"))
+    monkeypatch.setattr(mcore, "_remember", answer_during_bind)
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        long = "word " * 40
+        await c.say(ch, "dm1", "First", buttons=[[Button("Read", "al:11:read")]])
+        broken.append(1)                                         # the part with the options is the one that fails
+        await c.say(ch, "dm1", long, buttons=[[Button("Save", "al:22:save")]], bind="x")
+        assert len(ch.sent) > 3 and acted == [(11, "read")]      # the old choice stays
+        broken.clear()
+        await c.say(ch, "dm1", long, buttons=[[Button("Save", "al:33:save")]], bind="x")
+    run(go())
+    assert acted == [(11, "read"), (33, "save")]
+
+
 def test_alert_goes_home_with_buttons_and_is_edited(env, monkeypatch):
     c, ch, _ = env
     store.update("discord", enabled=True, owners=["u1"], home="dm1")
