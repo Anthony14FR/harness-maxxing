@@ -1812,3 +1812,18 @@ def test_steer_and_add_keep_the_name_and_silence_of_a_lone_job(client, topic, mo
     getattr(service, action)(sid)
     got = store.read(sid)["queue"][0]
     assert not got.get("silent_ok") and "sender" not in got
+
+
+@pytest.mark.parametrize("action", ["steer", "inject"])
+@pytest.mark.parametrize("alive", [True, False])
+def test_steer_and_add_announce_only_what_reached_the_engine(client, topic, monkeypatch, action, alive):
+    sent = []
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: alive)
+    monkeypatch.setattr(service, "_signal", lambda pid, sig: sent.append(sig))
+    sid = _summary_session(topic, [service._item("B", [], "web")], turn_kind="user")
+    r = getattr(service, action)(sid)
+    done = r["interrupted"] if action == "steer" else r["injected"]
+    assert done is alive and len(sent) == (1 if alive else 0)
+    if action == "steer":
+        assert r["steered"] and r["deferred"] is (not alive)
+    assert [x["text"] for x in store.read(sid)["queue"]] == ["B"]     # still queued either way

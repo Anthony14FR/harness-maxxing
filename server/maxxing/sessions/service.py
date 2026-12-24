@@ -941,8 +941,11 @@ def inject(sid: str) -> dict:
     if reason:
         return {"injected": False, "reason": reason, "session": get_session(sid)}
     # {}: the run lock only, not the spawn grace (the pid of a runner that died may belong to another process)
-    if pid and store.runner_alive(sid, {}):
-        _signal(pid, signal.SIGUSR2)
+    if not (pid and store.runner_alive(sid, {})):
+        # the turn is gone: nothing was written to it, the message stays queued and runs on its own
+        bus.invalidate("sessions")
+        return {"injected": False, "reason": "unsupported", "session": get_session(sid)}
+    _signal(pid, signal.SIGUSR2)
     bus.invalidate("sessions")
     return {"injected": True, "reason": None, "session": get_session(sid)}
 
@@ -996,8 +999,11 @@ def steer(sid: str) -> dict:
     # or an engine that cannot be steered gets no signal at all - never a SIGTERM in its place: the message simply
     # runs after the turn (`deferred`), the turn's background work is never stopped by a message.
     deferred = not interrupt or "steer" not in caps or not turn
-    if not deferred and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
-        _signal(pid, signal.SIGUSR1)
+    if not deferred:
+        if pid and store.runner_alive(sid, {}):    # the lock only, as in inject
+            _signal(pid, signal.SIGUSR1)
+        else:
+            deferred = True                        # the turn is gone: nothing to interrupt, the message runs next
     bus.invalidate("sessions")
     return {"steered": True, "interrupted": not deferred, "deferred": deferred, "session": get_session(sid)}
 
