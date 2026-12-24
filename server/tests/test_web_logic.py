@@ -3759,3 +3759,16 @@ def test_the_composer_and_the_column_use_the_stored_draft_when_the_box_is_away()
     edit = comp[comp.index("const editQueue"):comp.index("const uploading =")]
     assert "addedHere" in edit and "unkeepFromDraft" in edit
     assert "!local.attachments.includes(x.path)" not in edit and "local.attachments.filter((p) => !got.attachments" not in edit
+
+
+USAGE = WEB / "pages" / "settings" / "sections" / "Usage.tsx"
+USAGE_VIEW = USAGE.with_name("usageView.ts")
+
+
+def test_usage_filters_offer_nothing_while_the_facets_are_those_of_the_previous_mode(tmp_path):
+    out = _run_ts(tmp_path, USAGE_VIEW, """return [m.facetValues(['openai#1', 'unknown'], true), m.facetValues(['harness'], true, 'harness'),
+        m.facetValues(['harness', 'key:123'], false), m.facetValues(undefined, false)]""")
+    assert out == [[], ["harness"], ["harness", "key:123"], []]
+    src = USAGE.read_text(encoding="utf-8")
+    assert "facetValues(facets[field], stale && field !== 'funding'" in src and "stale={otherMode}" in src
+    assert "otherMode = q.isPlaceholderData && shownLocal.current !== local" in src   # a new period keeps the choices

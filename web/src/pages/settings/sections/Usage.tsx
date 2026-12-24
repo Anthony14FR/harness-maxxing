@@ -15,6 +15,7 @@ import { compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
 import { DayBars, PeriodBar, fmtShort, resolve, usePeriod, useRolling } from './UsagePeriod'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { facetValues } from './usageView'
 
 type Group = 'models' | 'projects' | 'topics' | 'agents' | 'sessions'
 const GROUP_KEY = { models: 'stats.filter.model', projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
@@ -447,7 +448,7 @@ function rowsOf(data: TokenStats, group: Group, root: string) {
 const dimensions = ['funding', 'provider', 'engine', 'model', 'key', 'pricing'] as const
 const categories = ['unknown', 'reported', 'estimated', 'none', 'subscription', 'api', 'local'] as const
 
-function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void }) {
+function UsageFilters({ facets, filters, set, stale }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void; stale: boolean }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
   const local = filters.funding === 'local'
@@ -477,7 +478,7 @@ function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats
       {open && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="usage-filters">
         {keys.map((field) => {
           const label = labelFor(field)
-          const options = (facets[field] || []).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
+          const options = facetValues(facets[field], stale && field !== 'funding', filters[field]).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
           return (
             <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
               {label}
@@ -518,6 +519,10 @@ function TokensCard() {
   const active = React.useMemo(() => new Set((q.data?.days || []).filter((d) => d.tokens > 0).map((d) => d.date)), [q.data?.days])
   const [chosenGroup, setGroup] = React.useState<Group>('projects')
   const local = filters.funding === 'local'
+  // the mode (local gateway or not) of the last real answer: while the next one loads, its facets are still shown
+  const shownLocal = React.useRef(local)
+  if (q.data && !q.isPlaceholderData) shownLocal.current = local
+  const otherMode = q.isPlaceholderData && shownLocal.current !== local
   const group = local ? 'models' : chosenGroup === 'agents' && !q.data?.agents?.length ? 'projects' : chosenGroup
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async () => {
@@ -541,7 +546,7 @@ function TokensCard() {
         </Button>
       }
     >
-      {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} /></div></Sensitive>}
+      {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} stale={otherMode} /></div></Sensitive>}
       {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />}
       {q.isPending ? (
         <div className="grid gap-3">
