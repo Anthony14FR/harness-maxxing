@@ -3983,3 +3983,11 @@ def test_dozens_of_git_branches_fold_their_lanes_instead_of_pushing_the_commit_t
     assert many["lane"] == 7 and 2 <= many["cols"] < 46            # folded
     assert 24 + many["lane"] * (many["cols"] - 1) <= 314 * 0.34    # within the share of the list
     assert wide == {"lane": 7, "cols": 46} and unmeasured == {"lane": 16, "cols": 46}
+
+
+def test_the_seen_toggle_of_a_health_issue_is_at_least_40_px_wide_on_touch_with_its_icon_centered():
+    src = (WEB / "components" / "shell" / "HealthIndicator.tsx").read_text(encoding="utf-8")
+    panel = src[src.index("function IssueList("):src.index("function Metric(")]
+    btn = panel[panel.index("<button"):panel.index("</button>")]
+    cls = re.search(r'className="([^"]*)"', btn)[1].split()
+    assert "pointer-coarse:h-10" in cls and "pointer-coarse:min-w-10" in cls and "justify-center" in cls
