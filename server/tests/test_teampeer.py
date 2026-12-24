@@ -693,3 +693,30 @@ def test_a_message_given_up_is_marked_not_delivered_never_delivered(mx, monkeypa
     assert "undelivered" not in team._wire(last())                    # never sent to the other servers
     team.delete_message(cid, last()["id"])
     assert "undelivered" not in last()
+
+
+def test_profile_answers_are_saved_in_batches_without_losing_events(mx, monkeypatch):
+    _setup(monkeypatch)
+    round_ = teampeer._outbox_round
+    monkeypatch.setattr(teampeer, "_outbox_round", lambda: None)      # the real worker (other tests) stays out
+    addrs = [f"https://member-{i}.example.test" for i in range(120)]
+    doc = teampeer._load()
+    teampeer._queue(doc, addrs, {"type": "profile", "profile": {"name": "Me"}}, None, time.time() - 1)
+    teampeer._save(doc)
+    writes = []
+    real_write = config.write_json
+    monkeypatch.setattr(config, "write_json", lambda path, *a, **k: (writes.append(path), real_write(path, *a, **k))[1])
+
+    def deliver(address, event, **kw):
+        if address == addrs[3]:
+            teampeer.send(["https://late.example.test"], {"type": "message", "chat": "x"})      # added meanwhile
+        return address != addrs[7]
+
+    monkeypatch.setattr(teampeer, "_deliver_now", deliver)
+    writes.clear()
+    round_()
+    box = teampeer._load()["outbox"]
+    assert sorted(o["to"] for o in box) == sorted([addrs[7], "https://late.example.test"])
+    assert next(o for o in box if o["to"] == addrs[7])["tries"] == 1               # the failure waits for a retry
+    assert len(writes) <= 5                                                         # 120 answers: not one write each
+
