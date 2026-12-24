@@ -399,3 +399,32 @@ def test_reply_read_timeout_is_not_pushed_twice(ln):
     with pytest.raises(ChannelError):
         run(ch.send("U111", "x", incoming=inc))
     assert [r.url.path for r in ch.calls] == ["/v2/bot/message/reply"]
+
+
+@pytest.mark.parametrize("timeline", [
+    ("ok",), ("accept_timeout", "ok"), ("connect", "connect", "ok"), ("accept_timeout", "connect", "ok"),
+    ("accept_timeout", "pool", "ok"), ("accept_timeout", "connect_timeout", "ok"),
+])
+def test_a_push_whose_answer_was_lost_is_delivered_once_across_the_cores_retries(ln, monkeypatch, timeline):
+    """The channel retries once with the same key; the core then calls send() again: the key must stay the same."""
+    from maxxing.messaging import core
+    _, ch = ln
+    ch._quota_at = 10 ** 12
+    monkeypatch.setattr(core, "SEND_RETRIES", (0.0, 0.0))
+    monkeypatch.setattr(line, "RETRY_WAIT", 0)
+    steps, accepted = iter(timeline), {}
+
+    def answer(req):
+        step, key = next(steps), req.headers["x-line-retry-key"]
+        if step in ("connect", "pool", "connect_timeout"):
+            raise {"connect": httpx.ConnectError, "pool": httpx.PoolTimeout,
+                   "connect_timeout": httpx.ConnectTimeout}[step]("before sending")
+        if key in accepted:
+            return httpx.Response(409, headers={"x-line-accepted-request-id": "r0"})
+        accepted[key] = json.loads(req.content)["messages"][0]["text"]
+        if step == "accept_timeout":
+            raise httpx.ReadTimeout("after acceptance")
+        return httpx.Response(200, json={"sentMessages": [{"id": "1"}]})
+    mock(ch, answer)
+    run(core.Core().say(ch, "Cgrp", "Test message"))
+    assert list(accepted.values()) == ["Test message"]

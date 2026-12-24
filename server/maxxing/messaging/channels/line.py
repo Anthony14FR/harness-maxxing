@@ -56,6 +56,7 @@ TYPING_EVERY = 15.0
 TRANSCODE_WAIT = 2.0               # video / audio being prepared by LINE (HTTP 202): polled this often...
 TRANSCODE_TRIES = 30               # ...at most this many times
 DOWNLOAD_MAX = 300 * 1024 * 1024
+PUSH_KEY_KEEP = 600.0              # a failed push keeps its retry key this long (the core sends it again)
 RETRY_WAIT = 1.0                   # a push is tried again once after this (same X-Line-Retry-Key)
 QUOTA_EVERY = 600.0                # the quota is read again at most this often (after pushes)
 NAMES_KEEP = 500
@@ -165,6 +166,7 @@ class LineChannel(Channel):
         self._names = net.Lru(NAMES_KEEP)
         self._typed: dict[str, float] = {}
         self._quota_at = 0.0
+        self._push_keys: dict[str, tuple[str, float]] = {}   # content -> (retry key, when) of a push that failed
         self._saved: dict | None = None             # the app's state file (bot, quota), read once
         self._serial = net.Serial(self.spawn)       # one conversation's events reach the core in order
 
@@ -495,13 +497,25 @@ class LineChannel(Channel):
                         e.code == "unreachable" and any(f"({t})" in str(e) for t in _NOT_SENT)):
                     raise
                 log.info("line: reply failed (%s), pushing instead", e.code)
+        body = {"to": chat, "messages": msgs, "notificationDisabled": silent}
+        ident = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+        now = time.monotonic()
+        for k in [k for k, (_, at) in self._push_keys.items() if now - at > PUSH_KEY_KEEP]:
+            del self._push_keys[k]
+        # The core sends a failed part again by calling send() anew: an earlier try may have been accepted with its
+        # answer lost, so a push that failed keeps its key for the same content (LINE's 409 = already delivered).
+        key = self._push_keys.get(ident, ("", 0.0))[0] or str(uuid.uuid4())
         try:
-            got = await self._api("POST", "/v2/bot/message/push", retry_key=str(uuid.uuid4()),
-                                  json={"to": chat, "messages": msgs, "notificationDisabled": silent})
+            got = await self._api("POST", "/v2/bot/message/push", retry_key=key, json=body)
         except ChannelError as e:
+            if e.transient or e.code == "unreachable" or e.code == "server_error":
+                self._push_keys[ident] = (key, now)
+            else:
+                self._push_keys.pop(ident, None)
             if e.code in ("quota", "auth"):
                 self._error = str(e)
             raise
+        self._push_keys.pop(ident, None)
         if time.monotonic() - self._quota_at > QUOTA_EVERY:
             self._quota_at = time.monotonic()
             self.spawn(self._refresh_quota(), "line-quota")
