@@ -4,7 +4,7 @@ import * as React from 'react'
 import { authServer as authServerOf, legacyKind, ownCostTexts } from '@/engines'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, FileX2, GripVertical, History, Info, MessageSquarePlus, Mic, MicOff, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useT, useLang, withGroups } from '@/i18n'
+import { useT, useLang, withGroups, type TKey } from '@/i18n'
 import { fmtDate, fmtNumber } from '@/lib/format'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Spinner, Tooltip, usePresentation } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
@@ -139,7 +139,7 @@ export const ItemRow = React.memo(function ItemRow({
     case 'changes':
       return <LoneChanges ev={item.ev} />
     case 'note':
-      return item.cut ? <CutCard cut={item.cut} last={!!last} /> : <NoteRow text={item.ev.text} level={item.ev.level} />
+      return item.cut ? <CutCard cut={item.cut} last={!!last} /> : <NoteRow text={item.ev.text} code={item.ev.code} level={item.ev.level} />
   }
 })
 
@@ -1142,7 +1142,21 @@ function ResultLine({ ev, ms, changes, stopped, facts }: ResultRowProps & { fact
   )
 }
 
-function NoteRow({ text, level }: { text: string; level: 'info' | 'warn' | 'error' }) {
+/** The fixed notes of the server (sessions/notes.py), in the user's language; any other text is shown as it is. */
+const NOTE_KEYS: Record<string, TKey | undefined> = {
+  stopped: 'sessions.note.stopped',
+  interrupted: 'sessions.note.interrupted',
+  interrupted_tasks: 'sessions.note.interrupted_tasks',
+  wait_added: 'sessions.note.wait_added',
+  wait_agents: 'sessions.note.wait_agents',
+  wait_late: 'sessions.note.wait_late',
+  wait_busy: 'sessions.note.wait_busy',
+  wait_turn: 'sessions.note.wait_turn',
+  wait_step: 'sessions.note.wait_step',
+}
+function NoteRow({ text, code, level }: { text: string; code?: string; level: 'info' | 'warn' | 'error' }) {
+  const t = useT()
+  const known = NOTE_KEYS[code || '']
   const Icon = level === 'error' ? CircleAlert : level === 'warn' ? AlertTriangle : Info
   return (
     <div
@@ -1154,7 +1168,7 @@ function NoteRow({ text, level }: { text: string; level: 'info' | 'warn' | 'erro
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap">
-        <Sensitive>{text}</Sensitive>
+        <Sensitive>{known ? t(known) : text}</Sensitive>
       </span>
     </div>
   )

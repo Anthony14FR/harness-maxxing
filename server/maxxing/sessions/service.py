@@ -183,6 +183,8 @@ def _queue_preview(m: dict) -> list[dict]:
                     **({"files": [str(a) for a in att[:QUEUE_PREVIEW_FILES]]} if isinstance(att, list) and att else {}),
                     "source": str(q.get("source") or "web"), "kind": str(q.get("kind") or "user"),
                     **({"voice": True} if q.get("voice") else {}),
+                    # Steer / Add to task was asked: it joins the running turn once its sub-agents are done
+                    **({"joins": True} if q.get("inject") and q["inject"] == m.get("turn_id") else {}),
                     **({"client_ids": [str(c) for c in q["client_ids"]]} if isinstance(q.get("client_ids"), list) else {})})
     return out
 

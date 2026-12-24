@@ -754,6 +754,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
         ...(q.source === 'system' && (q.kind === 'compact' || q.kind === 'handoff') ? { text: t(`sessions.queue.kind.${q.kind}`) } : {}),
       }))
     : queued.slice(-stackCount).map((p) => ({ key: p.lid, text: p.voice ? `🎤 ${[t('voice.message'), p.text].filter(Boolean).join(' · ')}` : p.text, files: p.attachments }))
+  // Every waiting message was already steered / added to the task: only its sub-agents hold it back.
+  const joins = queueItems.length > 0 && queueItems.every((q) => q.joins)
   const extraQueued = Math.max(0, stackCount - queuedShown.length)
   // The notice (e.g. "plan ready") waits while the queue is shown; the quotes card sits right on top of the box.
   const hasNotice = !!notice && stackCount === 0
@@ -776,7 +778,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         <div className="flex items-center gap-1.5 px-3 pt-2 text-xs text-muted-foreground">
           {steerPending ? <Spinner className="size-3.5 text-primary" /> : <Clock className="size-3.5 shrink-0 text-primary" />}
           <span className="min-w-0 truncate">
-            {steerPending ? t('sessions.queue.steering') : `${t('sessions.queue.count', { count: stackCount })} — ${t('sessions.queue.headline')}`}
+            {steerPending ? t('sessions.queue.steering') : `${t('sessions.queue.count', { count: stackCount })} — ${t(joins ? 'sessions.queue.joins' : 'sessions.queue.headline')}`}
           </span>
           {onClearQueue && !steerPending && (
             <CloseButton
@@ -831,7 +833,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
                 </span>
               </Tooltip>
             )}
-            {(onInject || injectOff) && running && (
+            {(onInject || injectOff) && running && !joins && (
               <Tooltip content={injectOff || t('sessions.queue.injectTip')}>
                 <span className="inline-flex">
                   <Button size="sm" variant="ghost" className={small} onClick={onInject} loading={injecting} disabled={steerPending || !onInject}>
@@ -840,7 +842,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
                 </span>
               </Tooltip>
             )}
-            {onSteer && running && (
+            {onSteer && running && !joins && (
               <Tooltip content={t('sessions.queue.steerTip')}>
                 <Button size="sm" className="h-7 px-2.5 text-xs max-md:h-8 pointer-coarse:h-10 max-md:pointer-coarse:h-10" onClick={onSteer} loading={steering || steerPending} disabled={steerPending}>
                   <CornerDownRight className="size-3.5" /> {t('sessions.queue.steerShort')}

@@ -385,7 +385,7 @@ export type PatchNameBody = { name?: string; description?: string; /** Projects 
 /* ---------------------------------------------------------------- Sessions */
 type SessionState = 'idle' | 'running' | 'error'
 type SessionSource = 'web' | 'telegram' | 'cron' | 'agent' | 'session' | 'cli' | 'github' | 'system' | 'browser'
-export type QueueItem = { text: string; attachments: number; /** its first files (paths), opened in the viewer */ files?: string[]; source: 'web' | 'telegram' | 'cron' | 'system' | string; kind: string; /** A voice message sent directly (transcribed before its turn). */ voice?: boolean; client_ids?: string[] }
+export type QueueItem = { text: string; attachments: number; /** its first files (paths), opened in the viewer */ files?: string[]; source: 'web' | 'telegram' | 'cron' | 'system' | string; kind: string; /** A voice message sent directly (transcribed before its turn). */ voice?: boolean; /** Steer / Add to task was asked: it joins the running turn once its sub-agents are done. */ joins?: boolean; client_ids?: string[] }
 /** A message sent but not in the log yet (held at the head while a summary runs first, or its turn starting). */
 export type SentItem = { text: string; attachments: string[]; source: string; voice?: string[]; client_ids?: string[] }
 export type Session = {
@@ -520,7 +520,7 @@ export type SessionEvent =
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
   | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The id of the engine that runs the turn. */ engine?: string }
   | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; /** The engine that answered (absent before 2.2). */ engine?: string; context_tokens?: number; context_window?: number; errors?: string[] }
-  | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean; /** Claude Code started compacting its context (the next note says it ended). */ compacting?: boolean; /** The turn was stopped (Stop, timeout, a restart): its result line, if any, is not a clean end. */ stopped?: boolean }
+  | { type: 'note'; text: string; /** A fixed note (server/maxxing/sessions/notes.py): shown in the user's language, `sessions.note.<code>`. */ code?: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean; /** Claude Code started compacting its context (the next note says it ended). */ compacting?: boolean; /** The turn was stopped (Stop, timeout, a restart): its result line, if any, is not a clean end. */ stopped?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
   | ChangesEvent
   /** `ref` = `at` of a user event: hidden from the thread (or shown again). */

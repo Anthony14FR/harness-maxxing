@@ -264,6 +264,8 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
         }
         // "Compacting…" then "Compacted" (or "Compaction failed"): one row, the outcome.
         if (!ev.failed && end?.kind === 'note' && end.ev.compacting && !ev.compacting) items[items.length - 1] = { kind: 'note', key, ev }
+        // A message that waits, steered several times: one row, the latest state.
+        else if (end?.kind === 'note' && end.ev.code?.startsWith('wait_') && ev.code?.startsWith('wait_')) items[items.length - 1] = { kind: 'note', key, ev }
         else if (!ev.failed) items.push({ kind: 'note', key, ev })
         else if (end?.kind === 'result' && !end.ev.ok) items[items.length - 1] = { ...end, cut: { ...end.cut, detail: ev.text } }
         else if (end?.kind === 'assistant' && end.ev.error) items[items.length - 1] = { kind: 'note', key, ev, cut: { text: end.ev.text, api: end.ev.error, detail: ev.text } }

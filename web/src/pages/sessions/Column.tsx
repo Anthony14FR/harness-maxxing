@@ -504,15 +504,16 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const inject = useInjectSession()
   // Steer accepted: "steering…" until the queued messages start (queue empty) or 20 s at most.
   const [steerPending, setSteerPending] = React.useState(false)
+  const joins = !!session?.queue_items?.[0]?.joins // it waits for the sub-agents: the card says so
   React.useEffect(() => {
     if (!steerPending) return
-    if (!session?.queue) {
+    if (!session?.queue || joins) {
       setSteerPending(false)
       return
     }
     const id = setTimeout(() => setSteerPending(false), 20_000)
     return () => clearTimeout(id)
-  }, [steerPending, session?.queue])
+  }, [steerPending, session?.queue, joins])
   const takeQueue = useTakeQueue()
   const aside = useAside(sid)
   // Side question: the waiting messages are taken back and asked apart (the running turn goes on).

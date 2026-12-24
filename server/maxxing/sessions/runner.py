@@ -63,6 +63,8 @@ if __package__ in (None, ""):                       # path invocation
 from maxxing import approval_mcp, codediff, config, engines, fallback, mcp_auto, providers, remote_run   # noqa: E402  (stdlib-only modules)
 from maxxing.engines import accounts, contract as C, rules             # noqa: E402
 from maxxing.sessions import resume, spawn, store      # noqa: E402
+from maxxing.sessions.notes import (                   # noqa: E402
+    INJECT_ADDED, INJECT_LATE, INJECT_WAITS, INTERRUPTED, INTERRUPTED_TASKS, STEER_BUSY, STEER_SLOW, STEER_WAITS, STOPPED)
 
 SUMMARY_PROMPT = (
     "Summarize this conversation in at most 15 lines so that a NEW session (same folder, same "
@@ -1053,10 +1055,9 @@ class Runner:
                 m.pop("catch_up_at", None)             # and what it missed (a switch of engine)
                 m["thread_log_at"] = store.log_size(self.sid)   # what this thread has seen (a later catch-up)
         if a.stopped and self.interrupted and not a.timed_out:
-            self.note("Interrupted to take your new message into account - Harness continues the task with it."
-                      + (" Background tasks keep running." if a.handover else ""))
+            self.note(INTERRUPTED_TASKS if a.handover else INTERRUPTED)
         elif a.stopped:
-            self.note("Stopped." if not a.timed_out else f"Turn stopped after {timeout_s} s (timeout).",
+            self.note(STOPPED if not a.timed_out else f"Turn stopped after {timeout_s} s (timeout).",
                       "warn", stopped=True)                 # the answer above, if any, did not end the turn
         if code is not None:
             self._code_end(code, a.touched, cwd)
@@ -1235,7 +1236,7 @@ class Runner:
         if self.stop_flag.is_set():
             store.append_log(self.sid, {"type": "mx_voice", "text": "", "error": None, "stopped": True,
                                         "at": time.time()})
-            self.note("Stopped.", "warn", stopped=True)
+            self.note(STOPPED, "warn", stopped=True)
             return None, None
         texts, errors = [], []
         for j in ids:
@@ -1546,8 +1547,7 @@ class Runner:
                     head.pop("inject", None)           # runs after the turn instead
                     m["queue"] = q
                     if not pr.turn_done:               # (turn over: it runs right away anyway)
-                        self.note("Your message could not be added to the running turn: it will be sent when the "
-                                  "turn ends.")
+                        self.note(INJECT_LATE)
                     return
                 q.pop(0)
                 m["queue"], m["updated"] = q, time.time()
@@ -1574,7 +1574,7 @@ class Runner:
         with store.edit(self.sid) as m:
             m["queue"] = [item] + list(m.get("queue") or [])
             m["updated"] = time.time()
-        self.note("Your message could not be added to the running turn: it will be sent when the turn ends.")
+        self.note(INJECT_LATE)
 
     def _say_once(self, pr: _Proc, key: str, text: str) -> None:
         """A wait told the user once per process (the reading loop comes back to it on every line)."""
@@ -1587,7 +1587,7 @@ class Runner:
         message never reaches a process started with the old model, plan mode, permissions or engine)."""
         return self.turn_key is None or _settings_key(m) == self.turn_key
 
-    def _steer_as_inject(self) -> bool | None:
+    def _steer_as_inject(self, pr: _Proc) -> bool | None:
         """Protected work runs: an interrupt would throw it away. The steered message is added to the turn instead (as an
         inject), written once nothing can be cut short (_inject_step waits for it). False when the head of the queue
         cannot be added that way (voice, plan approval, an engine that takes no added message): the steer then waits
@@ -1610,8 +1610,8 @@ class Runner:
             return None
         self.steer_pending = self.interrupted = False
         self.inject_pending = True                     # written by the reading loop (_inject_step)
-        self.note("Background work is running (sub-agents or tasks): your message was added to the task without "
-                  "stopping it. The engine reads it as soon as nothing can be cut short.")
+        if self._deliverable(pr):                      # else _inject_step says that it waits (never "added" too early)
+            self.note(INJECT_ADDED)
         return True
 
     def _steer_stop(self) -> bool:
@@ -1648,7 +1648,7 @@ class Runner:
             return True
         if pr.interrupt_at is None:
             if pr.busy():
-                got = self._steer_as_inject()
+                got = self._steer_as_inject(pr)
                 if got is None:                        # taken back (Edit, Clear): nothing to steer
                     self.steer_pending = self.interrupted = False
                 elif not got:
@@ -1659,7 +1659,7 @@ class Runner:
                 return False
             line = self.driver.encode_interrupt()
             if line is None:                           # this engine cannot stop a step and go on: added to the turn,
-                got = self._steer_as_inject()          # else the turn ends when nothing is protected, or waits
+                got = self._steer_as_inject(pr)          # else the turn ends when nothing is protected, or waits
                 if got is False and not pr.busy():
                     return self._steer_stop()
                 if not got:
@@ -2146,13 +2146,6 @@ VOICE_PREFACE = ("[Voice message from the user, transcribed automatically on the
                  "contain recognition errors - read it for its meaning). Original audio: {paths}]")
 
 
-INJECT_WAITS = ("Background work is running (a sub-agent, or a task being started): your message waits so as not to "
-                "cut it short - it is added as soon as it can be (Stop ends the work now).")
-STEER_BUSY = ("Background work is running (sub-agents or tasks): your message waits so as not to stop it - it runs as "
-              "soon as the work allows (Stop ends the work now).")
-STEER_WAITS = "This turn cannot be interrupted without stopping its work: your message runs as soon as it ends."
-STEER_SLOW = ("The engine is still finishing its step: your message runs as soon as it stops (Stop ends the turn "
-              "now).")
 TASKS_WAIT = ("Background work of the previous turn is still running and this message needs {label} to start again "
               "({why}): it waits for that work to end, so nothing is stopped (Stop ends it now).")
 

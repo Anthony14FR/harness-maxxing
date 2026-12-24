@@ -635,3 +635,33 @@ def test_the_process_of_a_resumed_turn_is_kept_for_the_next_message(client, topi
     s = wait_idle(client, sid, 30)
     assert (mx["fake_dir"] / "bg-kept.done").exists() and s["error"] is None
     assert [x.get("continued", False) for x in calls(mx)][-1] is True                # joined the kept process
+
+
+def test_a_steer_behind_a_sub_agent_says_it_waits_never_that_it_was_added(monkeypatch):
+    """Several steers during one long sub-agent: one note, the true one; the queue says that the message joins."""
+    from maxxing.sessions import normalize, service
+    r, pr, meta, _ = _steer_runner(monkeypatch, {"text": "and also X", "steer": True})
+    said: list = []
+    monkeypatch.setattr(r, "note", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(runner_mod.store, "append_log", lambda *a, **k: None)
+    for text in ("and also X", "and also Y"):
+        meta["queue"] = [{"text": text, "steer": True}]
+        r.steer_pending = True
+        r._steer_step(pr)
+        r._inject_step(pr)
+    assert said == [runner_mod.INJECT_WAITS]
+    meta.update(state="running", pid=1, turn_id="turn1")
+    assert service._queue_preview(meta)[0]["joins"] is True
+    assert "joins" not in service._queue_preview({**meta, "turn_id": "turn2"})[0]
+    ev = normalize.normalize({"type": "mx_note", "text": said[0], "level": "info", "at": 1.0})[0]
+    assert ev["code"] == "wait_agents"
+
+
+def test_every_note_code_has_its_translation_key():
+    from pathlib import Path
+
+    from maxxing.sessions import notes
+    web = Path(__file__).resolve().parents[2] / "web/src"
+    row, en = (web / "pages/sessions/Items.tsx").read_text(), (web / "i18n/en.ts").read_text()
+    for code in notes.CODES.values():
+        assert f"{code}: 'sessions.note.{code}'" in row and f"'sessions.note.{code}'" in en

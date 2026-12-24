@@ -16,6 +16,7 @@ from typing import Any, Iterable, Iterator
 
 from maxxing import engines
 from maxxing.engines import contract as C
+from maxxing.sessions import notes
 
 TOOL_RESULT_MAX = C.TOOL_RESULT_MAX
 # a "\\ud800"-style escape not part of a surrogate pair (a text cut inside an emoji): valid JSON, but the lone
@@ -125,7 +126,9 @@ def normalize(ev: dict) -> list[dict]:
         # The turn was cut (Stop, timeout, a restart): its result line, if one came, must not read as a clean end.
         # Journals written before the flag: the fixed texts of runner.py / service.py.
         stopped = ev.get("stopped") is True or (level == "warn" and (text == "Stopped." or text.startswith("Turn stopped after ")))
-        return [{"type": "note", "text": text, "level": level, **({"stopped": True} if stopped else {}), "at": at}]
+        code = notes.CODES.get(text)          # shown in the user's language
+        return [{"type": "note", "text": text, "level": level, **({"code": code} if code else {}),
+                 **({"stopped": True} if stopped else {}), "at": at}]
     if t == "mx_done":
         if ev.get("code") not in (0, None) and not ev.get("stopped") and not ev.get("timed_out"):
             tail = (ev.get("stderr") or "").strip()

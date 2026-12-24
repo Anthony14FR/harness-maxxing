@@ -195,7 +195,7 @@ previous night — open streams then receive `reset`. **Event** (normalised):
          stop_reason?, cost_kind?, context_tokens?, context_window?, errors?}   // cost_usd = this turn only (Claude Code reports its thread's running total, the server keeps the difference; the other engines report the turn's cost)
                                                     // stop_reason: done|error|interrupted|budget|auth|rate_limit|resume_lost · cost_kind: reported (said by the
                                                     // engine) | estimated (from its tokens) | none (unknown) · context_* = the context of the last call · errors = short texts
-{type:"note", text, level:"info"|"warn"|"error", failed?:true, at}   // compact, handoff, resume fallback, stop…; failed: the turn's process ended on a failure
+{type:"note", text, level:"info"|"warn"|"error", code?, failed?:true, at}   // compact, handoff, resume fallback, stop…; failed: the turn's process ended on a failure
 {type:"changes", n, repos:[{root, name, branch, approx, add, del, files, more}], at}   // what turn n changed in git repositories (Changes view);
                                                     // files = [{path, old, status, add, del, binary}] (the first ones; more = how many are left out)
 {type:"hide", ref, hidden, at}                      // ref = `at` of a user event: hidden (true) or shown again{type:"task", id, tool_use_id?, at, state?, kind?, background?, description?, agent_type?, activity?, last_tool?, tokens?, tools?, duration_ms?, summary?}
