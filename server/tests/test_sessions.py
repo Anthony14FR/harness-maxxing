@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -1735,3 +1736,35 @@ def test_the_oom_check_does_not_hold_the_meta_lock(mx, monkeypatch):
         if w is not None:
             w.join(5)
     assert ok, "the meta lock was held while journalctl ran"
+
+
+def _summary_session(topic, queue, *, turn_kind="compact", caps=("steer", "inject")):
+    """A session whose running turn is a summary: `queue` is what the runner will find."""
+    m = store.new_meta(topic, "Summary")
+    m.update(state="running", turn_id="turn1", turn_kind=turn_kind, runner_caps=list(caps), pid=os.getpid(), queue=queue)
+    store.create(m)
+    return m["id"]
+
+
+def _held_pair():
+    return [service._item("A", [], "web", held=True, client_ids=["c1"]), service._item("B", [], "web", client_ids=["c2"])]
+
+
+def _texts(sid):
+    return [(x["text"], bool(x.get("held"))) for x in store.read(sid)["queue"]]
+
+
+def test_clear_queue_keeps_the_message_a_summary_holds(client, topic, monkeypatch):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    sid = _summary_session(topic, _held_pair())
+    service.clear_queue(sid)
+    assert _texts(sid) == [("A", True)]
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: False)
+    service.stop(sid)
+    assert _texts(sid) == [("A", False)]
+    # no runner left: the held message is a plain queued one again
+    sid = _summary_session(topic, _held_pair())
+    with store.edit(sid) as m:
+        m["state"] = "idle"
+    service.clear_queue(sid)
+    assert _texts(sid) == [("A", False)]

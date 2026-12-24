@@ -748,8 +748,12 @@ def find_session(to: str) -> dict:
 def clear_queue(sid: str) -> dict:
     _require(sid)
     with store.edit(sid) as m:
-        dropped = [x for x in m.get("queue") or [] if isinstance(x, dict)]
-        m["queue"], m["updated"] = [], time.time()
+        q = [x for x in m.get("queue") or [] if isinstance(x, dict)]
+        dropped = [x for x in q if not x.get("held")]
+        m["queue"], m["updated"] = [x for x in q if x.get("held")], time.time()   # the one a summary holds was sent
+        if m.get("state") != "running":        # no summary left to take it back: a plain queued message again
+            for x in m["queue"]:
+                x.pop("held", None)
     _drop_voice_jobs(sid, *dropped)
     bus.invalidate("sessions")
     return get_session(sid) or {}
