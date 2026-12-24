@@ -38,7 +38,7 @@ command to the template", "start a new app from the template".
 - Auth, payments, email: use a proven library or provider, never hand-rolled crypto.
 - Pin versions (lock file committed); `.gitignore` covers `.env`, build output, dependencies.
 - Dockerfile or systemd unit example kept in `deploy/`, matching the hosting topic's default.
-- Node.js 22, Python 3, git, jq and ripgrep are installed on this server; check `node -v` / `python3 -V`.
+- Node.js 26, Python 3, git, jq and ripgrep are installed on this server; check `node -v` / `python3 -V`.
 - Common mistakes: secrets in the repo, a template that does not run from a fresh clone, apps that drift
   from the template without a note in their memory.
 

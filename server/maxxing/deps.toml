@@ -70,13 +70,13 @@ source = "python-build-standalone, downloaded and checked by the pinned uv (its 
 [node]
 title = "Node.js (video rendering, PDFs)"
 kind = "archive"
-version = "22.24.0"
+version = "26.15.1"
 url = "https://nodejs.org/dist/v{version}/node-v{version}-linux-{arch}.tar.xz"
 url_darwin = "https://nodejs.org/dist/v{version}/node-v{version}-darwin-{arch}.tar.xz"
 arch = { x86_64 = "x64", aarch64 = "arm64", darwin_x86_64 = "x64", darwin_aarch64 = "arm64" }
-sha256 = { x86_64 = "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2", aarch64 = "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152", darwin_x86_64 = "69056ebc84cffca68420333923a49f5add99040b42d3245d72d55f21b0f09322", darwin_aarch64 = "f9ae3f7a1f6b2824904a30a5c9bb0b9cd9ef0d8fbc1f1c9545adaa5bc8f071b8" }
+sha256 = { x86_64 = "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae", aarch64 = "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420", darwin_x86_64 = "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9", darwin_aarch64 = "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20" }
 # one folder per version in {state}/tools/nodejs/<version>, "current" -> the one in use; /usr/local/bin/node, npm,
-# npx and corepack link to it unless the server has a Node.js of its own (then only Harness Maxxing's PATH has it)
+# npx (and corepack, which Node.js 25+ no longer ships) link to it unless the server has a Node.js of its own (then only Harness Maxxing's PATH has it)
 path = "{state}/tools/nodejs"
 links = ["node", "npm", "npx", "corepack"]
 remove = ["{state}/tools/nodejs"]

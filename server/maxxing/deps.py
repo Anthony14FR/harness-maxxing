@@ -1007,6 +1007,10 @@ def _node_links(c: dict, final: Path) -> None:
     cur = node_dir() / "current"
     for n in c.get("links", []):
         link = LINK_DIR / n
+        if not (final / "bin" / n).exists():          # Node.js 25+ ships no corepack: our link would lead nowhere
+            if link.is_symlink() and os.readlink(link).startswith(str(node_dir())):
+                link.unlink()
+            continue
         if (final / "bin" / n).exists() and _may_link(link, node_dir()):
             if os.path.lexists(link) and not link.is_symlink():
                 link.unlink()                         # a file of the old /usr/local extraction

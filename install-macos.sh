@@ -89,7 +89,8 @@ check_mac() {
   local v major
   v=$(sw_vers -productVersion 2>/dev/null || echo 0)
   major=${v%%.*}
-  [ "$major" -ge 13 ] 2>/dev/null || die "macOS 13 (Ventura) or later is needed - this Mac runs $v"
+  case "$v" in 13|13.[0-4]|13.[0-4].*) major=12 ;; esac      # Node.js 26 needs 13.5
+  [ "$major" -ge 13 ] 2>/dev/null || die "macOS 13.5 (Ventura) or later is needed - this Mac runs $v"
   ok "macOS $v, $(uname -m), installing for $(id -un)"
   if [ -z "$PORT_GIVEN" ] && [ -x "$INSTALL_DIR/server/.venv/bin/python" ] && [ -f "$STATE_DIR/config.json" ]; then
     PORT=$("$INSTALL_DIR/server/.venv/bin/python" -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("port") or 8787)' \

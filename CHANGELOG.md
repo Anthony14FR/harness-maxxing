@@ -15,6 +15,7 @@ New:
 - **Connected apps.** An app outside the browser (a game mod, a phone shortcut, a script on another machine) can now use your Harness with a key of its own: Settings -> Security -> **Connected apps** -> **Connect an app** shows a one-time code to type in the app (or `maxxing apps invite`). The key reaches sessions, agents, approvals, tasks, notifications and scheduled jobs, never files, terminal, keys or settings; it does not expire and **Revoke** stops it at once. See the Security page of the documentation.
 - **See a key from the conversation.** When an answer names a key of your vault (`OPENAI_API_KEY`), click the name to see and copy its value, without opening Settings.
 - Choose Piper or OpenRouter for spoken replies during standard calls. Preview the voice before calling.
+- **Node.js 26.** The Node.js that Harness installs for videos, PDFs and your sessions moves from 22 to 26, the current long-term version (security fixes until April 2029). Your server gets it by itself after the update; a Node.js you installed yourself is left as it is. Node.js no longer comes with `corepack`: if you use pnpm or yarn through it, run `npm install -g corepack`. On a Mac, it needs macOS 13.5 or later.
 
 Fixed:
 - **The counters of your sessions show each state apart.** One session in error turned the whole counter red, finished sessions included, and a phone showed one counter only. Running, finished and in error now have a counter each, on the computer, on the phone and in the session list. Click the red one to see only the sessions in error.

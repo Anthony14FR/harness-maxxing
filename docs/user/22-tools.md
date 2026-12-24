@@ -8,7 +8,7 @@ or a batch of images in any session - no setup.
 
 | Installed | Used for |
 |---|---|
-| Node.js 22 + **Frame Maxxing** | videos, music and sound effects made in code, on request: the `fm` command (skill `frame-maxxing`); videos are made with Remotion by default |
+| Node.js 26 + **Frame Maxxing** | videos, music and sound effects made in code, on request: the `fm` command (skill `frame-maxxing`); videos are made with Remotion by default |
 | **Remotion** | motion design videos written in React, when you ask for it (skill `video-motion-design`) |
 | Chromium (one for everything) | HTML -> PDF (`maxxing pdf`, skill `pdf-document`), video renders and Scrapling share the same browser |
 | ImageMagick, ffmpeg | resize, convert, compress, thumbnails (skill `image-edit`) |

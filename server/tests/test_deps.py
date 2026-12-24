@@ -232,6 +232,23 @@ def test_uv_update_checks_the_new_binary_and_records_it(st, monkeypatch):
     assert "changed since it was installed" in deps.verify(["uv"])[0]["text"]
 
 
+def test_node_links_drops_our_link_to_a_program_node_no_longer_ships(st, tmp_path):
+    """Node.js 25+ ships no corepack: our old link goes, one that is not ours stays."""
+    final = deps.node_dir() / "26.0.0"
+    (final / "bin").mkdir(parents=True)
+    (final / "bin/node").write_text("")
+    deps._symlink(final, deps.node_dir() / "current")
+    link = deps.LINK_DIR / "corepack"
+    deps._symlink(deps.node_dir() / "current/bin/corepack", link)
+    deps._node_links({"links": ["node", "corepack"]}, final)
+    assert not os.path.lexists(link) and (deps.LINK_DIR / "node").exists()
+    theirs = tmp_path / "corepack"
+    theirs.write_text("")
+    link.symlink_to(theirs)
+    deps._node_links({"links": ["node", "corepack"]}, final)
+    assert link.is_symlink() and os.readlink(link) == str(theirs)
+
+
 # ---- verify: owners --------------------------------------------------------------------------------------------
 @pytest.mark.skipif(os.geteuid() != 0, reason="chown needs root")
 def test_verify_finds_files_another_user_could_replace(st):

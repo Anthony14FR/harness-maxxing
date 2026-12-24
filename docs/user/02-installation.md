@@ -74,7 +74,7 @@ local engine (on servers with at least 3 GB of RAM) and the time zone is chosen 
    use, the firewall is handled carefully: see below);
 9. installs and starts the `claude-maxxing` service and checks it answers;
 10. prints a **one-time setup link** (valid one hour);
-11. meanwhile, in the background, installs the **tools** Claude uses every day: **Node.js 22**, **Remotion** (motion
+11. meanwhile, in the background, installs the **tools** Claude uses every day: **Node.js 26**, **Remotion** (motion
     design videos), **Scrapling** (web scraping) and one **Chromium** they share with PDF printing, plus the speech
     model - see [Videos, PDFs and images](tools). `maxxing deps list` shows where they are.
 
@@ -136,7 +136,7 @@ On Fedora with SELinux enforcing, the installer allows Caddy to reach the server
 
 ## macOS
 
-On a Mac (macOS 13 or later, Apple Silicon or Intel), the same command as on Linux, in the Terminal, **without
+On a Mac (macOS 13.5 or later, Apple Silicon or Intel), the same command as on Linux, in the Terminal, **without
 `sudo`**:
 
 ```bash
@@ -267,7 +267,7 @@ When the server is already in use, the installer asks for confirmation and then:
 | a proxy in Docker on 80/443 (the Traefik of Dokploy or Coolify, or your own) | does not install Caddy; with a domain, opens a second private address for it (`maxxing proxy on`, see [Behind a proxy in Docker](#behind-a-proxy-in-docker)) and saves the Traefik block in `/var/lib/claude-maxxing/reverse-proxy.conf` |
 | a Caddy you already use | adds its own site with one `import` line, your sites stay as they are |
 | other scheduled jobs | **never changes the server clock**: your jobs keep their times, Harness Maxxing jobs run at the times you pick in your own zone |
-| a Node.js of its own | keeps it; Harness Maxxing gets its Node.js 22 in `/var/lib/claude-maxxing/tools/nodejs`, used only by its sessions and tools |
+| a Node.js of its own | keeps it; Harness Maxxing gets its Node.js 26 in `/var/lib/claude-maxxing/tools/nodejs`, used only by its sessions and tools |
 | port 8787 taken | uses the next free port |
 | Claude Code already signed in, with skills or a `~/.claude/CLAUDE.md` | keeps everything, and **asks**: give Harness Maxxing its own Claude Code folder (`~/.claude-harness`, the default - your `~/.claude` is not touched, you sign in again in the web setup and bring skills over when you need them) or share `~/.claude` (its global instructions and skills then also apply to Harness Maxxing sessions; a skill with the same name as a product skill is moved to the trash first). Without a terminal: own folder. Re-running the installer keeps the choice made the first time |
 | another Telegram bridge or agent | warns you: give Harness Maxxing **a new bot** (one bot token can only be read by one program) |

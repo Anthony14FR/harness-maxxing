@@ -12,11 +12,11 @@
 #   remotion    latest REMOTION_MAJOR release: templates/remotion/package.json + its lock (npm), then the pin
 #   frame-maxxing  latest vX.Y.Z tag below FM_BELOW of its repository, pinned as the commit the tag points to
 #   garage      reported only (its pins live in server/maxxing/infra/actions.py)
-# Usage: scripts/bump-pins.sh [NODE_MAJOR (22)]   then review `git diff`, run the tests and an install in a container.
+# Usage: scripts/bump-pins.sh [NODE_MAJOR (26)]   then review `git diff`, run the tests and an install in a container.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 F=server/maxxing/deps.toml
-MAJOR=${1:-22}
+MAJOR=${1:-26}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 export GNUPGHOME="$W/gnupg"; mkdir -m 700 "$GNUPGHOME"
