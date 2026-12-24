@@ -2363,6 +2363,20 @@ def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
     assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
 
 
+def test_a_line_selected_in_a_pr_file_is_kept_only_while_the_diff_is_the_one_it_was_picked_in(tmp_path):
+    # the selection is a row index: a new revision that inserts a line moved the draft comment onto another line
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "diffKey.ts", """
+        const line = (t, o, n, s) => ({ t, o, n, s })
+        const a = [{ head: '@@ -1,2 +1,2 @@', lines: [line(' ', 1, 1, 'x'), line('+', null, 2, 'let padding=40')] }]
+        const same = JSON.parse(JSON.stringify(a))
+        const inserted = [{ head: '@@ -1,2 +1,3 @@', lines: [line('+', null, 1, 'new'), line(' ', 1, 2, 'x'), line('+', null, 3, 'let padding=40')] }]
+        return [m.diffKey(a) === m.diffKey(same), m.diffKey(a) === m.diffKey(inserted)]""")
+    assert out == [True, False]
+    src = _src("features", "code", "PrPane.tsx")
+    assert "const stale = sel != null && pickedOn !== key0" in src and "if (!sel || stale || !text.trim()) return" in src
+    assert "sel={stale ? null : sel}" in src
+
+
 def test_a_ctrl_wheel_notch_in_lines_or_pages_zooms_like_one_in_pixels(tmp_path):
     # Firefox sends deltaMode 1 (3 lines a notch) with Ctrl + wheel: 3 never reached the 30 px threshold
     out = _run_ts(tmp_path, WEB / "features" / "files" / "wheelDelta.ts", """

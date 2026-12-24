@@ -23,6 +23,7 @@ import { placeSession, useSettings } from '@/lib/queries'
 import { useFileViewer } from '@/features/files/viewerStore'
 import { prefillDraft } from '@/pages/sessions/store'
 import { DiffRows, STATUS_TONE, diffRows, selected, useLineSelection } from './DiffRows'
+import { diffKey } from './diffKey'
 import { checksState, parsePrPath, prApi, prKeys, prPath, usePull, type DraftComment, type PrFile, type PrRef, type Pull, type ReviewEvent } from './prApi'
 import { useGate } from './api'
 import { GatePanel } from './Gate'
@@ -396,9 +397,18 @@ function PrFileBody({ pr, file }: { pr: Pull; file: PrFile }) {
   const { sel, setSel, pick } = useLineSelection()
   const rows = React.useMemo(() => diffRows(file.hunks), [file.hunks])
   const [text, setText] = React.useState('')
+  // The selection is a row index: when the diff changes under it (a new revision), the text stays but the lines must be picked again.
+  const key0 = React.useMemo(() => diffKey(file.hunks), [file.hunks])
+  const [pickedOn, setPickedOn] = React.useState(key0)
+  const stale = sel != null && pickedOn !== key0
+  const pickHere = (i: number, ext: boolean) => {
+    setPickedOn(key0)
+    if (stale) setSel({ a: i, b: i })
+    else pick(i, ext)
+  }
   const comments = pr.line_comments.filter((c) => c.path === file.path)
   const add = () => {
-    if (!sel || !text.trim()) return
+    if (!sel || stale || !text.trim()) return
     const { last } = selected(rows, sel)
     const line = last?.n ?? last?.o
     if (line == null) return
@@ -453,11 +463,13 @@ function PrFileBody({ pr, file }: { pr: Pull; file: PrFile }) {
           className="flex-1"
         />
       ) : (
-        <DiffRows rows={rows} sel={sel} onPick={pick} below={below} />
+        <DiffRows rows={rows} sel={stale ? null : sel} onPick={pickHere} below={below} />
       )}
       {pr.state === 'open' &&
         (sel ? (
-          <div className="flex items-end gap-2 border-t px-3 py-2">
+          <div className="border-t">
+            {stale && <p className="px-3 pt-1.5 text-[11px] text-muted-foreground">{t('pr.selectHint')}</p>}
+            <div className="flex items-end gap-2 px-3 py-2">
             <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} minRows={1} maxRows={6} placeholder={t('pr.lineCommentPh')} className="text-[13px]"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -466,7 +478,8 @@ function PrFileBody({ pr, file }: { pr: Pull; file: PrFile }) {
                 }
               }}
             />
-            <Button size="sm" onClick={add} disabled={!text.trim()}>{t('pr.addLineComment')}</Button>
+            <Button size="sm" onClick={add} disabled={!text.trim() || stale}>{t('pr.addLineComment')}</Button>
+            </div>
           </div>
         ) : (
           rows.length > 0 && <p className="border-t px-3 py-1 text-[11px] text-muted-foreground max-md:hidden">{t('pr.selectHint')}</p>
