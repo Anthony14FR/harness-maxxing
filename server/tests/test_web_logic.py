@@ -324,6 +324,25 @@ def test_a_server_named_like_a_provider_or_a_category_keeps_its_own_place(tmp_pa
     assert "...serverNames(v).map(serverKey)" in src and "x.location === loc" not in src and "items.map((r) => r.location)" not in src
 
 
+def test_a_hidden_address_of_an_app_is_neither_its_link_nor_its_state(tmp_path):
+    infra = WEB / "features" / "infra"
+    src = (infra / "ResourceList.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the rows)
+    rows = src[src.index("const ORDER"):src.index("const BAD_SHOWN")] + src[src.index("/** The sites in front of an app"):src.index("function Line(")].replace("function toRows", "export function toRows")
+    (tmp_path / "rows.ts").write_text("type InfraResource = any\nconst isProblem = (r: any) => r.status === 'down' || r.status === 'warn'\n" + rows, encoding="utf-8")
+    out = _run_ts(tmp_path, tmp_path / "rows.ts", """const site = (id, status, hidden) => ({ id, kind: 'site', location: 'local', status, hidden, urls: [`https://${id}/`], links: ['app'] })
+        const app = { id: 'app', kind: 'app', location: 'local', status: 'ok', urls: [], links: ['old', 'new'] }
+        const all = [app, site('old', 'down', true), site('new', 'ok', false)]
+        return [all.filter((r) => !r.hidden), all].map((list) => {
+          const shown = new Map(list.map((r) => [r.id, r]))
+          return [m.problemsOf(list, shown).n, m.linesOf(list, shown), m.toRows(list, shown)[0].url]
+        })""")
+    assert out == [[0, 1, "https://new/"], [1, 1, "https://old/"]]
+    page = (infra / "InfraPage.tsx").read_text(encoding="utf-8")
+    assert "const shown = new Map(visible.map((r) => [r.id, r]))" in page
+    assert not re.search(r"(problemsOf|linesOf)\(.*byId\)", page) and "shown={shown}" in page
+    assert "toRows(\n    items.filter((r) => project === '_all' || r.project === project),\n    shown,\n  )" in src
+
+
 def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     src = (WEB / "features" / "infra" / "shared.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out one helper)
     mod = tmp_path / "days.ts"

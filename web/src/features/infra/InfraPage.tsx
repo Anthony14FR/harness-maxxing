@@ -106,6 +106,7 @@ export default function InfraPage() {
   const [filter, setFilter] = React.useState<ListFilter>({ q: '', project: '_all' })
   const [showHidden, setShowHidden] = React.useState(false)
   const visible = all.filter((r) => showHidden || (!r.hidden && !r.details.system))
+  const shown = new Map(visible.map((r) => [r.id, r]))
   const places = v?.generated_at ? sidePlaces(v, visible, t) : []
   const atParam = params.get('at') || ''   // a server is "server:<name>"; an older link has its bare name
   const place = places.length > 1 ? (places.find((p) => p.key === atParam) ?? places.find((p) => p.key === serverKey(atParam))) : undefined
@@ -178,9 +179,9 @@ export default function InfraPage() {
 
   const stateOf = (x: string | null): PlaceState => {
     const list = visible.filter((r) => inPlace(r, x))
-    const p = problemsOf(list, byId)
+    const p = problemsOf(list, shown)
     const key = !!x && accountTrouble(v!, x)
-    return { n: linesOf(list.filter((r) => r.kind !== 'server'), byId), bad: p.n + (key ? 1 : 0), down: p.down }
+    return { n: linesOf(list.filter((r) => r.kind !== 'server'), shown), bad: p.n + (key ? 1 : 0), down: p.down }
   }
   const href = (x: string | null) => `/infra?${new URLSearchParams({ tab, ...(x ? { at: x } : {}) })}`
 
@@ -255,7 +256,7 @@ export default function InfraPage() {
               tab={tab}
               tabs={tabs}
               onTab={(x) => toTab(x)}
-              bad={(x) => problemsOf(of(x), byId)}
+              bad={(x) => problemsOf(of(x), shown)}
             />
           )}
           {v.error && !adding && (
@@ -319,6 +320,7 @@ export default function InfraPage() {
               groups={groups}
               v={v}
               byId={byId}
+              shown={shown}
               filter={filter}
               onFilter={(f) => setFilter((x) => ({ ...x, ...f }))}
               onOpen={openRes}

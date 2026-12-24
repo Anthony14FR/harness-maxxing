@@ -27,7 +27,8 @@ const isFront = (r: InfraResource, byId: Map<string, InfraResource>) => r.kind =
 
 type Row = { r: InfraResource; url: string | undefined; state: InfraResource }
 
-/** One line per thing: an app and the site in front of it are the same one, in the worse of the two states. */
+/** One line per thing: an app and the site in front of it are the same one, in the worse of the two states. `byId`: what
+ *  the page shows, so a hidden address of an app is neither its link nor its state. */
 function toRows(items: InfraResource[], byId: Map<string, InfraResource>): Row[] {
   const shown = new Set(items.map((r) => r.id))
   return items
@@ -138,8 +139,8 @@ function haystack(r: InfraResource, t: TFn) {
   return `${r.name} ${r.urls.join(' ')} ${r.location} ${r.project || ''} ${r.note} ${subtitle(r, t)} ${d.root || ''} ${(d.upstreams || []).join(' ')} ${d.compose_dir || ''} ${d.path || ''}`.toLowerCase()
 }
 
-/** `where`: say on each line where it is (several places on screen). `groups`: what comes under "To look at", one block per title (a tab with one kind has one, unnamed when alone). */
-export function ResourceList({ items, where, groups, v, byId, filter, onFilter, onOpen }: { items: InfraResource[]; where: boolean; groups: { title: string; kinds: InfraKind[] }[]; v: InfraView; byId: Map<string, InfraResource>; filter: ListFilter; onFilter: (f: Partial<ListFilter>) => void; onOpen: (id: string) => void }) {
+/** `where`: say on each line where it is (several places on screen). `groups`: what comes under "To look at", one block per title (a tab with one kind has one, unnamed when alone). `shown`: `byId` without what is hidden. */
+export function ResourceList({ items, where, groups, v, byId, shown, filter, onFilter, onOpen }: { items: InfraResource[]; where: boolean; groups: { title: string; kinds: InfraKind[] }[]; v: InfraView; byId: Map<string, InfraResource>; shown: Map<string, InfraResource>; filter: ListFilter; onFilter: (f: Partial<ListFilter>) => void; onOpen: (id: string) => void }) {
   const t = useT()
   const mask = useMask()
   const projects = [...new Set(items.map((r) => r.project).filter(Boolean))].sort() as string[]
@@ -147,9 +148,9 @@ export function ResourceList({ items, where, groups, v, byId, filter, onFilter, 
   const needle = filter.q.trim().toLowerCase()
   const rows = toRows(
     items.filter((r) => project === '_all' || r.project === project),
-    byId,
+    shown,
   )
-    .filter((x) => !needle || [x.r, ...frontsOf(x.r, byId)].some((r) => haystack(r, t).includes(needle)))
+    .filter((x) => !needle || [x.r, ...frontsOf(x.r, shown)].some((r) => haystack(r, t).includes(needle)))
     .sort((a, b) => ORDER[a.state.status] - ORDER[b.state.status] || a.r.name.localeCompare(b.r.name))
   const bad = rows.filter((x) => isProblem(x.state))
   const good = rows.filter((x) => !isProblem(x.state)).sort((a, b) => a.r.name.localeCompare(b.r.name))
