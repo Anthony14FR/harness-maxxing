@@ -406,7 +406,7 @@ export function MailInfra({ at }: { at: string | null }) {
           ))}
         </div>
       ) : (
-        <EmptyState icon={Mail} title={t('infra.mail.empty')} description={t('infra.mail.emptyHint')} compact />
+        <EmptyState icon={Mail} title={t('infra.mail.empty')} description={t(at === 'local' ? 'infra.mail.emptyHintLocal' : 'infra.mail.emptyHint')} compact />
       )}
       {quiet.length > 0 && (
         <p className="text-xs text-muted-foreground">

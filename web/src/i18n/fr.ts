@@ -2081,6 +2081,7 @@ export const fr: Record<keyof typeof en, string> = {
   'infra.mail.openKeys': 'Ouvrir Réglages → Clés',
   'infra.mail.empty': 'Aucun e-mail trouvé',
   'infra.mail.emptyHint': 'Ajoutez une boîte dans la page E-mail, ou branchez Cloudflare ou Hostinger dans Réglages → Clés.',
+  'infra.mail.emptyHintLocal': 'Créez une boîte sur le serveur mail de ce serveur, ou choisissez Tout dans la liste des lieux pour voir les adresses hébergées ailleurs.',
   'infra.mail.quietZones': '{count} zones ne reçoivent pas de courrier (pas de MX) :',
   'infra.mail.quietZones#one': '{count} zone ne reçoit pas de courrier (pas de MX) :',
   'infra.mail.offZones': 'Email Routing désactivé sur {count} zones :',

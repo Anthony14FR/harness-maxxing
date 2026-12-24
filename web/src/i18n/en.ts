@@ -2096,6 +2096,7 @@ export const en = {
   'infra.mail.openKeys': 'Open Settings → Keys',
   'infra.mail.empty': 'No e-mail found',
   'infra.mail.emptyHint': 'Add a mailbox on the E-mail page, or connect Cloudflare or Hostinger in Settings → Keys.',
+  'infra.mail.emptyHintLocal': 'Create a mailbox on the mail server of this server, or pick All in the list of places to see the addresses hosted elsewhere.',
   'infra.mail.quietZones': '{count} zones receive no mail (no MX):',
   'infra.mail.quietZones#one': '{count} zone receives no mail (no MX):',
   'infra.mail.offZones': 'Email Routing off on {count} zones:',

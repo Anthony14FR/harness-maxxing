@@ -118,3 +118,20 @@ out({ loading: go({ isLoading: true }), error: go({ error: 'offline' }), absent:
     assert "offline" in out["error"] and "common.retry" in out["error"] and "common.retry" not in out["loading"]
     for k in ("up", "stopped", "stale"):
         assert "infra.mail.serverOpen" in out[k] and "mail.a.org" in out[k] and "infra.mail.serverSetup" not in out[k]
+
+
+def test_the_empty_view_of_this_server_only_suggests_what_would_fill_it(tmp_path):
+    out = run(tmp_path, PLACES + r"""
+const hint = (n) => Array.isArray(n) ? n.map(hint).find(Boolean) : n && typeof n === 'object' ? (n.tag === 'EmptyState' ? n.props.description : hint(n.children)) : undefined
+const go = (v, at) => { mail = { data: view(v) }; return hint(ctx.MailInfra({ at })) || 'cards' }
+const sources = {
+  none: {}, imap: { mailboxes: [{ id: 'a1', address: 'me@imap.org', domain: 'imap.org', last_check: null }] },
+  cloudflare: { routes: [route('cf.org', 'cloudflare', { kind: 'forward' })] }, hostinger: { routes: [route('hs.org', 'hostinger')] },
+  server: { routes: [route('own.org', 'server')] },
+}
+out(Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, [go(v, 'local'), go(v, null)]])))
+""")
+    # a mailbox of the E-mail page or of a provider would not show in the view of this server: not suggested there
+    local = "infra.mail.emptyHintLocal"
+    assert out == {"none": [local, "infra.mail.emptyHint"], "imap": [local, "cards"], "cloudflare": [local, "cards"],
+                   "hostinger": [local, "cards"], "server": ["cards", "cards"]}
