@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
 import { useMut } from '@/lib/queries/util'
 import type { Balance, SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtCredit, fmtDate, fmtNumber } from '@/lib/format'
+import { fmtCredit, fmtDate, fmtNumber, fmtSeen } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -140,7 +140,7 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
               <p className="text-xs text-muted-foreground">
                 {t('stats.subSeen', {
                   engine: p.engine_label,
-                  when: fmtDate(p.seen_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+                  when: fmtSeen(p.seen_at, lang, tz),
                 })}
               </p>
             )}

@@ -77,6 +77,12 @@ export function fmtDate(at: number, lang: string, tz?: string, opts?: Intl.DateT
   }).format(d)
 }
 
+/** When a quota reading was taken: weekday and time, plus the date past six days (the weekday alone would repeat). */
+export function fmtSeen(at: number, lang: string, tz?: string, now = Date.now() / 1000) {
+  const when: Intl.DateTimeFormatOptions = { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }
+  return fmtDate(at, lang, tz, now - at > 6 * 86400 ? { ...when, month: 'short', day: 'numeric' } : when)
+}
+
 /** "3 min ago" / "in 2 h" — `at` in Unix seconds. */
 export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): string {
   if (typeof at !== 'number' || !Number.isFinite(at)) return ''   // a damaged date: nothing rather than a crash

@@ -1684,6 +1684,14 @@ def test_the_all_period_does_not_promise_every_day_for_the_local_gateway(tmp_pat
     assert "limited={local}" in (WEB / "pages" / "settings" / "sections" / "Usage.tsx").read_text(encoding="utf-8")
 
 
+def test_an_old_quota_reading_shows_its_date(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const now = Date.UTC(2026, 11, 23, 12) / 1000
+        return [0, 1, 5, 7, 14, 21].map((d) => m.fmtSeen(now - d * 86400 - 420, 'en', 'UTC', now))""")
+    assert len(set(out)) == 6
+    assert all("Dec" not in s and "Nov" not in s for s in out[:3])       # recent: weekday and time, as before
+    assert all("Dec" in s or "Nov" in s for s in out[3:])                # past six days: the date too
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
