@@ -115,6 +115,32 @@ def test_a_value_inserted_in_a_translation_is_never_replaced_again(tmp_path):
     assert out == ["Review #12: Harden {base} parser, see {sha} on beta", "Bot {count} (3)", "toString ({count})"]
 
 
+@pytest.mark.parametrize("first,second", [("fr", "en"), ("en", "fr")])
+def test_a_third_language_keeps_the_previous_one_while_it_loads_and_english_after_a_failure(tmp_path, first, second):
+    # the language on screen stays during the download (not the first one ever loaded); after a failure, English does
+    shutil.copy(WEB / "i18n" / "groups.ts", tmp_path / "groups.ts")
+    swap = {
+        "import { useCallback, useSyncExternalStore } from 'react'":
+            "const useCallback = (f: any) => f, useSyncExternalStore = () => 0",
+        "import { loaders } from 'virtual:i18n-loaders'": "const loaders: any = (globalThis as any).loaders",
+        "import { useUI } from '@/stores/ui'":
+            "const useUI: any = Object.assign(() => 'en', { getState: () => ({ language: 'en' }) })",
+        "from './groups'": "from './groups.ts'",
+    }
+    prelude = """const dict = (l, k) => async () => ({ default: { [k]: l } })
+    globalThis.release = {}
+    globalThis.loaders = { fr: { core: dict('fr', 'core.x'), devices: dict('fr', 'devices.x') },
+      en: { core: dict('en', 'core.x'), devices: dict('en', 'devices.x') },
+      zh: { core: dict('zh', 'core.x'), devices: () => new Promise((ok, no) => { globalThis.release.fail = no }) } }"""
+    out = _run(tmp_path, WEB / "i18n" / "index.ts", f"""const wait = () => new Promise((s) => setTimeout(s, 5))
+      for (const l of ['{first}', '{second}']) {{ m.translate(l, 'devices.x'); m.translate(l, 'core.x'); await wait(); m.translate(l, 'devices.x'); m.translate(l, 'core.x') }}
+      const during = [m.translate('zh', 'devices.x'), m.translate('zh', 'core.x')]
+      await wait(); globalThis.release.fail(new Error('offline')); await wait()
+      return [during, m.translate('zh', 'devices.x'), m.translate('zh', 'core.x')]""", prelude=prelude, swap=swap)
+    # during the download of zh: the language shown just before; after the failure of its group: English
+    assert out == [[second, second], "en", "zh"]
+
+
 # ------------------------------------------------------------------ sheets and drawers closed by a swipe
 
 GESTURE = """
