@@ -2400,6 +2400,20 @@ def test_the_pdf_counter_follows_pages_of_different_heights(tmp_path):
     assert out == [[1, 2, 3, 4, 5, 6], None, None, None, 61, None]
 
 
+def test_the_blocks_of_a_very_long_pdf_stay_under_what_a_browser_can_scroll(tmp_path):
+    # 50 000 pages of 1 250 px: 62 M px laid out in one element, beyond the ~33.5 M of Chromium: the page was then nowhere
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        const unit = 1250
+        const f = m.spacerScale(50000, unit)
+        const u = unit * f
+        // 61 pages mounted from 24 971, the block above ends at the first box, the one below starts at the last
+        const boxes = [{ n: 24971, top: 1000, bottom: 2250 }, { n: 25031, top: 80000, bottom: 81250 }]
+        return [m.spacerScale(300, unit), m.spacerScale(5000, unit), f < 0.17 && f * 50000 * unit <= m.MAX_SPACER,
+                m.pageInSpacer(boxes, 999, u, 50000), m.pageInSpacer(boxes, 1000 - 3 * u + 1, u, 50000), m.pageInSpacer(boxes, 81250 + 2.5 * u, u, 50000),
+                m.pageInSpacer(boxes, -1e9, u, 50000), m.pageInSpacer(boxes, 1e12, u, 50000), m.pageInSpacer([], 0, u, 50000)]""")
+    assert out == [1, 1, True, 24970, 24968, 25034, 1, 50000, 1]
+
+
 def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():
     # Usage -> Tokens with a custom period passes value='': every option had tabIndex=-1 and Tab skipped the group
     src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")
