@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, StrictFloat, StrictInt
 
 from .. import budget, bus, config, crons, memory, profile_photo, usage_alerts, workspace_time
@@ -275,18 +276,31 @@ def put_profile(body: ProfileIn):
 
 
 @router.get("/profile/photo")
-def get_profile_photo():
-    found = profile_photo.own()
-    if not found or not profile()["photo"]:
+def get_profile_photo(v: str = ""):
+    with profile_photo.own_lock:                # the bytes, their hash and the announced version are read together
+        found = profile_photo.read_own()
+        announced = profile()["photo"]
+    if not found or not announced:
         raise HTTPException(404, detail={"error": "not_found", "message": "No photo"})
-    return FileResponse(found[0], media_type=found[1], headers={
+    data, mime = found
+    # The immutable cache is only for bytes that match the version asked for: a late request for an old
+    # address must not pin the new photo under it.
+    if hashlib.sha256(data).hexdigest()[:16] != announced or (v and v != announced):
+        raise HTTPException(404, detail={"error": "not_found", "message": "No photo"},
+                            headers={"Cache-Control": "no-store"})
+    return Response(data, media_type=mime, headers={
         "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
 
 
 def _save_photo(data: bytes) -> None:
     with profile_photo.own_lock:               # two uploads at once: the file kept is the version announced
+        before = profile_photo.read_own()
         version = profile_photo.save(data)
-        config.update_config(profile={"photo": version})
+        try:
+            config.update_config(profile={"photo": version})
+        except BaseException:                  # settings not written: the old photo stays the announced one
+            profile_photo.restore(before[0] if before else None)
+            raise
 
 
 @router.put("/profile/photo")
@@ -310,8 +324,14 @@ def delete_profile_photo():
     with profile_photo.own_lock:               # never between the save and the version of an upload
         had = bool(profile()["photo"])
         if had:
+            before = profile_photo.read_own()
             profile_photo.remove()
-            config.update_config(profile={"photo": ""})
+            try:
+                config.update_config(profile={"photo": ""})
+            except BaseException:              # settings not written: the announced photo must still be served
+                if before:
+                    profile_photo.restore(before[0])
+                raise
     if had:
         _profile_changed()
     return profile()
@@ -499,9 +519,13 @@ def put_settings(body: SettingsIn):
         whole = {k: changes.pop(k) for k in ("app_icons",) if k in changes}
         if whole:
             config.replace_config(**whole)
+        team_was_on = bool(config.load_config().get("team_page"))
         if changes:
             config.update_config(**changes)
         changes.update(whole)
+        if changes.get("team_page") and not team_was_on:
+            from .. import teampeer                           # name / photo changed while the page was off
+            teampeer.share_profile()
         if "timezone" in changes:
             # cron must fire at the times the UI shows: the system zone follows, else the server clock is kept and
             # the crontab lines check the schedule in the new zone

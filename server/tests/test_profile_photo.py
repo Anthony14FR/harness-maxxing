@@ -232,6 +232,54 @@ def _fetched(client, monkeypatch, data, v):
     return client.get(f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}")
 
 
+def test_a_download_finished_late_never_puts_back_a_replaced_or_removed_photo(client, monkeypatch):
+    import threading
+    v = hashlib.sha256(PNG).hexdigest()[:16]
+    v2 = hashlib.sha256(JPEG).hexdigest()[:16]
+    _contact(monkeypatch, photo=v)
+    monkeypatch.setattr(profile_photo, "_failed", {})
+    started, release = threading.Event(), threading.Event()
+
+    class Slow(_Http):
+        def stream(self, method, url, headers, **kw):
+            started.set()
+            assert release.wait(5)
+            return super().stream(method, url, headers, **kw)
+    monkeypatch.setattr(teampeer, "_http", lambda: Slow(PNG))
+    url = f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}"
+    for now_announced in (v2, ""):                       # replaced by a newer version, then removed
+        started.clear()
+        release.clear()
+        got = []
+        t = threading.Thread(target=lambda: got.append(client.get(url).status_code))
+        t.start()
+        assert started.wait(5)
+        teampeer.receive(LEA, {"type": "profile", "profile": {"name": "Lea", "photo": now_announced}})
+        release.set()
+        t.join()
+        assert got == [404] and _cache_files() == []
+        _contact(monkeypatch, photo=v)
+
+
+def test_a_full_cache_disk_makes_the_photo_unavailable_not_a_server_error(client, monkeypatch):
+    import errno
+    import tempfile
+    v = hashlib.sha256(PNG).hexdigest()[:16]
+    _contact(monkeypatch, photo=v)
+    monkeypatch.setattr(teampeer, "_http", lambda: _Http(PNG))
+    monkeypatch.setattr(profile_photo, "_failed", {})
+    url = f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}"
+    real = tempfile.mkstemp
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+    assert client.get(url).status_code == 404 and _cache_files() == []
+    assert not profile_photo._busy and not teampeer._lock._depth       # nothing left held
+    monkeypatch.setattr(tempfile, "mkstemp", real)
+    assert client.get(url).status_code == 200
+
+
 def test_a_forgotten_contacts_photo_is_deleted_and_never_served(client, monkeypatch):
     v = hashlib.sha256(PNG).hexdigest()[:16]
     _contact(monkeypatch, photo=v)
@@ -290,6 +338,83 @@ def test_a_group_members_photo_follows_its_changes_and_goes_with_the_group(clien
     assert LEA not in teampeer.peers() and _cache_files() == []
 
 
+def test_an_old_group_roster_never_brings_back_a_photo_the_member_removed(client, monkeypatch):
+    _contact(monkeypatch, status="group")
+    doc = teampeer._load()
+    doc["peers"][LEA] = {"status": "group", "name": "Lea", "photo": "", "group_keys": {"g_one": teampeer._b64(b"g" * 32)}}
+    teampeer._save(doc)
+    a, b = "a" * 16, "b" * 16
+    roster = [(LEA, None, {"name": "Lea", "photo": a})]
+    teampeer.add_group_peers("g_one", roster)                  # nothing heard from her yet: the roster fills it
+    assert teampeer.peers()[LEA]["photo"] == a
+    for photo in (b, ""):                                      # she replaces, then removes her photo
+        teampeer.receive(LEA, {"type": "profile", "chat": "g_one", "profile": {"photo": photo}}, scope="g_one")
+        teampeer.add_group_peers("g_one", roster)              # a late roster still carries the first one
+        assert teampeer.peers()[LEA]["photo"] == photo
+    # removed before the roster was ever read: the same
+    doc = teampeer._load()
+    doc["peers"][LEA] = {"status": "group", "name": "Lea", "photo": "", "group_keys": {"g_one": teampeer._b64(b"g" * 32)}}
+    teampeer._save(doc)
+    teampeer.receive(LEA, {"type": "profile", "chat": "g_one", "profile": {"photo": ""}}, scope="g_one")
+    teampeer.add_group_peers("g_one", roster)
+    assert teampeer.peers()[LEA]["photo"] == ""
+
+
+def test_two_profile_changes_at_once_leave_the_last_one_to_deliver(client, monkeypatch):
+    import threading
+    import time
+    _contact(monkeypatch)
+    monkeypatch.setattr(teampeer, "_wake", threading.Event())
+    config.update_config(profile={"name": "First", "color": "zinc", "emoji": ""})
+    real, read, release = teampeer._profile, threading.Event(), threading.Event()
+
+    def slow():
+        p = real()
+        if p["name"] == "Second":
+            read.set()
+            release.wait(2)                      # the first sharing stops right after reading its profile
+        return p
+    monkeypatch.setattr(teampeer, "_profile", slow)
+    config.update_config(profile={"name": "Second"})
+    one = threading.Thread(target=teampeer.share_profile)
+    one.start()
+    assert read.wait(5)
+    config.update_config(profile={"name": "Third"})
+    two = threading.Thread(target=teampeer.share_profile)
+    two.start()
+    time.sleep(0.3)
+    release.set()
+    one.join()
+    two.join()
+    assert [o["event"]["profile"]["name"] for o in teampeer._load()["outbox"]] == ["Third"]
+
+
+def test_leaving_one_of_two_shared_groups_keeps_the_waiting_photo_update(client, monkeypatch):
+    _contact(monkeypatch, status="group")
+    monkeypatch.setattr(teampeer, "_wake", __import__("threading").Event())
+    keys = {"g_one": teampeer._b64(b"1" * 32), "g_two": teampeer._b64(b"2" * 32)}
+
+    def waiting(left):
+        doc = teampeer._load()
+        doc["peers"][LEA] = {"status": "group", "name": "Lea", "group_keys": dict(keys)}
+        doc["outbox"] = []
+        teampeer._save(doc)
+        teampeer.share_profile()
+        queued = [o["chat"] for o in teampeer._load()["outbox"] if o["to"] == LEA]
+        for chat in left:
+            teampeer.drop_group_key(LEA, chat)
+        return queued, [o for o in teampeer._load()["outbox"] if o["to"] == LEA]
+    (first,), _ = waiting([])
+    other = "g_two" if first == "g_one" else "g_one"
+    for left in (first, other):                          # the group the update was queued for, or the other one
+        _, (o,) = waiting([left])
+        stays = other if left == first else first
+        assert o["chat"] == stays and o["event"]["chat"] == stays and o["event"]["type"] == "profile"
+        assert teampeer._key_to(LEA, o["chat"]) == teampeer._unb64(keys[stays])
+    waiting(["g_one", "g_two"])
+    assert LEA not in teampeer.peers()                    # no group left: forgotten, the entry fails with no_key
+
+
 def test_our_photo_reaches_group_members_who_are_not_contacts(client, monkeypatch):
     _contact(monkeypatch)
     doc = teampeer._load()
@@ -335,3 +460,63 @@ def test_jpeg_with_stray_byte_before_sof_slips_past_the_pixel_limit(mx):
         raise AssertionError("a 5000 px JPEG was accepted")
     except ValueError as e:
         assert str(e) == "too_large"
+
+
+def _fail_photo_settings(monkeypatch):
+    real = config.update_config
+
+    def failing(**changes):
+        if "photo" in (changes.get("profile") or {}):
+            raise OSError(28, "No space left on device")
+        return real(**changes)
+    monkeypatch.setattr(config, "update_config", failing)
+    return real
+
+
+def test_a_failed_settings_write_keeps_the_announced_photo_and_its_bytes(client, monkeypatch):
+    import pytest
+    red = _put(client, PNG).json()["photo"]
+    real = _fail_photo_settings(monkeypatch)
+    with pytest.raises(OSError):
+        _put(client, JPEG)                                      # replace: the file must go back
+    assert profile_photo.own_path().read_bytes() == PNG
+    assert client.get("/api/settings/profile").json()["photo"] == red
+    assert client.get(f"/api/settings/profile/photo?v={red}").content == PNG
+    with pytest.raises(OSError):
+        client.delete("/api/settings/profile/photo")            # remove: the announced photo must still exist
+    assert client.get(f"/api/settings/profile/photo?v={red}").status_code == 200
+    monkeypatch.setattr(config, "update_config", real)
+    blue = _put(client, JPEG).json()["photo"]                   # a retry works
+    assert blue != red and client.get(f"/api/settings/profile/photo?v={blue}").content == JPEG
+
+
+def test_a_failed_first_photo_leaves_no_file_behind(client, monkeypatch):
+    import pytest
+    _fail_photo_settings(monkeypatch)
+    with pytest.raises(OSError):
+        _put(client, PNG)
+    assert not profile_photo.own_path().exists()
+
+
+def test_an_old_photo_address_never_gets_the_new_bytes_in_an_immutable_cache(client):
+    a = _put(client, PNG).json()["photo"]
+    b = _put(client, JPEG).json()["photo"]
+    late = client.get(f"/api/settings/profile/photo?v={a}")
+    assert late.status_code == 404 and "immutable" not in late.headers.get("cache-control", "")
+    ok = client.get(f"/api/settings/profile/photo?v={b}")
+    assert ok.content == JPEG and "immutable" in ok.headers["cache-control"]
+    assert _put(client, PNG).json()["photo"] == a               # back to the first photo: its address is right again
+    assert client.get(f"/api/settings/profile/photo?v={a}").content == PNG
+    assert client.get(f"/api/settings/profile/photo?v={b}").status_code == 404
+
+
+def test_turning_team_on_shares_the_profile_changed_while_it_was_off(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(teampeer, "share_profile", lambda: sent.append(1))
+    config.update_config(team_page=False)
+    client.put("/api/settings/profile", json={"name": "Céline", "color": "", "emoji": ""})
+    assert not sent                                             # off: nothing is shared
+    assert client.put("/api/settings", json={"team_page": True}).status_code == 200
+    assert sent == [1]
+    client.put("/api/settings", json={"team_page": True})       # already on: no second send
+    assert sent == [1]

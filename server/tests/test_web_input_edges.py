@@ -240,3 +240,9 @@ def test_a_drag_cancelled_by_the_system_throws_nothing(tmp_path):
       return log""")
     assert out["panEnd"][0] == [0, 0]                     # cancelled: no launch
     assert out["panEnd"][1][0] < -1                       # released by the finger: still thrown
+
+
+def test_a_photo_upload_ending_does_not_bring_the_old_pseudo_back():
+    text = (WEB / "pages" / "settings" / "sections" / "Profile.tsx").read_text(encoding="utf-8")
+    assert "}, [p])" not in text                                  # the whole profile refreshes with the photo
+    assert "[savedName])" in text and "[savedEmoji])" in text

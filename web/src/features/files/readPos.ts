@@ -84,30 +84,46 @@ export function getReadPos(path: string): ReadPos | null {
   return mine ?? null
 }
 
+/** Writes the table to storage now (the 400 ms wait of setReadPos ends here when the page is hidden or left). */
+function save() {
+  timer = null
+  const m = load()
+  try {
+    // another tab saved its own positions since this one read them: merge (the newest of each path wins)
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
+    if (raw && typeof raw === 'object')
+      for (const [k, v] of Object.entries(raw)) {
+        const mine = m.get(k)
+        const at = (v as { at?: unknown } | null)?.at
+        if (validReadPos(v) && typeof at === 'number' && Number.isFinite(at) && (!mine || at > mine.at)) m.set(k, { ...v, at })
+      }
+    const kept = [...m.entries()].sort((a, b) => a[1].at - b[1].at).slice(-MAX)
+    m.clear()
+    for (const [k, v] of kept) m.set(k, v)
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(m)))
+  } catch {
+    /* full or private mode: the position stays for this tab */
+  }
+}
+
+// a reload or a tab switch within 400 ms of the last scroll must not lose it: the timer would never run
+if (typeof window !== 'undefined') {
+  const flush = () => {
+    if (!timer) return
+    clearTimeout(timer)
+    save()
+  }
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush())
+}
+
 export function setReadPos(path: string, pos: ReadPos) {
   const m = load()
   m.delete(path)
   m.set(path, { ...pos, at: Date.now() })
   while (m.size > MAX) m.delete(m.keys().next().value!)
   if (timer) clearTimeout(timer)
-  timer = setTimeout(() => {
-    try {
-      // another tab saved its own positions since this one read them: merge (the newest of each path wins)
-      const raw = JSON.parse(localStorage.getItem(KEY) || '{}')
-      if (raw && typeof raw === 'object')
-        for (const [k, v] of Object.entries(raw)) {
-          const mine = m.get(k)
-          const at = (v as { at?: unknown } | null)?.at
-          if (validReadPos(v) && typeof at === 'number' && Number.isFinite(at) && (!mine || at > mine.at)) m.set(k, { ...v, at })
-        }
-      const kept = [...m.entries()].sort((a, b) => a[1].at - b[1].at).slice(-MAX)
-      m.clear()
-      for (const [k, v] of kept) m.set(k, v)
-      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(m)))
-    } catch {
-      /* full or private mode: the position stays for this tab */
-    }
-  }, 400)
+  timer = setTimeout(save, 400)
 }
 
 /** 1-based line numbers of the markdown headings (ATX `#` and setext, outside fenced code), in order. */

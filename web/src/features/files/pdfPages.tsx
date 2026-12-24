@@ -8,7 +8,8 @@ import { PDF_PAGE_WIDTHS, pdfPageUrl } from '@/lib/queries/files'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
-import { pageWindow } from './pdfWindow'
+import { pageWindow, pageAtMiddle } from './pdfWindow'
+import { wheelPixels } from './wheelDelta'
 
 const ZOOMS = [1, 1.5, 2, 3, 4]
 const MAX_ZOOM = 4
@@ -182,7 +183,14 @@ export function PdfPages({
       if (raf) return
       raf = requestAnimationFrame(() => {
         raf = 0
-        setPage(Math.min(pages, Math.max(1, Math.floor(((b.scrollTop + b.clientHeight / 2) / b.scrollHeight) * pages) + 1)))
+        const mid = b.scrollTop + b.clientHeight / 2
+        const top = b.getBoundingClientRect().top - b.scrollTop
+        // the pages' own boxes (their heights differ); the first page's shape stands for the ones not mounted
+        const boxes = Array.from(b.querySelectorAll<HTMLElement>('[data-page]'), (el) => {
+          const r = el.getBoundingClientRect()
+          return { n: Number(el.dataset.page), top: r.top - top, bottom: r.bottom - top }
+        })
+        setPage(pageAtMiddle(boxes, mid) ?? Math.min(pages, Math.max(1, Math.floor((mid / b.scrollHeight) * pages) + 1)))
       })
     }
     // Ctrl / ⌘ + wheel (a trackpad pinch sends the same) zooms the pages, not the whole interface.
@@ -190,22 +198,27 @@ export function PdfPages({
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      acc += e.deltaY
+      acc += wheelPixels(e.deltaY, e.deltaMode)
       if (Math.abs(acc) < 30) return
       set(stepFrom(now.current, acc < 0 ? 1 : -1), { x: e.clientX, y: e.clientY })
       acc = 0
     }
     // The pictures are asked at the size they are shown (screen pixels), in three widths the server keeps.
-    const measure = () => setWidth(Math.min(b.clientWidth, PAGE_MAX))
+    const measure = () => {
+      setWidth(Math.min(b.clientWidth, PAGE_MAX))
+      onScroll()
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(b)
     b.addEventListener('scroll', onScroll, { passive: true })
+    b.addEventListener('load', onScroll, true) // a picture gives its page its own height
     b.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
       b.removeEventListener('scroll', onScroll)
+      b.removeEventListener('load', onScroll, true)
       b.removeEventListener('wheel', onWheel)
     }
   }, [pages, set])

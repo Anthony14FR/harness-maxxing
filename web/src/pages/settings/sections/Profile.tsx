@@ -42,12 +42,16 @@ export function ProfileSection() {
   const [photoError, setPhotoError] = React.useState(false)
   const [name, setName] = React.useState('')
   const [emoji, setEmoji] = React.useState('')
+  const savedName = p?.name
+  const savedEmoji = p?.emoji
+  // Only a change of the saved pseudo / emoji refills the fields: a photo upload that finishes while the pseudo is being typed
+  // refreshes the profile too, and must not bring the old pseudo back.
   React.useEffect(() => {
-    if (p) {
-      setName(p.name)
-      setEmoji(p.emoji)
-    }
-  }, [p])
+    if (savedName !== undefined) setName(savedName)
+  }, [savedName])
+  React.useEffect(() => {
+    if (savedEmoji !== undefined) setEmoji(savedEmoji)
+  }, [savedEmoji])
   if (!p) return <Skeleton className="h-72 rounded-xl" />
   const put = (patch: Partial<Profile>) => save.mutate({ ...p, ...patch })
   const commitName = () => name.trim() !== p.name && put({ name: name.trim() })

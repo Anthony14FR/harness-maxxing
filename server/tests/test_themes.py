@@ -663,3 +663,25 @@ def test_a_long_number_in_the_advanced_css_is_checked_in_linear_time(tmp_path):
         t0 = time.monotonic()
         themes.load(_theme(tmp_path, "slow" + prop, {"name": "S", "css": css}))
         assert time.monotonic() - t0 < 1, prop
+
+
+@pytest.mark.parametrize("what", ["logo", "wallpaper", "preview"])
+def test_one_failed_image_read_is_not_remembered(tmp_path, monkeypatch, what):
+    import errno
+    png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082")
+    d = _theme(tmp_path, "t-" + what, {"name": "test", "base": "glass", what: "pixel.png"}, {"pixel.png": png})
+    assert themes.load(d)[2] is None
+    (d / "theme.json").write_text((d / "theme.json").read_text() + " ")   # forces a real reload
+    real, hits = Path.read_bytes, []
+
+    def flaky(p):
+        if p.name == "pixel.png" and not hits:
+            hits.append(1)
+            raise OSError(errno.EIO, "transient")
+        return real(p)
+    monkeypatch.setattr(Path, "read_bytes", flaky)
+    def shown():
+        t = themes.load(d)[0]
+        return t["logo"]["light"] if what == "logo" else t["preview"] if what == "preview" else t["wallpaper"]["light"]
+    assert not shown() and hits                                            # the failed read hides it this once
+    assert shown()                                                         # back at the next read, theme unchanged

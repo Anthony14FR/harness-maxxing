@@ -695,6 +695,74 @@ out.none = A.getReadPos('/nothing')
     assert out == {"loaded": 0.1, "afterB": 0.9, "pending": 0.95, "saved": 0.95, "none": None}
 
 
+def test_ordered_choices_are_sent_one_at_a_time_and_the_last_one_stays_shown(tmp_path):
+    # Settings -> System "Seen" then undo, and the profile name then colour: a late answer or an old failure
+    # used to put an older state back in the cache (and the next edit saved it again)
+    qcore = WEB.parent / "node_modules" / "@tanstack" / "query-core" / "build" / "modern" / "index.js"
+    if not qcore.exists():
+        pytest.skip("web dependencies not installed")
+    shutil.copy(WEB / "lib" / "queries" / "ordered.ts", tmp_path / "ordered.ts")
+    out = _run_main(tmp_path, f"""
+const {{ QueryClient, MutationObserver }} = await import({json.dumps(qcore.as_uri())})
+const {{ orderedOptions }} = await import('./ordered.ts')
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms))
+async function run(failFirst) {{
+  const qc = new QueryClient()
+  let server = {{ seen: false }}
+  const sent = [], gates = []
+  qc.setQueryData(['h'], {{ seen: false }})
+  qc.setQueryDefaults(['h'], {{ queryFn: async () => ({{ ...server }}), staleTime: Infinity }})
+  const o = orderedOptions(qc, 'h-seen', ['h'], (seen) => () => ({{ seen }}))
+  const send = (seen) => new Promise((res, rej) => {{ const i = sent.push(seen); gates.push(() => (failFirst && i === 1 ? rej(new Error('x')) : ((server = {{ seen }}), res({{ seen }})))) }})
+  const obs = () => new MutationObserver(qc, {{ ...o, mutationFn: send }})
+  const seenNow = () => qc.getQueryData(['h']).seen
+  qc.getQueryCache().build(qc, {{ queryKey: ['h'] }})
+  obs().mutate(true).catch(() => {{}}); await wait()
+  obs().mutate(false).catch(() => {{}}); await wait()
+  const mid = {{ sent: [...sent], shown: seenNow() }}
+  gates[0](); await wait()                       // the first answer arrives late, after the second choice
+  const afterFirst = {{ sent: [...sent], shown: seenNow() }}
+  gates[1](); await wait(30)
+  return {{ mid, afterFirst, final: seenNow(), server: server.seen }}
+}}
+const out = {{ ok: await run(false), failed: await run(true) }}
+""")
+    for k in ("ok", "failed"):
+        assert out[k]["mid"] == {"sent": [True], "shown": False}                 # one request at a time, the choice shows
+        assert out[k]["afterFirst"]["sent"] == [True, False] and out[k]["afterFirst"]["shown"] is False
+        assert out[k]["final"] is False and out[k]["server"] is False
+    assert "orderedOptions" in (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+
+
+def test_the_profile_is_saved_one_request_at_a_time_and_read_again_at_the_end():
+    src = (WEB / "lib" / "queries" / "settings.ts").read_text(encoding="utf-8")
+    body = src[src.index("export function useSaveProfile()"):][:600]
+    assert "orderedOptions<Profile, Profile>(qc, 'profile-save', qk.profile" in body and "setQueryData(qk.profile, p)" not in body
+
+
+def test_the_reading_position_is_saved_when_the_page_is_hidden_or_left_within_400_ms(tmp_path):
+    _read_pos_module(tmp_path, "a")
+    out = _run_main(tmp_path, """
+const store = {}
+const on = {}
+globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => void (store[k] = v) }
+globalThis.window = { addEventListener: (n, f) => (on[n] = f) }
+globalThis.document = { visibilityState: 'visible', addEventListener: (n, f) => (on[n] = f) }
+const A = await import('./a.ts')
+const out = {}
+A.setReadPos('/x', { view: 'md', frac: 0.4 })
+on.visibilitychange()                                  // still visible: nothing yet
+out.visible = store['mx-read-pos'] ?? null
+document.visibilityState = 'hidden'
+on.visibilitychange()
+out.hidden = JSON.parse(store['mx-read-pos'])['/x'].frac
+A.setReadPos('/y', { view: 'md', frac: 0.7 })
+on.pagehide()                                          // a reload right after the scroll
+out.left = JSON.parse(store['mx-read-pos'])['/y'].frac
+""")
+    assert out == {"visible": None, "hidden": 0.4, "left": 0.7}
+
+
 def test_the_reading_position_waits_for_a_slow_page_whatever_the_screen_rate(tmp_path):
     src = (WEB / "features" / "files" / "readPos.ts").read_text(encoding="utf-8")
     (tmp_path / "w.ts").write_text(src[src.index("export function whenRendered"):], encoding="utf-8")
@@ -2195,6 +2263,29 @@ def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
         return [m.pageWindow(1, 12), m.pageWindow(1, 50000), m.pageWindow(25000, 50000), m.pageWindow(50000, 50000),
                 m.pageWindow(5, 201)]""")
     assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
+
+
+def test_a_ctrl_wheel_notch_in_lines_or_pages_zooms_like_one_in_pixels(tmp_path):
+    # Firefox sends deltaMode 1 (3 lines a notch) with Ctrl + wheel: 3 never reached the 30 px threshold
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "wheelDelta.ts", """
+        const notch = (dy, mode) => Math.abs(m.wheelPixels(dy, mode)) >= 30
+        return [notch(100, 0), notch(-3, 1), notch(1, 2), notch(2, 0), m.wheelPixels(7, 0)]""")
+    assert out == [True, True, True, False, 7]                     # a pinch's small pixel deltas still add up
+    for f in ("textZoom.tsx", "pdfPages.tsx"):
+        assert "acc += wheelPixels(e.deltaY, e.deltaMode)" in (WEB / "features" / "files" / f).read_text(encoding="utf-8")
+
+
+def test_the_pdf_counter_follows_pages_of_different_heights(tmp_path):
+    # two 598 px pages then four 224 px ones (8 px apart): the page crossing the middle of the screen, not a share of the scroll height
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        const heights = [598, 598, 224, 224, 224, 224]
+        let y = 8
+        const boxes = heights.map((h, i) => { const b = { n: i + 1, top: y, bottom: y + h }; y += h + 8; return b })
+        const at = (n) => m.pageAtMiddle(boxes, (boxes[n - 1].top + boxes[n - 1].bottom) / 2)
+        // a window of a long file: pages 61..91 mounted, the middle in the block above, then below
+        const win = [{ n: 61, top: 1000, bottom: 1100 }, { n: 62, top: 1108, bottom: 1208 }]
+        return [[1, 2, 3, 4, 5, 6].map(at), m.pageAtMiddle(boxes, 3), m.pageAtMiddle(win, 500), m.pageAtMiddle(win, 5000), m.pageAtMiddle(win, 1104), m.pageAtMiddle([], 10)]""")
+    assert out == [[1, 2, 3, 4, 5, 6], None, None, None, 61, None]
 
 
 def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():

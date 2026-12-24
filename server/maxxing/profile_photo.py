@@ -111,6 +111,33 @@ def remove() -> None:
     own_path().unlink(missing_ok=True)
 
 
+def read_own() -> tuple[bytes, str] | None:
+    """(bytes, mime) of the own photo, or None: read once, so the bytes and the answer always agree."""
+    try:
+        data = own_path().read_bytes()
+    except OSError:
+        return None
+    mime = sniff(data[:16])
+    return (data, mime) if mime else None
+
+
+def restore(old: bytes | None) -> None:
+    """Put the previous own photo back (None = there was none) after the settings could not be saved."""
+    if old is None:
+        remove()
+        return
+    p = own_path()
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".photo-", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(old)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def _typed(p: Path) -> tuple[Path, str] | None:
     """(path, mime) of the image file p, None when it is missing or not an image."""
     try:
@@ -175,17 +202,26 @@ def cached(pid: str, version: str) -> tuple[Path, str] | None:
             if not data or not sniff(data) or oversized(data) or hashlib.sha256(data).hexdigest()[:16] != version:
                 _remember_failure(key)
                 return None
-            d.mkdir(parents=True, exist_ok=True)
-            for old in d.glob(f"{pid}-*"):      # one version per person
-                if old.name != p.name:
-                    old.unlink(missing_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{pid}-", suffix=".part")
-            try:
+            tmp = ""
+
+            def publish() -> None:
+                for old in d.glob(f"{pid}-*"):  # one version per person
+                    if old.name != p.name:
+                        old.unlink(missing_ok=True)
+                os.replace(tmp, p)
+            try:                                # a full or read-only disk anywhere below: unavailable, not a 500
+                d.mkdir(parents=True, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{pid}-", suffix=".part")
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
-                os.replace(tmp, p)
+                # published under the lock that guards the peers: a version announced no more (replaced, removed)
+                # while it was downloading is dropped, not put back in the cache
+                if not teampeer.publish_photo(pid, version, publish):
+                    Path(tmp).unlink(missing_ok=True)
+                    return None
             except OSError:
-                Path(tmp).unlink(missing_ok=True)
+                if tmp:
+                    Path(tmp).unlink(missing_ok=True)
                 return None
         finally:
             with _busy_lock:

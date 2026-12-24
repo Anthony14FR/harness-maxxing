@@ -33,6 +33,7 @@ import socket
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -670,8 +671,9 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
         if kind == "profile" and scope:       # a group member: only its photo version (the group's creator holds
             if scope in (p.get("group_keys") or {}):   # this pair key too; the bytes come from the member's server)
                 photo = _clean_profile(event.get("profile"))["photo"]
-                if p.get("photo", "") != photo:
+                if p.get("photo", "") != photo or not p.get("photo_seen"):
                     p["photo"] = photo
+                    p["photo_seen"] = True      # its own word on its photo (even "none") beats a group's roster
                     _save(doc)
             return {"ok": True}
         if kind == "profile" and p.get("status") == "accepted":
@@ -717,7 +719,8 @@ def add_group_peers(chat: str, members: list[tuple[str, str | None, dict]]) -> N
         for address, _key, profile in members:  # a member known before (another group, or before 2.0.0a132): the
             p = doc["peers"].get(address)       # creator's copy of its photo, only when we have none (its own
             photo = _clean_profile(profile)["photo"] if isinstance(profile, dict) else ""   # updates come first)
-            if p and p.get("status") == "group" and chat in (p.get("group_keys") or {}) and photo and not p.get("photo"):
+            if p and p.get("status") == "group" and chat in (p.get("group_keys") or {}) and photo and not p.get("photo") \
+                    and not p.get("photo_seen"):
                 p["photo"] = photo
                 changed = True
         if changed:
@@ -732,6 +735,12 @@ def _drop_key(doc: dict, address: str, chat: str) -> bool:
     p["group_keys"].pop(chat)
     if p.get("status") == "group" and not p["group_keys"]:
         doc["peers"].pop(address)
+    elif p["group_keys"]:                       # a photo update still waiting for them goes through another group
+        other = next(iter(p["group_keys"]))
+        for o in doc["outbox"]:
+            if o["to"] == address and o.get("chat") == chat and (o.get("event") or {}).get("type") == "profile":
+                o["chat"] = other
+                o["event"] = {**o["event"], "chat": other}
     return True
 
 
@@ -849,9 +858,9 @@ def share_profile() -> None:
     """The user changed their name, emoji, color or photo: every contact gets it, and the members of our groups who
     are not contacts get the photo version, through one of their group keys (queued like a message; a newer change
     replaces one still waiting)."""
-    profile = _profile()
     now = time.time()
     with _lock:                                # one write of peers.json, even for hundreds of group members
+        profile = _profile()                   # read here: two changes at once cannot queue the older one last
         doc = _load()
         addrs = [a for a, p in doc["peers"].items() if p.get("status") == "accepted"]
         members = [(a, next(iter(p["group_keys"]))) for a, p in doc["peers"].items()
@@ -998,6 +1007,16 @@ def _photo_peer(person: str, version: str) -> tuple[str, dict] | None:
 def announces_photo(person: str, version: str) -> bool:
     """This person is known here and announced this version of its photo."""
     return _photo_peer(person, version) is not None
+
+
+def publish_photo(person: str, version: str, publish: Callable[[], None]) -> bool:
+    """Run `publish` (a quick local file move) only while this person still announces this version: the same lock
+    as the profile updates, so a photo downloaded too late never lands after a replacement or a removal."""
+    with _lock:
+        if not _photo_peer(person, version):
+            return False
+        publish()
+    return True
 
 
 def fetch_photo(person: str, version: str) -> bytes | None:
