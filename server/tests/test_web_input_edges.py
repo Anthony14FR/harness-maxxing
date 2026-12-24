@@ -141,6 +141,31 @@ def test_a_third_language_keeps_the_previous_one_while_it_loads_and_english_afte
     assert out == [[second, second], "en", "zh"]
 
 
+def test_a_screen_look_that_fails_after_the_call_ended_says_nothing(tmp_path):
+    swap = {
+        "import { useQuery } from '@tanstack/react-query'": "const useQuery: any = () => null",
+        "import { api, errorMessage } from '@/lib/api'":
+            "const api: any = { post: () => (globalThis as any).next() }, errorMessage = (e: any) => String(e)",
+    }
+    prelude = "globalThis.window = globalThis"
+    out = _run(tmp_path, WEB / "features" / "voice" / "call" / "screen.ts", """const wait = () => new Promise((s) => setTimeout(s, 20))
+      const run = async (hangUp) => {
+        const said = []; let stop, fail
+        const pend = new Promise((_, no) => { fail = no })
+        let n = 0
+        globalThis.next = () => (++n <= 2 ? Promise.reject(new Error('down')) : pend)
+        stop = m.feedScreen('s', 'd', () => {}, (x) => said.push(x))
+        // two failures (5 s back-off each) then the third look is out: shorten the wait by firing the timers
+        const real = globalThis.setTimeout; globalThis.setTimeout = (f) => real(f, 0)
+        while (n < 3) await wait()
+        if (hangUp) stop()
+        fail(new Error('late')); await wait(); stop(); globalThis.setTimeout = real
+        return said.length
+      }
+      return [await run(true), await run(false)]""", prelude=prelude, swap=swap)
+    assert out == [0, 1]   # hung up: no alert of the old call; still on the call: the third failure is said
+
+
 # ------------------------------------------------------------------ sheets and drawers closed by a swipe
 
 GESTURE = """
