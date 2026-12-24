@@ -201,10 +201,11 @@ function routePreload(): Plugin {
           const m = c.facadeModuleId && /^\0i18n-([a-z]{2})-([a-z]+)\.js$/.exec(c.facadeModuleId)
           if (m && c.isDynamicEntry) (langs[m[1]] ??= {})[m[2]] = '/' + c.fileName
         }
-        // Language: same rule as src/stores/ui.ts (stored choice, else the browser's).
-        const code = `(function(){try{var m=${JSON.stringify({ r: routes, l: langs })},p=location.pathname,l=[],G=['core'],i;
-for(i=0;i<m.r.length;i++)if(new RegExp(m.r[i][0]).test(p)){l=m.r[i][1];G=G.concat(m.r[i][2]);break}
-var s=JSON.parse(localStorage.getItem('mx-ui')||'{}').state||{},n=(navigator.language||'').toLowerCase().slice(0,2),g=s.language||(m.l[n]?n:'en');
+        // Path: as the router matches it (any case, no trailing slash). Language: same rule as src/stores/ui.ts (stored choice, else the browser's).
+        const code = `(function(){try{var m=${JSON.stringify({ r: routes, l: langs })},p=location.pathname,l=[],G=['core'],i,s,n=(navigator.language||'').toLowerCase().slice(0,2),g=m.l[n]?n:'en';
+while(p.length>1&&p.slice(-1)=='/')p=p.slice(0,-1);
+for(i=0;i<m.r.length;i++)if(new RegExp(m.r[i][0],'i').test(p)){l=m.r[i][1];G=G.concat(m.r[i][2]);break}
+s=JSON.parse(localStorage.getItem('mx-ui')||'{}').state||{};if(s.language)g=s.language;
 var d=m.l[g]||{};for(i=0;i<G.length;i++)if(d[G[i]])l.push(d[G[i]]);for(i=0;i<l.length;i++){var k=document.createElement('link');k.rel='modulepreload';k.crossOrigin='';k.fetchPriority='low';k.href=l[i];document.head.appendChild(k)}}catch(e){}})()`
         // Right after the boot script, before the stylesheet: an inline script placed after a stylesheet waits for it.
         const at = html.indexOf('</script>') + '</script>'.length
