@@ -6,7 +6,7 @@ import { loadGroups, useT } from '@/i18n'
 import { Button, Sensitive, Spinner, Tooltip, toast } from '@/components/ui'
 import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
-import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, outboxRestored, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
+import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, outboxRestored, registerComposer, keepInDraft, unkeepFromDraft, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
 import { busyEnd, busyStart } from '@/lib/busy'
 import { discardFiles, joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
@@ -354,7 +354,10 @@ export const Composer = React.forwardRef<ComposerHandle, {
     if (!onTakeQueue) return
     const toSeed = (msgs: { text: string; attachments: string[] }[]): Seed => ({ text: msgs.map((m) => m.text).filter(Boolean).join('\n\n'), quotes: [], attachments: msgs.flatMap((m) => m.attachments) })
     const local = queued.length > 0 && queued.length === queueCount ? toSeed(queued) : null
+    // the files bringing the messages back put in the draft: undone if the request fails (a file it already had stays)
+    let addedHere: string[] = []
     if (local) {
+      addedHere = local.attachments.filter((p) => !live.current.atts.some((x) => x.path === p))
       bringBack(local)
       setTaken(true)
     } else setTaking(true)
@@ -373,12 +376,14 @@ export const Composer = React.forwardRef<ComposerHandle, {
     // Taken out of the server's queue: the messages must land somewhere - the box, or its draft when the box went
     // away during the request (another page).
     const keep = (sd: Seed) => {
-      if (mounted.current) return bringBack(sd)
-      if (sd.text) saveDraft(draftKey, [sd.text, loadDraft(draftKey).trim()].filter(Boolean).join('\n\n'))
-      const had = loadAtts(draftKey)
-      const add = sd.attachments.filter((p) => !had.some((x) => x.path === p)).map((p) => ({ path: p, name: p.split('/').pop() || p, size: 0 }))
-      if (add.length) saveAtts(draftKey, [...had, ...add])
-      window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: draftKey }))
+      if (mounted.current) bringBack(sd)
+      else keepInDraft(draftKey, sd)
+    }
+    // files leaving the draft again: from the box, or from its stored draft when the box went away
+    const unattach = (paths: string[]) => {
+      if (!paths.length) return
+      if (mounted.current) setAtts((a) => a.filter((x) => !x.path || !paths.includes(x.path)))
+      else unkeepFromDraft(draftKey, paths)
     }
     try {
       const msgs = await onTakeQueue()
@@ -389,8 +394,8 @@ export const Composer = React.forwardRef<ComposerHandle, {
       }
       const got = toSeed(msgs)
       if (got.text !== local.text) swapText(local.text, got.text)
-      const gone = local.attachments.filter((p) => !got.attachments.includes(p))
-      if (gone.length) setAtts((a) => a.filter((x) => !x.path || !gone.includes(x.path)))
+      const gone = addedHere.filter((p) => !got.attachments.includes(p))   // (a file the draft already had stays)
+      unattach(gone)
       const extra = got.attachments.filter((p) => !local.attachments.includes(p))
       if (extra.length) keep({ text: '', quotes: [], attachments: extra })
       window.setTimeout(() => setTaken(false), 3000) // a message queued since then shows again
@@ -398,7 +403,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
       // the toast of the mutation says why; the messages are still queued: take back what was put here
       if (local) {
         swapText(local.text, '')
-        setAtts((a) => a.filter((x) => !x.path || !local.attachments.includes(x.path)))
+        unattach(addedHere)
         setTaken(false)
       }
     } finally {

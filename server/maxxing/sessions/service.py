@@ -748,8 +748,12 @@ def find_session(to: str) -> dict:
 def clear_queue(sid: str) -> dict:
     _require(sid)
     with store.edit(sid) as m:
-        dropped = [x for x in m.get("queue") or [] if isinstance(x, dict)]
-        m["queue"], m["updated"] = [], time.time()
+        q = [x for x in m.get("queue") or [] if isinstance(x, dict)]
+        dropped = [x for x in q if not x.get("held")]
+        m["queue"], m["updated"] = [x for x in q if x.get("held")], time.time()   # the one a summary holds was sent
+        if m.get("state") != "running":        # no summary left to take it back: a plain queued message again
+            for x in m["queue"]:
+                x.pop("held", None)
     _drop_voice_jobs(sid, *dropped)
     bus.invalidate("sessions")
     return get_session(sid) or {}
@@ -833,16 +837,26 @@ def stop(sid: str) -> None:
 
 
 def _user_items(m: dict) -> tuple[list[int], list[dict]]:
-    """Indexes of the queued user messages (not the head while a turn is starting), and the queue."""
+    """Indexes of the queued user messages (not the head while a turn is starting, not a message held behind a
+    summary: it was sent), and the queue."""
     q = m.get("queue") or []
     head = 1 if q and m.get("state") == "running" and not m.get("pid") else 0
-    return [i for i, x in enumerate(q) if i >= head and (x.get("kind") or "user") == "user"], q
+    return [i for i, x in enumerate(q) if i >= head and not x.get("held") and (x.get("kind") or "user") == "user"], q
 
 
 def _rest(q: list, idx: list[int]) -> list:
     """The queue without the items at `idx` (the set built once: the session lock is held)."""
     out = set(idx)
     return [x for i, x in enumerate(q) if i not in out]
+
+
+def _front(q: list, idx: list[int], item: dict) -> list:
+    """The queue without `idx`, `item` first - after the messages a summary holds (they were sent, they stay first)."""
+    rest = _rest(q, idx)
+    n = 0
+    while n < len(rest) and isinstance(rest[n], dict) and rest[n].get("held"):
+        n += 1
+    return rest[:n] + [item] + rest[n:]
 
 
 def take_queue(sid: str) -> dict:
@@ -892,6 +906,7 @@ def _merged_relay(mine: list[dict]) -> tuple[list[str], dict | None]:
 def _merged(mine: list[dict], **extra: Any) -> dict:
     """The queued user messages `mine` as ONE queue item (texts, files, voice, ids and refs kept)."""
     texts, relay = _merged_relay(mine)
+    one = mine[0] if len(mine) == 1 else {}         # a lone job message keeps its name and its silent answer
     return _item("\n\n".join(texts),
                  [a for x in mine for a in x.get("attachments") or []],
                  mine[-1].get("source") or "web", **extra,
@@ -902,6 +917,7 @@ def _merged(mine: list[dict], **extra: Any) -> dict:
                  **({"plan_approved": True} if any(x.get("plan_approved") for x in mine) else {}),
                  **({"mentions": ms} if (ms := [mm for x in mine for mm in x.get("mentions") or []]) else {}),
                  **({"relay": relay} if relay else {}),
+                 **{k: one[k] for k in ("sender", "shown", "silent_ok") if one.get(k)},
                  **({"refs": refs} if (refs := [r for x in mine for r in x.get("refs") or []]) else {}))
 
 
@@ -925,8 +941,11 @@ def inject(sid: str) -> dict:
     if reason:
         return {"injected": False, "reason": reason, "session": get_session(sid)}
     # {}: the run lock only, not the spawn grace (the pid of a runner that died may belong to another process)
-    if pid and store.runner_alive(sid, {}):
-        _signal(pid, signal.SIGUSR2)
+    if not (pid and store.runner_alive(sid, {})):
+        # the turn is gone: nothing was written to it, the message stays queued and runs on its own
+        bus.invalidate("sessions")
+        return {"injected": False, "reason": "unsupported", "session": get_session(sid)}
+    _signal(pid, signal.SIGUSR2)
     bus.invalidate("sessions")
     return {"injected": True, "reason": None, "session": get_session(sid)}
 
@@ -952,7 +971,7 @@ def _inject_queue(m: dict) -> tuple[str, int]:
         reason = "plan"
     else:
         reason = ""
-        m["queue"] = [_merged(mine, inject=turn)] + _rest(q, idx)
+        m["queue"] = _front(q, idx, _merged(mine, inject=turn))
         m["updated"] = time.time()
     return reason, int(_num(m.get("pid")))
 
@@ -980,8 +999,11 @@ def steer(sid: str) -> dict:
     # or an engine that cannot be steered gets no signal at all - never a SIGTERM in its place: the message simply
     # runs after the turn (`deferred`), the turn's background work is never stopped by a message.
     deferred = not interrupt or "steer" not in caps or not turn
-    if not deferred and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
-        _signal(pid, signal.SIGUSR1)
+    if not deferred:
+        if pid and store.runner_alive(sid, {}):    # the lock only, as in inject
+            _signal(pid, signal.SIGUSR1)
+        else:
+            deferred = True                        # the turn is gone: nothing to interrupt, the message runs next
     bus.invalidate("sessions")
     return {"steered": True, "interrupted": not deferred, "deferred": deferred, "session": get_session(sid)}
 
@@ -993,7 +1015,7 @@ def _steer_queue(m: dict) -> tuple[bool, int, list, str | None, bool]:
     idx, q = _user_items(m)
     if m.get("state") != "running" or not m.get("pid") or not idx:
         return True, 0, [], None, False
-    m["queue"] = [_merged([q[i] for i in idx], steer=True)] + _rest(q, idx)
+    m["queue"] = _front(q, idx, _merged([q[i] for i in idx], steer=True))
     m["updated"] = time.time()
     pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
     interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")

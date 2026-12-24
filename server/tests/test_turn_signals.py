@@ -35,7 +35,10 @@ def test_a_signal_right_after_the_turn_starts_is_not_lost(mx, monkeypatch, how):
             if how == "stop":
                 self.on_sigterm()
             else:
-                store.update(sid, steer_turn=self.turn_id)
+                with store.edit(sid) as m:      # as the server does: the steered message first, then the signal
+                    m["queue"] = [{"text": "go on NOTOOL", "attachments": [], "source": "web", "kind": "user",
+                                   "at": time.time(), "steer": True}]
+                    m["steer_turn"] = self.turn_id
                 self.on_steer()
         return item
     monkeypatch.setattr(runner_mod.Runner, "_pop", pop)
@@ -46,7 +49,7 @@ def test_a_signal_right_after_the_turn_starts_is_not_lost(mx, monkeypatch, how):
         for s, h in old.items():
             signal.signal(s, h)
     done = [e for e in _raw(sid) if e.get("type") == "mx_done"]
-    assert done and done[-1]["stopped"] is True, "the signal was ignored: the turn ran to its end"
+    assert done and done[0]["stopped"] is True, "the signal was ignored: the turn ran to its end"
 
 
 def test_stop_never_signals_the_pid_of_a_dead_runner(mx):

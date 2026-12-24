@@ -3009,6 +3009,8 @@ export const de: Record<keyof typeof en, string> = {
   "voice.allowMic": "Erlaube das Mikrofon…",
   "voice.tapHint": "Aufnahme läuft - tippe auf ✓, wenn du fertig bist, Esc zum Abbrechen",
   "voice.releaseHint": "Loslassen zum Transkribieren · nach links wischen zum Abbrechen",
+  "voice.releaseSend": "Loslassen, um die ganze Nachricht zu senden · nach links wischen zum Abbrechen",
+  "voice.stopSend": "Ganze Nachricht senden",
   "voice.tooShort": "Aufnahme zu kurz",
   "voice.noSpeech": "Keine Sprache erkannt",
   "voice.failed": "Transkription fehlgeschlagen",

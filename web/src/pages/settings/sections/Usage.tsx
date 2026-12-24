@@ -15,6 +15,7 @@ import { compact } from '@/pages/dashboard/charts'
 import { SettingsCard, SectionStack } from './ui'
 import { DayBars, PeriodBar, fmtShort, resolve, usePeriod, useRolling } from './UsagePeriod'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { facetValues, plansShown } from './usageView'
 
 type Group = 'models' | 'projects' | 'topics' | 'agents' | 'sessions'
 const GROUP_KEY = { models: 'stats.filter.model', projects: 'stats.byProject', topics: 'stats.byTopic', agents: 'stats.byAgent', sessions: 'stats.bySession' } as const
@@ -447,7 +448,7 @@ function rowsOf(data: TokenStats, group: Group, root: string) {
 const dimensions = ['funding', 'provider', 'engine', 'model', 'key', 'pricing'] as const
 const categories = ['unknown', 'reported', 'estimated', 'none', 'subscription', 'api', 'local'] as const
 
-function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void }) {
+function UsageFilters({ facets, filters, set, stale }: { facets: NonNullable<TokenStats['facets']>; filters: Record<string, string>; set: (next: Record<string, string>) => void; stale: boolean }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
   const local = filters.funding === 'local'
@@ -477,7 +478,7 @@ function UsageFilters({ facets, filters, set }: { facets: NonNullable<TokenStats
       {open && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="usage-filters">
         {keys.map((field) => {
           const label = labelFor(field)
-          const options = (facets[field] || []).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
+          const options = facetValues(facets[field], stale && field !== 'funding', filters[field]).map((value) => ({ value: 'v:' + value, label: display(field, value) }))
           return (
             <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
               {label}
@@ -518,6 +519,10 @@ function TokensCard() {
   const active = React.useMemo(() => new Set((q.data?.days || []).filter((d) => d.tokens > 0).map((d) => d.date)), [q.data?.days])
   const [chosenGroup, setGroup] = React.useState<Group>('projects')
   const local = filters.funding === 'local'
+  // the mode (local gateway or not) of the last real answer: while the next one loads, its facets are still shown
+  const shownLocal = React.useRef(local)
+  if (q.data && !q.isPlaceholderData) shownLocal.current = local
+  const otherMode = q.isPlaceholderData && shownLocal.current !== local
   const group = local ? 'models' : chosenGroup === 'agents' && !q.data?.agents?.length ? 'projects' : chosenGroup
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async () => {
@@ -530,6 +535,7 @@ function TokensCard() {
   }
   const n = (v: number) => compact(v, lang)
   const data = q.data
+  const rows = data ? rowsOf(data, group, t('sessions.root')) : []
   const exportQs = '&' + new URLSearchParams(params).toString()
   return (
     <SettingsCard
@@ -541,7 +547,7 @@ function TokensCard() {
         </Button>
       }
     >
-      {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} /></div></Sensitive>}
+      {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} stale={otherMode} /></div></Sensitive>}
       {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />}
       {q.isPending ? (
         <div className="grid gap-3">
@@ -639,14 +645,14 @@ function TokensCard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {data.totals.sessions === 0 && (
+                  {!rows.length && (   // (the local gateway has rows but never sessions)
                     <tr>
                       <td colSpan={6} className="px-2 py-6 text-center text-sm text-muted-foreground">
                         {t('stats.period.none')}
                       </td>
                     </tr>
                   )}
-                  {rowsOf(data, group, t('sessions.root'))
+                  {rows
                     .slice(0, 50)
                     .map((r) => {
                       const share = data.totals.total ? r.c.total / data.totals.total : 0
@@ -718,12 +724,14 @@ function TokensCard() {
 
 export function UsageSection() {
   const plans = useSubscriptionPlans()
+  const shown = plansShown(plans)
   const t = useT()
   return (
     <SectionStack>
       <SettingsCard title={t('stats.subscriptions')}>
         <QuotaCard />
-        {!plans.isError && plans.data?.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+        {shown.plans.map((p) => <SubscriptionPlanCard key={p.id} plan={p} />)}
+        {shown.stale && <p className="text-xs text-muted-foreground">{t('stats.stale')}</p>}
       </SettingsCard>
       <CreditsCard plansReady={!plans.isPending} />
       <TokensCard />

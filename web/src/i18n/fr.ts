@@ -3026,6 +3026,8 @@ export const fr: Record<keyof typeof en, string> = {
   'voice.allowMic': 'Autorisez le micro…',
   'voice.tapHint': 'Enregistrement : touchez ✓ pour finir, Échap pour annuler',
   'voice.releaseHint': 'Relâchez pour transcrire · glissez à gauche pour annuler',
+  'voice.releaseSend': 'Relâchez pour envoyer tout le message · glissez à gauche pour annuler',
+  'voice.stopSend': 'Envoyer tout le message',
   'voice.tooShort': 'Enregistrement trop court',
   'voice.noSpeech': 'Aucune parole détectée',
   'voice.failed': 'La transcription a échoué',

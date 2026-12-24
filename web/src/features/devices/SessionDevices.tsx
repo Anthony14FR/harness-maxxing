@@ -8,6 +8,7 @@ import { useAnswerDeviceAsk, useSessionDevices, useSettings } from '@/lib/querie
 import type { DeviceAsk, Session } from '@/lib/types'
 import { Button, Input } from '@/components/ui'
 import { DeviceWindow } from './DeviceWindow'
+import { secretLabelKey } from './secretLabel'
 
 const opened = new Set<string>()
 
@@ -25,6 +26,7 @@ function SecretField({ ask, onSave }: { ask: DeviceAsk; onSave: (value: string) 
       .catch(() => {}) // the mutation already said why (one message, not two)
       .finally(() => setBusy(false))
   }
+  const label = t(secretLabelKey(ask.key_exists), { key: ask.key || '' })
   return (
     <form onSubmit={save} className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto" data-testid="session-device-secret">
       <Input
@@ -32,9 +34,9 @@ function SecretField({ ask, onSave }: { ask: DeviceAsk; onSave: (value: string) 
         autoComplete="off"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder={t(ask.key_exists ? 'devices.ask.secretReplace' : 'devices.ask.secretNew', { key: ask.key || '' })}
+        placeholder={label}
         className="h-6 min-w-0 flex-1 text-xs sm:w-56"
-        aria-label={t('devices.ask.secretNew', { key: ask.key || '' })}
+        aria-label={label}
       />
       <Button type="submit" size="sm" className="h-6 px-2.5 text-xs" disabled={!value || busy}>
         <KeyRound className="size-3.5" /> {t('devices.ask.secretSave')}

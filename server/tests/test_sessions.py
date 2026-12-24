@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -821,8 +822,9 @@ def test_queued_messages_asked_as_a_side_question_come_back_when_it_fails():
     assert re.search(r"\.catch\(\(e\) => \{[^}]*error: errorMessage\(e\)[^}]*\}\)\s*onFail\?\.\(\)", start)
     col = (web / "Column.tsx").read_text(encoding="utf-8")
     on_ask = col[col.index("const onAsk = async"):col.index("const compact = useCompactSession")]
-    back = re.search(r"const back = \(\) =>\s*composer\.current\?\.bringBack\(\{ text: r\.messages[^\n]*"
-                     r"attachments: r\.messages\.flatMap\(\(m\) => m\.attachments\)", on_ask)
+    back = re.search(r"const back = \(\) => \{\s*const seed = \{ text: r\.messages[^\n]*"
+                     r"attachments: r\.messages\.flatMap\(\(m\) => m\.attachments\) \}\s*"
+                     r"if \(composer\.current\) composer\.current\.bringBack\(seed\)", on_ask)
     assert back and re.search(r"aside\.start\([\s\S]*, back\)\n", on_ask)
 
 
@@ -1735,3 +1737,94 @@ def test_the_oom_check_does_not_hold_the_meta_lock(mx, monkeypatch):
         if w is not None:
             w.join(5)
     assert ok, "the meta lock was held while journalctl ran"
+
+
+def _summary_session(topic, queue, *, turn_kind="compact", caps=("steer", "inject")):
+    """A session whose running turn is a summary: `queue` is what the runner will find."""
+    m = store.new_meta(topic, "Summary")
+    m.update(state="running", turn_id="turn1", turn_kind=turn_kind, runner_caps=list(caps), pid=os.getpid(), queue=queue)
+    store.create(m)
+    return m["id"]
+
+
+def _held_pair():
+    return [service._item("A", [], "web", held=True, client_ids=["c1"]), service._item("B", [], "web", client_ids=["c2"])]
+
+
+def _texts(sid):
+    return [(x["text"], bool(x.get("held"))) for x in store.read(sid)["queue"]]
+
+
+def test_clear_queue_keeps_the_message_a_summary_holds(client, topic, monkeypatch):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    sid = _summary_session(topic, _held_pair())
+    service.clear_queue(sid)
+    assert _texts(sid) == [("A", True)]
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: False)
+    service.stop(sid)
+    assert _texts(sid) == [("A", False)]
+    # no runner left: the held message is a plain queued one again
+    sid = _summary_session(topic, _held_pair())
+    with store.edit(sid) as m:
+        m["state"] = "idle"
+    service.clear_queue(sid)
+    assert _texts(sid) == [("A", False)]
+
+
+@pytest.mark.parametrize("action", ["take_queue", "steer", "inject"])
+def test_edit_steer_and_add_leave_the_held_message_alone(client, topic, monkeypatch, action):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    monkeypatch.setattr(service, "_signal", lambda *a: None)
+    sid = _summary_session(topic, _held_pair(), turn_kind="user" if action == "inject" else "compact")
+    out = getattr(service, action)(sid)
+    if action == "take_queue":
+        assert [x["text"] for x in out["messages"]] == ["B"]
+        assert _texts(sid) == [("A", True)]
+    elif action == "steer":
+        assert _texts(sid) == [("A", True), ("B", False)]     # the held one stays first, B alone is steered
+    else:
+        assert out["injected"] and _texts(sid) == [("A", True), ("B", False)]
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: False)
+    service.stop(sid)
+    assert [x["text"] for x in store.read(sid)["queue"]] == ["A"]
+    # the held message alone: nothing to take, steer or add
+    sid = _summary_session(topic, _held_pair()[:1], turn_kind="user")
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    if action == "take_queue":
+        assert service.take_queue(sid)["messages"] == []
+    else:
+        r = getattr(service, action)(sid)
+        assert not (r.get("steered") or r.get("injected"))
+    assert _texts(sid) == [("A", True)]
+
+
+@pytest.mark.parametrize("action", ["steer", "inject"])
+def test_steer_and_add_keep_the_name_and_silence_of_a_lone_job(client, topic, monkeypatch, action):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    monkeypatch.setattr(service, "_signal", lambda *a: None)
+    sender = {"kind": "cron", "title": "Daily report"}
+    job = service._item("Sum up", [], "cron", silent_ok=True, sender=sender, shown="Report")
+    sid = _summary_session(topic, [job], turn_kind="user")
+    getattr(service, action)(sid)
+    got = store.read(sid)["queue"][0]
+    assert got["source"] == "cron" and got["sender"] == sender and got["shown"] == "Report" and got["silent_ok"]
+    # mixed with a personal request: the silence is not extended to it
+    sid = _summary_session(topic, [job, service._item("Me", [], "web")], turn_kind="user")
+    getattr(service, action)(sid)
+    got = store.read(sid)["queue"][0]
+    assert not got.get("silent_ok") and "sender" not in got
+
+
+@pytest.mark.parametrize("action", ["steer", "inject"])
+@pytest.mark.parametrize("alive", [True, False])
+def test_steer_and_add_announce_only_what_reached_the_engine(client, topic, monkeypatch, action, alive):
+    sent = []
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: alive)
+    monkeypatch.setattr(service, "_signal", lambda pid, sig: sent.append(sig))
+    sid = _summary_session(topic, [service._item("B", [], "web")], turn_kind="user")
+    r = getattr(service, action)(sid)
+    done = r["interrupted"] if action == "steer" else r["injected"]
+    assert done is alive and len(sent) == (1 if alive else 0)
+    if action == "steer":
+        assert r["steered"] and r["deferred"] is (not alive)
+    assert [x["text"] for x in store.read(sid)["queue"]] == ["B"]     # still queued either way

@@ -83,7 +83,7 @@ import { AsidePanel, useAside } from './Aside'
 import { LayoutPicker } from './LayoutPicker'
 import { MIN_W } from './layouts'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
-import { focusComposer, groupAt, loadDraft, MAX_STACK, outboxMove, saveDraft, saveQuotes, seedComposer, useSessionsUI, usePending, usePendingFor, type Col, type OutboxEntry, type Seed } from './store'
+import { focusComposer, groupAt, keepInDraft, loadDraft, MAX_STACK, outboxMove, saveDraft, saveQuotes, seedComposer, useSessionsUI, usePending, usePendingFor, type Col, type OutboxEntry, type Seed } from './store'
 import { Thread, type ThreadHandle } from './Thread'
 import { Composer, type ComposerHandle } from './Composer'
 import { VoiceCall } from '@/features/voice/VoiceCall'
@@ -525,8 +525,12 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     }
     usePending.getState().clearQueued(sid)
     // the queue is already emptied: a question refused or failed puts its messages back in the composer, not lost
-    const back = () =>
-      composer.current?.bringBack({ text: r.messages.map((m) => m.text).filter(Boolean).join('\n\n'), quotes: [], attachments: r.messages.flatMap((m) => m.attachments) })
+    // (the composer went away meanwhile - another page: they land in the session's stored draft, once)
+    const back = () => {
+      const seed = { text: r.messages.map((m) => m.text).filter(Boolean).join('\n\n'), quotes: [], attachments: r.messages.flatMap((m) => m.attachments) }
+      if (composer.current) composer.current.bringBack(seed)
+      else keepInDraft(sid, seed)
+    }
     aside.start(r.messages.map((m) => [m.text, ...m.attachments.map((a) => `- ${a}`)].filter(Boolean).join('\n')).join('\n\n'), back)
   }
   const compact = useCompactSession()

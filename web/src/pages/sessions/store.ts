@@ -609,6 +609,7 @@ export function loadDraft(k: string): string {
   }
 }
 import { DRAFT_EVENT, reportDraftFiles } from '@/lib/drafts'
+import { draftWith, draftWithout } from './draftBack'
 export { DRAFT_EVENT }
 /* Files that arrive for a composer from outside it (shared to the installed app: pwa/share.ts): they wait here
  * until that composer is there. */
@@ -644,6 +645,22 @@ export function prefillDraft(k: string, prompt: string) {
   } catch {
     /* quota / private mode */
   }
+  window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: k }))
+}
+
+/** Messages taken out of the queue come back into the draft of `k` (its composer is not on screen). Returns the files
+ *  this added, to undo it with `unkeepFromDraft`. */
+export function keepInDraft(k: string, back: { text: string; attachments: string[] }): string[] {
+  const r = draftWith(loadDraft(k), loadAtts(k), back)
+  if (r.text !== loadDraft(k)) saveDraft(k, r.text)
+  if (r.added.length) saveAtts(k, r.atts)
+  window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: k }))
+  return r.added
+}
+/** The files `keepInDraft` added leave the stored draft again. */
+export function unkeepFromDraft(k: string, added: string[]) {
+  if (!added.length) return
+  saveAtts(k, draftWithout(loadAtts(k), added))
   window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: k }))
 }
 

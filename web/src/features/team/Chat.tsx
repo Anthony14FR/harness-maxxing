@@ -35,6 +35,7 @@ import { AddFriendDialog, useOpenDm } from './Friends'
 import { ChatAvatar, chatTitle, friendsOf, nameOf, PersonAvatar, personOf, Tick, TypingDots, usePresence, useTypingLabel } from './people'
 import { copyText, linkParts } from './text'
 import { PinBar, PinMark, usePins } from './Pins'
+import { textBubble } from './delivery'
 
 // Times and days of the workspace zone (Settings -> General), not the browser's.
 const fmt = (at: number, lang: string, tz: string, opts: Intl.DateTimeFormatOptions) => formatIn(at, lang, tz, opts)
@@ -726,19 +727,13 @@ function MessageRow({
                   {pinned && <PinMark mine={mine} />}
                   {!!m.edited && <span>{t('team.msg.edited')}</span>}
                   {clock(m.at, lang, tz)}
-                  {mine && !!m.pending?.length && (
-                    <span title={t('team.notDelivered', { names: m.pending.map((p) => personOf(team, p).name).join(', ') })}>
-                      <Clock className="size-3" />
-                    </span>
-                  )}
-                  {mine && !!m.undelivered?.length && (
-                    <span title={t('team.undelivered', { names: m.undelivered.map((p) => personOf(team, p).name).join(', ') })}>
-                      <AlertCircle className="size-3 text-primary-foreground" />
-                    </span>
-                  )}
+                  <DeliveryMarks team={team} m={m} mine={mine} />
                 </span>
               </div>
             ) : null}
+            {mine && !m.deleted && !textBubble(m) && (!!m.pending?.length || !!m.undelivered?.length) && (
+              <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground"><DeliveryMarks team={team} m={m} mine={mine} bubble={false} /></span>
+            )}
             {!selecting && !m.deleted && !m.sending && (
               <MessageTools team={team} chat={chat} m={m} mine={right} own={mine} compact={compact} onForward={() => onForward(m)} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onPin={onPin} pinned={pinned} />
             )}
@@ -762,6 +757,26 @@ function MessageRow({
         </div>
       </div>
     </div>
+  )
+}
+
+/** The clock (waiting) and alert (never delivered) marks of a sent message. */
+function DeliveryMarks({ team, m, mine, bubble = true }: { team: TeamState | undefined; m: TeamMessage; mine: boolean; bubble?: boolean }) {
+  const t = useT()
+  const names = (ids: string[]) => ids.map((p) => personOf(team, p).name).join(', ')
+  return (
+    <>
+      {mine && !!m.pending?.length && (
+        <span title={t('team.notDelivered', { names: names(m.pending) })}>
+          <Clock className="size-3" />
+        </span>
+      )}
+      {mine && !!m.undelivered?.length && (
+        <span title={t('team.undelivered', { names: names(m.undelivered) })}>
+          <AlertCircle className={cn('size-3', bubble ? 'text-primary-foreground' : 'text-destructive')} />
+        </span>
+      )}
+    </>
   )
 }
 

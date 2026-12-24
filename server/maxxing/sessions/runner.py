@@ -369,6 +369,8 @@ class Runner:
             return
         if self.voice_wait:                            # a voice message waiting for its transcript: never lost, the
             return                                     # steered message runs right after it
+        if not (_head(m) or {}).get("steer"):
+            return                                     # taken back (Edit, Clear) before the signal: nothing to steer
         self.interrupted = True
         if self.proc is None:                          # right after the pop, no process yet (none kept with work):
             self.stop_flag.set()                       # nothing to protect - the turn ends before it starts and the
@@ -1628,13 +1630,21 @@ class Runner:
             self.steer_pending = False
             return False
         if not pr.stream or pr.stdin.closed:           # nothing can reach it but a kill: the message waits its turn
+            if not (_head(store.read_cached(self.sid)) or {}).get("steer"):
+                self.steer_pending = self.interrupted = False   # taken back meanwhile: the turn goes on
+                return False
             if not pr.busy():                          # no protected work: the turn ends as it always did
                 return self._steer_stop()
             self.steer_pending = self.interrupted = False
             self.note(STEER_WAITS, wait="turn")
             return False
         if pr.turn_done:                               # nothing (left) to interrupt: only background tasks run
+            if pr.holds():                             # a launch not confirmed yet (or a sub-agent): the message stays
+                return False                           # queued and goes in once the process can take it
             self.steer_pending = False
+            if not (_head(store.read_cached(self.sid)) or {}).get("steer"):
+                self.interrupted = False               # taken back while it waited: nothing to hand over
+                return False
             return True
         if pr.interrupt_at is None:
             if pr.busy():

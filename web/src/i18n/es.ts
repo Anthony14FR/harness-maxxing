@@ -3009,6 +3009,8 @@ export const es: Record<keyof typeof en, string> = {
   "voice.allowMic": "Permite el micrófono…",
   "voice.tapHint": "Grabando: toca ✓ para terminar, Esc para cancelar",
   "voice.releaseHint": "Suelta para transcribir · desliza a la izquierda para cancelar",
+  "voice.releaseSend": "Suelta para enviar el mensaje completo · desliza a la izquierda para cancelar",
+  "voice.stopSend": "Enviar el mensaje completo",
   "voice.tooShort": "Grabación demasiado corta",
   "voice.noSpeech": "No se detectó voz",
   "voice.failed": "La transcripción falló",

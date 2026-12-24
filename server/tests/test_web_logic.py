@@ -3325,8 +3325,8 @@ def test_an_animated_avatar_is_watched_and_the_css_pauses_the_ones_marked_off():
 
 def test_a_team_message_never_delivered_is_not_shown_as_delivered():
     chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
-    i = chat.index("m.undelivered?.length")                           # its own mark, apart from the clock of `pending`
-    assert "team.undelivered" in chat[i:i + 400] and "m.undelivered.map" in chat[i:i + 400]
+    i = chat.index("m.undelivered?.length", chat.index("function DeliveryMarks("))   # its own mark, not the clock of `pending`
+    assert "team.undelivered" in chat[i:i + 400] and "names(m.undelivered)" in chat[i:i + 400]
     assert "team.undelivered" in (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
 
 
@@ -3778,3 +3778,96 @@ def test_the_palette_says_nothing_found_only_when_no_session_or_result_is_listed
     assert out == [False, False, True]
     src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
     assert re.search(r"showEmpty\(sessions\.length, Object\.keys\(asyncGroups\)\.length\) && \(\s*<Cmdk\.Empty", src)
+
+
+def test_the_call_screen_menu_stays_while_a_device_is_shared_even_if_it_went_offline(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "voice" / "call" / "screenMenu.ts", """
+        const a = { id: 'a' }
+        return [m.screenMenu([a], null), m.screenMenu([], a), m.screenMenu(undefined, a), m.screenMenu([], null), m.screenMenu(undefined, null)]""")
+    assert [o["show"] for o in out] == [True, True, True, False, False]
+    call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "screenMenu(liveDevices, device).show && (" in call and "!!liveDevices?.length && (" not in call
+    assert out[0]["devices"] == [{"id": "a"}] and out[1]["devices"] == []
+
+
+def test_messages_taken_back_while_the_composer_is_away_land_once_in_the_draft_and_leave_without_touching_other_files(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "sessions" / "draftBack.ts", """
+      const memo = { path: '/w/memo.txt', name: 'memo.txt', size: 3 }
+      const photo = { path: '/w/photo.png', name: 'photo.png', size: 9 }
+      // a question refused after the composer went away: its text and files come back to the stored draft
+      const a = m.draftWith('annexe', [], { text: 'the question', attachments: ['/w/memo.txt'] })
+      // the draft already carried the photo: coming back adds nothing for it, undoing it leaves it attached
+      const b = m.draftWith('', [photo], { text: '', attachments: ['/w/photo.png', '/w/memo.txt', '/w/memo.txt'] })
+      return { a: [a.text, a.atts.map((x) => x.path), a.added],
+               b: [b.text, b.atts.map((x) => x.path), b.added],
+               undoA: m.draftWithout(a.atts, a.added).map((x) => x.path),
+               undoB: m.draftWithout(b.atts, b.added).map((x) => x.path),
+               nothing: m.draftWithout([memo], []).length }""")
+    assert out == {"a": ["the question\n\nannexe", ["/w/memo.txt"], ["/w/memo.txt"]],
+                   "b": ["", ["/w/photo.png", "/w/memo.txt"], ["/w/memo.txt"]],
+                   "undoA": [], "undoB": ["/w/photo.png"], "nothing": 1}
+
+
+def test_the_composer_and_the_column_use_the_stored_draft_when_the_box_is_away():
+    col = (WEB / "pages" / "sessions" / "Column.tsx").read_text(encoding="utf-8")
+    back = col[col.index("const back = () =>"):col.index("aside.start(")]
+    assert "else keepInDraft(sid, seed)" in back                      # not only `composer.current?.bringBack`
+    comp = (WEB / "pages" / "sessions" / "Composer.tsx").read_text(encoding="utf-8")
+    edit = comp[comp.index("const editQueue"):comp.index("const uploading =")]
+    assert "addedHere" in edit and "unkeepFromDraft" in edit
+    assert "!local.attachments.includes(x.path)" not in edit and "local.attachments.filter((p) => !got.attachments" not in edit
+
+
+USAGE = WEB / "pages" / "settings" / "sections" / "Usage.tsx"
+USAGE_VIEW = USAGE.with_name("usageView.ts")
+
+
+def test_usage_filters_offer_nothing_while_the_facets_are_those_of_the_previous_mode(tmp_path):
+    out = _run_ts(tmp_path, USAGE_VIEW, """return [m.facetValues(['openai#1', 'unknown'], true), m.facetValues(['harness'], true, 'harness'),
+        m.facetValues(['harness', 'key:123'], false), m.facetValues(undefined, false)]""")
+    assert out == [[], ["harness"], ["harness", "key:123"], []]
+    src = USAGE.read_text(encoding="utf-8")
+    assert "facetValues(facets[field], stale && field !== 'funding'" in src and "stale={otherMode}" in src
+    assert "otherMode = q.isPlaceholderData && shownLocal.current !== local" in src   # a new period keeps the choices
+
+
+def test_a_failed_refresh_keeps_the_last_subscription_plans_and_says_so(tmp_path):
+    out = _run_ts(tmp_path, USAGE_VIEW, """const d = { plans: [{ id: 'chatgpt' }] }
+        return [m.plansShown({ data: d, isError: false }), m.plansShown({ data: d, isError: true }),
+          m.plansShown({ data: undefined, isError: true })]""")
+    assert out == [{"plans": [{"id": "chatgpt"}], "stale": False}, {"plans": [{"id": "chatgpt"}], "stale": True},
+                   {"plans": [], "stale": False}]
+    src = USAGE.read_text(encoding="utf-8")
+    assert "!plans.isError &&" not in src and "shown.plans.map(" in src and "{shown.stale && " in src
+
+
+def test_the_usage_table_is_empty_from_its_rows_not_from_the_session_count():
+    # the local gateway counts requests and tokens, never sessions: its rows must not come with "nothing used"
+    src = USAGE.read_text(encoding="utf-8")
+    table = src[src.index('<tbody className="divide-y">'):]
+    empty = table[:table.index("stats.period.none")]
+    assert "{!rows.length && (" in empty and "totals.sessions" not in empty
+
+
+def test_the_secret_field_of_a_device_request_is_named_like_its_placeholder(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "devices" / "secretLabel.ts", "return [m.secretLabelKey(true), m.secretLabelKey(false), m.secretLabelKey()]")
+    bar = (WEB / "features" / "devices" / "SessionDevices.tsx").read_text(encoding="utf-8")
+    assert "placeholder={label}" in bar and "aria-label={label}" in bar
+    assert out == ["devices.ask.secretReplace", "devices.ask.secretNew", "devices.ask.secretNew"]
+
+
+def test_team_delivery_marks_have_a_place_for_files_polls_and_summaries(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "team" / "delivery.ts", """return [m.textBubble({ text: 'hi' }), m.textBubble({ text: '' }),
+        m.textBubble({ kind: 'poll', text: 'q' }), m.textBubble({ kind: 'summary', text: 's' }), m.textBubble({ text: 'x', deleted: true })]""")
+    chat = (WEB / "features" / "team" / "Chat.tsx").read_text(encoding="utf-8")
+    assert "mine && !m.deleted && !textBubble(m) && (" in chat and chat.count("<DeliveryMarks ") == 2
+    assert out == [True, False, False, False, False]
+
+
+def test_every_dictation_setting_says_what_the_release_does(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "voice" / "end.ts", """const s = (r, a) => ({ send_recording: r, auto_send: a })
+        return [m.voiceEnd(true, s(false, false)), m.voiceEnd(true, s(true, false)), m.voiceEnd(false, s(false, false)),
+          m.voiceEnd(false, s(false, true)), m.voiceEnd(true, undefined)].map((e) => [e, m.sendsAll(e)])""")
+    mic = (WEB / "features" / "voice" / "VoiceButton.tsx").read_text(encoding="utf-8")
+    assert "sendsAll(end) ? t('voice.stopSend')" in mic and "sendsAll(end) ? t('voice.releaseSend')" in mic
+    assert out == [["attach", False], ["send", True], ["draft", False], ["text", True], ["attach", False]]

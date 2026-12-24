@@ -11,6 +11,7 @@ import { cn, copyText } from '@/lib/utils'
 import { useT, type TFn } from '@/i18n'
 import { errorMessage, isApiError } from '@/lib/api'
 import { appendDraft } from '@/lib/drafts'
+import { sendsAll, voiceEnd, type VoiceEnd } from './end'
 import { Button, Spinner, Tooltip, TooltipContent, TooltipRoot, TooltipTrigger, toast } from '@/components/ui'
 import { transcribe, useVoice } from './api'
 import { MicError, fmtClock, micUnavailable, useRecorder } from './recorder'
@@ -103,6 +104,7 @@ export function VoiceButton({
   const asMessage = !!onVoiceMessage && voice?.settings.direct !== false
   // what this recording becomes, decided when it starts (a settings change meanwhile does not change it)
   const mode = React.useRef(asMessage)
+  const end = React.useRef<VoiceEnd>(voiceEnd(asMessage, voice?.settings))
   const instant = React.useRef(false)
   const keepKey = React.useRef(draftKey)
   keepKey.current = draftKey
@@ -152,8 +154,8 @@ export function VoiceButton({
   // The row stays a moment after the end, as it last was (no jump back to the bar, no click falling on Send).
   const [leaving, setLeaving] = React.useState(false)
   const was = React.useRef(active)
-  const shown = React.useRef({ transcribing: false, starting: false, mode: asMessage })
-  if (active) shown.current = { transcribing: phase === 'transcribing', starting: rec.state === 'starting', mode: mode.current }
+  const shown = React.useRef({ transcribing: false, starting: false, mode: asMessage, end: end.current })
+  if (active) shown.current = { transcribing: phase === 'transcribing', starting: rec.state === 'starting', mode: mode.current, end: end.current }
   React.useEffect(() => {
     if (was.current === active) return
     was.current = active
@@ -178,7 +180,7 @@ export function VoiceButton({
       const text = out.text.trim()
       if (!text) toast.info(t('voice.noSpeech'))
       else if (!mounted.current && draftKey) saveDictation(draftKey, text, t) // the box is gone: into its draft
-      else live.current.onTranscript(text, !!voice?.settings.auto_send)
+      else live.current.onTranscript(text, end.current === 'text')
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') toast.error(t('voice.failed'), micErrorText(t, e))
     } finally {
@@ -236,6 +238,7 @@ export function VoiceButton({
 
   const begin = async () => {
     mode.current = asMessage
+    end.current = voiceEnd(asMessage, voice?.settings)
     instant.current = voice?.settings.send_recording === true
     try {
       await rec.start()
@@ -347,7 +350,7 @@ export function VoiceButton({
           transcribing={shown.current.transcribing}
           starting={shown.current.starting}
           leaving={!active}
-          asMessage={shown.current.mode}
+          end={shown.current.end}
           elapsed={active ? rec.elapsed : shownElapsed.current}
           level={rec.levelRef}
           ptt={ptt}
@@ -367,7 +370,7 @@ function RecordingBar({
   transcribing,
   starting,
   leaving,
-  asMessage,
+  end,
   elapsed,
   level,
   ptt,
@@ -379,7 +382,7 @@ function RecordingBar({
   transcribing: boolean
   starting: boolean
   leaving: boolean
-  asMessage: boolean
+  end: VoiceEnd
   elapsed: number
   level: React.RefObject<number>
   ptt: boolean
@@ -388,7 +391,7 @@ function RecordingBar({
   onStop: () => void
 }) {
   const t = useT()
-  const stopLabel = asMessage ? t('vchip.finish') : t('voice.stop')
+  const stopLabel = sendsAll(end) ? t('voice.stopSend') : end === 'attach' ? t('vchip.finish') : t('voice.stop')
   return (
     <div
       ref={barRef}
@@ -425,7 +428,7 @@ function RecordingBar({
             {/* the spectrum takes the room left (the oldest bars are clipped on a phone), the hint only on a wide box */}
             <LiveSpectrum level={level} className="max-w-52 flex-1" />
             <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground @max-lg:hidden">
-              {starting ? t('voice.allowMic') : ptt ? (asMessage ? t('vchip.releaseHint') : t('voice.releaseHint')) : t('voice.tapHint')}
+              {starting ? t('voice.allowMic') : ptt ? (sendsAll(end) ? t('voice.releaseSend') : end === 'attach' ? t('vchip.releaseHint') : t('voice.releaseHint')) : t('voice.tapHint')}
             </span>
           </span>
         )}

@@ -3009,6 +3009,8 @@ export const ja: Record<keyof typeof en, string> = {
   "voice.allowMic": "マイクを許可してください…",
   "voice.tapHint": "録音中 - 終わったら ✓ をタップ、Esc でキャンセル",
   "voice.releaseHint": "離すと文字起こし · 左にスライドでキャンセル",
+  "voice.releaseSend": "指を離すとメッセージ全体を送信 · 左にスライドでキャンセル",
+  "voice.stopSend": "メッセージ全体を送信",
   "voice.tooShort": "録音が短すぎます",
   "voice.noSpeech": "音声が検出されませんでした",
   "voice.failed": "文字起こしに失敗しました",
