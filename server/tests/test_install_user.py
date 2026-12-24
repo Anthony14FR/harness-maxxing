@@ -144,3 +144,21 @@ def test_secrets_of_the_caller_stay_off_the_command_line():
     assert "install.sh --secure" in line and "sk-secret" not in line
     assert "sk-secret" in r.stdout and "ui.example.com" in r.stdout
     assert r.returncode == 7                          # the code of the run made as root
+
+
+@pytest.mark.skipif(not shutil.which("script"), reason="needs script (util-linux) for a terminal")
+def test_going_on_as_root_hands_over_what_the_caller_gave_not_the_user_mode_values(tmp_path):
+    """USERMODE forced FIREWALL, SSH_HARDEN, SWAP and SYSTEM_CLOCK to their no-change values before want_root copied the
+    caller's variables for root: a first install started by a normal user lost SWAP=1 and SYSTEM_CLOCK=follow."""
+    home = tmp_path / "home"
+    home.mkdir()
+    snippet = ('id() { if [ "$1" = -u ]; then echo 1000; else command id "$@"; fi; }; '
+               f'MAXXING_INSTALL_LIB=1 source "{INSTALL}"; set +e; ' + ASKED + 'ask_yn() { return 0; }; '
+               'echo "USER $FIREWALL $SSH_HARDEN $SWAP $SYSTEM_CLOCK"; '
+               'sudo() { [ "$1" = -n ] || { cat "$WORK/env"; : > "$WORK/env.root"; return 7; }; }; want_root --secure')
+    given = {"FIREWALL": "1", "SSH_HARDEN": "1", "SWAP": "1", "SYSTEM_CLOCK": "follow", "TIMEZONE": "Europe/Paris", "ENGINE": "codex", "PORT": "9000"}
+    r = subprocess.run(["script", "-qec", f"bash -c {shlex.quote(snippet)}", "/dev/null"], capture_output=True, text=True, timeout=60,
+                       env={"PATH": "/usr/bin:/bin", "HOME": str(home), "SHELL": "/bin/bash", **given})
+    assert "USER 0 0 0 keep" in r.stdout, "a user installation must keep the no-change values"
+    for name, value in given.items():
+        assert f"export {name}={value}" in r.stdout, f"{name} given by the caller is not handed to root:\n{r.stdout}"

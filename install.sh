@@ -152,6 +152,8 @@ if [ "$USERMODE" = 1 ]; then
   UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$SERVICE.service"
   SYSTEMCTL=(systemctl --user)
   DEFAULT_STATE=""                          # never the system one: the command always names its state folder
+  # a user installation touches none of these; what the caller gave is still what want_root hands to root
+  CALLER_FIREWALL=$FIREWALL; CALLER_SSH_HARDEN=$SSH_HARDEN; CALLER_SWAP=$SWAP; CALLER_SYSTEM_CLOCK=$SYSTEM_CLOCK
   FIREWALL=0; SSH_HARDEN=0; SWAP=0; SYSTEM_CLOCK=keep
   umask 022                                 # like root's: nothing we install is writable by the user's group
 fi
@@ -586,7 +588,7 @@ want_root() {
     info "Without root (this machine only, no domain name): the same command ending with | bash -s -- --user"
     echo; exit 3
   fi
-  local file="" v cmd
+  local file="" v c val cmd
   [ -z "$SELF_DIR" ] || file="$SELF_DIR/$(basename -- "${BASH_SOURCE[0]}")"
   if [ -z "$file" ]; then                     # piped into bash: this text cannot be read twice, take it again
     file="$WORK/install.sh"
@@ -596,7 +598,10 @@ want_root() {
   # what the caller set goes through a private file (removed at exit): not every sudo keeps variables, and a token
   # never shows in `ps`
   for v in "${ROOT_VARS[@]}"; do              # (the tokens are no longer exported here: taken when they have a value)
-    case "$v" in *_TOKEN|*_KEY) [ -n "${!v:-}" ] ;; *) printenv "$v" >/dev/null ;; esac && printf 'export %s=%q\n' "$v" "${!v}"
+    case "$v" in *_TOKEN|*_KEY) [ -n "${!v:-}" ] ;; *) printenv "$v" >/dev/null ;; esac || continue
+    val=${!v}
+    case "$v" in FIREWALL|SSH_HARDEN|SWAP|SYSTEM_CLOCK) c=CALLER_$v; val=${!c-$val} ;; esac   # not the user-mode values
+    printf 'export %s=%q\n' "$v" "$val"
   done > "$WORK/env" || true
   set -- bash -c '. "$1"; : > "$1.root"; shift; exec bash "$@"' _ "$WORK/env" "$file" "$@"
   local rc=0
