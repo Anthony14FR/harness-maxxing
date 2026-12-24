@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import datetime, tzinfo
 
 from . import config, logs, workspace_time
 
@@ -27,6 +28,8 @@ MESSAGE_MAX = 64_000       # characters of one journal entry masked at once (a m
 Q_MAX = 200
 _PREFIX = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)(?::\s+| [\w.]+: )")
 _NAMES = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 3}
+# chained exceptions: a blank line and the sentence between two tracebacks of the same unit belong to the trace
+_CHAIN = re.compile(r"^(\s*$|The above exception was the direct cause|During handling of the above exception)")
 _CONTINUES = re.compile(r"^(\s|Traceback \(most recent call last\)|[\w.]+(Error|Exception|Warning)\b)")
 
 
@@ -92,7 +95,7 @@ def parse(out: str, floor: int = 0) -> list[dict]:
             m = _PREFIX.match(text)
             if m:
                 level = _NAMES[m.group(1)]
-            elif unit == prev_unit and prev_level >= 2 and _CONTINUES.match(text):
+            elif unit == prev_unit and prev_level >= 2 and (_CONTINUES.match(text) or _CHAIN.match(text)):
                 level = prev_level                      # the lines of a traceback
             else:
                 level = _priority(ev.get("PRIORITY"))
@@ -133,10 +136,15 @@ def search(units: list[str], *, lines: int = 200, since: str = "", level: str = 
             if LEVELS.index(r["level"]) >= floor and (not needle or needle in r["text"].casefold())
             and (r["unit"] not in mention or mention[r["unit"]] in r["text"])]
     out = keep[-lines:]
-    return {"lines": [format_row(r) for r in out], "rows": out, "matched": len(keep), "scanned": scanned,
+    tz = workspace_time.zone()
+    return {"lines": [format_row(r, tz) for r in out], "rows": out, "matched": len(keep), "scanned": scanned,
             "truncated": scanned >= SCAN_MAX}
 
 
-def format_row(r: dict) -> str:
-    when = workspace_time.fmt(r["at"], "%Y-%m-%dT%H:%M:%S%z", "-") if r["at"] else "-"
+def format_row(r: dict, tz: tzinfo | None = None) -> str:
+    """`tz`: the workspace zone, resolved once by the caller (reading it loads the config) for all the rows."""
+    try:
+        when = datetime.fromtimestamp(float(r["at"]), tz or workspace_time.zone()).strftime("%Y-%m-%dT%H:%M:%S%z") if r["at"] else "-"
+    except (TypeError, ValueError, OverflowError, OSError):
+        when = "-"                                      # out of range: as workspace_time.fmt
     return f"{when} {r['unit'] or '-'}: {r['text']}"

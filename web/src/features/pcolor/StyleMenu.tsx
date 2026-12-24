@@ -16,6 +16,17 @@ const EMOJIS = ['🚀', '🧠', '🛒', '📈', '🎬', '🛠️', '🌐', '💼
 const HUE_TRACK = `linear-gradient(90deg, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `oklch(0.65 0.15 ${h})`).join(', ')})`
 const dot = 'grid aspect-square w-full place-items-center rounded-full outline-none ring-offset-2 ring-offset-popover focus-visible:ring-2 focus-visible:ring-ring'
 
+// The panel is made of plain buttons and sliders, which the menu's own navigation (arrows over menu rows, Tab blocked)
+// never focuses: Tab / Shift+Tab go from one to the next inside it, before the menu sees the key.
+function tabInPanel(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== 'Tab') return
+  e.preventDefault()
+  e.stopPropagation()
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input')]
+  const at = all.indexOf(document.activeElement as HTMLElement)
+  all.at(e.shiftKey ? (at < 0 ? -1 : at - 1) : (at + 1) % all.length)?.focus()
+}
+
 export function ProjectStyleSub({ project, onMoreEmoji }: { project: Project; onMoreEmoji: () => void }) {
   const t = useT()
   return (
@@ -23,7 +34,7 @@ export function ProjectStyleSub({ project, onMoreEmoji }: { project: Project; on
       <DropdownMenuSubTrigger data-testid="project-style">
         <Palette /> {t('pcolor.style')}
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent sideOffset={8} className="w-72 p-3" data-testid="project-style-panel">
+      <DropdownMenuSubContent sideOffset={8} className="w-72 p-3" data-testid="project-style-panel" onKeyDown={tabInPanel}>
         <StylePanel name={project.name} onMoreEmoji={onMoreEmoji} />
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -52,6 +63,12 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
     setH(nh)
     setC(nc)
     preview(format(nh, nc))
+  }
+  // a color picked in the palette or at random moves the sliders too (they read the color only when the panel opens)
+  const pick = (v: string) => {
+    const q = parse(v)
+    if (q) (setH(q.h), setC(q.c))
+    saveColor(v)
   }
   const commit = () => saveColor(format(h, c))
   const label = 'px-0.5 pb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase'
@@ -89,7 +106,7 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
       <div className={cn(label, 'mt-3')}>{t('pcolor.color')}</div>
       <div className="grid grid-cols-7 gap-[7px]">
         {PALETTE.map(({ id, color: v }) => (
-          <button key={id} type="button" title={t(`pcolor.c.${id}` as TKey)} aria-label={t(`pcolor.c.${id}` as TKey)} aria-pressed={v === color} onClick={() => (setCustom(false), saveColor(v))} className={cn(dot, 'pc-dot', v === color && 'ring-2 ring-foreground/70')} style={pcVars(v)}>
+          <button key={id} type="button" title={t(`pcolor.c.${id}` as TKey)} aria-label={t(`pcolor.c.${id}` as TKey)} aria-pressed={v === color} onClick={() => (setCustom(false), pick(v))} className={cn(dot, 'pc-dot', v === color && 'ring-2 ring-foreground/70')} style={pcVars(v)}>
             {v === color && <Check className="size-3.5 text-white" strokeWidth={3} />}
           </button>
         ))}
@@ -97,7 +114,7 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
           type="button"
           title={t('pcolor.random')}
           aria-label={t('pcolor.random')}
-          onClick={() => saveColor(randomColor(others, color))}
+          onClick={() => pick(randomColor(others, color))}
           className={dot}
           style={{ background: 'conic-gradient(oklch(0.65 0.17 30), oklch(0.65 0.17 142), oklch(0.65 0.17 256), oklch(0.65 0.17 312), oklch(0.65 0.17 30))' }}
         />

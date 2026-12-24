@@ -448,7 +448,7 @@ function TaskCard({ task, project, today, hidden, lifted, ref, selected, selecti
         else ctx.props.onContextMenu?.(e)
       }}
       className={cn(
-        'group relative grid cursor-pointer gap-2 rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow] outline-none select-none [-webkit-touch-callout:none]',
+        'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow] outline-none select-none [-webkit-touch-callout:none]',
         'hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring',
         overdue && 'border-destructive/40',
         hidden && 'hidden',

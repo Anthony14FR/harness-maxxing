@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -200,6 +201,14 @@ def rsa_verify(n: int, e: int, message: bytes, signature: bytes) -> bool:
     em = pow(s, e, n).to_bytes(k, "big")
     expected = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
     return hmac.compare_digest(em, expected)
+
+
+def _save(fn: Any) -> Any:
+    """Read-modify-write teams.json for what is only remembered (a conversation's address, the space): a damaged file
+    (kept as it is, StateUnreadable) never loses an incoming message, the values stay in memory (None is returned)."""
+    with contextlib.suppress(store.StateUnreadable):
+        return store.change(CID, fn)
+    return None
 
 
 class AuthError(Exception):
@@ -582,7 +591,7 @@ class TeamsChannel(Channel):
         if self._space == entry:
             return
         self._space = entry
-        await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("space", dict(entry)))
+        await asyncio.to_thread(_save, lambda d: d.__setitem__("space", dict(entry)))
 
     async def _channel_event(self, activity: dict) -> None:
         """A channel of a session deleted by hand: forgotten, and a new one opened for the open session."""
@@ -621,7 +630,7 @@ class TeamsChannel(Channel):
                 del c[k]                                    # never the home: alerts go there
             if bot:
                 d["bot"] = bot
-        await asyncio.to_thread(store.change, CID, fn)
+        await asyncio.to_thread(_save, fn)
 
     async def _room_of(self, chat: str) -> str:
         """The space key ("team:<group>") when `chat` is the channel of a session place ("channels"), else ""."""
@@ -725,7 +734,7 @@ class TeamsChannel(Channel):
             c = d.setdefault("conv", {})
             c.pop(chat, None)
             c[chat] = entry
-        await asyncio.to_thread(store.change, CID, fn)
+        await asyncio.to_thread(_save, fn)
 
     async def _conv_url(self, chat: str, thread: str | None) -> str:
         if chat.startswith(TEAM):                           # a session's channel: the channel is the conversation

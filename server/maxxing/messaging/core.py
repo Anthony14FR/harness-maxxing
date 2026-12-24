@@ -107,8 +107,12 @@ def _unique(p: Path) -> Path:
     """A free name, reserved (an empty file made with O_EXCL): two files of the same name at once never share it,
     and a dangling link is taken (writing through it lands elsewhere)."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    names = [p, *(p.with_name(f"{p.stem}-{k}{p.suffix}") for k in range(2, 1000))]
-    for q in [*names, p.with_name(f"{p.stem}-{secrets.token_hex(3)}{p.suffix}")]:
+    def names():                                       # made on demand: a free name costs no other
+        yield p
+        for k in range(2, 1000):
+            yield p.with_name(f"{p.stem}-{k}{p.suffix}")
+        yield p.with_name(f"{p.stem}-{secrets.token_hex(3)}{p.suffix}")
+    for q in names():
         try:
             os.close(os.open(q, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             return q

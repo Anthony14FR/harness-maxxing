@@ -514,3 +514,13 @@ def test_a_slack_link_keeps_the_parentheses_of_its_address(md, expect):
 def test_a_plain_link_whose_text_is_an_address_with_parentheses_is_written_once():
     url = "https://x.io/Python_(language)"
     assert mfmt.convert(f"[{url}]({url})", "plain") == url
+def test_a_free_attachment_name_builds_no_fallback_names(tmp_path, monkeypatch):
+    """The 998 numbered names and the random one were all built before the first try, for every file received."""
+    import pathlib
+    made = []
+    real = pathlib.PurePath.with_name
+    monkeypatch.setattr(pathlib.PurePath, "with_name", lambda self, n: made.append(n) or real(self, n))
+    assert mcore._unique(tmp_path / "report.txt").name == "report.txt" and not made
+    assert mcore._unique(tmp_path / "report.txt").name == "report-2.txt" and len(made) == 1
+    (tmp_path / "x.txt").touch()
+    assert mcore._unique(tmp_path / "x.txt").name == "x-2.txt"

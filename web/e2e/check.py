@@ -559,6 +559,15 @@ def j_settings_nav(r: Run) -> None:
     r.settle(pg)
     if not pg.locator("main input[type=password]").count():
         raise Failure("Settings -> Security shows no password field")
+    # the tab strip of a narrow window follows its own width: the open section stays in view when the window shrinks
+    pg = r.page(SMALL_PHONE)               # (a touch device: its tab strip is the one shown)
+    pg.set_viewport_size({"width": 820, "height": 1180})
+    r.go(pg, "/settings/providers")
+    tab = pg.locator("ul a[data-active]:visible").first
+    tab.wait_for()
+    pg.set_viewport_size(SMALL_PHONE)
+    pg.wait_for_function("""() => { const b = [...document.querySelectorAll('ul a[data-active]')].find(x => x.offsetHeight)?.getBoundingClientRect()
+        return !!b && b.left >= 0 && b.right <= innerWidth }""", timeout=5000)
     r.healthy(pg)
 
 
@@ -704,6 +713,112 @@ def j_logs_search(r: Run) -> None:
     pg.locator('[data-testid="metrics-url"]').wait_for()
     if "/metrics" not in pg.locator('[data-testid="metrics-url"]').inner_text():
         raise Failure("the metrics address is not shown once the switch is on")
+    # a search that fails is not an empty journal: the error and a retry, then the lines once the journal answers
+    down = {"on": True}
+
+    def logs(route):
+        if down["on"] and "q=wait" in route.request.url:
+            route.fulfill(status=503, content_type="application/json", body='{"error":{"code":"down","message":"Journal unavailable"}}')
+        else:
+            route.fallback()
+
+    pg.route("**/api/system/logs*", logs)
+    pg.locator('main input[maxlength="200"]').fill("wait")      # a text not searched yet (the answers are cached)
+    pg.get_by_test_id("logs-error").wait_for(timeout=20000)
+    if "No log lines" in pg.get_by_test_id("logs-box").inner_text():
+        raise Failure("a failed log search says there are no log lines")
+    down["on"] = False
+    pg.get_by_test_id("logs-error").get_by_role("button", name="Retry").click()
+    pg.get_by_test_id("logs-error").wait_for(state="detached")
+    r.errors.clear()                                          # the 503 above were asked for
+    r.healthy(pg)
+
+
+def _voice_routes(pg, engine: str, wake: dict | None = None) -> list:
+    """The voice answers of the mock backend (it has none): Whisper ready; with `wake`, the voice-mode settings too
+    (a PUT sets the fields it carries, after 150 ms like a far server). Returns the list of the bodies PUT."""
+    puts: list = []
+    st = {"wake": False, "wake_phrase": ""}
+    voice = {"settings": {"engine": engine, "language": "auto", "mic": True, "call": True, "listen": True}, "ready": True, "reason": None, "ffmpeg": True,
+             "local": {"installed": True, "loaded": None, "recommended": "small", "ram_gb": 8, "cpus": 4, "models": []},
+             "keys": {"groq": False, "openai": False, "openrouter": False}, "key_names": {"groq": "G", "openai": "O", "openrouter": "R"},
+             "install": {"state": "idle"}, "max_seconds": 300}
+    call = lambda: {"settings": {"mode": "local", "provider": None, "openai_key": None, "gemini_key": None, "openai_model": "", "openai_voice": "",
+                                 "gemini_model": "", "gemini_voice": "", "reply_provider": "piper", "reply_model": "", "reply_voice": "", "talker_model": "auto",
+                                 "local_voice": "", "local_speed": 1, "silence_ms": 800, **st}, "talker_options": [], "provider": None,
+                    "keys": {"openai": {"found": [], "using": None}, "gemini": {"found": [], "using": None}},
+                    "local": {"ready": True, "reason": None, "tts": {"ready": True, "voices": [], "catalogue": [], "languages": [], "no_voice": [], "install": {"state": "idle"}}},
+                    "cloud": {"ready": False, "reason": "no_key"}, "ready": True, "voices": {"openai": [], "gemini": [], "local": []}, "silence_range": [300, 2000],
+                    "wake": {"ready": True, "reason": None, "max_seconds": 5}}
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        if path == "/api/voice":
+            route.fulfill(json=voice)
+        elif path == "/api/voice/call":
+            route.fulfill(json=call())
+        elif path == "/api/voice/call/settings":
+            body = json.loads(route.request.post_data or "{}")
+            puts.append(body)
+            time.sleep(0.15)
+            st.update(body)
+            route.fulfill(json=call())
+        else:
+            route.fallback()
+
+    pg.route("**/api/voice**", handle)
+    return puts
+
+
+def j_wake_word(r: Run) -> None:
+    """Settings -> Voice: a click on the wake-word switch right after typing the phrase (the blur saves the phrase) is not lost."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    puts = _voice_routes(pg, "local")
+    pg.add_init_script("navigator.mediaDevices && (navigator.mediaDevices.getUserMedia = async () => new MediaStream())")
+    r.go(pg, "/settings/voice")
+    pg.wait_for_selector("#mxb", state="detached")                  # the start screen is gone: the raw mouse below hits the page
+    phrase = pg.get_by_test_id("vmode-wake-phrase")
+    phrase.scroll_into_view_if_needed()
+    phrase.fill("Hey Harness")
+    switch = pg.locator("#vmode-wake")
+    switch.evaluate("e => e.scrollIntoView({ block: 'center' })")      # clear of the floating buttons of the corner
+    box = switch.bounding_box()
+    pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    pg.mouse.down()                      # the blur sends the phrase; the answer comes after the click is over
+    pg.wait_for_timeout(120)
+    pg.mouse.up()
+    pg.wait_for_function("() => document.querySelector('#vmode-wake')?.getAttribute('aria-checked') === 'true'", timeout=5000)
+    if not any(b.get("wake") is True for b in puts) or not any(b.get("wake_phrase") == "Hey Harness" for b in puts):
+        raise Failure(f"the phrase and the switch were not both saved: {puts}")
+    r.healthy(pg)
+
+
+def j_voice_chip(r: Run) -> None:
+    """A voice message heard while it uploads keeps playing when the upload ends (the chip never stays on Pause with no sound)."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    pg.context.grant_permissions(["microphone"])
+    _voice_routes(pg, "local")
+
+    held: list = []
+    pg.route("**/api/uploads*", lambda route: held.append(route))      # a slow connection: the upload waits until we say
+    _open_session(r, pg)
+    pg.locator("[data-voice-button]").first.click()
+    pg.wait_for_timeout(4000)
+    pg.locator("[data-voice-overlay] button").last.click()
+    chip = pg.get_by_test_id("voice-chip")
+    chip.wait_for()
+    chip.locator("button").first.click()
+    chip.get_by_role("button", name="Pause").wait_for()
+    pg.wait_for_timeout(1000)
+    if not held:
+        raise Failure("the recording was not being uploaded")
+    held.pop().fallback()                # the upload ends while the recording is heard
+    pg.wait_for_timeout(1500)
+    state = chip.evaluate("e => ({ label: e.querySelector('button').getAttribute('aria-label'), paused: e.querySelector('audio').paused })")
+    if (state["label"] == "Pause") == state["paused"]:
+        raise Failure(f"the voice chip says {state['label']!r} while the sound is {'paused' if state['paused'] else 'playing'}")
     r.healthy(pg)
 
 
@@ -1168,6 +1283,96 @@ def j_terminal_password(r: Run) -> None:
         pg.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
 
+def _style_panel(r: Run, pg, keyboard: bool = False):
+    """Opens Style in the ⋯ menu of the project `acme` (by the mouse, or the keyboard: Down to Style, Right); returns the
+    list of color PATCH bodies the page sends."""
+    sent: list[str] = []
+    pg.on("request", lambda q: q.method == "PATCH" and "/api/workspace/projects/acme" in q.url and sent.append(q.post_data or ""))
+    r.go(pg, "/sessions")
+    pg.get_by_test_id("tree-project").filter(has_text="acme").first.click(button="right")
+    trigger = pg.get_by_test_id("project-style")
+    trigger.wait_for()
+    if keyboard:
+        pg.wait_for_function("() => document.activeElement?.getAttribute('role') === 'menu' || document.activeElement?.closest('[role=menu]')")
+        for _ in range(12):
+            if pg.evaluate("() => document.activeElement?.dataset.testid") == "project-style":
+                break
+            pg.keyboard.press("ArrowDown")
+            pg.wait_for_timeout(50)
+        pg.keyboard.press("ArrowRight")
+    else:
+        trigger.click()
+    pg.get_by_test_id("project-style-panel").wait_for()
+    return sent
+
+
+def j_project_style(r: Run) -> None:
+    """Style of a project: the sliders follow a color picked in the palette, and the panel works with the keyboard."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent = _style_panel(r, pg)
+    pg.get_by_label("Rose").click()
+    pg.get_by_test_id("project-style-custom").click()
+    hue, chroma = pg.get_by_role("slider").nth(0), pg.get_by_role("slider").nth(1)
+    if (hue.input_value(), chroma.input_value()) != ("30", "0.2"):
+        raise Failure(f"after Rose the sliders read {hue.input_value()} / {chroma.input_value()} (30 / 0.2 expected)")
+    chroma.press("ArrowLeft")                              # one step of the slider keeps the picked hue
+    pg.wait_for_timeout(500)
+    if not sent or json.loads(sent[-1]).get("color") != "30/0.195":
+        raise Failure(f"one step of the chroma slider after Rose saved {sent[-1:]!r} (color 30/0.195 expected)")
+    pg.keyboard.press("Escape")
+    pg.keyboard.press("Escape")
+    # the keyboard: Tab goes into the panel, Enter picks, an arrow on a slider reaches the slider, Escape closes the menu
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent = _style_panel(r, pg, keyboard=True)
+    inside = "() => !!document.activeElement?.closest('[data-testid=project-style-panel]') && document.activeElement.tagName"
+    pg.keyboard.press("Tab")
+    if pg.evaluate(inside) != "BUTTON":
+        raise Failure("Tab in the Style panel does not reach a button of the panel")
+    pg.keyboard.press("Enter")
+    pg.wait_for_timeout(400)
+    if not sent:
+        raise Failure("Enter on the first emoji of the Style panel saved nothing")
+    for _ in range(40):                                    # Tab goes on through the panel up to the Customize button
+        if pg.evaluate("() => document.activeElement?.dataset.testid") == "project-style-custom":
+            break
+        pg.keyboard.press("Tab")
+    if not pg.get_by_role("slider").count():               # (already shown once a color of the sliders is saved)
+        pg.keyboard.press("Enter")
+    pg.keyboard.press("Tab")
+    before = pg.get_by_role("slider").nth(0).input_value()
+    pg.keyboard.press("ArrowRight")
+    pg.wait_for_timeout(300)
+    if not pg.get_by_test_id("project-style-panel").count() or pg.get_by_role("slider").nth(0).input_value() == before:
+        raise Failure("an arrow key on the hue slider did not reach the slider")
+    pg.keyboard.press("Shift+Tab")
+    if pg.evaluate("() => document.activeElement?.dataset.testid") != "project-style-custom":
+        raise Failure("Shift+Tab does not go back to the previous element of the panel")
+    pg.keyboard.press("Escape")
+    try:
+        pg.get_by_test_id("project-style-panel").wait_for(state="hidden", timeout=3000)
+    except Exception:  # noqa: BLE001
+        raise Failure("Escape no longer closes the Style panel") from None
+    r.healthy(pg)
+
+
+def j_task_long_title(r: Run) -> None:
+    """A task whose title is a long web address stays inside its card on the board, at 360 and 1280 px."""
+    r.mock.scenario("ready")
+    url = "https://example.com/" + "a" * 80                  # one word of 100 characters
+    r.mock.call("POST", "/api/tasks", {"title": url, "topic_path": "projects/acme/topics/blog"})
+    for size in (SMALL_PHONE, DESKTOP):
+        pg = r.page(size)
+        pg.add_init_script("localStorage.setItem('mx-tasks', JSON.stringify({view: 'board'}))")   # a phone opens on the list
+        r.go(pg, "/tasks?project=all")
+        card = pg.locator("[data-task-id]").filter(has_text="aaaaaaaa").first
+        card.wait_for()
+        wide = card.evaluate("(c) => c.scrollWidth - c.clientWidth")
+        row = card.evaluate("(c) => Math.max(...[...c.children].map((x) => x.getBoundingClientRect().right)) - c.getBoundingClientRect().right")
+        if wide > 0 or row > 1:
+            raise Failure(f"a long address in a task title overflows its card at {size['width']} px ({wide} / {row:.0f} px)")
+
 
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
@@ -1177,6 +1382,9 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "queue-bounded": j_queue_bounded, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out, "project-style": j_project_style, "task-long-title": j_task_long_title,
+    "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "wake-word": j_wake_word, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "voice-chip": j_voice_chip, "wake-word": j_wake_word, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
     "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
@@ -1224,7 +1432,7 @@ def main() -> int:
     try:
         with sync_playwright() as p:
             try:
-                browser = p.chromium.launch(executable_path=chrome(), args=["--no-sandbox"])
+                browser = p.chromium.launch(executable_path=chrome(), args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
             except Exception as e:  # noqa: BLE001
                 print(f"no browser to drive ({str(e).splitlines()[0][:160]}): set MAXXING_E2E_CHROME", file=sys.stderr)
                 return 2

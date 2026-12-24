@@ -16,9 +16,24 @@ export function WakeSettings({ st }: { st: CallStatus }) {
   const [phrase, setPhrase] = React.useState(s.wake_phrase)
   React.useEffect(() => setPhrase(s.wake_phrase), [s.wake_phrase])
   const ready = !!st.wake?.ready
+  // requests in flight that carry `wake`: only they grey the switch (the phrase alone saves on the blur that the
+  // click on the switch causes: a greyed switch at the release would drop that click). Two PUTs may overlap: each
+  // sends only its own fields and the screen follows the list refetched after the last one.
+  const [wakeBusy, setWakeBusy] = React.useState(0)
+  const put = async (b: Parameters<typeof save.mutate>[0]) => {
+    const w = 'wake' in b
+    if (w) setWakeBusy((n) => n + 1)
+    try {
+      await save.mutateAsync(b)
+    } catch {
+      // the toast of the mutation says why
+    } finally {
+      if (w) setWakeBusy((n) => n - 1)
+    }
+  }
   const changed = phrase.trim() !== s.wake_phrase
   const keep = () => {
-    if (changed) save.mutate({ wake_phrase: phrase.trim(), ...(phrase.trim() ? {} : { wake: false }) })
+    if (changed) void put({ wake_phrase: phrase.trim(), ...(phrase.trim() ? {} : { wake: false }) })
   }
   const turn = async (on: boolean) => {
     if (on) {
@@ -32,12 +47,12 @@ export function WakeSettings({ st }: { st: CallStatus }) {
       }
     }
     // off: the switch alone (a phrase being typed, maybe invalid, must not make the server refuse it)
-    save.mutate(on ? { wake: true, ...(changed ? { wake_phrase: phrase.trim() } : {}) } : { wake: false })
+    void put(on ? { wake: true, ...(changed ? { wake_phrase: phrase.trim() } : {}) } : { wake: false })
   }
   return (
     <div className="grid gap-3 border-t pt-4" data-testid="vmode-wake">
       <SettingRow label={t('vmode.wake.title')} description={t('vmode.wake.desc')} htmlFor="vmode-wake">
-        <Switch id="vmode-wake" checked={s.wake} disabled={!ready || (!s.wake && !phrase.trim()) || save.isPending} onCheckedChange={(v) => void turn(v === true)} />
+        <Switch id="vmode-wake" checked={s.wake} disabled={!ready || (!s.wake && !phrase.trim()) || wakeBusy > 0} onCheckedChange={(v) => void turn(v === true)} />
       </SettingRow>
       <SettingRow label={t('vmode.wake.phrase')} description={t('vmode.wake.phraseDesc')} htmlFor="vmode-wake-phrase">
         <div className="flex items-center gap-2">
