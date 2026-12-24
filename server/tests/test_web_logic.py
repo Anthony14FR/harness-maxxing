@@ -2275,6 +2275,19 @@ def test_a_ctrl_wheel_notch_in_lines_or_pages_zooms_like_one_in_pixels(tmp_path)
         assert "acc += wheelPixels(e.deltaY, e.deltaMode)" in (WEB / "features" / "files" / f).read_text(encoding="utf-8")
 
 
+def test_the_pdf_counter_follows_pages_of_different_heights(tmp_path):
+    # two 598 px pages then four 224 px ones (8 px apart): the page crossing the middle of the screen, not a share of the scroll height
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        const heights = [598, 598, 224, 224, 224, 224]
+        let y = 8
+        const boxes = heights.map((h, i) => { const b = { n: i + 1, top: y, bottom: y + h }; y += h + 8; return b })
+        const at = (n) => m.pageAtMiddle(boxes, (boxes[n - 1].top + boxes[n - 1].bottom) / 2)
+        // a window of a long file: pages 61..91 mounted, the middle in the block above, then below
+        const win = [{ n: 61, top: 1000, bottom: 1100 }, { n: 62, top: 1108, bottom: 1208 }]
+        return [[1, 2, 3, 4, 5, 6].map(at), m.pageAtMiddle(boxes, 3), m.pageAtMiddle(win, 500), m.pageAtMiddle(win, 5000), m.pageAtMiddle(win, 1104), m.pageAtMiddle([], 10)]""")
+    assert out == [[1, 2, 3, 4, 5, 6], None, None, None, 61, None]
+
+
 def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():
     # Usage -> Tokens with a custom period passes value='': every option had tabIndex=-1 and Tab skipped the group
     src = (WEB / "components" / "ui" / "segmented.tsx").read_text(encoding="utf-8")

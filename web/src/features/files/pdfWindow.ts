@@ -9,3 +9,17 @@ export function pageWindow(page: number, pages: number): [number, number] {
   const first = Math.max(1, Math.min(page - WINDOW, pages - 2 * WINDOW))
   return [first, Math.min(pages, first + 2 * WINDOW)]
 }
+
+/** The page crossing `mid` (a scroll offset), from the boxes of the pages mounted ({ n, top, bottom } in the same
+ *  offsets): pages differ in height (portrait and landscape). `null` when `mid` is above, below or inside the
+ *  empty blocks that stand for the pages not mounted: the caller then estimates from the first page's shape. */
+export function pageAtMiddle(boxes: { n: number; top: number; bottom: number }[], mid: number): number | null {
+  let hit: number | null = null
+  for (const b of boxes) if (b.top <= mid) hit = b.n
+  const last = boxes[boxes.length - 1]
+  if (hit === null || !last || mid >= last.bottom) return null
+  const at = boxes.find((b) => b.n === hit)!
+  // between the box and the next mounted one: a gap of a few pixels, or the block of pages not mounted
+  const next = boxes[boxes.indexOf(at) + 1]
+  return mid < at.bottom || !next || next.n === at.n + 1 ? hit : null
+}
