@@ -232,6 +232,35 @@ def _fetched(client, monkeypatch, data, v):
     return client.get(f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}")
 
 
+def test_a_download_finished_late_never_puts_back_a_replaced_or_removed_photo(client, monkeypatch):
+    import threading
+    v = hashlib.sha256(PNG).hexdigest()[:16]
+    v2 = hashlib.sha256(JPEG).hexdigest()[:16]
+    _contact(monkeypatch, photo=v)
+    monkeypatch.setattr(profile_photo, "_failed", {})
+    started, release = threading.Event(), threading.Event()
+
+    class Slow(_Http):
+        def stream(self, method, url, headers, **kw):
+            started.set()
+            assert release.wait(5)
+            return super().stream(method, url, headers, **kw)
+    monkeypatch.setattr(teampeer, "_http", lambda: Slow(PNG))
+    url = f"/api/team/people/{teampeer.pid(LEA)}/photo?v={v}"
+    for now_announced in (v2, ""):                       # replaced by a newer version, then removed
+        started.clear()
+        release.clear()
+        got = []
+        t = threading.Thread(target=lambda: got.append(client.get(url).status_code))
+        t.start()
+        assert started.wait(5)
+        teampeer.receive(LEA, {"type": "profile", "profile": {"name": "Lea", "photo": now_announced}})
+        release.set()
+        t.join()
+        assert got == [404] and _cache_files() == []
+        _contact(monkeypatch, photo=v)
+
+
 def test_a_forgotten_contacts_photo_is_deleted_and_never_served(client, monkeypatch):
     v = hashlib.sha256(PNG).hexdigest()[:16]
     _contact(monkeypatch, photo=v)

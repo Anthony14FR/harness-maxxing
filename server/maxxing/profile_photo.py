@@ -203,14 +203,21 @@ def cached(pid: str, version: str) -> tuple[Path, str] | None:
                 _remember_failure(key)
                 return None
             d.mkdir(parents=True, exist_ok=True)
-            for old in d.glob(f"{pid}-*"):      # one version per person
-                if old.name != p.name:
-                    old.unlink(missing_ok=True)
             fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{pid}-", suffix=".part")
+
+            def publish() -> None:
+                for old in d.glob(f"{pid}-*"):  # one version per person
+                    if old.name != p.name:
+                        old.unlink(missing_ok=True)
+                os.replace(tmp, p)
             try:
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
-                os.replace(tmp, p)
+                # published under the lock that guards the peers: a version announced no more (replaced, removed)
+                # while it was downloading is dropped, not put back in the cache
+                if not teampeer.publish_photo(pid, version, publish):
+                    Path(tmp).unlink(missing_ok=True)
+                    return None
             except OSError:
                 Path(tmp).unlink(missing_ok=True)
                 return None

@@ -33,6 +33,7 @@ import socket
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -998,6 +999,16 @@ def _photo_peer(person: str, version: str) -> tuple[str, dict] | None:
 def announces_photo(person: str, version: str) -> bool:
     """This person is known here and announced this version of its photo."""
     return _photo_peer(person, version) is not None
+
+
+def publish_photo(person: str, version: str, publish: Callable[[], None]) -> bool:
+    """Run `publish` (a quick local file move) only while this person still announces this version: the same lock
+    as the profile updates, so a photo downloaded too late never lands after a replacement or a removal."""
+    with _lock:
+        if not _photo_peer(person, version):
+            return False
+        publish()
+    return True
 
 
 def fetch_photo(person: str, version: str) -> bytes | None:
