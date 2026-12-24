@@ -1020,9 +1020,24 @@ def photo_for(frm: str, scope: str) -> tuple[Path, str]:
 PHOTO_DEADLINE = 20                                     # seconds for the whole photo, not per read
 
 
+_by_pid: tuple[dict, int, dict] | None = None     # (peers it was built from, their count, person id -> (address, peer))
+
+
+def _by_person(peers: dict) -> dict[str, tuple[str, dict]]:
+    """The contacts by person id, built once per version of peers.json (`_peek` returns a new dict when it changes)."""
+    global _by_pid
+    cached = _by_pid
+    if cached is None or cached[0] is not peers or cached[1] != len(peers):
+        index: dict[str, tuple[str, dict]] = {}
+        for a, p in peers.items():
+            index.setdefault(pid(a), (a, p))        # the first one, as a linear search finds it
+        cached = _by_pid = (peers, len(peers), index)
+    return cached[2]
+
+
 def _photo_peer(person: str, version: str) -> tuple[str, dict] | None:
     with _lock:
-        hit = next(((a, p) for a, p in _peek()["peers"].items() if pid(a) == person), None)
+        hit = _by_person(_peek()["peers"]).get(person)
     return hit if hit and _known(hit[1]) and str(hit[1].get("photo") or "") == version else None
 
 

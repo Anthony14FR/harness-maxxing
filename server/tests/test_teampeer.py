@@ -720,3 +720,29 @@ def test_profile_answers_are_saved_in_batches_without_losing_events(mx, monkeypa
     assert next(o for o in box if o["to"] == addrs[7])["tries"] == 1               # the failure waits for a retry
     assert len(writes) <= 5                                                         # 120 answers: not one write each
 
+
+def test_photo_lookups_do_not_hash_every_contact_each_time(mx, monkeypatch):
+    _setup(monkeypatch)
+    addrs = [f"https://person-{i}.example.test" for i in range(300)]
+    doc = teampeer._load()
+    doc["peers"].update({a: {"status": "accepted", "name": "P", "photo": "v1"} for a in addrs})
+    teampeer._save(doc)
+    calls = []
+    real_pid = teampeer.pid
+    monkeypatch.setattr(teampeer, "pid", lambda a: calls.append(a) or real_pid(a))
+    people = [real_pid(a) for a in addrs]
+    assert all(teampeer.announces_photo(p, "v1") for p in people)
+    assert len(calls) <= 400                                                # one pass for the index, not 300 x 300
+    # a removed contact is gone at once, a new one is found, a changed photo version follows
+    doc = teampeer._load()
+    del doc["peers"][addrs[5]]
+    doc["peers"]["https://new.example.test"] = {"status": "accepted", "name": "N", "photo": "v2"}
+    doc["peers"][addrs[6]]["photo"] = "v3"
+    teampeer._save(doc)
+    assert not teampeer.announces_photo(people[5], "v1")
+    assert teampeer.announces_photo(real_pid("https://new.example.test"), "v2")
+    assert not teampeer.announces_photo(people[6], "v1") and teampeer.announces_photo(people[6], "v3")
+    # two addresses with one person id: the first one, as a linear search finds it
+    monkeypatch.setattr(teampeer, "pid", lambda a: "p_same" if a in (addrs[1], addrs[2]) else real_pid(a))
+    teampeer._save(teampeer._load())
+    assert teampeer._photo_peer("p_same", "v1")[0] == addrs[1]
