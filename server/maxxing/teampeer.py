@@ -671,8 +671,9 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
         if kind == "profile" and scope:       # a group member: only its photo version (the group's creator holds
             if scope in (p.get("group_keys") or {}):   # this pair key too; the bytes come from the member's server)
                 photo = _clean_profile(event.get("profile"))["photo"]
-                if p.get("photo", "") != photo:
+                if p.get("photo", "") != photo or not p.get("photo_seen"):
                     p["photo"] = photo
+                    p["photo_seen"] = True      # its own word on its photo (even "none") beats a group's roster
                     _save(doc)
             return {"ok": True}
         if kind == "profile" and p.get("status") == "accepted":
@@ -718,7 +719,8 @@ def add_group_peers(chat: str, members: list[tuple[str, str | None, dict]]) -> N
         for address, _key, profile in members:  # a member known before (another group, or before 2.0.0a132): the
             p = doc["peers"].get(address)       # creator's copy of its photo, only when we have none (its own
             photo = _clean_profile(profile)["photo"] if isinstance(profile, dict) else ""   # updates come first)
-            if p and p.get("status") == "group" and chat in (p.get("group_keys") or {}) and photo and not p.get("photo"):
+            if p and p.get("status") == "group" and chat in (p.get("group_keys") or {}) and photo and not p.get("photo") \
+                    and not p.get("photo_seen"):
                 p["photo"] = photo
                 changed = True
         if changed:

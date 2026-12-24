@@ -338,6 +338,28 @@ def test_a_group_members_photo_follows_its_changes_and_goes_with_the_group(clien
     assert LEA not in teampeer.peers() and _cache_files() == []
 
 
+def test_an_old_group_roster_never_brings_back_a_photo_the_member_removed(client, monkeypatch):
+    _contact(monkeypatch, status="group")
+    doc = teampeer._load()
+    doc["peers"][LEA] = {"status": "group", "name": "Lea", "photo": "", "group_keys": {"g_one": teampeer._b64(b"g" * 32)}}
+    teampeer._save(doc)
+    a, b = "a" * 16, "b" * 16
+    roster = [(LEA, None, {"name": "Lea", "photo": a})]
+    teampeer.add_group_peers("g_one", roster)                  # nothing heard from her yet: the roster fills it
+    assert teampeer.peers()[LEA]["photo"] == a
+    for photo in (b, ""):                                      # she replaces, then removes her photo
+        teampeer.receive(LEA, {"type": "profile", "chat": "g_one", "profile": {"photo": photo}}, scope="g_one")
+        teampeer.add_group_peers("g_one", roster)              # a late roster still carries the first one
+        assert teampeer.peers()[LEA]["photo"] == photo
+    # removed before the roster was ever read: the same
+    doc = teampeer._load()
+    doc["peers"][LEA] = {"status": "group", "name": "Lea", "photo": "", "group_keys": {"g_one": teampeer._b64(b"g" * 32)}}
+    teampeer._save(doc)
+    teampeer.receive(LEA, {"type": "profile", "chat": "g_one", "profile": {"photo": ""}}, scope="g_one")
+    teampeer.add_group_peers("g_one", roster)
+    assert teampeer.peers()[LEA]["photo"] == ""
+
+
 def test_our_photo_reaches_group_members_who_are_not_contacts(client, monkeypatch):
     _contact(monkeypatch)
     doc = teampeer._load()
