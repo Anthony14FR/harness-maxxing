@@ -6153,7 +6153,7 @@ export const en = {
   'devices.add.expired': "This code expired.",
   'devices.add.again': "New code",
   'devices.add.waiting': "Waiting for the device…",
-  'devices.add.ready': "{name} is connected",
+  'devices.add.ready': "{name} was added",
   'devices.add.readyDesc': "Accepted. Harness can use this computer while Harness Link runs in its terminal window. Choose View only or Control in its row.",
   'devices.add.readyPhone': "Accepted. Harness can use this phone while Harness Link is on. Choose View only or Control in its row.",
   'devices.add.done': "Done",

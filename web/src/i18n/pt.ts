@@ -6099,7 +6099,7 @@ export const pt: Record<keyof typeof en, string> = {
   "devices.add.expired": "Este código expirou.",
   "devices.add.again": "Novo código",
   "devices.add.waiting": "Aguardando o dispositivo…",
-  "devices.add.ready": "{name} está conectado",
+  "devices.add.ready": "{name} foi adicionado",
   "devices.add.readyDesc": "Aceito. O Harness pode usar este computador enquanto o Harness Link estiver rodando na janela do terminal. Escolha Só ver ou Controlar na linha dele.",
   "devices.add.readyPhone": "Aceito. O Harness pode usar este celular enquanto o Harness Link estiver ativo. Escolha Só ver ou Controlar na linha dele.",
   "devices.add.done": "Concluído",

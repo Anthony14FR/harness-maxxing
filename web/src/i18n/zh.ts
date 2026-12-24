@@ -6099,7 +6099,7 @@ export const zh: Record<keyof typeof en, string> = {
   "devices.add.expired": "此验证码已过期。",
   "devices.add.again": "新验证码",
   "devices.add.waiting": "正在等待设备…",
-  "devices.add.ready": "{name} 已连接",
+  "devices.add.ready": "{name} 已添加",
   "devices.add.readyDesc": "已接受。只要 Harness Link 在其终端窗口中运行，Harness 就可以使用这台电脑。请在其所在行选择“仅查看”或“控制”。",
   "devices.add.readyPhone": "已接受。只要 Harness Link 保持开启，Harness 就可以使用这部手机。请在其所在行选择“仅查看”或“控制”。",
   "devices.add.done": "完成",

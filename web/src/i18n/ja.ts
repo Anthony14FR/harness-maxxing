@@ -6099,7 +6099,7 @@ export const ja: Record<keyof typeof en, string> = {
   "devices.add.expired": "このコードは期限切れです。",
   "devices.add.again": "新しいコード",
   "devices.add.waiting": "デバイスを待っています…",
-  "devices.add.ready": "{name}が接続されました",
+  "devices.add.ready": "{name}を追加しました",
   "devices.add.readyDesc": "承認されました。Harness Linkがターミナルウィンドウで動作している間、Harnessはこのパソコンを使えます。行で「表示のみ」または「操作」を選んでください。",
   "devices.add.readyPhone": "承認されました。Harness Linkがオンの間、Harnessはこのスマートフォンを使えます。行で「表示のみ」または「操作」を選んでください。",
   "devices.add.done": "完了",

@@ -1985,6 +1985,11 @@ def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
     assert out == ["access", "", "switch", ""]
 
 
+def test_the_add_dialog_title_does_not_claim_a_connection_that_the_row_may_deny():
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert "connected" not in re.search(r"'devices.add.ready': \"([^\"]*)\"", en).group(1)  # the dialog stays open while the device may go offline
+
+
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
 
 
