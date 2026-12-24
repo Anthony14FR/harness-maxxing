@@ -773,6 +773,34 @@ def j_wake_word(r: Run) -> None:
     r.healthy(pg)
 
 
+def j_voice_chip(r: Run) -> None:
+    """A voice message heard while it uploads keeps playing when the upload ends (the chip never stays on Pause with no sound)."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    pg.context.grant_permissions(["microphone"])
+    _voice_routes(pg, "local")
+
+    held: list = []
+    pg.route("**/api/uploads*", lambda route: held.append(route))      # a slow connection: the upload waits until we say
+    _open_session(r, pg)
+    pg.locator("[data-voice-button]").first.click()
+    pg.wait_for_timeout(4000)
+    pg.locator("[data-voice-overlay] button").last.click()
+    chip = pg.get_by_test_id("voice-chip")
+    chip.wait_for()
+    chip.locator("button").first.click()
+    chip.get_by_role("button", name="Pause").wait_for()
+    pg.wait_for_timeout(1000)
+    if not held:
+        raise Failure("the recording was not being uploaded")
+    held.pop().fallback()                # the upload ends while the recording is heard
+    pg.wait_for_timeout(1500)
+    state = chip.evaluate("e => ({ label: e.querySelector('button').getAttribute('aria-label'), paused: e.querySelector('audio').paused })")
+    if (state["label"] == "Pause") == state["paused"]:
+        raise Failure(f"the voice chip says {state['label']!r} while the sound is {'paused' if state['paused'] else 'playing'}")
+    r.healthy(pg)
+
+
 def j_community(r: Run) -> None:
     """Settings -> Community: three tabs, a listing shows what it would do, and installs only once that was read."""
     r.mock.scenario("ready")
@@ -1335,6 +1363,7 @@ JOURNEYS = {
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out, "project-style": j_project_style, "task-long-title": j_task_long_title,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "wake-word": j_wake_word, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
+    "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "voice-chip": j_voice_chip, "wake-word": j_wake_word, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
     "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
@@ -1382,7 +1411,7 @@ def main() -> int:
     try:
         with sync_playwright() as p:
             try:
-                browser = p.chromium.launch(executable_path=chrome(), args=["--no-sandbox"])
+                browser = p.chromium.launch(executable_path=chrome(), args=["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
             except Exception as e:  # noqa: BLE001
                 print(f"no browser to drive ({str(e).splitlines()[0][:160]}): set MAXXING_E2E_CHROME", file=sys.stderr)
                 return 2

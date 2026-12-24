@@ -86,7 +86,12 @@ export function VoiceChip({ att, onRemove }: { att: Att; onRemove: () => void })
   const [at, setAt] = React.useState(0)
   const meta = att.voice!
   // the uploaded file first: the recording in the page (`preview`) may have been let go since (another page, a send)
-  const src = att.path ? fileRawUrl(att.path) : att.preview || undefined
+  // ...but a recording being heard keeps its own source until the pause or the end: changing `src` mid-play makes the
+  // browser drop the sound and reset it (`emptied`, no `pause`). The copy in the page is let go only at the send.
+  const want = att.path ? fileRawUrl(att.path) : att.preview || undefined
+  const kept = React.useRef(want)
+  if (!playing || !kept.current) kept.current = want
+  const src = kept.current
   const done = !!att.path
   const toggle = () => {
     const a = audio.current
@@ -123,6 +128,10 @@ export function VoiceChip({ att, onRemove }: { att: Att; onRemove: () => void })
           preload="none"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
+          onEmptied={() => {
+            setPlaying(false)
+            setAt(0)
+          }}
           onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)}
           onEnded={() => {
             setPlaying(false)
