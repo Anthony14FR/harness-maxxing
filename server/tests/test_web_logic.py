@@ -319,6 +319,19 @@ def test_the_ssh_port_of_a_new_server_is_22_only_when_the_field_is_empty(tmp_pat
     assert "if (port === null) return setBadPort(true)" in src       # nothing is sent for a refused port
 
 
+def test_renaming_a_server_sends_once_keeps_what_is_typed_since_and_can_retry_a_failure(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "infra" / "rename.ts", """
+        return [m.labelToSend(' Paris III ', 'Paris II', null), m.labelToSend('Paris III', 'Paris II', 'Paris III'),
+                m.labelToSend('Paris II', 'Paris II', null), m.labelToSend('   ', 'Paris II', null), m.labelToSend('Paris III', 'Paris II', null),
+                m.labelAfterAnswer('Paris IV', 'Paris III', 'Paris III'), m.labelAfterAnswer('Paris III ', 'Paris III', 'Paris III'),
+                m.labelAfterAnswer('Paris IV', 'Paris III', null), m.labelAfterAnswer('Paris IV', 'Paris III', 'Paris IV')]""")
+    assert out == ["Paris III", None, None, None, "Paris III", "Paris IV", "Paris III", "Paris III", "Paris IV"]   # last: the late answer to an older send
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function ServerSettings"):src.index("/** Page action")]
+    assert "labelToSend(label, r.name, sent.current)" in body and "labelAfterAnswer(typed.current" in body
+    assert "onError: () => { if (sent.current === v) sent.current = null }" in body    # a failure can be sent again
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"

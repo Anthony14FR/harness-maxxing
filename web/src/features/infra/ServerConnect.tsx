@@ -8,6 +8,7 @@ import type { InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { useT } from '@/i18n'
 import { sshPort } from './port'
+import { labelAfterAnswer, labelToSend } from './rename'
 import {
   Button, CopyButton, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input, confirm, useMask, usePresentation,
 } from '@/components/ui'
@@ -70,10 +71,25 @@ export function ServerSettings({ r }: { r: InfraResource }) {
   const rename = useInfraServerRename()
   const remove = useInfraServerRemove()
   const [label, setLabel] = React.useState(r.name)
-  React.useEffect(() => setLabel(r.name), [r.id, r.name])
+  const sent = React.useRef<string | null>(null)                  // the name sent last (cleared when it fails: retry it)
+  const typed = React.useRef(label)
+  typed.current = label
+  React.useEffect(() => {
+    sent.current = null
+    setLabel(r.name)
+  }, [r.id])
+  React.useEffect(() => {
+    setLabel(labelAfterAnswer(typed.current, r.name, sent.current))
+    if (sent.current === r.name) sent.current = null
+  }, [r.name])
   const hide = usePresentation()
   const mask = useMask()
-  const save = () => !hide && label.trim() && label.trim() !== r.name && rename.mutate({ name, label: label.trim() })
+  const save = () => {
+    const v = hide ? null : labelToSend(label, r.name, sent.current)
+    if (v === null) return
+    sent.current = v
+    rename.mutate({ name, label: v }, { onError: () => { if (sent.current === v) sent.current = null } })
+  }
   const disconnect = async () => {
     if (await confirm({ title: t('infra.srv.removeTitle', { name: mask(r.name) }), description: t('infra.srv.removeDesc'), destructive: true, confirmText: t('infra.srv.remove') }))
       remove.mutate({ name })
