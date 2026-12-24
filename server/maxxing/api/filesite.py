@@ -213,7 +213,7 @@ addEventListener('pointerdown',()=>{down=true;clearTimeout(t);say('',null)},true
 addEventListener('pointerup',()=>{down=false;clearTimeout(t);t=setTimeout(send,10)},true);
 document.addEventListener('selectionchange',()=>{if(down)return;clearTimeout(t);t=setTimeout(send,250)});
 addEventListener('pointercancel',()=>{down=false;clearTimeout(t)},true);
-addEventListener('scroll',()=>say('',null),true);
+addEventListener('scroll',()=>{clearTimeout(t);say('',null)},true);
 addEventListener('message',e=>{if(e.source===window.parent&&e.data&&e.data.mx==='quote-clear')getSelection().removeAllRanges()})})()</script>"""
 QUOTE_MAX_BYTES = 5 * 1024 * 1024
 

@@ -311,6 +311,11 @@ def test_quote_bridge_sends_a_keyboard_selection_after_a_cancelled_touch():
     assert cancelled[-1] == "Cafe"            # a cancelled gesture is not a press that is still held
 
 
+def test_quote_bridge_scroll_cancels_the_pending_selection_message():
+    assert _bridge_messages([["selectionchange", 0], ["scroll", 50]])[-1] == ""    # the 250 ms callback must not fire
+    assert _bridge_messages([["selectionchange", 0], ["scroll", 400]]) == ["Cafe", ""]   # after the delay: sent, then cleared
+
+
 def test_utf16_site_page_is_served_as_it_is_without_the_quote_bridge(client, tree):  # noqa: F811
     site = tree / "quote16"
     site.mkdir()
