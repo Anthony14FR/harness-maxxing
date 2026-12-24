@@ -83,6 +83,13 @@ export function fmtSeen(at: number, lang: string, tz?: string, now = Date.now() 
   return fmtDate(at, lang, tz, now - at > 6 * 86400 ? { ...when, month: 'short', day: 'numeric' } : when)
 }
 
+/** The length of a quota window in the unit that keeps it exact: whole days, else whole hours, else minutes. */
+export function windowSpan(minutes: number): { unit: 'day' | 'hour' | 'minute'; n: number } {
+  if (minutes % 1440 === 0) return { unit: 'day', n: minutes / 1440 }
+  if (minutes % 60 === 0) return { unit: 'hour', n: minutes / 60 }
+  return { unit: 'minute', n: minutes }
+}
+
 /** "3 min ago" / "in 2 h" — `at` in Unix seconds. */
 export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): string {
   if (typeof at !== 'number' || !Number.isFinite(at)) return ''   // a damaged date: nothing rather than a crash

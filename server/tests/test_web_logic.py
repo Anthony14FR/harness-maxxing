@@ -1701,6 +1701,16 @@ def test_a_credit_shows_more_decimals_only_when_two_would_hide_the_alert(tmp_pat
     assert plain == ["5.00", "0,50"]    # without thresholds: the usual two decimals (a plain amount of another screen)
 
 
+def test_a_quota_window_keeps_its_exact_length_in_the_sidebar_and_the_card(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [1, 2, 15, 60, 75, 90, 120, 300, 1440, 10080].map((n) => m.windowSpan(n))")
+    assert [(o["unit"], o["n"]) for o in out] == [("minute", 1), ("minute", 2), ("minute", 15), ("hour", 1), ("minute", 75),
+                                                  ("minute", 90), ("hour", 2), ("hour", 5), ("day", 1), ("day", 7)]
+    # both places read the window through it (the sidebar ring and the subscription card)
+    assert "windowSpan(m)" in (WEB / "components" / "shell" / "UsageIndicator.tsx").read_text(encoding="utf-8")
+    assert "windowSpan(m)" in (WEB / "pages" / "settings" / "sections" / "Usage.tsx").read_text(encoding="utf-8")
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")

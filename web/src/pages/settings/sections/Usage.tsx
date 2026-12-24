@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
 import { useMut } from '@/lib/queries/util'
 import type { Balance, SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtCredit, fmtDate, fmtNumber, fmtSeen } from '@/lib/format'
+import { fmtCredit, fmtDate, fmtNumber, fmtSeen, windowSpan } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -119,8 +119,9 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
   const windowLabel = (m: number | null) => {
     if (m === 300) return t('stats.fiveHour')
     if (m === 10080) return t('stats.sevenDay')
-    if (m && m % 1440 === 0) return t('stats.windowDays', { count: m / 1440 })
-    return m ? t('stats.windowHours', { count: Math.round(m / 6) / 10 }) : t('stats.windowOther')
+    if (!m) return t('stats.windowOther')
+    const { unit, n } = windowSpan(m)
+    return t(unit === 'day' ? 'stats.windowDays' : unit === 'hour' ? 'stats.windowHours' : 'stats.windowMinutes', { count: n })
   }
   return (
     <section className="mt-4 grid gap-2 border-t pt-4">

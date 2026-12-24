@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useMatch } from 'react-router'
 import { useSessionsUI } from '@/pages/sessions/store'
 import { useSessionSeeded, useUsage } from '@/lib/queries'
-import { fmtDate, fmtRelative } from '@/lib/format'
+import { fmtDate, fmtRelative, windowSpan } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { fmtCredit } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
@@ -34,8 +34,13 @@ function usePlanUsage(payload?: UsagePayload) {
   const plan = other ? engine?.plan_usage : null
   if (other ? !plan : !payload?.available) return null
   const wins = plan ? plan.windows : [{ minutes: 300, ...(payload!.five_hour ?? { pct: null, resets_at: null }) }, { minutes: 10080, ...(payload!.seven_day ?? { pct: null, resets_at: null }) }]
-  const label = (m: number | null) =>
-    m === 300 ? t('usage.fiveHour') : m === 10080 ? t('usage.week') : m && m % 1440 === 0 ? t('usage.days', { n: m / 1440 }) : m ? t('usage.hours', { n: Math.round(m / 60) }) : t('usage.window')
+  const label = (m: number | null) => {
+    if (m === 300) return t('usage.fiveHour')
+    if (m === 10080) return t('usage.week')
+    if (!m) return t('usage.window')
+    const { unit, n } = windowSpan(m)
+    return t(unit === 'day' ? 'usage.days' : unit === 'hour' ? 'usage.hours' : 'usage.minutes', { n })
+  }
   const rows = wins
     .flatMap((w, i): PlanRow[] =>
       w.pct != null && Number.isFinite(w.pct) // no percentage: no row (not "0 % used")
