@@ -136,3 +136,17 @@ def test_manifest_zip_is_valid_for_teams(tm):
     assert len(m["name"]["short"]) <= 30 and len(m["description"]["short"]) <= 80
     assert all(len(c["title"]) <= 32 for c in m["bots"][0]["commandLists"][0]["commands"])
     assert m["validDomains"] == ["hm.example.com"] and m["id"] == m["bots"][0]["botId"] == APP
+
+
+def test_damaged_state_file_never_loses_an_incoming_message(tm):
+    """_remember wrote teams.json before handling: a damaged file raised StateUnreadable (500) on the first message of
+    each conversation and the message was lost. The address stays in memory, the file is left as it is."""
+    ch, core, _ = tm
+    path = store._path("teams")  # noqa: SLF001
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    for k in range(2):
+        conv = {"id": f"a:{k}", "conversationType": "personal", "tenantId": "t1"}
+        assert asyncio.run(hook(ch, core, activity(id=f"90{k}", conversation=conv)))[0] == 200
+    assert [i.msg_id for i in core.received] == ["900", "901"]
+    assert path.read_text() == "{not json"
