@@ -3,6 +3,7 @@ import { api, seg } from '../api'
 import type { AttachmentsInfo, Changelog, CleanupPartId, CleanupResult, CleanupScan, CpuSnapshot, Health, LogFilters, LogsPayload, MemoryInfo, MemoryReview, MemoryReviewAction, MetricsStatus, Ok, Preflight, Service, ServiceAction, Session, SubscriptionPlan, TokenStats, UpdateReport, UsagePayload, VersionInfo } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
+import { orderedOptions } from './ordered'
 import { awaitingReport, preflightKeyPart } from '../updateState'
 
 /** Health is pushed by the bus ("health" topic) and also refreshed every 60 s as a safety net. */
@@ -19,11 +20,8 @@ export function useMarkHealthSeen() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, seen }: { id: string; seen: boolean }) => api.post<Health>('/api/system/health/seen', { id, seen }),
-    onMutate: ({ id, seen }) => {
-      qc.setQueryData<Health>(qk.health, (h) => (h ? { ...h, issues: h.issues.map((i) => (i.id === id ? { ...i, seen } : i)) } : h))
-    },
-    onSuccess: (h) => qc.setQueryData(qk.health, h),
-    onError: () => void qc.invalidateQueries({ queryKey: qk.health }),
+    // one at a time: a late answer must not put an older choice back (the health is read again after the last one)
+    ...orderedOptions<{ id: string; seen: boolean }, Health>(qc, 'health-seen', qk.health, ({ id, seen }) => (h) => ({ ...h, issues: h.issues.map((i) => (i.id === id ? { ...i, seen } : i)) })),
   })
 }
 /** Who uses the processor (the CPU meter's window): every 3 s while it is open. */

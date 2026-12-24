@@ -695,6 +695,45 @@ out.none = A.getReadPos('/nothing')
     assert out == {"loaded": 0.1, "afterB": 0.9, "pending": 0.95, "saved": 0.95, "none": None}
 
 
+def test_ordered_choices_are_sent_one_at_a_time_and_the_last_one_stays_shown(tmp_path):
+    # Settings -> System "Seen" then undo, and the profile name then colour: a late answer or an old failure
+    # used to put an older state back in the cache (and the next edit saved it again)
+    qcore = WEB.parent / "node_modules" / "@tanstack" / "query-core" / "build" / "modern" / "index.js"
+    if not qcore.exists():
+        pytest.skip("web dependencies not installed")
+    shutil.copy(WEB / "lib" / "queries" / "ordered.ts", tmp_path / "ordered.ts")
+    out = _run_main(tmp_path, f"""
+const {{ QueryClient, MutationObserver }} = await import({json.dumps(qcore.as_uri())})
+const {{ orderedOptions }} = await import('./ordered.ts')
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms))
+async function run(failFirst) {{
+  const qc = new QueryClient()
+  let server = {{ seen: false }}
+  const sent = [], gates = []
+  qc.setQueryData(['h'], {{ seen: false }})
+  qc.setQueryDefaults(['h'], {{ queryFn: async () => ({{ ...server }}), staleTime: Infinity }})
+  const o = orderedOptions(qc, 'h-seen', ['h'], (seen) => () => ({{ seen }}))
+  const send = (seen) => new Promise((res, rej) => {{ const i = sent.push(seen); gates.push(() => (failFirst && i === 1 ? rej(new Error('x')) : ((server = {{ seen }}), res({{ seen }})))) }})
+  const obs = () => new MutationObserver(qc, {{ ...o, mutationFn: send }})
+  const seenNow = () => qc.getQueryData(['h']).seen
+  qc.getQueryCache().build(qc, {{ queryKey: ['h'] }})
+  obs().mutate(true).catch(() => {{}}); await wait()
+  obs().mutate(false).catch(() => {{}}); await wait()
+  const mid = {{ sent: [...sent], shown: seenNow() }}
+  gates[0](); await wait()                       // the first answer arrives late, after the second choice
+  const afterFirst = {{ sent: [...sent], shown: seenNow() }}
+  gates[1](); await wait(30)
+  return {{ mid, afterFirst, final: seenNow(), server: server.seen }}
+}}
+const out = {{ ok: await run(false), failed: await run(true) }}
+""")
+    for k in ("ok", "failed"):
+        assert out[k]["mid"] == {"sent": [True], "shown": False}                 # one request at a time, the choice shows
+        assert out[k]["afterFirst"]["sent"] == [True, False] and out[k]["afterFirst"]["shown"] is False
+        assert out[k]["final"] is False and out[k]["server"] is False
+    assert "orderedOptions" in (WEB / "lib" / "queries" / "system.ts").read_text(encoding="utf-8")
+
+
 def test_the_reading_position_is_saved_when_the_page_is_hidden_or_left_within_400_ms(tmp_path):
     _read_pos_module(tmp_path, "a")
     out = _run_main(tmp_path, """
