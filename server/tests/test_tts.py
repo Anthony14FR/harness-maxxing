@@ -399,3 +399,58 @@ def test_the_piper_usage_counts_only_the_characters_the_voice_read(tmp_path, mon
     with pytest.raises(tts.TTSError):
         tts.synth("Read me please")
     assert seen == [(True, 14), (True, 14), (False, 0)]
+
+
+def test_restarts_of_the_worker_keep_a_single_idle_timer(monkeypatch, tmp_path):
+    import time
+    timers = []
+
+    class Timer:
+        def __init__(self, delay, fn, args=()):
+            self.fn, self.args, self.alive, self.daemon = fn, args, False, False
+            timers.append(self)
+
+        def start(self):
+            self.alive = True
+
+        def cancel(self):
+            self.alive = False
+
+    class Proc:
+        dead = False
+
+        def __init__(self, *a, **k):
+            self.stdin = self
+
+        def poll(self):
+            return 1 if self.dead else None
+
+        def close(self):
+            pass
+
+        def wait(self, timeout=None):
+            pass
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(tts.threading, "Timer", Timer)
+    monkeypatch.setattr(tts.subprocess, "Popen", Proc)
+    monkeypatch.setattr(tts, "root", lambda: tmp_path)
+    monkeypatch.setattr(tts, "_worker", None)
+    monkeypatch.setattr(tts, "_reaper", None, raising=False)
+    live = lambda: [t for t in timers if t.alive]
+    first = tts._get_worker()
+    for _ in range(3):                                   # three crashes, each followed by a restart
+        tts._worker.dead = True
+        tts._get_worker()
+    assert len(live()) == 1
+    old = timers[0]
+    monkeypatch.setattr(tts, "_worker_used", time.time())
+    old.fn(*old.args)                                    # the late check of a worker that is gone
+    assert len(live()) == 1 and tts._worker is not first and tts._worker is not None
+    live()[0].fn(*live()[0].args)                        # the real check: busy recently, it comes back once
+    assert len(live()) == 1
+    monkeypatch.setattr(tts, "_worker_used", 0.0)
+    live()[0].fn(*live()[0].args)                        # idle: the worker stops and no check stays
+    assert tts._worker is None and live() == []

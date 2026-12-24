@@ -421,9 +421,24 @@ _worker_used = 0.0
 WORKER_IDLE_S = 600
 
 
+_reaper: threading.Timer | None = None      # the one idle check, of the worker that runs (under _lock)
+
+
+def _arm_reaper(w: subprocess.Popen) -> None:
+    global _reaper
+    if _reaper is not None:
+        _reaper.cancel()
+    _reaper = threading.Timer(60, _reap_worker, args=(w,))
+    _reaper.daemon = True
+    _reaper.start()
+
+
 def _stop_worker() -> None:
-    global _worker
+    global _worker, _reaper
     w, _worker = _worker, None
+    if _reaper is not None:
+        _reaper.cancel()
+        _reaper = None
     if w is not None:
         try:
             w.stdin.close()  # type: ignore[union-attr]
@@ -432,14 +447,14 @@ def _stop_worker() -> None:
             w.kill()
 
 
-def _reap_worker() -> None:
+def _reap_worker(w: subprocess.Popen | None = None) -> None:
     with _lock:
+        if w is not None and _worker is not w:
+            return                               # the check of a worker that is gone: the new one has its own
         if _worker is not None and time.time() - _worker_used > WORKER_IDLE_S:
             _stop_worker()
-    if _worker is not None:
-        t = threading.Timer(60, _reap_worker)
-        t.daemon = True
-        t.start()
+        if _worker is not None:
+            _arm_reaper(_worker)
 
 
 def _get_worker() -> subprocess.Popen:
@@ -450,9 +465,7 @@ def _get_worker() -> subprocess.Popen:
         _worker = subprocess.Popen([str(root() / "venv" / "bin" / "python"), "-I", str(script)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, bufsize=1, cwd=str(root()))
-        t = threading.Timer(60, _reap_worker)
-        t.daemon = True
-        t.start()
+        _arm_reaper(_worker)
     return _worker
 
 
