@@ -14,6 +14,7 @@ import { useUI } from '@/stores/ui'
 import { useMediaQuery } from '@/stores/media'
 import { endCall, startCall, useCallStatus, type CallDevice } from './call/api'
 import { feedScreen, liveAct, useLiveDevices } from './call/screen'
+import { screenMenu } from './call/screenMenu'
 import { LocalVoice } from './call/local'
 import { GeminiVoice } from './call/gemini'
 import { OpenAIVoice } from './call/openai'
@@ -341,7 +342,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
           {(phase === 'listening' || phase === 'hearing') && <LevelMeter level={level} className="h-4 max-sm:hidden" />}
         </button>
       </Tooltip>
-      {!!liveDevices?.length && (
+      {screenMenu(liveDevices, device).show && (
         <DropdownMenu>
           <Tooltip content={device ? t('vmode.screenOn', { name: device.name }) : t('vmode.screenPick')}>
             <DropdownMenuTrigger asChild>
@@ -357,7 +358,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
             </DropdownMenuTrigger>
           </Tooltip>
           <DropdownMenuContent align="end">
-            {liveDevices.map((d) => (
+            {(liveDevices ?? []).map((d) => (
               <DropdownMenuItem key={d.id} disabled={d.id === device?.id} onSelect={() => switchDevice(d.id)}>
                 <Monitor /> {d.name}
               </DropdownMenuItem>

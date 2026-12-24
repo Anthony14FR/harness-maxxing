@@ -3721,3 +3721,13 @@ def test_the_palette_says_nothing_found_only_when_no_session_or_result_is_listed
     assert out == [False, False, True]
     src = (WEB / "components" / "shell" / "CommandPalette.tsx").read_text(encoding="utf-8")
     assert re.search(r"showEmpty\(sessions\.length, Object\.keys\(asyncGroups\)\.length\) && \(\s*<Cmdk\.Empty", src)
+
+
+def test_the_call_screen_menu_stays_while_a_device_is_shared_even_if_it_went_offline(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "voice" / "call" / "screenMenu.ts", """
+        const a = { id: 'a' }
+        return [m.screenMenu([a], null), m.screenMenu([], a), m.screenMenu(undefined, a), m.screenMenu([], null), m.screenMenu(undefined, null)]""")
+    assert [o["show"] for o in out] == [True, True, True, False, False]
+    call = (WEB / "features" / "voice" / "VoiceCall.tsx").read_text(encoding="utf-8")
+    assert "screenMenu(liveDevices, device).show && (" in call and "!!liveDevices?.length && (" not in call
+    assert out[0]["devices"] == [{"id": "a"}] and out[1]["devices"] == []
