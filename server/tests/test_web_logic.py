@@ -2022,6 +2022,12 @@ def test_the_mac_app_download_error_is_written_in_the_language_of_the_moment(tmp
     assert "setMacErr(" in page and "setMacError" not in page
 
 
+def test_the_device_modes_guide_falls_back_to_the_feature_switch_when_no_device_is_confirmed():
+    src = (WEB / "features" / "whatsnew" / "showcases.ts").read_text(encoding="utf-8")
+    line = next(x for x in src.splitlines() if x.lstrip().startswith("'device-functions':"))
+    assert "targets: ['device-functions', 'devices-feature']" in line
+
+
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"
 
 
