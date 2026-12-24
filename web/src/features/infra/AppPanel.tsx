@@ -33,12 +33,24 @@ function Logs({ name }: { name: string }) {
 function Settings({ name }: { name: string }) {
   const t = useT()
   const [job, setJob] = React.useState<string | null>(null)
-  const { data, error } = useAppEnv(name)
+  const { data, error, dataUpdatedAt } = useAppEnv(name)
   const save = useAppEnvSave()
   const [rows, setRows] = React.useState<{ key: string; value: string }[] | null>(null)
+  // The draft stays while the job runs and when it fails. After a success it is replaced by the values read again
+  // once the job ended (`fresh`: the time it ended), unless something was typed since the save (`sent`: the rows it
+  // carried); no second save starts before.
+  const [running, setRunning] = React.useState(false)
+  const [fresh, setFresh] = React.useState<number | null>(null)
+  const sent = React.useRef<typeof rows>(null)
   React.useEffect(() => {
     if (data && rows === null) setRows(data.env)
   }, [data, rows])
+  React.useEffect(() => {
+    if (fresh !== null && data && dataUpdatedAt >= fresh) {
+      if (rows === sent.current) setRows(data.env)
+      setFresh(null)
+    }
+  }, [fresh, data, dataUpdatedAt, rows])
   if (error) return <p className="text-xs text-destructive">{errorMessage(error)}</p>
   if (!rows || !data) return null
   const set = (i: number, k: 'key' | 'value', v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: k === 'key' ? v.toUpperCase().replace(/[^A-Z0-9_]/g, '_') : v } : r)))
@@ -63,14 +75,28 @@ function Settings({ name }: { name: string }) {
             size="sm"
             className="ml-auto"
             loading={save.isPending}
-            onClick={() => save.mutate({ name, env: Object.fromEntries(rows.filter((r) => r.key).map((r) => [r.key, r.value])) }, { onSuccess: (x) => (setRows(null), setJob(x.job)) })}
+            disabled={running || fresh !== null}
+            onClick={() => {
+              sent.current = rows
+              save.mutate({ name, env: Object.fromEntries(rows.filter((r) => r.key).map((r) => [r.key, r.value])) }, { onSuccess: (x) => (setRunning(true), setJob(x.job)) })
+            }}
           >
             {t('infra.app.envSave')}
           </Button>
         )}
       </div>
       {data.secrets.length > 0 && <p className="text-xs text-muted-foreground">{t('infra.app.envSecrets', { list: data.secrets.join(', ') })}</p>}
-      {job && <JobView id={job} onClose={() => setJob(null)} />}
+      {job && (
+        <JobView
+          key={job}
+          id={job}
+          onDone={(j) => {
+            setRunning(false)
+            if (j.status === 'done') setFresh(Date.now())
+          }}
+          onClose={() => (setJob(null), setRunning(false), setFresh(null))}
+        />
+      )}
     </div>
   )
 }
