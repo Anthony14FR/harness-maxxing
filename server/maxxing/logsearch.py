@@ -65,7 +65,8 @@ def parse(out: str, floor: int = 0) -> list[dict]:
             continue
         if not isinstance(ev, dict):
             continue
-        unit = _text(ev.get("_SYSTEMD_UNIT") or ev.get("UNIT")).removesuffix(".service")
+        # a user install: the entry's own unit is the user service, `_SYSTEMD_UNIT` is only user@UID.service
+        unit = _text(ev.get("_SYSTEMD_USER_UNIT") or ev.get("USER_UNIT") or ev.get("_SYSTEMD_UNIT") or ev.get("UNIT")).removesuffix(".service")
         try:
             at = int(ev.get("__REALTIME_TIMESTAMP")) / 1e6
         except (TypeError, ValueError):

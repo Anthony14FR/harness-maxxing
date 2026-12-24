@@ -114,3 +114,19 @@ def test_a_private_key_over_several_lines_is_masked_whole(monkeypatch):
     text = "\n".join(r["text"] for r in rows)
     assert "FAKEFAKE" not in text and "fakefake" not in text and "END PRIVATE" not in text
     assert text.startswith("failed") and text.endswith("after")
+
+
+def test_a_user_install_filters_on_the_user_service_not_on_user_at_uid(monkeypatch):
+    def entry(msg, **f):
+        return json.dumps({"MESSAGE": msg, "PRIORITY": "6", "__REALTIME_TIMESTAMP": "1700000000000000", **f})
+    user = "\n".join([
+        entry("other turn", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+        entry("started for 12345678", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+        entry("another turn", _SYSTEMD_UNIT="user@1000.service", _SYSTEMD_USER_UNIT="claude-maxxing.service"),
+    ])
+    monkeypatch.setattr(logsearch, "_run", lambda args: user)
+    r = logsearch.search(["claude-maxxing"], mention={"claude-maxxing": "12345678"})
+    assert [x["unit"] for x in r["rows"]] == ["claude-maxxing"] and r["matched"] == 1
+    system = "\n".join(entry(m, _SYSTEMD_UNIT="claude-maxxing.service") for m in ("a", "b for 12345678", "c"))
+    monkeypatch.setattr(logsearch, "_run", lambda args: system)
+    assert logsearch.search(["claude-maxxing"], mention={"claude-maxxing": "12345678"})["matched"] == 1
