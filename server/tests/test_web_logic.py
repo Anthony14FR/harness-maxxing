@@ -3755,3 +3755,7 @@ def test_the_composer_and_the_column_use_the_stored_draft_when_the_box_is_away()
     col = (WEB / "pages" / "sessions" / "Column.tsx").read_text(encoding="utf-8")
     back = col[col.index("const back = () =>"):col.index("aside.start(")]
     assert "else keepInDraft(sid, seed)" in back                      # not only `composer.current?.bringBack`
+    comp = (WEB / "pages" / "sessions" / "Composer.tsx").read_text(encoding="utf-8")
+    edit = comp[comp.index("const editQueue"):comp.index("const uploading =")]
+    assert "addedHere" in edit and "unkeepFromDraft" in edit
+    assert "!local.attachments.includes(x.path)" not in edit and "local.attachments.filter((p) => !got.attachments" not in edit
