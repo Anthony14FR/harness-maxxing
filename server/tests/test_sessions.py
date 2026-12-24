@@ -1795,3 +1795,20 @@ def test_edit_steer_and_add_leave_the_held_message_alone(client, topic, monkeypa
         r = getattr(service, action)(sid)
         assert not (r.get("steered") or r.get("injected"))
     assert _texts(sid) == [("A", True)]
+
+
+@pytest.mark.parametrize("action", ["steer", "inject"])
+def test_steer_and_add_keep_the_name_and_silence_of_a_lone_job(client, topic, monkeypatch, action):
+    monkeypatch.setattr(store, "runner_alive", lambda *a, **k: True)
+    monkeypatch.setattr(service, "_signal", lambda *a: None)
+    sender = {"kind": "cron", "title": "Daily report"}
+    job = service._item("Sum up", [], "cron", silent_ok=True, sender=sender, shown="Report")
+    sid = _summary_session(topic, [job], turn_kind="user")
+    getattr(service, action)(sid)
+    got = store.read(sid)["queue"][0]
+    assert got["source"] == "cron" and got["sender"] == sender and got["shown"] == "Report" and got["silent_ok"]
+    # mixed with a personal request: the silence is not extended to it
+    sid = _summary_session(topic, [job, service._item("Me", [], "web")], turn_kind="user")
+    getattr(service, action)(sid)
+    got = store.read(sid)["queue"][0]
+    assert not got.get("silent_ok") and "sender" not in got

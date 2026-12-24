@@ -906,6 +906,7 @@ def _merged_relay(mine: list[dict]) -> tuple[list[str], dict | None]:
 def _merged(mine: list[dict], **extra: Any) -> dict:
     """The queued user messages `mine` as ONE queue item (texts, files, voice, ids and refs kept)."""
     texts, relay = _merged_relay(mine)
+    one = mine[0] if len(mine) == 1 else {}         # a lone job message keeps its name and its silent answer
     return _item("\n\n".join(texts),
                  [a for x in mine for a in x.get("attachments") or []],
                  mine[-1].get("source") or "web", **extra,
@@ -916,6 +917,7 @@ def _merged(mine: list[dict], **extra: Any) -> dict:
                  **({"plan_approved": True} if any(x.get("plan_approved") for x in mine) else {}),
                  **({"mentions": ms} if (ms := [mm for x in mine for mm in x.get("mentions") or []]) else {}),
                  **({"relay": relay} if relay else {}),
+                 **{k: one[k] for k in ("sender", "shown", "silent_ok") if one.get(k)},
                  **({"refs": refs} if (refs := [r for x in mine for r in x.get("refs") or []]) else {}))
 
 
