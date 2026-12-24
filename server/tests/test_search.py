@@ -879,6 +879,18 @@ def test_session_search_never_returns_the_title_row_for_a_message(client, mx):
     assert len(one) == 1 and "fournisseur" in one[0]["text"]       # not the empty title row
 
 
+def test_session_search_on_a_new_process_does_not_walk_the_files(client, mx, monkeypatch):
+    from maxxing import cmd_search
+    sid = _session_with_words()
+    monkeypatch.setitem(search._state, "full_at", 0.0)             # a process that has built nothing yet
+    monkeypatch.setitem(search._state, "sessions_at", 0.0)
+    walks = []
+    real = search._index_files
+    monkeypatch.setattr(search, "_index_files", lambda *a, **k: walks.append(1) or real(*a, **k))
+    assert "fournisseur" in cmd_search._in_session("Pistache", sid, 1)[0]["text"]
+    assert walks == []
+
+
 def test_session_search_is_strict_first_and_keeps_short_words(client, mx):
     from maxxing import cmd_search
     sid = _session_with_words()
