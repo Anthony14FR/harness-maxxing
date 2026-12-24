@@ -1180,7 +1180,7 @@ def _style_panel(r: Run, pg, keyboard: bool = False):
 
 
 def j_project_style(r: Run) -> None:
-    """Style of a project: the sliders follow a color picked in the palette."""
+    """Style of a project: the sliders follow a color picked in the palette, and the panel works with the keyboard."""
     r.mock.scenario("ready")
     pg = r.page()
     sent = _style_panel(r, pg)
@@ -1193,6 +1193,40 @@ def j_project_style(r: Run) -> None:
     pg.wait_for_timeout(500)
     if not sent or json.loads(sent[-1]).get("color") != "30/0.195":
         raise Failure(f"one step of the chroma slider after Rose saved {sent[-1:]!r} (color 30/0.195 expected)")
+    pg.keyboard.press("Escape")
+    pg.keyboard.press("Escape")
+    # the keyboard: Tab goes into the panel, Enter picks, an arrow on a slider reaches the slider, Escape closes the menu
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent = _style_panel(r, pg, keyboard=True)
+    inside = "() => !!document.activeElement?.closest('[data-testid=project-style-panel]') && document.activeElement.tagName"
+    pg.keyboard.press("Tab")
+    if pg.evaluate(inside) != "BUTTON":
+        raise Failure("Tab in the Style panel does not reach a button of the panel")
+    pg.keyboard.press("Enter")
+    pg.wait_for_timeout(400)
+    if not sent:
+        raise Failure("Enter on the first emoji of the Style panel saved nothing")
+    for _ in range(40):                                    # Tab goes on through the panel up to the Customize button
+        if pg.evaluate("() => document.activeElement?.dataset.testid") == "project-style-custom":
+            break
+        pg.keyboard.press("Tab")
+    if not pg.get_by_role("slider").count():               # (already shown once a color of the sliders is saved)
+        pg.keyboard.press("Enter")
+    pg.keyboard.press("Tab")
+    before = pg.get_by_role("slider").nth(0).input_value()
+    pg.keyboard.press("ArrowRight")
+    pg.wait_for_timeout(300)
+    if not pg.get_by_test_id("project-style-panel").count() or pg.get_by_role("slider").nth(0).input_value() == before:
+        raise Failure("an arrow key on the hue slider did not reach the slider")
+    pg.keyboard.press("Shift+Tab")
+    if pg.evaluate("() => document.activeElement?.dataset.testid") != "project-style-custom":
+        raise Failure("Shift+Tab does not go back to the previous element of the panel")
+    pg.keyboard.press("Escape")
+    try:
+        pg.get_by_test_id("project-style-panel").wait_for(state="hidden", timeout=3000)
+    except Exception:  # noqa: BLE001
+        raise Failure("Escape no longer closes the Style panel") from None
     r.healthy(pg)
 
 
