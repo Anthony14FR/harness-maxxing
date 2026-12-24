@@ -7061,6 +7061,7 @@ export const zh: Record<keyof typeof en, string> = {
   "attach.usage": "已用空间",
   "attach.usageDesc": "按项目、主题、智能体或群组列出附件，从大到小。",
   "attach.total": "{count} 个文件，共 {size}",
+  "attach.total#one": "{count} 个文件，共 {size}",
   "attach.files": "{count} 个文件",
   "attach.files#one": "{count} 个文件",
   "attach.root": "工作区根目录",

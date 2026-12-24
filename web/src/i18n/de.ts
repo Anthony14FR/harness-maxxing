@@ -7061,6 +7061,7 @@ export const de: Record<keyof typeof en, string> = {
   "attach.usage": "Belegter Speicher",
   "attach.usageDesc": "Anhänge jedes Projekts, Themas, Agenten oder jeder Gruppe, die größten zuerst.",
   "attach.total": "{size} in {count} Dateien",
+  "attach.total#one": "{size} in {count} Datei",
   "attach.files": "{count} Dateien",
   "attach.files#one": "{count} Datei",
   "attach.root": "Wurzel des Arbeitsbereichs",

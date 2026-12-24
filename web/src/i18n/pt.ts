@@ -7061,6 +7061,7 @@ export const pt: Record<keyof typeof en, string> = {
   "attach.usage": "Espaço usado",
   "attach.usageDesc": "Anexos de cada projeto, tópico, agente ou grupo, os maiores primeiro.",
   "attach.total": "{size} em {count} arquivos",
+  "attach.total#one": "{size} em {count} arquivo",
   "attach.files": "{count} arquivos",
   "attach.files#one": "{count} arquivo",
   "attach.root": "Raiz do espaço de trabalho",

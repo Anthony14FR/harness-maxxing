@@ -7061,6 +7061,7 @@ export const it: Record<keyof typeof en, string> = {
   "attach.usage": "Spazio usato",
   "attach.usageDesc": "Allegati di ogni progetto, argomento, agente o gruppo, i più grandi prima.",
   "attach.total": "{size} in {count} file",
+  "attach.total#one": "{size} in {count} file",
   "attach.files": "{count} file",
   "attach.files#one": "{count} file",
   "attach.root": "Radice dello spazio di lavoro",

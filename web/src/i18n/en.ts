@@ -7118,6 +7118,7 @@ export const en = {
   'attach.usage': "Space used",
   'attach.usageDesc': "Attachments of each project, topic, agent or group, biggest first.",
   'attach.total': "{size} in {count} files",
+  'attach.total#one': "{size} in {count} file",
   'attach.files': "{count} files",
   'attach.files#one': "{count} file",
   'attach.root': "Workspace root",

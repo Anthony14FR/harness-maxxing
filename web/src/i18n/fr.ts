@@ -7100,6 +7100,7 @@ export const fr: Record<keyof typeof en, string> = {
   'attach.usage': "Espace utilisé",
   'attach.usageDesc': "Pièces jointes de chaque projet, topic, agent ou groupe, les plus lourdes d'abord.",
   'attach.total': "{size} en {count} fichiers",
+  'attach.total#one': "{size} en {count} fichier",
   'attach.files': "{count} fichiers",
   'attach.files#one': "{count} fichier",
   'attach.root': "Racine de l'espace de travail",

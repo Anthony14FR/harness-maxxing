@@ -7061,6 +7061,7 @@ export const ja: Record<keyof typeof en, string> = {
   "attach.usage": "使用容量",
   "attach.usageDesc": "プロジェクト・トピック・エージェント・グループごとの添付ファイル（大きい順）。",
   "attach.total": "{count}ファイル・{size}",
+  "attach.total#one": "{count}ファイル・{size}",
   "attach.files": "{count}ファイル",
   "attach.files#one": "{count}ファイル",
   "attach.root": "ワークスペースのルート",

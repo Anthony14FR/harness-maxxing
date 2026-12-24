@@ -1665,6 +1665,17 @@ def test_the_subscription_cost_title_does_not_claim_a_sign_in_mode():
         assert "OAuth" not in title, lang
 
 
+def test_the_attachments_total_has_a_singular_in_every_language():
+    # "2.0 KB in 1 files": the detail line had a singular, the total did not
+    import re
+    for lang in ("en", "fr", "es", "de", "it", "pt", "ja", "zh"):
+        src = (WEB / "i18n" / f"{lang}.ts").read_text(encoding="utf-8")
+        one = re.search(r"""^\s*['"]attach\.total#one['"]: (.*),$""", src, re.M)
+        assert one and "{size}" in one.group(1) and "{count}" in one.group(1), lang
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert '"{size} in {count} file"' in en and '"{size} in {count} files"' in en
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
