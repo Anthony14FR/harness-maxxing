@@ -360,6 +360,35 @@ def test_an_old_group_roster_never_brings_back_a_photo_the_member_removed(client
     assert teampeer.peers()[LEA]["photo"] == ""
 
 
+def test_two_profile_changes_at_once_leave_the_last_one_to_deliver(client, monkeypatch):
+    import threading
+    import time
+    _contact(monkeypatch)
+    monkeypatch.setattr(teampeer, "_wake", threading.Event())
+    config.update_config(profile={"name": "First", "color": "zinc", "emoji": ""})
+    real, read, release = teampeer._profile, threading.Event(), threading.Event()
+
+    def slow():
+        p = real()
+        if p["name"] == "Second":
+            read.set()
+            release.wait(2)                      # the first sharing stops right after reading its profile
+        return p
+    monkeypatch.setattr(teampeer, "_profile", slow)
+    config.update_config(profile={"name": "Second"})
+    one = threading.Thread(target=teampeer.share_profile)
+    one.start()
+    assert read.wait(5)
+    config.update_config(profile={"name": "Third"})
+    two = threading.Thread(target=teampeer.share_profile)
+    two.start()
+    time.sleep(0.3)
+    release.set()
+    one.join()
+    two.join()
+    assert [o["event"]["profile"]["name"] for o in teampeer._load()["outbox"]] == ["Third"]
+
+
 def test_our_photo_reaches_group_members_who_are_not_contacts(client, monkeypatch):
     _contact(monkeypatch)
     doc = teampeer._load()

@@ -852,9 +852,9 @@ def share_profile() -> None:
     """The user changed their name, emoji, color or photo: every contact gets it, and the members of our groups who
     are not contacts get the photo version, through one of their group keys (queued like a message; a newer change
     replaces one still waiting)."""
-    profile = _profile()
     now = time.time()
     with _lock:                                # one write of peers.json, even for hundreds of group members
+        profile = _profile()                   # read here: two changes at once cannot queue the older one last
         doc = _load()
         addrs = [a for a, p in doc["peers"].items() if p.get("status") == "accepted"]
         members = [(a, next(iter(p["group_keys"]))) for a, p in doc["peers"].items()
