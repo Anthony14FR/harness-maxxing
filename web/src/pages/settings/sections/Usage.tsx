@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { qk, useBudget, useEngines, useProviders, useSaveSettings, useSettings, useSubscriptionPlans, useUsage } from '@/lib/queries'
 import { useMut } from '@/lib/queries/util'
 import type { Balance, SubscriptionPlan, TokenCounts, TokenStats, UsageWindow } from '@/lib/types'
-import { fmtCredit, fmtDate, fmtNumber } from '@/lib/format'
+import { fmtCredit, fmtDate, fmtNumber, fmtSeen, windowSpan } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLang, useT } from '@/i18n'
 import { Button, EmptyState, Input, ProgressBar, Segmented, Select, Sensitive, Skeleton, Switch } from '@/components/ui'
@@ -119,8 +119,9 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
   const windowLabel = (m: number | null) => {
     if (m === 300) return t('stats.fiveHour')
     if (m === 10080) return t('stats.sevenDay')
-    if (m && m % 1440 === 0) return t('stats.windowDays', { count: m / 1440 })
-    return m ? t('stats.windowHours', { count: Math.round(m / 6) / 10 }) : t('stats.windowOther')
+    if (!m) return t('stats.windowOther')
+    const { unit, n } = windowSpan(m)
+    return t(unit === 'day' ? 'stats.windowDays' : unit === 'hour' ? 'stats.windowHours' : 'stats.windowMinutes', { count: n })
   }
   return (
     <section className="mt-4 grid gap-2 border-t pt-4">
@@ -140,7 +141,7 @@ function SubscriptionPlanCard({ plan: p }: { plan: SubscriptionPlan }) {
               <p className="text-xs text-muted-foreground">
                 {t('stats.subSeen', {
                   engine: p.engine_label,
-                  when: fmtDate(p.seen_at, lang, tz, { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+                  when: fmtSeen(p.seen_at, lang, tz),
                 })}
               </p>
             )}
@@ -197,7 +198,7 @@ function CreditsCard({ plansReady }: { plansReady: boolean }) {
               {p.balances?.length ? p.balances.map((b) => (
                 <div key={b.currency}>
                   <div className={cn('text-xs tabular-nums', b.level === 2 ? 'text-destructive' : b.level === 1 ? 'text-warning' : 'text-muted-foreground')}>
-                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang)} {b.currency}
+                    {b.scope === 'key' ? t('stats.keyLimit') : t('stats.balance')} · {fmtCredit(b.amount, lang, [b.low, b.critical])} {b.currency}
                     {b.limit != null && ` / ${fmtCredit(b.limit, lang)} ${b.currency}`}
                     {b.granted != null && ` · ${t('stats.granted')} ${fmtCredit(b.granted, lang)}`}
                     {b.paid != null && ` · ${t('stats.paid')} ${fmtCredit(b.paid, lang)}`}
@@ -548,7 +549,7 @@ function TokensCard() {
       }
     >
       {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} stale={otherMode} /></div></Sensitive>}
-      {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />}
+      {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} limited={local} />}
       {q.isPending ? (
         <div className="grid gap-3">
           <Skeleton className="h-16" />

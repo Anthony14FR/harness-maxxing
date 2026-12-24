@@ -44,6 +44,7 @@ export function feedScreen(sid: string, device: string, frame: (jpeg: string, w:
         frame(r.jpeg, r.w, r.h)
       }
     } catch (e) {
+      if (stopped) return // the call ended while this look was out: nothing to count or say
       if (++errors === 3) failed(errorMessage(e)) // said once, it keeps trying (the device may come back)
       wait = BACKOFF_MS
     }

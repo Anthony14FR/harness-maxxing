@@ -1656,6 +1656,61 @@ def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
     assert '<span className="max-sm:hidden">' in meta
 
 
+def test_the_subscription_cost_title_does_not_claim_a_sign_in_mode():
+    # the block also holds the coding plans paid with a key (OpenCode Go, Z.AI Coding Plan): "(OAuth)" was wrong for them
+    import re
+    for lang in ("en", "fr", "es", "de", "it", "pt", "ja", "zh"):
+        src = (WEB / "i18n" / f"{lang}.ts").read_text(encoding="utf-8")
+        title = re.search(r"""^\s*['"]stats\.subCost['"]: (.*),$""", src, re.M).group(1)
+        assert "OAuth" not in title, lang
+
+
+def test_the_attachments_total_has_a_singular_in_every_language():
+    # "2.0 KB in 1 files": the detail line had a singular, the total did not
+    import re
+    for lang in ("en", "fr", "es", "de", "it", "pt", "ja", "zh"):
+        src = (WEB / "i18n" / f"{lang}.ts").read_text(encoding="utf-8")
+        one = re.search(r"""^\s*['"]attach\.total#one['"]: (.*),$""", src, re.M)
+        assert one and "{size}" in one.group(1) and "{count}" in one.group(1), lang
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert '"{size} in {count} file"' in en and '"{size} in {count} files"' in en
+
+
+def test_the_all_period_does_not_promise_every_day_for_the_local_gateway(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "settings" / "sections" / "periodHint.ts", "return [m.allPeriodHint(false), m.allPeriodHint(true)]")
+    assert out == ["stats.period.allHint", None]
+    bar = (WEB / "pages" / "settings" / "sections" / "UsagePeriod.tsx").read_text(encoding="utf-8")
+    assert "allPeriodHint(limited)" in bar
+    assert "limited={local}" in (WEB / "pages" / "settings" / "sections" / "Usage.tsx").read_text(encoding="utf-8")
+
+
+def test_an_old_quota_reading_shows_its_date(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """const now = Date.UTC(2026, 11, 23, 12) / 1000
+        return [0, 1, 5, 7, 14, 21].map((d) => m.fmtSeen(now - d * 86400 - 420, 'en', 'UTC', now))""")
+    assert len(set(out)) == 6
+    assert all("Dec" not in s and "Nov" not in s for s in out[:3])       # recent: weekday and time, as before
+    assert all("Dec" in s or "Nov" in s for s in out[3:])                # past six days: the date too
+
+
+def test_a_credit_shows_more_decimals_only_when_two_would_hide_the_alert(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts", """return [
+        [4.999, 5], [5, 5], [0.0045, 0.004], [0.003, 0.002], [0.001, 0.002], [0, 0.002], [12.3456, 5], [0.5, 0], [1234.5, 5],
+      ].map(([v, th]) => m.fmtCredit(v, 'en', [th, th / 2]))""")
+    assert out == ["4.999", "5.00", "0.0045", "0.003", "0.001", "0.00", "12.35", "0.50", "1,234.50"]
+    plain = _run_ts(tmp_path, WEB / "lib" / "format.ts", "return [m.fmtCredit(4.999, 'en'), m.fmtCredit(0.5, 'fr')]")
+    assert plain == ["5.00", "0,50"]    # without thresholds: the usual two decimals (a plain amount of another screen)
+
+
+def test_a_quota_window_keeps_its_exact_length_in_the_sidebar_and_the_card(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
+                  "return [1, 2, 15, 60, 75, 90, 120, 300, 1440, 10080].map((n) => m.windowSpan(n))")
+    assert [(o["unit"], o["n"]) for o in out] == [("minute", 1), ("minute", 2), ("minute", 15), ("hour", 1), ("minute", 75),
+                                                  ("minute", 90), ("hour", 2), ("hour", 5), ("day", 1), ("day", 7)]
+    # both places read the window through it (the sidebar ring and the subscription card)
+    assert "windowSpan(m)" in (WEB / "components" / "shell" / "UsageIndicator.tsx").read_text(encoding="utf-8")
+    assert "windowSpan(m)" in (WEB / "pages" / "settings" / "sections" / "Usage.tsx").read_text(encoding="utf-8")
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
@@ -1983,6 +2038,49 @@ def test_a_free_agent_named_in_a_devices_access_shows_it_on(tmp_path):
         return [m.agentDevice(['agent:' + A], A, false, [], 'd1'), m.agentDevice(['agent:' + A], A, true, [], 'd1'),
                 m.agentDevice(['agent:' + A], A, true, ['d1'], 'd1'), m.agentDevice(['project:acme'], A, false, [], 'd1')]""")
     assert out == ["access", "", "switch", ""]
+
+
+def test_the_add_dialog_title_does_not_claim_a_connection_that_the_row_may_deny():
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert "connected" not in re.search(r"'devices.add.ready': \"([^\"]*)\"", en).group(1)  # the dialog stays open while the device may go offline
+
+
+def test_the_help_after_adding_a_device_does_not_list_the_modes_of_the_selector():
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    for key in ("readyDesc", "readyPhone"):
+        text = re.search(r"'devices.add." + key + r"': \"([^\"]*)\"", en).group(1)
+        assert "View only" not in text and "Control" not in text and "Power" not in text
+
+
+def test_the_add_help_after_a_mac_app_does_not_ask_for_a_terminal(tmp_path):
+    src = WEB / "features" / "devices" / "addHelp.ts"
+    out = _run_ts(tmp_path, src, "return ['darwin', 'android', 'linux', 'windows'].map(m.offlineHelpKey)")
+    assert out == ["devices.offlineHelp.mac", "devices.offlineHelp.android", "devices.offlineHelp", "devices.offlineHelp"]
+    en = (WEB / "i18n" / "en.ts").read_text(encoding="utf-8")
+    assert "terminal" not in re.search(r"'devices.add.readyDesc': \"([^\"]*)\"", en).group(1)
+    assert "menu bar" in re.search(r"'devices.offlineHelp.mac': \"([^\"]*)\"", en).group(1)
+
+
+def test_the_mac_app_download_error_is_written_in_the_language_of_the_moment(tmp_path):
+    src = WEB / "features" / "devices" / "addHelp.ts"
+    out = _run_ts(tmp_path, src, """const en = (k, v) => k + '|' + (v ? v.message : '')
+        const zh = (k, v) => 'zh:' + k + '|' + (v ? v.message : '')
+        const errs = [m.macError(502, {}), m.macError(500, { message: 'boom' }), m.macError(500, { error: 'sign_tool_missing' }), { kind: 'network' }]
+        return errs.map((e) => [m.macErrorText(en, e), m.macErrorText(zh, e)])""")
+    assert out == [
+        ["devices.add.macAppFailed|502", "zh:devices.add.macAppFailed|502"],
+        ["devices.add.macAppFailed|boom", "zh:devices.add.macAppFailed|boom"],
+        ["devices.add.macAppNoTool|", "zh:devices.add.macAppNoTool|"],
+        ["devices.add.macAppFailed|common.networkError|", "zh:devices.add.macAppFailed|zh:common.networkError|"],
+    ]
+    page = (WEB / "features" / "devices" / "DevicesSettings.tsx").read_text(encoding="utf-8")
+    assert "setMacErr(" in page and "setMacError" not in page
+
+
+def test_the_device_modes_guide_falls_back_to_the_feature_switch_when_no_device_is_confirmed():
+    src = (WEB / "features" / "whatsnew" / "showcases.ts").read_text(encoding="utf-8")
+    line = next(x for x in src.splitlines() if x.lstrip().startswith("'device-functions':"))
+    assert "targets: ['device-functions', 'devices-feature']" in line
 
 
 LISTEN_AUDIO = WEB / "features" / "voice" / "listen-audio.ts"

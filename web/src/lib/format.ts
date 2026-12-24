@@ -77,6 +77,19 @@ export function fmtDate(at: number, lang: string, tz?: string, opts?: Intl.DateT
   }).format(d)
 }
 
+/** When a quota reading was taken: weekday and time, plus the date past six days (the weekday alone would repeat). */
+export function fmtSeen(at: number, lang: string, tz?: string, now = Date.now() / 1000) {
+  const when: Intl.DateTimeFormatOptions = { dateStyle: undefined, timeStyle: undefined, weekday: 'short', hour: '2-digit', minute: '2-digit' }
+  return fmtDate(at, lang, tz, now - at > 6 * 86400 ? { ...when, month: 'short', day: 'numeric' } : when)
+}
+
+/** The length of a quota window in the unit that keeps it exact: whole days, else whole hours, else minutes. */
+export function windowSpan(minutes: number): { unit: 'day' | 'hour' | 'minute'; n: number } {
+  if (minutes % 1440 === 0) return { unit: 'day', n: minutes / 1440 }
+  if (minutes % 60 === 0) return { unit: 'hour', n: minutes / 60 }
+  return { unit: 'minute', n: minutes }
+}
+
 /** "3 min ago" / "in 2 h" — `at` in Unix seconds. */
 export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): string {
   if (typeof at !== 'number' || !Number.isFinite(at)) return ''   // a damaged date: nothing rather than a crash
@@ -95,6 +108,10 @@ export function fmtRelative(at: number, lang: string, now = Date.now() / 1000): 
   return rtf.format(sign * Math.round(abs / (86400 * 365)), 'year')
 }
 
-export function fmtCredit(value: number, lang: string) {
-  return value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** A credit amount, two decimals. More (up to six) only when two would mislead: a small amount that would read 0.00,
+ *  or one that rounds across an alert threshold in `marks` (4.999 against an alert at 5 would read 5.00, like 5). */
+export function fmtCredit(value: number, lang: string, marks: number[] = []) {
+  const r = Math.round(value * 100) / 100
+  const misleading = (value !== 0 && r === 0) || marks.some((m) => (value < m) !== (r < m) || (value <= m) !== (r <= m))
+  return value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: misleading ? 6 : 2 })
 }

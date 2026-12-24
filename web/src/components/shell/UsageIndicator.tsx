@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useMatch } from 'react-router'
 import { useSessionsUI } from '@/pages/sessions/store'
 import { useSessionSeeded, useUsage } from '@/lib/queries'
-import { fmtDate, fmtRelative } from '@/lib/format'
+import { fmtDate, fmtRelative, windowSpan } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { fmtCredit } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
@@ -34,8 +34,13 @@ function usePlanUsage(payload?: UsagePayload) {
   const plan = other ? engine?.plan_usage : null
   if (other ? !plan : !payload?.available) return null
   const wins = plan ? plan.windows : [{ minutes: 300, ...(payload!.five_hour ?? { pct: null, resets_at: null }) }, { minutes: 10080, ...(payload!.seven_day ?? { pct: null, resets_at: null }) }]
-  const label = (m: number | null) =>
-    m === 300 ? t('usage.fiveHour') : m === 10080 ? t('usage.week') : m && m % 1440 === 0 ? t('usage.days', { n: m / 1440 }) : m ? t('usage.hours', { n: Math.round(m / 60) }) : t('usage.window')
+  const label = (m: number | null) => {
+    if (m === 300) return t('usage.fiveHour')
+    if (m === 10080) return t('usage.week')
+    if (!m) return t('usage.window')
+    const { unit, n } = windowSpan(m)
+    return t(unit === 'day' ? 'usage.days' : unit === 'hour' ? 'usage.hours' : 'usage.minutes', { n })
+  }
   const rows = wins
     .flatMap((w, i): PlanRow[] =>
       w.pct != null && Number.isFinite(w.pct) // no percentage: no row (not "0 % used")
@@ -85,7 +90,7 @@ export function useFocusedRing() {
   const plan = usePlanRing(data)
   const pct = creditPercent(data?.engine?.quota)
   const balance = data?.engine?.balances?.find((b) => !b.stale)
-  if (balance) return { amount: fmtCredit(balance.amount, lang) + ' ' + balance.currency, level: balance.level, pct }
+  if (balance) return { amount: fmtCredit(balance.amount, lang, [balance.low, balance.critical]) + ' ' + balance.currency, level: balance.level, pct }
   return pct == null ? plan : { main: { label: data?.engine?.provider_label, pct, tone: tone({ pct }) }, second: null }
 }
 
@@ -258,7 +263,7 @@ function engineCredit(e: NonNullable<UsagePayload['engine']>, lang: ReturnType<t
   const usd = (n: number) => '$' + n.toFixed(2)
   // a plan whose usage nothing tells (Kimi Code, Z.AI Coding Plan...): said, never drawn as "0 %"
   const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.plan_readable === false ? t('usage.planUnreadable') : e.model || ''
-  const detail = masked ? '' : balances.length ? balances.map((b) => fmtCredit(b.amount, lang) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
+  const detail = masked ? '' : balances.length ? balances.map((b) => fmtCredit(b.amount, lang, [b.low, b.critical]) + ' ' + b.currency).join(' · ') : pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   const mark = { id: e.provider || e.id, name: e.provider_label || e.label }
   const creditTone: MeterTone = level === 2 ? 'error' : level === 1 ? 'warn' : undefined

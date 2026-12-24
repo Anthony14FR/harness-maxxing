@@ -115,6 +115,57 @@ def test_a_value_inserted_in_a_translation_is_never_replaced_again(tmp_path):
     assert out == ["Review #12: Harden {base} parser, see {sha} on beta", "Bot {count} (3)", "toString ({count})"]
 
 
+@pytest.mark.parametrize("first,second", [("fr", "en"), ("en", "fr")])
+def test_a_third_language_keeps_the_previous_one_while_it_loads_and_english_after_a_failure(tmp_path, first, second):
+    # the language on screen stays during the download (not the first one ever loaded); after a failure, English does
+    shutil.copy(WEB / "i18n" / "groups.ts", tmp_path / "groups.ts")
+    swap = {
+        "import { useCallback, useSyncExternalStore } from 'react'":
+            "const useCallback = (f: any) => f, useSyncExternalStore = () => 0",
+        "import { loaders } from 'virtual:i18n-loaders'": "const loaders: any = (globalThis as any).loaders",
+        "import { useUI } from '@/stores/ui'":
+            "const useUI: any = Object.assign(() => 'en', { getState: () => ({ language: 'en' }) })",
+        "from './groups'": "from './groups.ts'",
+    }
+    prelude = """const dict = (l, k) => async () => ({ default: { [k]: l } })
+    globalThis.release = {}
+    globalThis.loaders = { fr: { core: dict('fr', 'core.x'), devices: dict('fr', 'devices.x') },
+      en: { core: dict('en', 'core.x'), devices: dict('en', 'devices.x') },
+      zh: { core: dict('zh', 'core.x'), devices: () => new Promise((ok, no) => { globalThis.release.fail = no }) } }"""
+    out = _run(tmp_path, WEB / "i18n" / "index.ts", f"""const wait = () => new Promise((s) => setTimeout(s, 5))
+      for (const l of ['{first}', '{second}']) {{ m.translate(l, 'devices.x'); m.translate(l, 'core.x'); await wait(); m.translate(l, 'devices.x'); m.translate(l, 'core.x') }}
+      const during = [m.translate('zh', 'devices.x'), m.translate('zh', 'core.x')]
+      await wait(); globalThis.release.fail(new Error('offline')); await wait()
+      return [during, m.translate('zh', 'devices.x'), m.translate('zh', 'core.x')]""", prelude=prelude, swap=swap)
+    # during the download of zh: the language shown just before; after the failure of its group: English
+    assert out == [[second, second], "en", "zh"]
+
+
+def test_a_screen_look_that_fails_after_the_call_ended_says_nothing(tmp_path):
+    swap = {
+        "import { useQuery } from '@tanstack/react-query'": "const useQuery: any = () => null",
+        "import { api, errorMessage } from '@/lib/api'":
+            "const api: any = { post: () => (globalThis as any).next() }, errorMessage = (e: any) => String(e)",
+    }
+    prelude = "globalThis.window = globalThis"
+    out = _run(tmp_path, WEB / "features" / "voice" / "call" / "screen.ts", """const wait = () => new Promise((s) => setTimeout(s, 20))
+      const run = async (hangUp) => {
+        const said = []; let stop, fail
+        const pend = new Promise((_, no) => { fail = no })
+        let n = 0
+        globalThis.next = () => (++n <= 2 ? Promise.reject(new Error('down')) : pend)
+        stop = m.feedScreen('s', 'd', () => {}, (x) => said.push(x))
+        // two failures (5 s back-off each) then the third look is out: shorten the wait by firing the timers
+        const real = globalThis.setTimeout; globalThis.setTimeout = (f) => real(f, 0)
+        while (n < 3) await wait()
+        if (hangUp) stop()
+        fail(new Error('late')); await wait(); stop(); globalThis.setTimeout = real
+        return said.length
+      }
+      return [await run(true), await run(false)]""", prelude=prelude, swap=swap)
+    assert out == [0, 1]   # hung up: no alert of the old call; still on the call: the third failure is said
+
+
 # ------------------------------------------------------------------ sheets and drawers closed by a swipe
 
 GESTURE = """

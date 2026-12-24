@@ -96,11 +96,32 @@ export function useGroups(groups: readonly Group[]): void {
   throw loadGroups(groups)
 }
 
+// The language last shown from its own dictionary, and the one shown before it: what stays on screen while a newly
+// picked language downloads (not the first language ever loaded).
+let shown: Language | undefined
+let before: Language | undefined
+
+/** The dictionary standing in for `lang` when it lacks `key`: the previous language while `lang` downloads, the
+ * English one once it failed to load, else any loaded one. */
+function fallbackDict(lang: Language, part: Part, key: string): Record<string, string> | undefined {
+  const prev = shown !== lang ? shown : before
+  const id = `${lang}:${part}`
+  const order = failed.has(id) && !loaded.has(id) ? ['en', prev] : [prev, 'en']
+  for (const l of order) if (l && l !== lang && dicts[l as Language]?.[key] !== undefined) return dicts[l as Language]
+  return Object.values(dicts).find((x) => x?.[key] !== undefined)
+}
+
 export function translate(lang: Language, key: TKey, vars?: TVars): string {
   // While a newly picked language (or a group) is still downloading, the one already on screen stays: never raw keys.
   const part = partOf(key)
   if (!loaded.has(`${lang}:${part}`)) void loadPart(lang, part)
-  const d = dicts[lang]?.[key] !== undefined ? dicts[lang] : (Object.values(dicts).find((x) => x?.[key] !== undefined) ?? dicts[lang])
+  let d = dicts[lang]
+  if (d?.[key] !== undefined) {
+    if (shown !== lang) {
+      before = shown
+      shown = lang
+    }
+  } else d = fallbackDict(lang, part, key) ?? d
   const count = vars?.count
   const one = typeof count === 'number' && (lang === 'fr' ? count <= 1 : count === 1)
   const pk = `${key}#one`
