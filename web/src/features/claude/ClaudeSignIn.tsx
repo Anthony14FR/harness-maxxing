@@ -94,7 +94,8 @@ function Question({ n, title, desc, children }: { n: number; title: string; desc
 
 function Command({ code }: { code: string }) {
   const t = useT()
-  const [done, setDone] = React.useState(false)
+  const [copied, setCopied] = React.useState<string | null>(null)   // the text that went to the clipboard, not just "something did"
+  const done = copied === code
   return (
     <div className="grid gap-2.5 rounded-lg border bg-muted p-3">
       <code className="font-mono text-[13px] [overflow-wrap:anywhere] select-all">{code}</code>
@@ -104,8 +105,8 @@ function Command({ code }: { code: string }) {
         className="justify-self-start"
         onClick={async () => {
           if (!(await copyText(code))) return
-          setDone(true)
-          setTimeout(() => setDone(false), 1500)
+          setCopied(code)
+          setTimeout(() => setCopied((c) => (c === code ? null : c)), 1500)
         }}
       >
         {done ? <Check /> : <Copy />} {t(done ? 'csign.copied' : 'csign.copy')}
