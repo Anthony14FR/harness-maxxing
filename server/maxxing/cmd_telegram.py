@@ -64,7 +64,8 @@ def _handler(a) -> int:
             print(f"link       : {left}")
         print(f"mode       : {st['mode']}" + ("" if st["topics_enabled"] or st["mode"] == "simple"
                                                  else " (threads refused by Telegram: works as simple)"))
-        print(f"threads    : {len(st['threads'])} (topics {'on' if st['topics_enabled'] else 'off'})")
+        count = len(st["threads"]) + len(st.get("agent_threads") or [])
+        print(f"threads    : {count} (topics {'on' if st['topics_enabled'] else 'off'})")
         for th in st["threads"]:
             kind = f"session {th['session_id'][:8]}" if th.get("session_id") else th["path"]
             print(f"  - {th['name'] or '?'}  [{kind}]")
