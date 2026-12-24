@@ -62,8 +62,9 @@ def _handler(a) -> int:
         if link:
             left = "expired" if link["expired"] else f"pending ({link['expires_in'] // 60} min left)"
             print(f"link       : {left}")
-        print(f"mode       : {st['mode']}" + ("" if st["topics_enabled"] or st["mode"] == "simple"
-                                                 else " (threads refused by Telegram: works as simple)"))
+        # Refusal only when the gateway confirms it (topics_notice: a linked chat that turned threads down)
+        print(f"mode       : {st['mode']}" + (" (threads refused by Telegram: works as simple)"
+                                                 if st["mode"] != "simple" and st.get("topics_notice") else ""))
         count = len(st["threads"]) + len(st.get("agent_threads") or [])
         print(f"threads    : {count} (topics {'on' if st['topics_enabled'] else 'off'})")
         for th in st["threads"]:
