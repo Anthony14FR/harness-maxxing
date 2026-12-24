@@ -95,7 +95,14 @@ def _closed_stdin_proc(busy: bool = True):
     return pr
 
 
+def _queued_steer(monkeypatch, steer: bool = True) -> None:
+    m = {"steer_turn": "turn1", "queue": [{"text": "go", **({"steer": True} if steer else {})}]}
+    monkeypatch.setattr(runner_mod.store, "read", lambda sid: m)
+    monkeypatch.setattr(runner_mod.store, "read_cached", lambda sid: m)
+
+
 def test_steer_step_never_kills_protected_work_when_stdin_is_closed(monkeypatch):
+    _queued_steer(monkeypatch)
     r = runner_mod.Runner("x" * 12)
     monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
     notes: list = []
@@ -107,6 +114,7 @@ def test_steer_step_never_kills_protected_work_when_stdin_is_closed(monkeypatch)
 
 def test_steer_step_ends_a_turn_without_protected_work_when_stdin_is_closed(monkeypatch):
     """Nothing to protect and no interrupt can reach the turn: it ends as it always did."""
+    _queued_steer(monkeypatch)
     r = runner_mod.Runner("x" * 12)
     killed: list = []
     monkeypatch.setattr(r, "_kill_child", lambda: killed.append(1))
@@ -119,7 +127,7 @@ def test_a_steer_signal_never_kills_a_running_process(monkeypatch):
     """SIGUSR1 only sets a flag once a process runs (the reading loop decides); before the process exists the turn
     has nothing to protect and ends before it starts."""
     r = runner_mod.Runner("x" * 12)
-    monkeypatch.setattr(runner_mod.store, "read", lambda sid: {"steer_turn": "turn1"})
+    _queued_steer(monkeypatch)
     r.turn_id = "turn1"
     r.on_steer()
     assert r.interrupted and r.stop_flag.is_set()
@@ -128,6 +136,26 @@ def test_a_steer_signal_never_kills_a_running_process(monkeypatch):
     r.proc = _closed_stdin_proc()
     r.on_steer()
     assert r.steer_pending and not r.stop_flag.is_set()
+
+
+@pytest.mark.parametrize("mode", ["closed", "single", "before_proc"])
+def test_a_steered_message_taken_back_never_stops_the_turn(monkeypatch, mode):
+    """Edit / Clear removed the steered message before the signal (no process yet) or before the reading loop's
+    step (input closed, or an engine that takes one message): the turn goes on, nothing is stopped."""
+    _queued_steer(monkeypatch, steer=False)
+    r = runner_mod.Runner("x" * 12)
+    r.turn_id = "turn1"
+    monkeypatch.setattr(r, "_kill_child", lambda: pytest.fail("killed"))
+    if mode == "before_proc":
+        r.on_steer()
+        assert not r.stop_flag.is_set() and not r.interrupted
+        return
+    pr = _closed_stdin_proc(busy=False)
+    if mode == "single":
+        pr.stream = False
+    r.steer_pending = r.interrupted = True
+    assert r._steer_step(pr) is False
+    assert not r.stop_flag.is_set() and not r.steer_pending and not r.interrupted
 
 
 def test_stop_still_kills_the_background_task(client, topic, mx, monkeypatch):
