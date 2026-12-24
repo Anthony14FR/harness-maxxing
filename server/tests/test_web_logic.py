@@ -1656,6 +1656,15 @@ def test_the_file_toolbar_shows_its_size_whole_and_no_second_name():
     assert '<span className="max-sm:hidden">' in meta
 
 
+def test_the_subscription_cost_title_does_not_claim_a_sign_in_mode():
+    # the block also holds the coding plans paid with a key (OpenCode Go, Z.AI Coding Plan): "(OAuth)" was wrong for them
+    import re
+    for lang in ("en", "fr", "es", "de", "it", "pt", "ja", "zh"):
+        src = (WEB / "i18n" / f"{lang}.ts").read_text(encoding="utf-8")
+        title = re.search(r"""^\s*['"]stats\.subCost['"]: (.*),$""", src, re.M).group(1)
+        assert "OAuth" not in title, lang
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")

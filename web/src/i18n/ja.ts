@@ -3251,7 +3251,7 @@ export const ja: Record<keyof typeof en, string> = {
   "stats.turnStart": "ターン開始（中央値）",
   "stats.turnStartHint": "最初の応答まで {first} 秒 · 直近 {count} ターン",
   "stats.byEngine": "エンジン別",
-  "stats.subCost": "サブスクリプションのコスト (OAuth)",
+  "stats.subCost": "サブスクリプションのコスト",
   "stats.subCostHint": "API 価格での価値（プランに含まれます）",
   "stats.subNone": "サブスクリプションでのターンはありません",
   "stats.apiCost": "API 費用（キー）",

@@ -51,7 +51,7 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
 - Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
 
 The sidebar and the Windows layout follow the focused session's engine and model. On a ChatGPT subscription, Codex shows the percentages used
-over five hours and a week when reported by a turn. Hover over the indicator for reset times. **Settings -> Usage** shows the same ChatGPT windows in their own card next to Claude's, and counts Codex's turns in the totals: on ChatGPT under **Subscription cost (OAuth)**, on an OpenAI key under **API cost (keys)**. For OpenRouter, the sidebar shows the key's remaining credit or spending, with a percentage when the key
+over five hours and a week when reported by a turn. Hover over the indicator for reset times. **Settings -> Usage** shows the same ChatGPT windows in their own card next to Claude's, and counts Codex's turns in the totals: on ChatGPT under **Subscription cost**, on an OpenAI key under **API cost (keys)**. For OpenRouter, the sidebar shows the key's remaining credit or spending, with a percentage when the key
 has a positive spending limit. DeepSeek shows its account balance when paid directly. Other API keys show the provider and model without a subscription percentage.
 
 ## What changes with a Beta engine

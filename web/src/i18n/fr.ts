@@ -3268,7 +3268,7 @@ export const fr: Record<keyof typeof en, string> = {
   'stats.turnStart': 'Démarrage d’un tour (médiane)',
   'stats.turnStartHint': 'première réponse après {first} s · {count} derniers tours',
   'stats.byEngine': "Par moteur",
-  'stats.subCost': "Coût à l'abonnement (OAuth)",
+  'stats.subCost': "Coût à l'abonnement",
   'stats.subCostHint': "Valeur au prix de l'API, comprise dans l'abonnement",
   'stats.subNone': "Aucun tour sur un abonnement",
   'stats.apiCost': "Coût API (clés)",

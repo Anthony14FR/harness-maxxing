@@ -3251,7 +3251,7 @@ export const zh: Record<keyof typeof en, string> = {
   "stats.turnStart": "回合启动（中位数）",
   "stats.turnStartHint": "{first} 秒后首次回答 · 最近 {count} 个回合",
   "stats.byEngine": "按引擎",
-  "stats.subCost": "订阅成本 (OAuth)",
+  "stats.subCost": "订阅成本",
   "stats.subCostHint": "按 API 价格计算的价值，已包含在订阅中",
   "stats.subNone": "没有使用订阅的轮次",
   "stats.apiCost": "API 费用（密钥）",

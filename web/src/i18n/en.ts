@@ -3298,7 +3298,7 @@ export const en = {
   'stats.turnStart': 'Turn start (median)',
   'stats.turnStartHint': 'first answer after {first} s · last {count} turns',
   'stats.byEngine': "By engine",
-  'stats.subCost': "Subscription cost (OAuth)",
+  'stats.subCost': "Subscription cost",
   'stats.subCostHint': "Value at the API price, included in the plan",
   'stats.subNone': "No turn on a subscription",
   'stats.apiCost': "API cost (keys)",

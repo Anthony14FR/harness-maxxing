@@ -3251,7 +3251,7 @@ export const de: Record<keyof typeof en, string> = {
   "stats.turnStart": "Start eines Durchlaufs (Median)",
   "stats.turnStartHint": "erste Antwort nach {first} s · letzte {count} Durchläufe",
   "stats.byEngine": "Nach Engine",
-  "stats.subCost": "Kosten im Abonnement (OAuth)",
+  "stats.subCost": "Kosten im Abonnement",
   "stats.subCostHint": "Wert zum API-Preis, im Abo enthalten",
   "stats.subNone": "Kein Durchlauf über ein Abonnement",
   "stats.apiCost": "API-Kosten (Schlüssel)",
