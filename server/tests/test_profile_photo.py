@@ -335,3 +335,52 @@ def test_jpeg_with_stray_byte_before_sof_slips_past_the_pixel_limit(mx):
         raise AssertionError("a 5000 px JPEG was accepted")
     except ValueError as e:
         assert str(e) == "too_large"
+
+
+def _fail_photo_settings(monkeypatch):
+    real = config.update_config
+
+    def failing(**changes):
+        if "photo" in (changes.get("profile") or {}):
+            raise OSError(28, "No space left on device")
+        return real(**changes)
+    monkeypatch.setattr(config, "update_config", failing)
+    return real
+
+
+def test_a_failed_settings_write_keeps_the_announced_photo_and_its_bytes(client, monkeypatch):
+    import pytest
+    red = _put(client, PNG).json()["photo"]
+    real = _fail_photo_settings(monkeypatch)
+    with pytest.raises(OSError):
+        _put(client, JPEG)                                      # replace: the file must go back
+    assert profile_photo.own_path().read_bytes() == PNG
+    assert client.get("/api/settings/profile").json()["photo"] == red
+    assert client.get(f"/api/settings/profile/photo?v={red}").content == PNG
+    with pytest.raises(OSError):
+        client.delete("/api/settings/profile/photo")            # remove: the announced photo must still exist
+    assert client.get(f"/api/settings/profile/photo?v={red}").status_code == 200
+    monkeypatch.setattr(config, "update_config", real)
+    blue = _put(client, JPEG).json()["photo"]                   # a retry works
+    assert blue != red and client.get(f"/api/settings/profile/photo?v={blue}").content == JPEG
+
+
+def test_a_failed_first_photo_leaves_no_file_behind(client, monkeypatch):
+    import pytest
+    _fail_photo_settings(monkeypatch)
+    with pytest.raises(OSError):
+        _put(client, PNG)
+    assert not profile_photo.own_path().exists()
+
+
+def test_an_old_photo_address_never_gets_the_new_bytes_in_an_immutable_cache(client):
+    a = _put(client, PNG).json()["photo"]
+    b = _put(client, JPEG).json()["photo"]
+    late = client.get(f"/api/settings/profile/photo?v={a}")
+    assert late.status_code == 404 and "immutable" not in late.headers.get("cache-control", "")
+    ok = client.get(f"/api/settings/profile/photo?v={b}")
+    assert ok.content == JPEG and "immutable" in ok.headers["cache-control"]
+    assert _put(client, PNG).json()["photo"] == a               # back to the first photo: its address is right again
+    assert client.get(f"/api/settings/profile/photo?v={a}").content == PNG
+    assert client.get(f"/api/settings/profile/photo?v={b}").status_code == 404
+

@@ -111,6 +111,33 @@ def remove() -> None:
     own_path().unlink(missing_ok=True)
 
 
+def read_own() -> tuple[bytes, str] | None:
+    """(bytes, mime) of the own photo, or None: read once, so the bytes and the answer always agree."""
+    try:
+        data = own_path().read_bytes()
+    except OSError:
+        return None
+    mime = sniff(data[:16])
+    return (data, mime) if mime else None
+
+
+def restore(old: bytes | None) -> None:
+    """Put the previous own photo back (None = there was none) after the settings could not be saved."""
+    if old is None:
+        remove()
+        return
+    p = own_path()
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".photo-", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(old)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def _typed(p: Path) -> tuple[Path, str] | None:
     """(path, mime) of the image file p, None when it is missing or not an image."""
     try:
