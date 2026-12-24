@@ -45,6 +45,7 @@ function Sources({ v }: { v: InfraMailView }) {
       <KeyRound className="size-3" /> {t('infra.connect', { name })}
     </Link>
   )
+  const hsFailed = hs.orders.filter((o) => o.error)
   const on = cf.zones.filter((z) => z.routing?.enabled).length
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="infra-mail-sources">
@@ -58,7 +59,7 @@ function Sources({ v }: { v: InfraMailView }) {
         ? connect('hs', 'Hostinger')
         : hs.error
           ? pill('hs', 'error', 'Hostinger', tDyn(t, `infra.why.${hs.error}`, hs.message || hs.error))
-          : pill('hs', hs.orders.length ? 'ok' : 'idle', 'Hostinger Email', hs.orders.length ? t('infra.mail.nPlans', { count: hs.orders.length }) : t('infra.mail.noHostingerPlan'))}
+          : pill('hs', hsFailed.length ? (hsFailed.length === hs.orders.length ? 'error' : 'warn') : hs.orders.length ? 'ok' : 'idle', 'Hostinger Email', hs.orders.length ? [t('infra.mail.nPlans', { count: hs.orders.length }), ...(hsFailed.length ? [tDyn(t, `infra.why.${hsFailed[0].error}`, hsFailed[0].message || hsFailed[0].error || '')] : [])].join(' · ') : t('infra.mail.noHostingerPlan'))}
       <span className="text-xs text-muted-foreground">{t('infra.mail.others')}</span>
     </div>
   )
@@ -201,6 +202,7 @@ function DomainCard({ domain, v }: { domain: string; v: InfraMailView }) {
             Hostinger · <Sensitive>{order.plan || order.status || ''}</Sensitive>
           </Badge>
         )}
+        {order?.error && <Badge variant="destructive">Hostinger · {tDyn(t, `infra.why.${order.error}`, order.message || order.error)}</Badge>}
         {health && (
           <span className={cn('ml-auto text-xs', bad ? 'text-destructive' : warn ? 'text-warning' : 'text-muted-foreground')}>
             {bad ? t('infra.mail.nErrors', { count: bad }) : warn ? t('infra.mail.nWarnings', { count: warn }) : health.problems.some((p) => p.code === 'no_mail') ? '' : t('infra.mail.dnsOk')}

@@ -1,0 +1,41 @@
+"""Infra -> E-mail (MailInfra.tsx): the cards must not say "nothing" when a provider or the DNS failed to answer."""
+from __future__ import annotations
+
+import re
+
+from test_web_forms import _node
+
+HEAD = r"""
+const src = read('features/infra/MailInfra.tsx').replace(/^import .*$/gm, '')
+const el = (tag, props, ...children) => (typeof tag === 'function' ? tag({ ...props, children }) : { tag, props, children })
+const text = (n) => (n == null || n === false ? '' : Array.isArray(n) ? n.map(text).join(' ') : typeof n === 'object' ? text(n.children) : String(n))
+const dots = (n, acc = []) => { if (Array.isArray(n)) n.forEach((x) => dots(x, acc)); else if (n && typeof n === 'object') { if (n.tag === 'StatusDot') acc.push(n.props.tone); dots(n.children, acc) } return acc }
+const ctx = vm.createContext({
+  React: { createElement: el }, useT: () => (k, v) => (v ? k + JSON.stringify(v) : k), useLang: () => 'en', tDyn: (t, k, d) => k + ':' + d,
+  fmtRelative: () => 'now', cn: (...a) => a.filter(Boolean).join(' '), errorMessage: String, toast: {}, useInfraMail: () => ({}),
+  ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot Callout AlertTriangle ArrowRight Check Inbox KeyRound Mail Plus RefreshCw Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
+})
+load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health')
+const none = { spf: { record: null, count: 0, lookups: null }, dmarc: { record: null, count: 0, policy: null }, dkim: [], mx: [], problems: [], error: null, checked: null, sources: [], expects: true }
+const view = (o = {}) => ({ mail_page: true, mailboxes: [], routes: [], domains: [], cloudflare: { connected: true, zones: [] }, hostinger: { connected: true, orders: [] }, ...o })
+"""
+
+
+def run(tmp_path, body):
+    return _node(tmp_path, HEAD + body)
+
+
+def test_a_hostinger_plan_that_failed_to_read_is_flagged(tmp_path):
+    out = run(tmp_path, r"""
+const order = (e) => ({ id: '1', domain: 'a.org', plan: 'Starter', status: 'active', mailboxes: [], aliases: [], forwarders: [], catchalls: [], ...e })
+const go = (o) => {
+  const v = view({ hostinger: { connected: true, orders: [order(o)] }, domains: [{ ...none, domain: 'a.org' }] })
+  return { sources: text(ctx.Sources({ v })), dots: dots(ctx.Sources({ v })), card: text(ctx.DomainCard({ domain: 'a.org', v })) }
+}
+out({ ok: go({}), timeout: go({ error: 'timeout' }), down: go({ error: 'unreachable' }) })
+""")
+    assert "infra.why." not in out["ok"]["sources"] and "infra.why." not in out["ok"]["card"]
+    for k, why in (("timeout", "infra.why.timeout"), ("down", "infra.why.unreachable")):
+        assert why in out[k]["sources"], f"{k}: the Hostinger source says nothing about the failed plan"
+        assert why in out[k]["card"], f"{k}: the domain card says nothing about the failed plan"
+        assert "warn" in out[k]["dots"] or "error" in out[k]["dots"], f"{k}: the Hostinger light stays green"
