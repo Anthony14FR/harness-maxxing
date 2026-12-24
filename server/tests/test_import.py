@@ -325,3 +325,13 @@ def test_cli_leaves_no_copy_of_the_zip_after_a_refusal_a_failed_copy_or_a_succes
     assert cli.main(["import", str(ok), "--json"]) == 0
     assert not list(importer.uploads_dir().glob("*.zip")) and ok.is_file()
 
+
+def test_cli_refuses_a_zip_together_with_prompt_and_starts_nothing(mx, tmp_path, capsys):
+    from maxxing import cli, commands, importer  # noqa: F401
+    z = _cli_zip(tmp_path, {"memory.md": "- fact\n"})
+    for argv in (["import", "--prompt", "Grok", "Build"], ["import", str(z), "--prompt", ""]):
+        assert cli.main(argv) == 2
+        assert "quotes" in capsys.readouterr().out
+    assert not (mx["ws"] / "memory.md").exists() and not list(importer.uploads_dir().glob("*.zip"))
+    assert cli.main(["import", "--prompt", "Grok Build"]) == 0
+    assert capsys.readouterr().out.strip()

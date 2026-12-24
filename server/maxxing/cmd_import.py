@@ -22,7 +22,11 @@ def _fail(a, code: str, msg: str, text: str | None = None) -> None:
 
 def _handler(a) -> int:
     from . import importer
-    if a.prompt:
+    if a.prompt is not None:                             # "" is a value, not an absent option
+        if a.zip:                                        # `--prompt Grok Build` leaves "Build" as the zip
+            _fail(a, "usage", "Give either a zip or --prompt, not both (a name of several words goes between "
+                  'quotes: --prompt "Grok Build")')
+            return 2
         print(importer.prompt(a.prompt))
         return 0
     if not a.zip:
