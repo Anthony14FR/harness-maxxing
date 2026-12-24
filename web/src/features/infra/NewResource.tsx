@@ -16,6 +16,7 @@ import { JobView } from './JobView'
 import { AskClaude } from './AskClaude'
 import { DomainForm, ServerForm } from './ServerConnect'
 import { Fold } from './shared'
+import { startOnce } from './hostingLogic'
 
 export type NewKind = 'site' | 'app' | 'database' | 'bucket' | 'domain' | 'server'
 export const NEW_KINDS: NewKind[] = ['site', 'app', 'database', 'bucket', 'domain', 'server']
@@ -175,7 +176,7 @@ function useCommon(first = '') {
   return { name, setName, project, setProject, host, setHost, dns, setDns }
 }
 
-function SiteForm({ source, onSubmit, projects, domains, harnessHost, pathSites, sitesRoot }: { source: SiteSource; onSubmit: (s: CreateSpec) => void; projects: string[]; domains: string[]; harnessHost: string | null; pathSites: boolean; sitesRoot: string }) {
+function SiteForm({ busy, source, onSubmit, projects, domains, harnessHost, pathSites, sitesRoot }: { busy: boolean; source: SiteSource; onSubmit: (s: CreateSpec) => void; projects: string[]; domains: string[]; harnessHost: string | null; pathSites: boolean; sitesRoot: string }) {
   const t = useT()
   const c = useCommon()
   const [mode, setMode] = React.useState<'path' | 'local' | 'host'>(pathSites ? 'path' : 'host')
@@ -232,14 +233,14 @@ function SiteForm({ source, onSubmit, projects, domains, harnessHost, pathSites,
         )}
         <ProjectField project={c.project} onProject={c.setProject} projects={projects} />
       </Options>
-      <Button type="submit" className="justify-self-start" disabled={!c.name} data-testid="infra-new-submit">
+      <Button type="submit" className="justify-self-start" disabled={!c.name || busy} data-testid="infra-new-submit">
         <Plus /> {t('infra.new.createSite')}
       </Button>
     </form>
   )
 }
 
-function AppForm({ from, app, onSubmit, projects, domains, docker }: { from: string; app: CatalogApp | undefined; onSubmit: (s: CreateSpec) => void; projects: string[]; domains: string[]; docker: boolean }) {
+function AppForm({ busy, from, app, onSubmit, projects, domains, docker }: { busy: boolean; from: string; app: CatalogApp | undefined; onSubmit: (s: CreateSpec) => void; projects: string[]; domains: string[]; docker: boolean }) {
   const t = useT()
   const c = useCommon(app ? from : '')
   const [compose, setCompose] = React.useState('')
@@ -277,14 +278,14 @@ function AppForm({ from, app, onSubmit, projects, domains, docker }: { from: str
           {!docker && <li>{t('infra.new.dockerFirst')}</li>}
         </ul>
       )}
-      <Button type="submit" className="justify-self-start" disabled={!c.name} data-testid="infra-new-submit">
+      <Button type="submit" className="justify-self-start" disabled={!c.name || busy} data-testid="infra-new-submit">
         <Plus /> {t('infra.new.install')}
       </Button>
     </form>
   )
 }
 
-function DatabaseForm({ engine, onSubmit, projects, postgres }: { engine: 'postgres' | 'sqlite'; onSubmit: (s: CreateSpec) => void; projects: string[]; postgres: boolean }) {
+function DatabaseForm({ busy, engine, onSubmit, projects, postgres }: { busy: boolean; engine: 'postgres' | 'sqlite'; onSubmit: (s: CreateSpec) => void; projects: string[]; postgres: boolean }) {
   const t = useT()
   const c = useCommon()
   const [path, setPath] = React.useState('')
@@ -313,14 +314,14 @@ function DatabaseForm({ engine, onSubmit, projects, postgres }: { engine: 'postg
       <Options>
         <ProjectField project={c.project} onProject={c.setProject} projects={projects} />
       </Options>
-      <Button type="submit" className="justify-self-start" disabled={engine === 'postgres' ? !c.name : !path.trim()} data-testid="infra-new-submit">
+      <Button type="submit" className="justify-self-start" disabled={busy || (engine === 'postgres' ? !c.name : !path.trim())} data-testid="infra-new-submit">
         <Plus /> {t(engine === 'postgres' ? 'infra.new.createDb' : 'infra.new.addSqlite')}
       </Button>
     </form>
   )
 }
 
-function BucketForm({ onSubmit, projects, garage, harnessHost }: { onSubmit: (s: CreateSpec) => void; projects: string[]; garage: boolean; harnessHost: string | null }) {
+function BucketForm({ busy, onSubmit, projects, garage, harnessHost }: { busy: boolean; onSubmit: (s: CreateSpec) => void; projects: string[]; garage: boolean; harnessHost: string | null }) {
   const t = useT()
   const c = useCommon()
   const [pub, setPub] = React.useState(false)
@@ -341,7 +342,7 @@ function BucketForm({ onSubmit, projects, garage, harnessHost }: { onSubmit: (s:
       <Options>
         <ProjectField project={c.project} onProject={c.setProject} projects={projects} />
       </Options>
-      <Button type="submit" className="justify-self-start" disabled={!c.name} data-testid="infra-new-submit">
+      <Button type="submit" className="justify-self-start" disabled={!c.name || busy} data-testid="infra-new-submit">
         <Plus /> {t('infra.new.createBucket')}
       </Button>
     </form>
@@ -368,12 +369,15 @@ export function NewResource({ kind, from, onPick, onOpen, onDomain, onServer, pr
   const { data: h, isLoading, error } = useInfraHosting()
   const create = useInfraCreate()
   const [job, setJob] = React.useState<string | null>(null)
+  const gate = React.useRef(false)
   React.useEffect(() => {
     setJob(null)
+    gate.current = false
     create.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, from])
-  const submit = (s: CreateSpec) => create.mutate(s, { onSuccess: (r) => setJob(r.job) })
+  // one creation at a time: a second click or Enter before the render would hide the job the first one started
+  const submit = (s: CreateSpec) => startOnce(gate, (release) => create.mutate(s, { onSuccess: (r) => setJob(r.job), onError: release }))
   const done = (j: InfraJob) => {
     const id = j.result?.id as string | undefined
     return id ? (
@@ -410,16 +414,16 @@ export function NewResource({ kind, from, onPick, onOpen, onDomain, onServer, pr
         ) : isLoading || !h ? (
           error ? <p className="text-sm text-destructive">{errorMessage(error)}</p> : <Skeleton className="h-40" />
         ) : job ? null : kind === 'site' ? (
-          <SiteForm key={source} source={source!} onSubmit={submit} projects={projects} domains={domains} harnessHost={h.harness_host} pathSites={h.path_sites} sitesRoot={h.sites_root} />
+          <SiteForm busy={create.isPending} key={source} source={source!} onSubmit={submit} projects={projects} domains={domains} harnessHost={h.harness_host} pathSites={h.path_sites} sitesRoot={h.sites_root} />
         ) : kind === 'app' ? (
-          <AppForm key={from} from={from!} app={app} onSubmit={submit} projects={projects} domains={domains} docker={h.installed.docker} />
+          <AppForm busy={create.isPending} key={from} from={from!} app={app} onSubmit={submit} projects={projects} domains={domains} docker={h.installed.docker} />
         ) : kind === 'database' ? (
-          <DatabaseForm key={choice} engine={choice === 'sqlite' ? 'sqlite' : 'postgres'} onSubmit={submit} projects={projects} postgres={h.installed.postgres} />
+          <DatabaseForm busy={create.isPending} key={choice} engine={choice === 'sqlite' ? 'sqlite' : 'postgres'} onSubmit={submit} projects={projects} postgres={h.installed.postgres} />
         ) : (
-          <BucketForm onSubmit={submit} projects={projects} garage={h.installed.garage} harnessHost={h.harness_host} />
+          <BucketForm busy={create.isPending} onSubmit={submit} projects={projects} garage={h.installed.garage} harnessHost={h.harness_host} />
         )}
         {create.error && <p className="text-[13px] whitespace-pre-wrap text-destructive" data-testid="infra-new-error">{errorMessage(create.error)}</p>}
-        {job && <JobView id={job} done={done} onClose={() => setJob(null)} />}
+        {job && <JobView id={job} done={done} onClose={() => { gate.current = false; setJob(null) }} />}
       </Card>
       {data && !job && <Ask kind={kind} />}
     </div>

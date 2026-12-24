@@ -14,7 +14,7 @@ import { fmtBytes, fmtRelative } from '@/lib/format'
 import { tDyn, useLang, useT } from '@/i18n'
 import { Badge, Button, Checkbox, CopyButton, FormField, Input, Select, Switch, confirm } from '@/components/ui'
 import { JobView } from './JobView'
-import { recordTest, remoteGone, type RemoteTest } from './hostingLogic'
+import { recordTest, remoteGone, startOnce, type RemoteTest } from './hostingLogic'
 import { Fold } from './shared'
 
 type Git = { repo: string; branch: string; build: string; output: string; commit?: string; deployed?: number; hook?: string | null }
@@ -33,11 +33,12 @@ export function SiteActions({ r }: { r: InfraResource }) {
   const deploy = useSiteDeploy()
   const restart = useUnitRestart()
   const [job, setJob] = React.useState<string | null>(null)
+  const gate = React.useRef(false)
   return (
     <div className="grid gap-3" data-testid="infra-site-actions">
       <div className="flex flex-wrap items-center gap-2">
         {git && (
-          <Button size="sm" loading={deploy.isPending} disabled={!!job} onClick={() => deploy.mutate({ id: r.id }, { onSuccess: (x) => setJob(x.job) })} data-testid="infra-deploy">
+          <Button size="sm" loading={deploy.isPending} disabled={!!job} onClick={() => startOnce(gate, (release) => deploy.mutate({ id: r.id }, { onSuccess: (x) => setJob(x.job), onError: release }))} data-testid="infra-deploy">
             <Rocket /> {t('infra.git.deploy')}
           </Button>
         )}
@@ -57,7 +58,7 @@ export function SiteActions({ r }: { r: InfraResource }) {
         {git && <span className="text-xs text-muted-foreground">{git.commit ? t('infra.git.last', { commit: git.commit, when: git.deployed ? fmtRelative(git.deployed, lang) : '' }) : t('infra.git.first')}</span>}
       </div>
       {restart.data && <p className="text-xs text-muted-foreground">{t('infra.svc.active', { unit: restart.data.unit, state: restart.data.active })}</p>}
-      {job && <JobView id={job} onClose={() => setJob(null)} />}
+      {job && <JobView id={job} onClose={() => { gate.current = false; setJob(null) }} />}
     </div>
   )
 }
@@ -164,15 +165,16 @@ export function Backups({ r, onServer }: { r: InfraResource; onServer: () => voi
   const restore = useInfraRestore()
   const nightly = useInfraNightly()
   const [job, setJob] = React.useState<string | null>(null)
+  const gate = React.useRef(false)
   if (!b || error) return null
   const ask = async (file: string) => {
     const ok = await confirm({ title: t('infra.bk.restoreTitle'), description: t(`infra.bk.restoreDesc_${b.kind}`), destructive: true, confirmText: t('infra.bk.restore'), typeToConfirm: file })
-    if (ok) restore.mutate({ id: r.id, file, confirm: file }, { onSuccess: (x) => setJob(x.job) })
+    if (ok) startOnce(gate, (release) => restore.mutate({ id: r.id, file, confirm: file }, { onSuccess: (x) => setJob(x.job), onError: release }))
   }
   return (
     <Fold icon={Archive} title={t('infra.sec.backups')} hint={b.files[0] ? t('infra.bk.last', { when: fmtRelative(b.files[0].at, lang) }) : t('infra.bk.noneShort')} defaultOpen={r.kind === 'database'} testid="infra-backups">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" loading={run.isPending} disabled={!!job} onClick={() => run.mutate({ id: r.id }, { onSuccess: (x) => setJob(x.job) })} data-testid="infra-backup-now">
+        <Button size="sm" variant="outline" loading={run.isPending} disabled={!!job} onClick={() => startOnce(gate, (release) => run.mutate({ id: r.id }, { onSuccess: (x) => setJob(x.job), onError: release }))} data-testid="infra-backup-now">
           <Archive /> {t('infra.bk.now')}
         </Button>
         {b.kind === 'app' ? (
@@ -185,7 +187,7 @@ export function Backups({ r, onServer }: { r: InfraResource; onServer: () => voi
         )}
       </div>
       {b.kind === 'app' && <p className="text-xs text-muted-foreground">{t('infra.bk.appStops')}</p>}
-      {job && <JobView id={job} onClose={() => setJob(null)} />}
+      {job && <JobView id={job} onClose={() => { gate.current = false; setJob(null) }} />}
       {b.files.length ? (
         <ul className="grid divide-y rounded-lg border">
           {b.files.map((f) => (
@@ -276,7 +278,7 @@ export function RemoteBackups() {
       {(shown?.error || set.error) && <p className="text-xs text-destructive">{errorMessage(shown?.error || set.error)}</p>}
       {gone && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive" role="alert" data-testid="infra-remote-gone">
-          <span className="min-w-0 flex-1 break-words">{t('infra.bk.remoteGone', { name: h.remote })}</span>
+          <span className="min-w-0 flex-1 break-words">{t('infra.bk.remoteGone', { name: h.remote || '' })}</span>
           <Button size="sm" variant="outline" loading={set.isPending} onClick={() => set.mutate({ name: '' })} data-testid="infra-remote-local">
             {t('infra.bk.remoteNone')}
           </Button>
@@ -294,6 +296,7 @@ export function DangerZone({ r, onGone }: { r: InfraResource; onGone: () => void
   const remove = useInfraRemove()
   const [purge, setPurge] = React.useState(false)
   const [job, setJob] = React.useState<string | null>(null)
+  const gate = React.useRef(false)
   if (!info || error) return null
   const go = async () => {
     const ok = await confirm({
@@ -303,7 +306,7 @@ export function DangerZone({ r, onGone }: { r: InfraResource; onGone: () => void
       confirmText: t('infra.rm.remove'),
       typeToConfirm: info.name,
     })
-    if (ok) remove.mutate({ id: r.id, confirm: info.name, purge }, { onSuccess: (x) => setJob(x.job) })
+    if (ok) startOnce(gate, (release) => remove.mutate({ id: r.id, confirm: info.name, purge }, { onSuccess: (x) => setJob(x.job), onError: release }))
   }
   return (
     <Fold icon={Trash2} title={t('infra.sec.danger')} testid="infra-danger">
@@ -316,7 +319,7 @@ export function DangerZone({ r, onGone }: { r: InfraResource; onGone: () => void
       <Button size="sm" variant="outline" className="justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10" disabled={!!job} loading={remove.isPending} onClick={go} data-testid="infra-remove">
         <Trash2 /> {t('infra.rm.remove')}
       </Button>
-      {job && <JobView id={job} onDone={(j) => j.status === 'done' && setTimeout(onGone, 1200)} onClose={() => setJob(null)} />}
+      {job && <JobView id={job} onDone={(j) => j.status === 'done' && setTimeout(onGone, 1200)} onClose={() => { gate.current = false; setJob(null) }} />}
     </Fold>
   )
 }

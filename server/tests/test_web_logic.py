@@ -346,6 +346,21 @@ def test_a_failed_or_interrupted_job_of_the_infra_panels_can_be_closed_to_try_ag
     assert "disabled={!!job}" in panels[panels.index("infra-remove") - 300:panels.index("infra-remove")]   # still blocked while it runs
 
 
+def test_a_double_click_on_a_creation_starts_one_job_and_keeps_following_it(tmp_path):
+    out = _run_ts(tmp_path, HOSTING, """const gate = { current: false }, started = []
+        let release
+        const first = m.startOnce(gate, (r) => { started.push(1); release = r })
+        const second = m.startOnce(gate, () => started.push(2))    // the second Enter, before any render
+        release()                                                   // the first request failed: one more try is allowed
+        const third = m.startOnce(gate, () => started.push(3))
+        return [first, second, third, started]""")
+    assert out == [True, False, True, [1, 3]]
+    new_res = (WEB / "features" / "infra" / "NewResource.tsx").read_text(encoding="utf-8")
+    assert "startOnce(gate, (release) => create.mutate(" in new_res and new_res.count("busy={create.isPending}") == 4
+    panels = (WEB / "features" / "infra" / "HostingPanels.tsx").read_text(encoding="utf-8")
+    assert panels.count("startOnce(gate, (release) =>") == 4   # deploy, back up now, restore, remove
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"
