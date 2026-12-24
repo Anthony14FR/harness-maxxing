@@ -53,6 +53,12 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
     setC(nc)
     preview(format(nh, nc))
   }
+  // a color picked in the palette or at random moves the sliders too (they read the color only when the panel opens)
+  const pick = (v: string) => {
+    const q = parse(v)
+    if (q) (setH(q.h), setC(q.c))
+    saveColor(v)
+  }
   const commit = () => saveColor(format(h, c))
   const label = 'px-0.5 pb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase'
   return (
@@ -89,7 +95,7 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
       <div className={cn(label, 'mt-3')}>{t('pcolor.color')}</div>
       <div className="grid grid-cols-7 gap-[7px]">
         {PALETTE.map(({ id, color: v }) => (
-          <button key={id} type="button" title={t(`pcolor.c.${id}` as TKey)} aria-label={t(`pcolor.c.${id}` as TKey)} aria-pressed={v === color} onClick={() => (setCustom(false), saveColor(v))} className={cn(dot, 'pc-dot', v === color && 'ring-2 ring-foreground/70')} style={pcVars(v)}>
+          <button key={id} type="button" title={t(`pcolor.c.${id}` as TKey)} aria-label={t(`pcolor.c.${id}` as TKey)} aria-pressed={v === color} onClick={() => (setCustom(false), pick(v))} className={cn(dot, 'pc-dot', v === color && 'ring-2 ring-foreground/70')} style={pcVars(v)}>
             {v === color && <Check className="size-3.5 text-white" strokeWidth={3} />}
           </button>
         ))}
@@ -97,7 +103,7 @@ function StylePanel({ name, onMoreEmoji }: { name: string; onMoreEmoji: () => vo
           type="button"
           title={t('pcolor.random')}
           aria-label={t('pcolor.random')}
-          onClick={() => saveColor(randomColor(others, color))}
+          onClick={() => pick(randomColor(others, color))}
           className={dot}
           style={{ background: 'conic-gradient(oklch(0.65 0.17 30), oklch(0.65 0.17 142), oklch(0.65 0.17 256), oklch(0.65 0.17 312), oklch(0.65 0.17 30))' }}
         />

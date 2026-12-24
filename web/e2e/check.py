@@ -1156,6 +1156,45 @@ def j_terminal_password(r: Run) -> None:
         pg.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
 
+def _style_panel(r: Run, pg, keyboard: bool = False):
+    """Opens Style in the ⋯ menu of the project `acme` (by the mouse, or the keyboard: Down to Style, Right); returns the
+    list of color PATCH bodies the page sends."""
+    sent: list[str] = []
+    pg.on("request", lambda q: q.method == "PATCH" and "/api/workspace/projects/acme" in q.url and sent.append(q.post_data or ""))
+    r.go(pg, "/sessions")
+    pg.get_by_test_id("tree-project").filter(has_text="acme").first.click(button="right")
+    trigger = pg.get_by_test_id("project-style")
+    trigger.wait_for()
+    if keyboard:
+        pg.wait_for_function("() => document.activeElement?.getAttribute('role') === 'menu' || document.activeElement?.closest('[role=menu]')")
+        for _ in range(12):
+            if pg.evaluate("() => document.activeElement?.dataset.testid") == "project-style":
+                break
+            pg.keyboard.press("ArrowDown")
+            pg.wait_for_timeout(50)
+        pg.keyboard.press("ArrowRight")
+    else:
+        trigger.click()
+    pg.get_by_test_id("project-style-panel").wait_for()
+    return sent
+
+
+def j_project_style(r: Run) -> None:
+    """Style of a project: the sliders follow a color picked in the palette."""
+    r.mock.scenario("ready")
+    pg = r.page()
+    sent = _style_panel(r, pg)
+    pg.get_by_label("Rose").click()
+    pg.get_by_test_id("project-style-custom").click()
+    hue, chroma = pg.get_by_role("slider").nth(0), pg.get_by_role("slider").nth(1)
+    if (hue.input_value(), chroma.input_value()) != ("30", "0.2"):
+        raise Failure(f"after Rose the sliders read {hue.input_value()} / {chroma.input_value()} (30 / 0.2 expected)")
+    chroma.press("ArrowLeft")                              # one step of the slider keeps the picked hue
+    pg.wait_for_timeout(500)
+    if not sent or json.loads(sent[-1]).get("color") != "30/0.195":
+        raise Failure(f"one step of the chroma slider after Rose saved {sent[-1:]!r} (color 30/0.195 expected)")
+    r.healthy(pg)
+
 
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
@@ -1165,7 +1204,7 @@ JOURNEYS = {
     "new-session": j_new_session, "session-phone": j_session_phone, "queue-bounded": j_queue_bounded, "agent-phone": j_agent_phone, "palette": j_palette, "theme": j_theme,
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-filters": j_usage_filters, "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
-    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
+    "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out, "project-style": j_project_style,
     "browser-proxy": j_browser_proxy, "browser-profile-phone": j_browser_profile_phone, "pager-two-fingers": j_pager_two_fingers, "mcp-race": j_mcp_race, "terminal-password": j_terminal_password,
 }
 
