@@ -4024,3 +4024,17 @@ def test_the_detail_of_a_system_alert_in_settings_opens_without_a_hover():
     panel = src[src.index("function IssueList("):src.index("function Metric(")]
     assert "<details" in panel and "<summary" in panel and "{i.detail}</p>" in panel    # a real disclosure: keyboard, screen reader, touch
     assert "{i.detail && (" in panel and "t('health.more')" in panel                    # same words as the health window
+
+
+def test_arrow_keys_move_through_a_radio_group_and_wrap_around(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "radioStep.ts", """return [['ArrowRight', 0, 4], ['ArrowDown', 3, 4], ['ArrowLeft', 0, 4],
+        ['ArrowUp', 2, 4], [' ', 1, 4], ['Enter', 1, 4], ['Tab', 1, 4], ['ArrowRight', 0, 0]].map(([k, i, n]) => m.radioStep(k, i, n))""")
+    assert out == [1, 0, 3, 1, None, None, None, None]
+
+
+def test_the_import_agents_are_one_tab_stop_moved_by_the_arrows():
+    src = (WEB / "features" / "import" / "ImportWizard.tsx").read_text()
+    assert "tabIndex={agent === a.value ? 0 : -1}" in src
+    key = src.split("onKeyDown={(e) => {")[1].split("className=")[0]
+    assert "radioStep(e.key, i, AGENTS.length)" in key and "e.preventDefault()" in key and "setAgent(AGENTS[n].value)" in key and ".focus()" in key
+    assert "onClick={() => setAgent(a.value)}" in src       # Space and Enter click the focused button

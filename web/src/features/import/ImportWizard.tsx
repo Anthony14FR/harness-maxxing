@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router'
 import { Bot, Check, Copy, FileArchive, FolderKanban, FolderPlus, GitMerge, Sparkles, Upload, Wand2 } from 'lucide-react'
 import { useCreateSession, useImportApply, useImportDiscard, useImportPrompt, useImportUpload, useWorkspace } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
+import { radioStep } from '@/lib/radioStep'
 import { fmtBytes } from '@/lib/format'
 import type { ImportAgent, ImportPlan, ImportResult } from '@/lib/types'
 import { cn, copyText } from '@/lib/utils'
@@ -164,6 +165,7 @@ export function ImportWizard({
   const [drag, setDrag] = React.useState(false)
   const [finishing, setFinishing] = React.useState(false)
   const input = React.useRef<HTMLInputElement>(null)
+  const choices = React.useRef<(HTMLButtonElement | null)[]>([])
   const busy = apply.isPending || create.isPending
   React.useEffect(() => onBusy?.(busy), [busy]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -216,13 +218,25 @@ export function ImportWizard({
           <div key="1" className="grid gap-3">
             <span>{t('import.step1')}</span>
             <div role="radiogroup" aria-label={t('import.agent')} className="grid grid-cols-2 gap-1.5 sm:max-w-xl sm:grid-cols-4">
-              {AGENTS.map((a) => (
+              {AGENTS.map((a, i) => (
                 <button
                   key={a.value}
+                  ref={(el) => {
+                    choices.current[i] = el
+                  }}
                   type="button"
                   role="radio"
                   aria-checked={agent === a.value}
+                  tabIndex={agent === a.value ? 0 : -1}
                   onClick={() => setAgent(a.value)}
+                  // arrows move the choice and the focus (wrapping); the group is one tab stop
+                  onKeyDown={(e) => {
+                    const n = radioStep(e.key, i, AGENTS.length)
+                    if (n === null) return
+                    e.preventDefault()
+                    setAgent(AGENTS[n].value)
+                    choices.current[n]?.focus()
+                  }}
                   className={cn(
                     'rounded-md border px-3 py-2 text-sm font-medium transition-colors pointer-coarse:min-h-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                     agent === a.value ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
