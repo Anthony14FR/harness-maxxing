@@ -48,6 +48,7 @@ Fixed:
 - Agents: starts refused by a limit no longer make the runs-per-hour limit forget earlier runs.
 - Agents: allowed domains refuse wildcards over more public endings (`*.co.id`, `*.eu.org`, `*.nip.io`, `*.supabase.co`...). An agent that had one loses it: name the site instead.
 - Settings -> Attachments: making pictures lighter only ever opens the picture itself.
+- **Infra: an nginx site with a Certbot certificate shows what is behind it.** It was listed as a redirect only, without its app, its service or its project.
 
 ## 2.4.0 - 2026-12-21
 
