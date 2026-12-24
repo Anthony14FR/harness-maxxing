@@ -53,14 +53,6 @@ export function placeOf(r: InfraResource, byId: Map<string, InfraResource>): str
   return h === 'server' ? 'server' : 'none'
 }
 
-/** Every place a resource belongs to: a domain where it is bought, where its DNS is and where it points. */
-export function placesOf(r: InfraResource, byId: Map<string, InfraResource>): string[] {
-  if (r.kind !== 'domain') return [r.location]
-  const d = r.details
-  const linked = r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'domain').map((x) => x!.location)
-  return [...new Set([r.location, d.registrar, d.dns, d.hosted_by === 'server' ? null : d.hosted_by, ...linked].filter((x): x is string => !!x))]
-}
-
 const ACCOUNTS = ['cloudflare', 'hostinger', ...PLATFORMS] as const
 
 /** The places of the sidebar: the servers, the connected accounts, and wherever something was found. "Elsewhere" is not

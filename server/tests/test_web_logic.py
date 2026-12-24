@@ -298,6 +298,16 @@ def test_a_stored_sessions_layout_keeps_only_the_columns_and_maps_it_can_read(tm
     assert "validCols(p.cols)" in body and "onlyValues<boolean>(p.expanded" in body and "onlyValues<number>(p.widths" in body and "p.focused = null" in body
 
 
+PLACES = WEB / "features" / "infra" / "placeLogic.ts"
+
+
+def test_a_domain_is_found_at_the_host_of_its_www_too(tmp_path):
+    out = _run_ts(tmp_path, PLACES, """const d = (hosted_by, www_hosted_by) => m.placesOf({ kind: 'domain', location: 'other', provider: 'other', links: [], details: { registrar: 'gandi', dns: null, hosted_by, www_hosted_by } }, new Map())
+        return [d('netlify', 'vercel'), d('vercel', 'netlify'), d('vercel', 'vercel'), d('vercel', null), d('server', 'server')]""")
+    assert out == [["other", "gandi", "netlify", "vercel"], ["other", "gandi", "vercel", "netlify"], ["other", "gandi", "vercel"],
+                   ["other", "gandi", "vercel"], ["other", "gandi"]]
+
+
 def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     src = (WEB / "features" / "infra" / "shared.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out one helper)
     mod = tmp_path / "days.ts"
