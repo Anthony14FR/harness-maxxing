@@ -48,3 +48,8 @@ def test_the_answer_of_a_key_saved_from_a_closed_dialog_does_not_close_the_next_
     err = dialog.split("onError: (err) => {")[1]
     assert err.lstrip().startswith("if (mine !== opening.current) return")
 
+
+def test_the_error_of_a_cancelled_import_goes_with_its_plan():
+    src = (WEB / "import" / "ImportWizard.tsx").read_text()
+    cancel = src.split("discard.mutate(plan.id)")[1].split("}}")[0]
+    assert "setPlan(null)" in cancel and "setError(null)" in cancel

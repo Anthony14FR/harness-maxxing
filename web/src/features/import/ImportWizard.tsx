@@ -287,6 +287,7 @@ export function ImportWizard({
                   onClick={() => {
                     discard.mutate(plan.id)
                     setPlan(null)
+                    setError(null)
                   }}
                 >
                   {t('common.cancel')}
