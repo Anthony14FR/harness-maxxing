@@ -6039,6 +6039,7 @@ export const ja: Record<keyof typeof en, string> = {
   "engoff.noKey": "{provider}：キーなし",
   "engpick.label": "エンジン",
   "engpick.default": "デフォルト",
+  "engpick.loading": "モデルを読み込み中…",
   "engpick.switch": "このセッションのエンジンを切り替えますか？",
   "engines.yes": "はい",
   "engines.no": "いいえ",

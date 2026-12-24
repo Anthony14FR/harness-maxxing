@@ -1,1 +1,0 @@
-var e={"engpick.label":`エンジン`,"engpick.default":`デフォルト`,"engpick.switch":`このセッションのエンジンを切り替えますか？`};export{e as default};

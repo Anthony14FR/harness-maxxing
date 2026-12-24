@@ -1,0 +1,1 @@
+var e={"engpick.label":`Motore`,"engpick.default":`predefinito`,"engpick.loading":`Caricamento dei modelli…`,"engpick.switch":`Cambiare il motore di questa sessione?`};export{e as default};

@@ -1,0 +1,1 @@
+var e={"engpick.label":`エンジン`,"engpick.default":`デフォルト`,"engpick.loading":`モデルを読み込み中…`,"engpick.switch":`このセッションのエンジンを切り替えますか？`};export{e as default};

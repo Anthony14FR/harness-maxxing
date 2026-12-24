@@ -6039,6 +6039,7 @@ export const zh: Record<keyof typeof en, string> = {
   "engoff.noKey": "{provider}：无密钥",
   "engpick.label": "引擎",
   "engpick.default": "默认",
+  "engpick.loading": "正在加载模型…",
   "engpick.switch": "切换此会话的引擎？",
   "engines.yes": "是",
   "engines.no": "否",

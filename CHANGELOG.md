@@ -18,6 +18,7 @@ New:
 - **Node.js 26.** The Node.js that Harness installs for videos, PDFs and your sessions moves from 22 to 26, the current long-term version (security fixes until April 2029). Your server gets it by itself after the update; a Node.js you installed yourself is left as it is. Node.js no longer comes with `corepack`: if you use pnpm or yarn through it, run `npm install -g corepack`. On a Mac, it needs macOS 13.5 or later.
 
 Fixed:
+- **Going back to Codex after Claude Code no longer shows a Claude model.** The menu kept *opus* checked under Codex, without the GPT models. The model of the previous engine now leaves at once, and the menu says when the models are loading. A model picked right after the change of engine is kept.
 - **The counters of your sessions show each state apart.** One session in error turned the whole counter red, finished sessions included, and a phone showed one counter only. Running, finished and in error now have a counter each, on the computer, on the phone and in the session list. Click the red one to see only the sessions in error.
 - **Notifications from Stripe show the right amount in yen, won, CFA francs and other currencies without cents.** A sale of 5,000 JPY was shown as 50.00 JPY. Currencies with three decimals (Kuwaiti dinar...) are right too.
 - **Notifications from GitHub name the whole branch of a push.** A push to `feature/login` was announced as a push to `login`.

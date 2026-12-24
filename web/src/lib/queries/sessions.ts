@@ -2,9 +2,11 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { api, seg } from '../api'
 import { xhrUpload } from '../xhrUpload'
 import { forgetDraft } from '../drafts'
+import { modelAfterSwitch } from '../engineModels'
 import type {
   WorkspaceTree,
   CreateSessionBody,
+  EnginesState,
   MentionTarget,
   Ok,
   PatchSessionBody,
@@ -16,6 +18,7 @@ import type {
 } from '../types'
 import { qk, unlessBus } from './keys'
 import { isAgentSession } from './agents'
+import { engineKeys } from './engines'
 import { useMut } from './util'
 
 export const sessionsQuery = (path?: string | null, archived = false) => ({
@@ -103,11 +106,18 @@ export function usePatchSession() {
     optimistic: ({ id, ...b }) => {
       const change: Partial<Session> = {}
       for (const k of INSTANT_FIELDS) if (b[k] !== undefined) Object.assign(change, { [k]: b[k] })
-      if (b.engine !== undefined) change.engine_choice = b.engine   // the picker lists that engine's models at once
+      const { engine } = b
+      if (engine !== undefined) change.engine_choice = engine   // the picker lists that engine's models at once
       if (!Object.keys(change).length) return []
+      const engines = qc.getQueryData<EnginesState>(engineKeys.state)
+      const next = (s: Session): Session => {
+        if (engine === undefined || b.model !== undefined || !engines) return { ...s, ...change }
+        const to = engines.engines.find((e) => e.id === (engine || engines.active))   // without the previous engine's model
+        return { ...s, ...change, model: modelAfterSwitch(s.model, s.engine_choice || engines.active, to) }
+      }
       return [
-        { key: qk.sessions.one(id), update: (s: Session) => ({ ...s, ...change }) },
-        { key: ['sessions', 'list'], update: (l: Session[]) => l.map((x) => (x.id === id ? { ...x, ...change } : x)) },
+        { key: qk.sessions.one(id), update: next },
+        { key: ['sessions', 'list'], update: (l: Session[]) => l.map((x) => (x.id === id ? next(x) : x)) },
       ]
     },
     onSuccess: (s) => placeSession(qc, s),

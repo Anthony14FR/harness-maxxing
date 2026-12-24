@@ -1,11 +1,12 @@
 // Small column widgets: model picker (shows the model that ACTUALLY answered), compaction gauge, state badge.
-import { Check, ChevronDown, Cpu } from 'lucide-react'
+import { Check, ChevronDown, Cpu, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useChatModels, useClaudeStatus, useEngines, useSessionEngine } from '@/lib/queries'
 import { EngineLogo } from '@/engines/EngineLogo'
 import { Badge, confirm, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, StatusDot, Tooltip } from '@/components/ui'
 import { EFFORTS, type Effort, type Session } from '@/lib/types'
+import { runsModel } from '@/lib/engineModels'
 import { displayedModel, matchesModel } from './modelDisplay'
 import { windowOf, fmtTokens, modelLabel } from './util'
 
@@ -57,7 +58,7 @@ function EffortRow({ effort, onEffort, levels }: { effort: Effort | ''; onEffort
 }
 
 export function ModelPicker({
-  chosen,
+  chosen: saved,
   real,
   contextTokens,
   onChange,
@@ -99,8 +100,10 @@ export function ModelPicker({
   // the list of the session's engine (its own choice, else Harness's): its own models, then the favourites of
   // Settings -> Engine
   const eng = useSessionEngine(engine)
-  const { data } = useChatModels(eng.id)
+  const { data, isPending } = useChatModels(eng.id)
   const { caps } = eng
+  // the model of another engine (Harness's engine changed, or the switch is still on its way): this one runs its default
+  const chosen = runsModel(caps, saved) ? saved : ''
   const { data: all_engines } = useEngines()
   // the engines that can answer now; a choice is only offered when there is one to make
   const ready = (all_engines?.engines || []).filter((e) => e.ready || e.id === eng.id)
@@ -224,6 +227,12 @@ export function ModelPicker({
           {def && <span className="text-xs text-muted-foreground">{modelLabel(def, models)}</span>}
         </DropdownMenuItem>
         {own.map(item)}
+        {isPending && (
+          <DropdownMenuItem disabled data-testid="models-loading">
+            <span className="flex size-4 items-center justify-center"><Loader2 className="animate-spin" /></span>
+            {t('engpick.loading')}
+          </DropdownMenuItem>
+        )}
         {favs.length > 0 && <DropdownMenuSeparator />}
         {favs.map(item)}
         {canEffort && <EffortRow effort={effort || ''} onEffort={onEffort!} levels={caps?.effort || []} />}

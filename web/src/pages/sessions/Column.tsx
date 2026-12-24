@@ -677,18 +677,22 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   const head = React.useRef<HTMLElement>(null)
   const slim = useSlimHeader(head, variant === 'column' && !!place && place.row !== 'full')
+  const switching = (p: Promise<boolean>) => {
+    engineSwitching.set(sid, p)
+    void p.then(() => engineSwitching.get(sid) === p && engineSwitching.delete(sid))
+  }
   const actions = {
     rename: (title: string) => patch.mutate({ id: sid, title }),
-    model: (model: string) => patch.mutate({ id: sid, model }),
+    // picked while the engine is changing: it waits for it, or the change of engine would drop it
+    model: (model: string) => {
+      const before = engineSwitching.get(sid)
+      if (!before) return patch.mutate({ id: sid, model })
+      switching(before.then((ok) => ok && patch.mutateAsync({ id: sid, model }).then(() => true, () => false)))
+    },
     // its own engine for the next turns ("" = Harness's); the server drops a model that engine does not run
     engine: (engine: string) => {
       const before = engineSwitching.get(sid) || Promise.resolve(true) // one after the other, in the order picked
-      const p = before.then(() => patch.mutateAsync({ id: sid, engine })).then(
-        () => true,
-        () => false,
-      )
-      engineSwitching.set(sid, p)
-      void p.then(() => engineSwitching.get(sid) === p && engineSwitching.delete(sid))
+      switching(before.then(() => patch.mutateAsync({ id: sid, engine })).then(() => true, () => false))
     },
     effort: (effort: Effort | '') => patch.mutate({ id: sid, effort }),
     notify: () => session && patch.mutate({ id: sid, notify: !session.notify }),

@@ -1556,6 +1556,7 @@ R('GET', '/api/sessions/:id', ({ params }) => findSession(params.id))
 R('PATCH', '/api/sessions/:id', ({ params, body }) => {
   const s = findSession(params.id)
   for (const k of ['title', 'model', 'archived', 'notify', 'plan_mode', 'push', 'favorite', 'effort']) if (body[k] !== undefined && body[k] !== null) s[k] = body[k]
+  if (body.engine !== undefined && body.engine !== null && body.engine !== (s.engine_choice || '')) { s.engine_choice = body.engine; if (body.model === undefined) s.model = '' }
   if (body.plan_mode === false) s.plan_ready = false
   if (body.archived === true) addEvents(s, { type: 'note', text: 'Session archived.', level: 'info', at: now() })
   bus('sessions', 'workspace')
@@ -2531,6 +2532,11 @@ R('GET', '/api/providers', () => ({ keys: [], providers: [
   { id: 'chatgpt', label: 'ChatGPT subscription', kind: 'subscription', engines: ['codex'], connected: true },
   { id: 'openrouter', label: 'OpenRouter', kind: 'key', engines: ['opencode'], env: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/keys', key: '', connected: false }] }))
 R('GET', '/api/engines', () => ({ active: 'claude-code', default: 'claude-code', engines: ENGINES, problems: {} }))
+const ENGINE_MODELS = { 'claude-code': ['opus', 'sonnet', 'haiku'], codex: ['gpt-6.3-astra', 'gpt-6.3-codex'], opencode: ['openrouter/z-ai/glm-4.6'] }
+R('GET', '/api/engines/models', ({ q }) => {
+  const e = ENGINES.find((x) => x.id === q.get('engine')) || ENGINES[0]
+  return { engine: e.id, label: e.label, default: '', models: ENGINE_MODELS[e.id].map((id) => ({ id, provider: '', base: true, missing: '', free: false })) }
+})
 R('GET', '/api/engines/:id/impact', ({ params }) => ({ engine: params.id, plan_sessions: 2, agents: 1, agents_boxed: 0, modes: ['ask'], aside: false }))
 R('GET', '/api/usage', () => ({ available: true, plan: 'Max', source: 'api', seen_at: now(),
   five_hour: { pct: +meters().five.toFixed(1), resets_at: now() + 2 * HOUR }, seven_day: { pct: +meters().week.toFixed(1), resets_at: now() + 3 * DAY } }))

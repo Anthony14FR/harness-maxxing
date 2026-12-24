@@ -6040,6 +6040,7 @@ export const fr: Record<keyof typeof en, string> = {
   'engoff.noKey': "{provider} : pas de clé",
   'engpick.label': "Moteur",
   'engpick.default': "par défaut",
+  'engpick.loading': "Chargement des modèles…",
   'engpick.switch': "Changer le moteur de cette session ?",
   'engines.yes': "oui",
   'engines.no': "non",

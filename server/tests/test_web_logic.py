@@ -3416,6 +3416,23 @@ def test_idle_model_label_tracks_selection_without_losing_the_last_answer(tmp_pa
                 m.displayedModel(next, null, false)]
     """)
     assert labels == ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-6"]
+
+
+def test_a_switch_of_engine_leaves_the_model_of_the_previous_one(tmp_path):
+    """Back on Codex after Claude Code, the picker kept `opus` checked under Codex until the server answered."""
+    out = _run_ts(tmp_path, WEB / "lib/engineModels.ts", """
+        const claude = { id: 'claude-code', models: 'default', via: ['openrouter'] }
+        const codex = { id: 'codex', models: 'default', via: ['openrouter'] }
+        const open = { id: 'opencode', models: 'provider', via: [] }
+        return [m.modelAfterSwitch('opus', 'claude-code', codex), m.modelAfterSwitch('gpt-6.3-astra', 'codex', claude),
+                m.modelAfterSwitch('sonnet', 'opencode', claude), m.modelAfterSwitch('opus', 'claude-code', claude),
+                m.modelAfterSwitch('openrouter/z-ai/glm', 'claude-code', codex), m.modelAfterSwitch('opus', 'claude-code', open),
+                m.runsModel(codex, 'opus[1m]'), m.runsModel(codex, 'claude-opus-5-6'), m.runsModel(codex, 'gpt-6.3-astra'),
+                m.runsModel(codex, 'mistral/x'), m.runsModel(null, 'opus')]
+    """)
+    assert out == ["", "", "sonnet", "opus", "openrouter/z-ai/glm", "", False, False, True, False, True]
+
+
 # The graph's layout as it was before the vertical runs were built by `layout` itself (one "pass" edge per open lane
 # and row, joined afterwards by `passRuns`): the new one must give the same drawing.
 OLD_LAYOUT = r"""

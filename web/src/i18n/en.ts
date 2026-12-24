@@ -6094,6 +6094,7 @@ export const en = {
   'engoff.noKey': "{provider}: no key",
   'engpick.label': "Engine",
   'engpick.default': "default",
+  'engpick.loading': "Loading the models…",
   'engpick.switch': "Switch the engine of this session?",
   'engines.yes': "yes",
   'engines.no': "no",

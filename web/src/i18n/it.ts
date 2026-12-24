@@ -6039,6 +6039,7 @@ export const it: Record<keyof typeof en, string> = {
   "engoff.noKey": "{provider}: nessuna chiave",
   "engpick.label": "Motore",
   "engpick.default": "predefinito",
+  "engpick.loading": "Caricamento dei modelli…",
   "engpick.switch": "Cambiare il motore di questa sessione?",
   "engines.yes": "sì",
   "engines.no": "no",

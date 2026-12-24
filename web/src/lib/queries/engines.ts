@@ -6,7 +6,7 @@ import { useMut } from './util'
 // Engines (api/engines.py): ONE active engine for the whole of Harness; a session may run on another one it chose
 // (Session.engine_choice, the model picker). The bus topic `engines` refreshes every key
 // below (BUS_KEYS), the providers' too.
-const engineKeys = {
+export const engineKeys = {
   all: ['engines'] as const,
   state: ['engines', 'state'] as const,
   models: (id: string) => ['engines', 'models', id] as const,
