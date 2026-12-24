@@ -454,3 +454,55 @@ def test_restarts_of_the_worker_keep_a_single_idle_timer(monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "_worker_used", 0.0)
     live()[0].fn(*live()[0].args)                        # idle: the worker stops and no check stays
     assert tts._worker is None and live() == []
+
+
+def test_the_same_words_said_together_are_synthesized_once(monkeypatch, tmp_path):
+    import threading
+    gate, calls, asked = threading.Event(), [], []
+    lock = threading.Lock()
+    fail = [True]
+
+    def pick(text, wanted=None, lang=None, strict=False):
+        with lock:
+            asked.append(text)
+        return "v"
+
+    def synth(text, vid, speed, lang, strict):
+        calls.append(text)
+        gate.wait(5)
+        if fail[0]:
+            raise tts.TTSError(500, "tts_failed", "boom")
+        (tmp_path / f"say-{len(calls)}.wav").touch()
+        return {"file": f"say-{len(calls)}.wav", "seconds": 1, "voice": vid}
+
+    monkeypatch.setattr(tts, "pick_voice", pick)
+    monkeypatch.setattr(tts, "synth", synth)
+    monkeypatch.setattr(tts, "out_dir", lambda: tmp_path)
+    monkeypatch.setattr(tts, "_said", {})
+    monkeypatch.setattr(tts, "_flying", {}, raising=False)
+
+    def together(n):
+        got = []
+        def run():
+            try:
+                got.append(tts.say_cached("Hello there.", None, 1.0, "en"))
+            except tts.TTSError as e:
+                got.append(e)
+        ts = [threading.Thread(target=run) for _ in range(n)]
+        for t in ts:
+            t.start()
+        while len(asked) < n:                       # every call is in, the first synthesis is still running
+            time.sleep(0.01)
+        gate.set()
+        for t in ts:
+            t.join(5)
+        return got
+
+    import time
+    got = together(6)                               # one synthesis fails: every waiting call gets that error
+    assert len(calls) == 1 and len(got) == 6 and all(isinstance(g, tts.TTSError) for g in got)
+    fail[0] = False
+    asked.clear()
+    gate.clear()
+    got = together(6)                               # a later call retries; the six share one file
+    assert len(calls) == 2 and len({g["file"] for g in got}) == 1 and tts._flying == {}

@@ -539,6 +539,16 @@ _said: dict[str, tuple[float, dict]] = {}     # (chunk, voice, speed) -> the WAV
 _said_lock = threading.Lock()                 # two Listen at once (or one and a Telegram voice note)
 
 
+class _Flight:
+    """A synthesis under way: the others asking for the same words wait for it instead of repeating it."""
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.error: TTSError | None = None
+
+
+_flying: dict[str, _Flight] = {}              # same key as _said
+
+
 def language_of(plain: str, hint: str | None = None) -> str:
     """The language a whole answer is read in: its own when plain, else the hint (interface), else fr / en."""
     return detect_language(plain) or (hint if hint in DEFAULT_VOICE or hint in NO_VOICE else None) or _lang(plain)
@@ -584,24 +594,47 @@ def say_cached(text: str, voice_id: str | None, speed: float, lang: str | None, 
     to one answer, a Telegram note then the web)."""
     vid = pick_voice(text, voice_id, lang, strict)
     key = f"{vid}|{round(speed or 1.0, 2)}|{text}"
-    with _said_lock:
-        hit = _said.get(key)
-    now = time.time()
-    if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
-        try:                                          # reused: it lives ten more minutes, the whole queue plays
-            os.utime(out_dir() / hit[1]["file"], (now, now))
-        except OSError:
-            pass
+    while True:
         with _said_lock:
-            _said[key] = (now, hit[1])
-        return hit[1]
-    out = synth(text, vid, speed, lang, strict)
-    now = time.time()
-    with _said_lock:
-        for k in [k for k, (t, _) in _said.items() if now - t > KEEP_S]:
-            _said.pop(k, None)
-        _said[key] = (now, out)
-    return out
+            hit = _said.get(key)
+        now = time.time()
+        if hit and now - hit[0] < KEEP_S - 60 and (out_dir() / hit[1]["file"]).is_file():
+            try:                                      # reused: it lives ten more minutes, the whole queue plays
+                os.utime(out_dir() / hit[1]["file"], (now, now))
+            except OSError:
+                pass
+            with _said_lock:
+                _said[key] = (now, hit[1])
+            return hit[1]
+        with _said_lock:
+            if _said.get(key) is not hit:             # said since the look above: take it
+                continue
+            flight = _flying.get(key)
+            if flight is None:
+                flight = _flying[key] = _Flight()
+                mine = True
+            else:
+                mine = False
+        if not mine:                                  # the same words are being said right now: wait for them
+            flight.done.wait()
+            if flight.error is not None:
+                raise flight.error
+            continue                                  # said: the cache has it (gone already: said again)
+        try:
+            out = synth(text, vid, speed, lang, strict)
+            now = time.time()
+            with _said_lock:
+                for k in [k for k, (t, _) in _said.items() if now - t > KEEP_S]:
+                    _said.pop(k, None)
+                _said[key] = (now, out)
+            return out
+        except TTSError as e:
+            flight.error = e
+            raise
+        finally:
+            with _said_lock:
+                _flying.pop(key, None)
+            flight.done.set()
 
 
 def voice_note(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str | None = None,
