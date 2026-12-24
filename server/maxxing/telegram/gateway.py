@@ -2963,7 +2963,7 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
                 await call("deleteForumTopic", chat_id=chat, message_thread_id=tid)
                 done += 1
             except TelegramError as e:
-                if e.code == 429 or e.network:
+                if _transient(e):                      # flood limit, network, Telegram's own 5xx
                     await asyncio.sleep(min(float(e.retry_after or 3), 30.0))
                     continue
                 log.info("deleteForumTopic %s failed: %s", tid, e.description)   # gone, or no right
