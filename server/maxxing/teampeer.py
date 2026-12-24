@@ -735,6 +735,12 @@ def _drop_key(doc: dict, address: str, chat: str) -> bool:
     p["group_keys"].pop(chat)
     if p.get("status") == "group" and not p["group_keys"]:
         doc["peers"].pop(address)
+    elif p["group_keys"]:                       # a photo update still waiting for them goes through another group
+        other = next(iter(p["group_keys"]))
+        for o in doc["outbox"]:
+            if o["to"] == address and o.get("chat") == chat and (o.get("event") or {}).get("type") == "profile":
+                o["chat"] = other
+                o["event"] = {**o["event"], "chat": other}
     return True
 
 

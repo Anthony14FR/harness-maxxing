@@ -389,6 +389,32 @@ def test_two_profile_changes_at_once_leave_the_last_one_to_deliver(client, monke
     assert [o["event"]["profile"]["name"] for o in teampeer._load()["outbox"]] == ["Third"]
 
 
+def test_leaving_one_of_two_shared_groups_keeps_the_waiting_photo_update(client, monkeypatch):
+    _contact(monkeypatch, status="group")
+    monkeypatch.setattr(teampeer, "_wake", __import__("threading").Event())
+    keys = {"g_one": teampeer._b64(b"1" * 32), "g_two": teampeer._b64(b"2" * 32)}
+
+    def waiting(left):
+        doc = teampeer._load()
+        doc["peers"][LEA] = {"status": "group", "name": "Lea", "group_keys": dict(keys)}
+        doc["outbox"] = []
+        teampeer._save(doc)
+        teampeer.share_profile()
+        queued = [o["chat"] for o in teampeer._load()["outbox"] if o["to"] == LEA]
+        for chat in left:
+            teampeer.drop_group_key(LEA, chat)
+        return queued, [o for o in teampeer._load()["outbox"] if o["to"] == LEA]
+    (first,), _ = waiting([])
+    other = "g_two" if first == "g_one" else "g_one"
+    for left in (first, other):                          # the group the update was queued for, or the other one
+        _, (o,) = waiting([left])
+        stays = other if left == first else first
+        assert o["chat"] == stays and o["event"]["chat"] == stays and o["event"]["type"] == "profile"
+        assert teampeer._key_to(LEA, o["chat"]) == teampeer._unb64(keys[stays])
+    waiting(["g_one", "g_two"])
+    assert LEA not in teampeer.peers()                    # no group left: forgotten, the entry fails with no_key
+
+
 def test_our_photo_reaches_group_members_who_are_not_contacts(client, monkeypatch):
     _contact(monkeypatch)
     doc = teampeer._load()
