@@ -22,7 +22,7 @@ import { Page } from '@/components/shell/Page'
 import { KIND_ICON, TAB_KINDS, rememberServers, tabOf, type Tab } from './shared'
 import { ResourceList, linesOf, problemsOf, type ListFilter } from './ResourceList'
 import { PlaceNav, type PlaceState } from './PlaceNav'
-import { placesOf } from './placeLogic'
+import { placesOf, serverKey } from './placeLogic'
 import { accountTrouble, sidePlaces } from './places'
 import { ConnectVps } from './ServerConnect'
 import { Connections, ServerCard } from './Servers'
@@ -107,7 +107,8 @@ export default function InfraPage() {
   const [showHidden, setShowHidden] = React.useState(false)
   const visible = all.filter((r) => showHidden || (!r.hidden && !r.details.system))
   const places = v?.generated_at ? sidePlaces(v, visible, t) : []
-  const place = places.length > 1 ? places.find((p) => p.key === params.get('at')) : undefined
+  const atParam = params.get('at') || ''   // a server is "server:<name>"; an older link has its bare name
+  const place = places.length > 1 ? (places.find((p) => p.key === atParam) ?? places.find((p) => p.key === serverKey(atParam))) : undefined
   const at = place?.key ?? null
   const inPlace = (r: InfraResource, x: string | null) => !x || placesOf(r, byId).includes(x)
   const of = (x: Tab) => (x === 'mail' ? [] : visible.filter((r) => TAB_KINDS[x].includes(r.kind) && inPlace(r, at)))

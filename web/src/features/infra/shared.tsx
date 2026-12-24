@@ -44,10 +44,12 @@ export function rememberServers(servers?: { name: string; label?: string }[]) {
   for (const s of servers || []) serverLabels.set(s.name, s.label || s.name)
 }
 
-export function locationLabel(loc: string, t: TFn) {
+export const serverLabel = (name: string) => serverLabels.get(name) || name
+
+/** Where a resource is; a server may have the name of a provider. */
+export function locationLabel({ location: loc, provider }: Pick<InfraResource, 'location' | 'provider'>, t: TFn) {
   if (loc === 'local') return t('infra.thisServer')
-  if (loc === 'other') return t('infra.elsewhere')
-  return serverLabels.get(loc) || PROVIDER_NAMES[loc] || loc
+  return provider === 'server' ? serverLabel(loc) : providerName(loc, t)
 }
 
 /** "http_404" -> "HTTP 404", known codes -> a sentence. */

@@ -12,7 +12,7 @@ import { Button, Card, Input, Select, Sensitive, StatusDot, Switch, useMask, use
 import { Fold, KIND_ICON, STATUS_TONE, TAB_KINDS, daysLeftShown, locationLabel, providerName, statusText, type Tab } from './shared'
 import { PlaceName, frontsOf } from './ResourceList'
 import { Meters } from './Servers'
-import { placesOf } from './placeLogic'
+import { isOn, placeKey, placesOf, serverKey } from './placeLogic'
 import { placeInfo } from './places'
 import { ConnectVps, RemoveDomain, ServerSettings } from './ServerConnect'
 import { AppActions, AppFolds } from './AppPanel'
@@ -176,7 +176,7 @@ export function ResourceDetail({ r, v, all, byId, onOpen, onBack, onPlace, proje
   const loc = server ? (d.this ? 'local' : d.server) : null
   // a server is linked to all it runs: its counts say it, and open the lists; the others say where they run at the top
   const links = server ? [] : (r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'server') as InfraResource[])
-  const here = loc ? all.filter((x) => x.location === loc && !x.hidden && !x.details.system) : []
+  const here = loc ? all.filter((x) => isOn(x, loc) && !x.hidden && !x.details.system) : []
   const actions =
     r.kind === 'app' ? <AppActions r={r} />
     : hasSiteActions(r) ? <SiteActions r={r} />
@@ -196,7 +196,7 @@ export function ResourceDetail({ r, v, all, byId, onOpen, onBack, onPlace, proje
             · {tDyn(t, `infra.kind.${r.kind}`, r.kind)}
             {!server && (
               <>
-                {' '}· <PlaceName p={placeInfo(r.location, v, t)} />
+                {' '}· <PlaceName p={placeInfo(placeKey(r), v, t)} />
               </>
             )}
           </span>
@@ -223,9 +223,9 @@ export function ResourceDetail({ r, v, all, byId, onOpen, onBack, onPlace, proje
         {here.length > 0 && loc && (
           <div className="flex flex-wrap gap-2">
             {(['sites', 'data', 'domains'] as const).map((x) => {
-              const n = x === 'domains' ? all.filter((o) => o.kind === 'domain' && placesOf(o, byId).includes(loc)).length : here.filter((o) => TAB_KINDS[x].includes(o.kind)).length
+              const n = x === 'domains' ? all.filter((o) => o.kind === 'domain' && placesOf(o, byId).includes(serverKey(loc))).length : here.filter((o) => TAB_KINDS[x].includes(o.kind)).length
               return n ? (
-                <Button key={x} variant="outline" size="sm" onClick={() => onPlace(x, loc)}>
+                <Button key={x} variant="outline" size="sm" onClick={() => onPlace(x, serverKey(loc))}>
                   {t(`infra.tab.${x}`)} <span className="text-muted-foreground tabular-nums">{n}</span>
                 </Button>
               ) : null
@@ -305,7 +305,7 @@ export function ResourceDetail({ r, v, all, byId, onOpen, onBack, onPlace, proje
             project={r.project}
             title={r.name}
             context={[
-              `Infra resource \`${r.id}\` (${r.kind} "${r.name}", ${locationLabel(r.location, t)}${r.urls[0] ? `, ${r.urls[0]}` : ''}).`,
+              `Infra resource \`${r.id}\` (${r.kind} "${r.name}", ${locationLabel(r, t)}${r.urls[0] ? `, ${r.urls[0]}` : ''}).`,
               `Status: ${r.status}${r.status_detail ? ` (${r.status_detail})` : ''}. Details: \`maxxing infra list --json\` (skill maxxing-infra).`,
             ].join('\n')}
           />

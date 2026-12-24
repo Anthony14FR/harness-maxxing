@@ -4,7 +4,8 @@
 import { Cloud, CircleDashed, House, type LucideIcon, Server, ShoppingBag } from 'lucide-react'
 import type { InfraResource, InfraSource, InfraView, KeyConnect } from '@/lib/types'
 import type { TFn } from '@/i18n'
-import { PLATFORMS, PROVIDER_NAMES, locationLabel, providerName } from './shared'
+import { placeKey, serverKey, serverOf } from './placeLogic'
+import { PLATFORMS, PROVIDER_NAMES, providerName, serverLabel } from './shared'
 
 export type Tier = 'own' | 'hosted' | 'none'
 /** `sensitive`: the label is the user's own data (a server name), masked in presentation mode. */
@@ -29,13 +30,12 @@ function serverNames(v?: InfraView): string[] {
 export function placeInfo(key: string, v: InfraView | undefined, t: TFn): Place {
   if (key === 'local') return { key, label: t('infra.thisServer'), tier: 'own', color: 'var(--primary)', icon: House }
   if (key === 'none') return { key, label: t('infra.place.none'), tier: 'none', color: 'var(--muted-foreground)', icon: CircleDashed }
-  const servers = serverNames(v)
-  const i = servers.indexOf(key)
-  if (i >= 0) return { key, label: locationLabel(key, t), tier: 'own', color: SERVER_COLORS[i % SERVER_COLORS.length], icon: Server, sensitive: true }
+  const server = serverOf(key)
+  if (server !== null) return { key, label: serverLabel(server), tier: 'own', color: SERVER_COLORS[Math.max(0, serverNames(v).indexOf(server)) % SERVER_COLORS.length], icon: Server, sensitive: true }
   if (key === 'server') return { key, label: t('infra.yourServer'), tier: 'own', color: SERVER_COLORS[0], icon: Server }
   return {
     key,
-    label: key === 'other' ? t('infra.elsewhere') : providerName(key, t) || locationLabel(key, t),
+    label: key === 'other' ? t('infra.elsewhere') : providerName(key, t),
     sensitive: key !== 'other' && !PROVIDER_NAMES[key],
     tier: 'hosted',
     color: PROVIDER_COLOR[key] || 'oklch(0.6 0.02 260)',
@@ -43,10 +43,10 @@ export function placeInfo(key: string, v: InfraView | undefined, t: TFn): Place 
   }
 }
 
-/** The place of a resource: its location, or for a domain where it points. */
+/** The place of a resource (a key of placeInfo): its location, or for a domain where it points. */
 export function placeOf(r: InfraResource, byId: Map<string, InfraResource>): string {
-  if (r.kind !== 'domain') return r.location
-  const locs = r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'domain').map((x) => x!.location)
+  if (r.kind !== 'domain') return placeKey(r)
+  const locs = r.links.map((id) => byId.get(id)).filter((x) => x && x.kind !== 'domain').map((x) => placeKey(x!))
   if (locs.length) return [...locs].sort((a, b) => rank(a) - rank(b))[0]
   const h = r.details.hosted_by as string | undefined
   if (h && h !== 'server') return h
@@ -59,7 +59,7 @@ const ACCOUNTS = ['cloudflare', 'hostinger', ...PLATFORMS] as const
  *  one (nothing to open there): its domains are under Everywhere. GitHub only with Pages sites: its key is there for
  *  the Git page. */
 export function sidePlaces(v: InfraView, items: InfraResource[], t: TFn): Place[] {
-  const keys = new Set(['local', ...serverNames(v), ...ACCOUNTS.filter((id) => id !== 'github' && v.sources[id]?.connected), ...items.map((r) => r.location)])
+  const keys = new Set(['local', ...serverNames(v).map(serverKey), ...ACCOUNTS.filter((id) => id !== 'github' && v.sources[id]?.connected), ...items.map(placeKey)])
   keys.delete('other')
   return [...keys].sort(byPlace).map((k) => placeInfo(k, v, t))
 }

@@ -8,6 +8,7 @@ import { tDyn, useT } from '@/i18n'
 import { Badge, Button, Sensitive, StatusDot } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { KIND_ICON } from './shared'
+import { isOn } from './placeLogic'
 import { accountsOf, connectTo, type Account } from './places'
 
 function SourceRow({ tone, title, what, children }: { tone: 'ok' | 'warn' | 'error' | 'idle'; title: React.ReactNode; what: string; children?: React.ReactNode }) {
@@ -111,7 +112,7 @@ export function ServerCard({ r, all, onOpen, onConnect }: { r: InfraResource; al
   const t = useT()
   const d = r.details
   const loc = d.this ? 'local' : d.server
-  const here = loc ? all.filter((x) => x.location === loc && x.kind !== 'server') : []
+  const here = loc ? all.filter((x) => isOn(x, loc) && x.kind !== 'server') : []
   const count = (k: string) => here.filter((x) => x.kind === k).length
   const how = d.not_connected ? t('infra.srv.notRead') : t('infra.srv.viaSsh', { user: d.user || 'root', host: d.host || '' })
   return (

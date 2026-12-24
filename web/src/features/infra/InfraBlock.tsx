@@ -9,7 +9,7 @@ import type { InfraKind, InfraResource } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { CodeBlock, Sensitive, Skeleton, StatusDot } from '@/components/ui'
-import { KIND_ICON, PROVIDER_NAMES, STATUS_TONE, locationLabel, rememberServers, statusText } from './shared'
+import { KIND_ICON, STATUS_TONE, locationLabel, rememberServers, statusText } from './shared'
 
 const KINDS: InfraKind[] = ['site', 'database', 'bucket', 'domain', 'server', 'worker', 'pages']
 const MAX = 12
@@ -93,7 +93,7 @@ function InfraBlock({ code, className }: { code: string; className?: string }) {
                   <Sensitive length={14}>{r.name}</Sensitive>
                 </Link>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {r.location === 'local' || r.location === 'other' || PROVIDER_NAMES[r.location] ? locationLabel(r.location, t) : <Sensitive>{locationLabel(r.location, t)}</Sensitive>}
+                  {r.location === 'local' || r.provider !== 'server' ? locationLabel(r, t) : <Sensitive>{locationLabel(r, t)}</Sensitive>}
                 </span>
                 {r.status !== 'ok' && r.status !== 'unknown' && (
                   <span className={cn('shrink-0 text-xs', r.status === 'down' ? 'text-destructive' : 'text-warning')}>{statusText(r, t)}</span>

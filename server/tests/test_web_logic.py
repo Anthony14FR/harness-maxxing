@@ -308,6 +308,22 @@ def test_a_domain_is_found_at_the_host_of_its_www_too(tmp_path):
                    ["other", "gandi", "vercel"], ["other", "gandi"]]
 
 
+def test_a_server_named_like_a_provider_or_a_category_keeps_its_own_place(tmp_path):
+    out = _run_ts(tmp_path, PLACES, """return ['prod', 'cloudflare', 'other', 'none', 'server', 'local'].map((name) => {
+          const site = { kind: 'site', location: name, provider: 'server', links: [], details: {} }
+          const worker = { kind: 'worker', location: 'cloudflare', provider: 'cloudflare', links: [], details: {} }
+          const domain = { kind: 'domain', location: 'other', provider: 'other', links: ['s'], details: {} }
+          const key = m.serverKey(name)
+          return [key, m.serverOf(key), m.placesOf(site, new Map()), m.placesOf(domain, new Map([['s', site]])), m.placesOf(worker, new Map()).includes(key), m.isOn(site, name), m.isOn(worker, name)]
+        })""")
+    assert out == [[f"server:{n}", n, [f"server:{n}"], ["other", f"server:{n}"], False, True, False]
+                   for n in ("prod", "cloudflare", "other", "none", "server")] + [["local", None, ["local"], ["other", "local"], False, True, False]]
+    # the places of the page and the counts of a server are made with these keys, never with a bare name
+    infra = WEB / "features" / "infra"
+    src = "".join((infra / f).read_text(encoding="utf-8") for f in ("places.ts", "ResourceDetail.tsx", "Servers.tsx"))
+    assert "...serverNames(v).map(serverKey)" in src and "x.location === loc" not in src and "items.map((r) => r.location)" not in src
+
+
 def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     src = (WEB / "features" / "infra" / "shared.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out one helper)
     mod = tmp_path / "days.ts"
