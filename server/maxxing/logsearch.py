@@ -27,6 +27,8 @@ MESSAGE_MAX = 64_000       # characters of one journal entry masked at once (a m
 Q_MAX = 200
 _PREFIX = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)(?::\s+| [\w.]+: )")
 _NAMES = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 3}
+# chained exceptions: a blank line and the sentence between two tracebacks of the same unit belong to the trace
+_CHAIN = re.compile(r"^(\s*$|The above exception was the direct cause|During handling of the above exception)")
 _CONTINUES = re.compile(r"^(\s|Traceback \(most recent call last\)|[\w.]+(Error|Exception|Warning)\b)")
 
 
@@ -92,7 +94,7 @@ def parse(out: str, floor: int = 0) -> list[dict]:
             m = _PREFIX.match(text)
             if m:
                 level = _NAMES[m.group(1)]
-            elif unit == prev_unit and prev_level >= 2 and _CONTINUES.match(text):
+            elif unit == prev_unit and prev_level >= 2 and (_CONTINUES.match(text) or _CHAIN.match(text)):
                 level = prev_level                      # the lines of a traceback
             else:
                 level = _priority(ev.get("PRIORITY"))

@@ -158,3 +158,22 @@ def test_levels_follow_their_lines_when_masking_folds_a_block(monkeypatch):
     assert [r["text"] for r in only] == ["ERROR maxxing.app: stopped"]
     monkeypatch.setattr(logsearch, "_run", lambda args: _j(f"INFO maxxing.app: a\n{block}\nb\nERROR maxxing.app: c"))
     assert [r["text"] for r in logsearch.search(["claude-maxxing"], level="error")["rows"]] == ["ERROR maxxing.app: c"]
+
+
+_CHAINED = ("Traceback (most recent call last):\n  File \"x.py\", line 1, in f\nValueError: initial cause\n\n"
+            "The above exception was the direct cause of the following exception:\n\n"
+            "Traceback (most recent call last):\n  File \"x.py\", line 2, in g\nRuntimeError: final detail")
+
+
+@pytest.mark.parametrize("per_line", [False, True])
+def test_chained_exceptions_keep_the_final_one(monkeypatch, per_line):
+    """A blank line or "The above exception..." between two exceptions reset the level: the errors-only search stopped
+    at the initial cause. The next ordinary line stays info."""
+    msgs = _CHAINED.split("\n") if per_line else [_CHAINED]
+    journal = "\n".join([_j("INFO maxxing.app: before")] + [_j("ERROR maxxing.app: failed", prio="3")] +
+                        [_j(m) for m in msgs] + [_j("plain line after")])
+    monkeypatch.setattr(logsearch, "_run", lambda args: journal)
+    r = logsearch.search(["claude-maxxing"], level="error")
+    assert "RuntimeError: final detail" in r["lines"][-1]
+    assert not any("plain line after" in x or "before" in x for x in r["lines"])
+    assert [x["level"] for x in logsearch.search(["claude-maxxing"])["rows"]][-1] == "info"
