@@ -17,7 +17,7 @@ const ctx = vm.createContext({
   ...Object.fromEntries('Link Badge Button EmptyState Sensitive Skeleton StatusDot AlertTriangle ArrowRight Check ChevronDown Inbox KeyRound Mail Plus RefreshCw Server Settings2'.split(' ').map((k) => [k, (p) => ({ tag: k, props: p, children: p.children })])),
 })
 load(ctx, read('features/infra/placeLogic.ts').replace(/^import .*$/gm, ''))
-load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health; this.MailInfra = MailInfra; this.ServerLine = ServerLine; this.splitDomains = splitDomains')
+load(ctx, src + '\nthis.Sources = Sources; this.DomainCard = DomainCard; this.Health = Health; this.MailInfra = MailInfra; this.ServerLine = ServerLine; this.splitDomains = splitDomains; this.viewAt = viewAt')
 const none = { spf: { record: null, count: 0, lookups: null }, dmarc: { record: null, count: 0, policy: null }, dkim: [], mx: [], problems: [], error: null, checked: null, sources: [], expects: true }
 const view = (o = {}) => ({ mail_page: true, mailboxes: [], routes: [], domains: [], cloudflare: { connected: true, zones: [] }, hostinger: { connected: true, orders: [] }, ...o })
 """
@@ -171,3 +171,20 @@ out({ reads, N, head: r.cards.slice(0, 3), tail: r.cards.slice(-2), quiet: r.qui
     assert out["head"] == ["d0000.test", "d0001.test", "d0002.test"] and out["tail"] == ["z.test", "idle.test"] and out["n"] == out["N"] + 2
     assert out["quiet"] == ["quiet.test"]
     assert out["small"] == {"cards": ["b.test", "c.test", "e.test"], "quiet": ["d.test", "a.test"]}
+
+
+def test_filtering_the_mail_view_by_place_reads_the_routes_once_per_pass(tmp_path):
+    out = run(tmp_path, r"""
+const reads = (n) => {
+  let count = 0
+  const routes = Array.from({ length: n }, (_, i) => ({ via: 'server', kind: 'mailbox', domain: `d${i}.org`, address: `a${i}`, get account() { count++; return 'b' + i } }))
+  const mailboxes = Array.from({ length: n }, (_, i) => ({ id: 'b' + i, domain: `d${i}.org`, address: `a${i}` }))
+  const domains = Array.from({ length: n }, (_, i) => ({ ...none, domain: `d${i}.org`, sources: [] }))
+  const w = ctx.viewAt(view({ routes, mailboxes, domains }), 'local')
+  return { count, boxes: w.mailboxes.map((b) => b.id).join(), doms: w.domains.length }
+}
+const a = reads(100), b = reads(200)
+out({ a: a.count, b: b.count, same: a.boxes.split(',').length === 100 && a.doms === 100 && b.doms === 200 && b.boxes.startsWith('b0,b1,b2,') })
+""")
+    assert out["same"], "the filtered view lost mailboxes or domains"
+    assert out["b"] <= out["a"] * 2.5, f"reads of r.account grow faster than the data: {out['a']} for 100, {out['b']} for 200"

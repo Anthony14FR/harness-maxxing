@@ -343,11 +343,13 @@ function ServerLine({ count }: { count: number }) {
 /** What goes through one place: this server's mail server, Cloudflare's routing or Hostinger's mailboxes. */
 function viewAt(v: InfraMailView, at: string): InfraMailView {
   const routes = v.routes.filter((r) => r.via === (at === 'local' ? 'server' : at))
+  const accounts = new Set(routes.map((r) => r.account))   // one pass over the routes, not one per mailbox and domain
+  const routed = new Set(routes.map((r) => r.domain))
   return {
     ...v,
     routes,
-    mailboxes: v.mailboxes.filter((b) => routes.some((r) => r.account === b.id)),
-    domains: v.domains.filter((d) => mailAt(d.domain, d.sources, routes, at)),
+    mailboxes: v.mailboxes.filter((b) => accounts.has(b.id)),
+    domains: v.domains.filter((d) => routed.has(d.domain) || mailAt(d.domain, d.sources, [], at)),
     cloudflare: at === 'cloudflare' ? v.cloudflare : { ...v.cloudflare, zones: [], missing_permission_zones: 0, addresses_fix: undefined },
     hostinger: at === 'hostinger' ? v.hostinger : { ...v.hostinger, orders: [] },
   }
