@@ -48,6 +48,7 @@ Fixed:
 - Agents: starts refused by a limit no longer make the runs-per-hour limit forget earlier runs.
 - Agents: allowed domains refuse wildcards over more public endings (`*.co.id`, `*.eu.org`, `*.nip.io`, `*.supabase.co`...). An agent that had one loses it: name the site instead.
 - Settings -> Attachments: making pictures lighter only ever opens the picture itself.
+- **Docker apps: a setting with a `$` or a ` #` reaches the app whole.** A password like `Pa$word` arrived as `Pa`, without a warning. This goes for the settings of the app's page and for `maxxing infra app add --env`.
 
 ## 2.4.0 - 2026-12-21
 

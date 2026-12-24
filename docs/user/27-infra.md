@@ -231,7 +231,8 @@ or `maxxing infra app add`) also gets:
 - **Update**: pulls the newest build of the same version (the catalogue follows a major version: `n8nio/n8n:2`,
   `ghost:6-alpine`) and restarts it;
 - **Settings**: its variables (`.env`), saved then the app restarted; the generated passwords stay in Keys and are not
-  shown;
+  shown. A value reaches the app as you type it, `$` and `#` included; between quotes, it follows the syntax of
+  Compose (`"${OTHER}/media"` takes the value of `OTHER`);
 - **Page in Harness**: the app shows inside Harness, as a page of the sidebar (an extension named `app-<name>`, which you
   can pin, rename or remove like any other). Harness tells the app's address that Harness may show it. Some apps still
   refuse to be shown inside another page, and a sign-in inside the page only works when the app and Harness share the
