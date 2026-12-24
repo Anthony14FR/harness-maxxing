@@ -145,3 +145,32 @@ def test_the_list_never_shows_a_slice_of_a_value(client, org):
     assert r.headers.get("cache-control") == "no-store"
     assert "Theo" not in r.text and [x["preview"] for x in r.json() if x["name"] == "NOXTOOLS_PASSWORD"] == ["…"]
     assert client.get("/api/secrets/NOXTOOLS_PASSWORD/reveal").headers.get("cache-control") == "no-store"
+
+
+import pytest  # noqa: E402
+
+_PAGES_TOKEN = "ghp_" + "0" * 24
+_OTHER_TOKEN = "ghp_" + "1" * 24
+
+
+@pytest.fixture
+def infra_on(monkeypatch):
+    from maxxing import infra
+    runs = []
+    monkeypatch.setattr(infra, "enabled", lambda: True)
+    monkeypatch.setattr(infra, "refresh_in_background", lambda: runs.append(1))
+    return runs
+
+
+@pytest.mark.parametrize("broken", ["state_folder", "marker"])
+def test_a_failing_infra_notification_never_fails_a_vault_change_already_made(client, org, infra_on, monkeypatch,
+                                                                              broken):
+    from maxxing import infra
+
+    def boom(*a, **kw):
+        raise OSError("state folder unavailable")
+    monkeypatch.setattr(infra, "_dir" if broken == "state_folder" else "mark_stale", boom)
+    assert client.put("/api/secrets/GH_TOKEN", json={"value": _PAGES_TOKEN}).json() == {"ok": True}
+    assert vault.get("GH_TOKEN") == _PAGES_TOKEN and infra_on == [1]      # the refresh is tried anyway
+    assert client.delete("/api/secrets/GH_TOKEN").json() == {"ok": True}
+    assert vault.get("GH_TOKEN") is None and infra_on == [1, 1]

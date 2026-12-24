@@ -84,14 +84,27 @@ def is_stale(snap: dict | None) -> bool:
 
 def key_changed(name: str) -> None:
     """A key of the vault was saved or deleted: one of an account read here (Cloudflare, Hostinger, Vercel...) is
-    connected (or gone) at once, not at the next period."""
-    from . import platforms, providers
-    known = {*providers.CF_TOKEN_KEYS, *providers.CF_ACCOUNT_KEYS, *providers.HOSTINGER_KEYS,
-             *(k for p in platforms.PLATFORMS.values() for k in p["keys"])}
-    if not enabled() or not (name in known or "GITHUB" in name.upper() or name == "GH_TOKEN"):
+    connected (or gone) at once, not at the next period. The vault is already written:
+    nothing here ever raises (a failure is logged and the next periodic refresh catches up)."""
+    try:
+        from . import platforms, providers
+        known = {*providers.CF_TOKEN_KEYS, *providers.CF_ACCOUNT_KEYS, *providers.HOSTINGER_KEYS,
+                 *(k for p in platforms.PLATFORMS.values() for k in p["keys"])}
+        if not enabled():
+            return
+        if not (name in known or "GITHUB" in name.upper() or name == "GH_TOKEN"):
+            return
+    except Exception as e:  # noqa: BLE001
+        log.warning("infra: key change not announced (%s)", type(e).__name__)
         return
-    mark_stale()                    # one already running read the older keys: another follows within a minute
-    refresh_in_background()
+    try:
+        mark_stale()                # one already running read the older keys: another follows within a minute
+    except Exception as e:  # noqa: BLE001
+        log.warning("infra: stale marker not written (%s)", type(e).__name__)
+    try:
+        refresh_in_background()
+    except Exception as e:  # noqa: BLE001
+        log.warning("infra: refresh not started (%s)", type(e).__name__)
 
 
 def checks_enabled() -> bool:
