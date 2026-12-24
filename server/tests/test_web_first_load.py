@@ -86,3 +86,14 @@ def test_the_preload_script_matches_the_paths_the_router_matches():
     assert out[6] == ["/home.js", "/fr-core.js"]                 # the root keeps its slash
     assert _run_preload_script([{"path": "/nowhere/", "nav": "fr", "stored": None}])[0] == ["/fr-core.js"]
 
+
+def test_the_preload_script_falls_back_on_the_language_as_the_preferences_store_does():
+    def pref(v):
+        return json.dumps({"state": {"language": v}, "version": 0})
+    cases = [("fr", None, "fr"), ("zh", None, "zh"), ("de", None, "en"),            # no preference: the browser's, else English
+             ("zh", pref("fr"), "fr"), ("zh", pref("xx"), "zh"), ("zh", pref(""), "zh"),
+             ("zh", pref("constructor"), "zh"), ("zh", pref(5), "zh"), ("zh", "{", "zh"), ("zh", "null", "zh"),
+             ("zh", "[]", "zh"), ("zh", '{"state":null}', "zh"), ("zh", "THROW", "zh")]
+    out = _run_preload_script([{"path": "/sessions", "nav": nav, "stored": st} for nav, st, _ in cases])
+    for (nav, st, want), links in zip(cases, out):
+        assert links == ["/sessions.js", f"/{want}-core.js", f"/{want}-grp.js"], (nav, st, links)
