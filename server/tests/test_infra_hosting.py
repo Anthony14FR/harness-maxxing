@@ -3,6 +3,7 @@ on this server, with fake docker / caddy / git binaries - never the real system.
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -129,6 +130,48 @@ def test_app_settings_keep_the_secrets_and_recreate(on, fake_docker, fake_caddy,
         hosting.set_app_env("app:local:stats", {"DB_PASSWORD": "x"}, print)
     with pytest.raises(ActionError):
         hosting.set_app_env("app:local:stats", {"BAD": "a\nb"}, print)
+
+
+ENV_VALUES = {                                               # what is typed -> its text in .env
+    "Pa$word2024": r'"Pa\$word2024"', "abc #1": '"abc #1"', " two words ": '" two words "', r"C:\new": r'"C:\\new"',
+    'say "hi"': r'"say \"hi\""', "it's": '"it\'s"', "": "", "https://a.example.com/?x=1&y=2": "https://a.example.com/?x=1&y=2",
+    "'typed $quoted'": "'typed $quoted'", '"${TZ} b"': '"${TZ} b"'}
+
+
+@pytest.mark.parametrize("value", ENV_VALUES)
+def test_an_app_setting_is_written_for_compose_and_read_back(value):
+    raw = docker.env_quote(value)
+    assert raw == ENV_VALUES[value] and docker.env_unquote(raw) == value
+
+
+def test_app_settings_with_special_characters(on, fake_docker, fake_caddy, monkeypatch):
+    monkeypatch.setattr(docker, "info", lambda: {"installed": True, "running": True})
+    monkeypatch.setattr(hosting, "free_port", lambda: 8106)
+    assert hosting.start_create("app", {"name": "stats", "catalog": "umami"}, sync=True)["status"] == "done"
+    f = docker.apps_dir() / "stats" / ".env"
+    with f.open("a") as h:
+        h.write("ROOT=/data\nMEDIA=${ROOT}/media\n")         # by hand, with Compose's own syntax
+    shown = {e["key"]: e["value"] for e in hosting.app_env("app:local:stats")["env"]}
+    assert shown["MEDIA"] == "${ROOT}/media"
+    values = {**shown, "SMTP_PASSWORD": "Pa$word #1"}
+    for _ in range(2):                                       # saved twice from the page: nothing is quoted again
+        hosting.set_app_env("app:local:stats", values, print)
+        text = f.read_text()
+        assert r'SMTP_PASSWORD="Pa\$word #1"' in text.splitlines() and "MEDIA=${ROOT}/media" in text.splitlines()
+        assert {e["key"]: e["value"] for e in hosting.app_env("app:local:stats")["env"]} == values
+
+
+@pytest.mark.skipif(not shutil.which("docker") or subprocess.run(
+    ["docker", "compose", "version"], capture_output=True).returncode != 0, reason="needs docker compose")
+def test_compose_reads_the_settings_unchanged(tmp_path):
+    """The real parser of Compose (`config` only prints the file: nothing starts)."""
+    values = [v for v in ENV_VALUES if v[:1] not in ("'", '"')] + ["a\\", r"\$x", r"a\'b", "'", "`id`", "#x", "é $é"]
+    (tmp_path / ".env").write_text("".join(f"K{i}={docker.env_quote(v)}\n" for i, v in enumerate(values)))
+    (tmp_path / "compose.yaml").write_text("services:\n  app:\n    image: x\n    env_file: ['.env']\n")
+    r = subprocess.run(["docker", "compose", "-f", str(tmp_path / "compose.yaml"), "config", "--format", "json"],
+                       capture_output=True, text=True, check=True)
+    env = json.loads(r.stdout)["services"]["app"]["environment"]
+    assert [env[f"K{i}"].replace("$$", "$") for i in range(len(values))] == values
 
 
 def test_a_stopped_app_raises_no_down_alert(on, fake_docker, fake_caddy, monkeypatch):
