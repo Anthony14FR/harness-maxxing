@@ -23,7 +23,11 @@ def _fail(a, code: str, msg: str, text: str | None = None) -> None:
 
 def _handler(a) -> int:
     from . import importer
-    if a.prompt:
+    if a.prompt is not None:                             # "" is a value, not an absent option
+        if a.zip:                                        # `--prompt Grok Build` leaves "Build" as the zip
+            _fail(a, "usage", "Give either a zip or --prompt, not both (a name of several words goes between "
+                  'quotes: --prompt "Grok Build")')
+            return 2
         print(importer.prompt(a.prompt))
         return 0
     if not a.zip:
@@ -33,17 +37,24 @@ def _handler(a) -> int:
     if not src.is_file():
         _fail(a, "not_found", f"No such file: {src}")
         return 2
+    tmp = None                                           # the copy this command made (never the user's zip)
     try:
         if a.dry_run:
             res = importer.inspect(src)
         else:
-            _, tmp = importer.new_upload()
-            shutil.copyfile(src, tmp)
+            try:
+                _, tmp = importer.new_upload()
+                shutil.copyfile(src, tmp)
+            except OSError as e:                         # a full disk, a read-only state folder
+                raise importer.ImportFailed(500, "write_failed", f"Could not copy the zip: {e}") from None
             res = importer.apply(tmp)
             res["finish_prompt"] = importer.finish_prompt(res)
     except importer.ImportFailed as e:
         _fail(a, e.code, e.message, f"Import refused: {e.message}")
         return 1
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
     if a.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

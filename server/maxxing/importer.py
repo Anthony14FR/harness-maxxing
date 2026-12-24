@@ -177,7 +177,11 @@ def upload_path(uid: str) -> Path:
     if not re.fullmatch(r"[0-9a-f]{16}", uid or ""):
         raise ImportFailed(400, "bad_id", "Invalid import id")
     p = uploads_dir() / f"{uid}.zip"
-    if not p.is_file():
+    try:
+        fresh = time.time() - p.stat().st_mtime <= UPLOAD_TTL    # a zip past its 24 h is gone, swept or not
+    except OSError:
+        fresh = False
+    if not fresh:
         raise ImportFailed(404, "not_found", "This upload expired - send the zip again")
     return p
 

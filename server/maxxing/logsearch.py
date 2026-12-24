@@ -54,6 +54,21 @@ def _priority(v) -> int:
     return 3 if p <= 3 else 2 if p == 4 else 1 if p <= 6 else 0
 
 
+def _align(raw: list[str], clean: list[str], levels: list[int]) -> list[int]:
+    """The level of each masked line. Masking can fold several lines into one (a private key): the lines before and
+    after the folded block keep their own level, the folded lines take the highest level of the block."""
+    if len(raw) == len(clean):
+        return levels
+    head = 0
+    while head < min(len(raw), len(clean)) and raw[head] == clean[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(raw), len(clean)) - head and raw[-1 - tail] == clean[-1 - tail]:
+        tail += 1
+    mid = max(levels[head:len(raw) - tail], default=levels[-1])
+    return levels[:head] + [mid] * (len(clean) - head - tail) + levels[len(raw) - tail:]
+
+
 def parse(out: str, floor: int = 0) -> list[dict]:
     """journalctl -o json lines -> [{at, unit, level, text}], oldest first; `floor`: the lowest level kept (index of LEVELS)."""
     rows: list[dict] = []
@@ -86,8 +101,8 @@ def parse(out: str, floor: int = 0) -> list[dict]:
         if max(levels) < floor:
             continue                                    # below the level asked: never masked nor kept
         # masked as a whole before it is cut into lines (a private key spans several), then each line is cut
-        for n, text in enumerate(logs.redact(msg).splitlines() or [""]):
-            level = levels[min(n, len(levels) - 1)]     # masking can fold lines together: the last level goes on
+        clean = logs.redact(msg).splitlines() or [""]
+        for text, level in zip(clean, _align(msg.splitlines() or [""], clean, levels)):
             if level >= floor:
                 rows.append({"at": at, "unit": unit, "level": LEVELS[level], "text": text[:LINE_MAX]})
     return rows

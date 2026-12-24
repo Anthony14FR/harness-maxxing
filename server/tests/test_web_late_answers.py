@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[2] / "web" / "src" / "features"
+SRC = Path(__file__).resolve().parents[2] / "web" / "src"
+WEB = SRC / "features"
 
 
 def test_the_error_of_a_closed_terminal_window_does_not_reach_the_next_one():
@@ -32,3 +33,23 @@ def test_the_compact_connect_button_of_a_vps_wraps_its_label():
     assert btn
     classes = btn[1].split()
     assert {"whitespace-normal", "h-auto", "max-md:h-auto", "pointer-coarse:h-auto"} <= set(classes)  # the size sets max-md:h-10 and pointer-coarse:h-10
+
+
+def test_the_answer_of_a_key_saved_from_a_closed_dialog_does_not_close_the_next_one():
+    src = (SRC / "pages" / "settings" / "sections" / "Keys.tsx").read_text()
+    dialog = src.split("function SecretDialog")[1].split("\n}\n")[0]
+    # every opening and close has a new number, a save remembers the one it was sent from
+    assert re.search(r"React\.useEffect\(\(\) => \{\s*opening\.current\+\+\s*if \(!open\) return", dialog)
+    assert re.search(r"const mine = opening\.current\s*put\.mutate\(", dialog)
+    ok = dialog.split("onSuccess: () => {")[1].split("onError:")[0]
+    # the toast and the health check are kept for a late success; only the closing belongs to its opening
+    assert "toast.success(" in ok and "putCheck.mutate(" in ok and "mine" not in ok.split("putCheck.mutate")[0]
+    assert "if (mine === opening.current) onOpenChange(false)" in ok
+    err = dialog.split("onError: (err) => {")[1]
+    assert err.lstrip().startswith("if (mine !== opening.current) return")
+
+
+def test_the_error_of_a_cancelled_import_goes_with_its_plan():
+    src = (WEB / "import" / "ImportWizard.tsx").read_text()
+    cancel = src.split("discard.mutate(plan.id)")[1].split("}}")[0]
+    assert "setPlan(null)" in cancel and "setError(null)" in cancel

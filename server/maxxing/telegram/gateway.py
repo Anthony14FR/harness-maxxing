@@ -2953,8 +2953,9 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
     chat = tg.get("chat_id")
     if not chat:
         return 0
-    tids = [v["tid"] for v in session_threads().values()] + \
-        [t for k, t in (tg.get("threads") or {}).items() if k in NOTIFY_ONLY]
+    snap_sessions = {k: v["tid"] for k, v in session_threads().items()}
+    snap_special = {k: t for k, t in (tg.get("threads") or {}).items() if k in NOTIFY_ONLY}
+    tids = [*snap_sessions.values(), *snap_special.values()]
     done = 0
     kept: set[int] = set()                             # tids Telegram could not be asked about
     for tid in tids:
@@ -2963,7 +2964,7 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
                 await call("deleteForumTopic", chat_id=chat, message_thread_id=tid)
                 done += 1
             except TelegramError as e:
-                if e.code == 429 or e.network:
+                if _transient(e):                      # flood limit, network, Telegram's own 5xx
                     await asyncio.sleep(min(float(e.retry_after or 3), 30.0))
                     continue
                 log.info("deleteForumTopic %s failed: %s", tid, e.description)   # gone, or no right
@@ -2973,8 +2974,11 @@ async def purge_with(call: Callable[..., Awaitable[Any]]) -> int:
         await asyncio.sleep(PURGE_PAUSE)
 
     def fn(t: dict) -> None:
-        t["session_threads"] = {k: v for k, v in (t.get("session_threads") or {}).items() if v.get("tid") in kept}
-        t["threads"] = {k: v for k, v in (t.get("threads") or {}).items() if k not in NOTIFY_ONLY or v in kept}
+        # Only what this pass handled (same thread id as in the snapshot); a thread made meanwhile stays for the next pass
+        t["session_threads"] = {k: v for k, v in (t.get("session_threads") or {}).items()
+                                if snap_sessions.get(k) != v.get("tid") or v.get("tid") in kept}
+        t["threads"] = {k: v for k, v in (t.get("threads") or {}).items()
+                        if k not in NOTIFY_ONLY or snap_special.get(k) != v or v in kept}
     mutate_tg(fn)
     bus.invalidate("telegram", "workspace")
     log.info("telegram: %d thread(s) deleted for the simple mode", done)

@@ -281,6 +281,42 @@ def test_cli_status_shows_poller_and_errors(mx_state, capsys):
     assert "poller     : stopped" in out and "poll error : Another program" in out and "sync error : sync broke" in out
 
 
+@pytest.mark.parametrize("mode,session,agent", [("simple", False, True), ("mirror", True, True), ("mirror", True, False)])
+def test_cli_status_counts_the_threads_it_lists(mx_state, capsys, mode, session, agent):
+    import json
+    from maxxing import cli
+    config.set_secret("telegram_token", TG_TOKEN)
+    gateway.update_state(bot={"id": 1, "username": "b", "name": "B"}, topics_enabled=True)
+    gateway.mutate_tg(lambda t: t.update(
+        mode=mode, chat_id=555,
+        session_threads={"abcdef012345": {"tid": 6, "name": "Meeting"}} if session else {},
+        agent_threads={"projects/p/topics/t/agents/w": {"tid": 5, "name": "Writer"}} if agent else {}))
+    assert cli.main(["telegram", "status", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    expected = len(data["threads"]) + len(data["agent_threads"])
+    assert expected == int(session) + int(agent) and "agent_threads" in data
+    assert cli.main(["telegram", "status"]) == 0
+    out = capsys.readouterr().out
+    assert len([ln for ln in out.splitlines() if ln.startswith("  - ")]) == expected
+    assert f"threads    : {expected} " in out
+
+
+def test_cli_status_shows_a_thread_refusal_only_when_the_gateway_confirms_it(mx_state, capsys):
+    from maxxing import cli
+    refused = "works as simple"
+    gateway.mutate_tg(lambda t: t.update(mode="threads"))
+    assert cli.main(["telegram", "status"]) == 0                 # nothing configured yet
+    assert refused not in capsys.readouterr().out
+    config.set_secret("telegram_token", TG_TOKEN)
+    gateway.update_state(bot={"id": 1, "username": "b", "name": "B"}, topics_enabled=True)
+    gateway.mutate_tg(lambda t: t.update(chat_id=555))
+    assert cli.main(["telegram", "status"]) == 0                 # linked chat, no error
+    assert refused not in capsys.readouterr().out
+    gateway.update_state(topics_enabled=False, topics_notice=gateway.TOPICS_HELP)
+    assert cli.main(["telegram", "status"]) == 0                 # Telegram said no
+    assert refused in capsys.readouterr().out
+
+
 async def test_another_bot_drops_the_old_chat_like_forget(api, tg, monkeypatch):
     """Saving a different bot clears the old chat's files and trusted browsers, as Forget does."""
     from maxxing import twofactor

@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -306,3 +307,44 @@ def test_the_folders_at_the_top_are_stripped_in_one_pass(monkeypatch):
     ok, _ = importer._entries(zipfile.ZipFile(buf))
     assert sorted(str(p) for _, p in ok)[:2] == ["projects/p0/CLAUDE.md", "projects/p1/CLAUDE.md"]
     assert made[0] <= 2 * 40                                          # was 40 x 302
+
+
+def _cli_zip(tmp_path, files):
+    z = tmp_path / "export.zip"
+    z.write_bytes(_zip(files))
+    return z
+
+
+def test_cli_leaves_no_copy_of_the_zip_after_a_refusal_a_failed_copy_or_a_success(mx, tmp_path, capsys, monkeypatch):
+    import errno
+    import json
+    from maxxing import cli, cmd_import, commands, importer  # noqa: F401
+    ok = _cli_zip(tmp_path, {"memory.md": "- fact\n"})
+    empty = tmp_path / "empty.zip"
+    empty.write_bytes(_zip({}))
+    for _ in range(3):
+        assert cli.main(["import", str(empty), "--json"]) == 1
+        assert "error" in json.loads(capsys.readouterr().out)
+    assert not list(importer.uploads_dir().glob("*.zip")) and empty.is_file()
+
+    def fail(src, dest):                                    # a disk that fills up halfway
+        Path(dest).write_bytes(b"PK")
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(cmd_import.shutil, "copyfile", fail)
+    assert cli.main(["import", str(ok), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "write_failed"
+    assert not list(importer.uploads_dir().glob("*.zip")) and ok.is_file()
+    monkeypatch.undo()
+    assert cli.main(["import", str(ok), "--json"]) == 0
+    assert not list(importer.uploads_dir().glob("*.zip")) and ok.is_file()
+
+
+def test_cli_refuses_a_zip_together_with_prompt_and_starts_nothing(mx, tmp_path, capsys):
+    from maxxing import cli, commands, importer  # noqa: F401
+    z = _cli_zip(tmp_path, {"memory.md": "- fact\n"})
+    for argv in (["import", "--prompt", "Grok", "Build"], ["import", str(z), "--prompt", ""]):
+        assert cli.main(argv) == 2
+        assert "quotes" in capsys.readouterr().out
+    assert not (mx["ws"] / "memory.md").exists() and not list(importer.uploads_dir().glob("*.zip"))
+    assert cli.main(["import", "--prompt", "Grok Build"]) == 0
+    assert capsys.readouterr().out.strip()

@@ -141,3 +141,16 @@ def test_cli_grep_longer_than_the_api_limit_is_refused_not_cut(monkeypatch, caps
         assert code == 2 and "at most 200 characters" in out.err and out.out == ""
     else:
         assert code == 0 and json.loads(out.out)["matched"] == 0
+
+
+def test_levels_follow_their_lines_when_masking_folds_a_block(monkeypatch):
+    block = "-----BEGIN PRIVATE KEY-----\nabcdef\nghijkl\n-----END PRIVATE KEY-----"
+    monkeypatch.setattr(logsearch.logs, "redact", lambda t: t.replace(block, "<key>").replace("abc", "<x>"))
+    monkeypatch.setattr(logsearch, "_run", lambda args: _j(f"INFO maxxing.app: start\n{block}\nERROR maxxing.app: stopped"))
+    rows = logsearch.search(["claude-maxxing"])["rows"]
+    assert [(r["level"], r["text"]) for r in rows] == [("info", "INFO maxxing.app: start"), ("info", "<key>"),
+                                                       ("error", "ERROR maxxing.app: stopped")]
+    only = logsearch.search(["claude-maxxing"], level="error")["rows"]
+    assert [r["text"] for r in only] == ["ERROR maxxing.app: stopped"]
+    monkeypatch.setattr(logsearch, "_run", lambda args: _j(f"INFO maxxing.app: a\n{block}\nb\nERROR maxxing.app: c"))
+    assert [r["text"] for r in logsearch.search(["claude-maxxing"], level="error")["rows"]] == ["ERROR maxxing.app: c"]
