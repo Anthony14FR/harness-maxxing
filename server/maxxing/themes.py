@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -613,6 +614,7 @@ def _image_problem(f: Path, px: int) -> str | None:
     try:
         data = f.read_bytes()
     except OSError:
+        _READ.failed = True             # load() must not remember a theme made incomplete by this
         return "cannot be read"
     want = IMAGE_TYPES[f.suffix.lower()]
     if want == "image/avif":
@@ -627,6 +629,7 @@ def _image_problem(f: Path, px: int) -> str | None:
     return None
 
 
+_READ = threading.local()                          # set when an image could not be read during this load()
 _LOADED: dict[str, tuple[tuple, tuple]] = {}      # folder -> (what it was read from, what load() gave)
 
 
@@ -655,8 +658,9 @@ def load(d: Path) -> tuple[dict | None, list[str], str | None]:
     hit = _LOADED.get(str(d))
     if key is not None and hit and hit[0] == key:
         return copy.deepcopy(hit[1])
+    _READ.failed = False
     res = _load(d)
-    if key is not None and _load_key(d) == key:     # not swapped while read: else the result may be a half state
+    if key is not None and not _READ.failed and _load_key(d) == key:     # not swapped while read: else the result may be a half state
         if len(_LOADED) > 256:
             _LOADED.clear()
         _LOADED[str(d)] = (key, copy.deepcopy(res))
