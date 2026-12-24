@@ -109,6 +109,36 @@ def test_a_long_memory_file_answers_fast_with_its_excerpt(client, mx):
     assert search._excerpt("nothing here at all", "zz", 2) == "nothing here…"
 
 
+def test_long_excerpts_are_cut_outside_the_reader_lock_and_stop_when_cancelled(client, mx, monkeypatch):
+    """A cancelled query must not keep cutting the excerpts of long texts while holding the next query back."""
+    for name in ("a", "b", "c"):
+        d = config.workspace() / "projects" / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "memory-archive.md").write_text("# Archive\n" + "- old fact about the zanzibarite rollout\n" * 3000)
+    monkeypatch.setattr(search, "SNIPPET_SQL_MAX", 1000)
+    search.refresh(deep=True)
+    real, calls, free, state = search._excerpt, [], [], {"cancel": False}
+
+    def watch(*a, **k):
+        got = []
+        t = threading.Thread(target=lambda: got.append(search._rlock.acquire(blocking=False)))
+        t.start()
+        t.join()
+        if got[0]:
+            search._rlock.release()
+        free.append(got[0])
+        calls.append(1)
+        state["cancel"] = True                                   # the palette sent the next query
+        return real(*a, **k)
+    monkeypatch.setattr(search, "_excerpt", watch)
+    r = search.search("zanzibarite", cancelled=lambda: state["cancel"])
+    assert r["results"] == [] and r.get("cancelled")
+    assert len(calls) == 1 and free == [True]                    # one text started, the reader lock was free
+    state["cancel"] = False
+    monkeypatch.setattr(search, "_excerpt", real)
+    assert len(search.search("zanzibarite")["results"]) == 3
+
+
 def test_a_long_text_excerpt_shows_the_word_looked_for_not_a_short_one():
     body = "le début. " + "rien " * 30_000 + "the zanzibarite rollout"
     out = search._excerpt(body, "le zanzibarite", 8)

@@ -774,7 +774,11 @@ def _reader() -> sqlite3.Connection:
 SNIPPET_SQL_MAX = 64 * 1024        # characters of a text above which its excerpt is cut in Python (_excerpt)
 
 
-def _excerpt(body: str, q: str, n_words: int, loose: bool = False) -> str:
+class _Cancelled(Exception):
+    """The query was cancelled while its excerpts were being cut (outside the reader lock)."""
+
+
+def _excerpt(body: str, q: str, n_words: int, loose: bool = False, gone: Callable[[], bool] | None = None) -> str:
     """snippet() of FTS5 for a long text: about n_words words around the first word the search matched (the same
     rules as fts_query / fts_query_any: a word of 1-2 letters whole, a longer one as a prefix), the hit between
     \x02 and \x03; the start of the text when no word is found as written (accents...)."""
@@ -787,6 +791,8 @@ def _excerpt(body: str, q: str, n_words: int, loose: bool = False) -> str:
     # words of 1-2 letters ("le", "a") only when the query has nothing else: they would win over the word looked for
     terms = [t for t in terms if len(t) >= 3] or terms
     for term in terms:
+        if gone and gone():
+            raise _Cancelled
         m = re.search(r"(?<!\w)" + re.escape(term) + (r"\w*" if len(term) >= 3 else r"(?!\w)"), body, re.IGNORECASE)
         if m and (hit is None or m.start() < hit.start()):
             hit = m
@@ -891,10 +897,7 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 f"""SELECT rowid, snippet(fts, 1, char(2), char(3), '…', {n_words}) FROM fts
                     WHERE fts MATCH ? AND rowid IN ({','.join('?' * len(small))})""",
                 (match, *small)).fetchall()) if small else {}
-            snips.update({i: _excerpt(b, q, n_words, loose) for i, b in big.items()})
-            rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
-                    for kind, ref, path, title, at, rid, score in best]
-            untitled = [f"{r[0][0]}:{r[1]}" for r in rows if r[0] in ("session", "group") and not r[3]]
+            untitled = [f"{b[0][0]}:{b[1]}" for b in best if b[0] in ("session", "group") and not b[3]]
             titles = dict(con.execute(
                 f"SELECT ref, title FROM items WHERE body='' AND src IN ({','.join('?' * len(untitled))})",
                 untitled).fetchall()) if untitled else {}
@@ -910,6 +913,17 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
                 pass
     finally:
         _rlock.release()
+    # the long texts were taken under the reader lock; their excerpts are cut here, so that a cancelled query
+    # stops at the next text or term and never holds the next query back
+    try:
+        for i, b in big.items():
+            if gone():
+                raise _Cancelled
+            snips[i] = _excerpt(b, q, n_words, loose, gone)
+    except _Cancelled:
+        return {"results": [], "took_ms": 0, "cancelled": True}
+    rows = [(kind, ref, path, title, at, snips.get(rid) or "", score)
+            for kind, ref, path, title, at, rid, score in best]
     out = []
     for kind, ref, path, title, at, snip, score in rows:
         if jarvis.hides(path):
