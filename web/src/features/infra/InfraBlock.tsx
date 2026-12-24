@@ -51,11 +51,12 @@ export function matchInfra(spec: InfraBlockSpec, all: InfraResource[]): InfraRes
       return eq(r.name) || r.urls.some(eq)
     }
     const ofKind = all.filter((r) => r.kind === p.kind)
-    // an exact match wins, then the same in another case, then a part of the name
+    // an exact match wins, then the same in another case, then a part of the name; a server's stable id comes before its label
     const hit =
       p.kind === 'id'
         ? all.find((r) => r.id === p.value)
-        : ofKind.find((r) => same(r, false)) ||
+        : (p.kind === 'server' ? ofKind.find((r) => r.id === `server:${p.value.trim()}`) : undefined) ||
+          ofKind.find((r) => same(r, false)) ||
           ofKind.find((r) => same(r, true)) ||
           ofKind.find((r) => bare(r.name).toLowerCase().includes(low))
     if (hit && !out.includes(hit)) out.push(hit)

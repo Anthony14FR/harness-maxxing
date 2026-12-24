@@ -78,3 +78,16 @@ out({
     assert out["lower"] == [["site:2"], ["site:2"]], out
     assert out["both"] == [["site:1", "site:2"], ["site:2", "site:1"]], out
     assert out["partial"] == [["site:3"], ["site:1"], ["site:2"]], out
+
+
+def test_a_server_block_prefers_the_stable_id_over_the_labels(tmp_path):
+    out = _node(tmp_path, r"""
+const all = [res('server:paris', 'server', 'VPS principal', [], 'paris'), res('server:paris2', 'server', 'Paris secondaire', [], 'paris2')]
+out({
+  stable: [names('server: paris', all), names('server: paris2', all)],
+  label: [names('server: VPS principal', all), names('server: Paris secondaire', all), names('server: secondaire', all)],
+  location: names('location: paris', all), kind: names('kind: server', all),
+})""")
+    assert out["stable"] == [["server:paris"], ["server:paris2"]], out
+    assert out["label"] == [["server:paris"], ["server:paris2"], ["server:paris2"]], out
+    assert out["location"] == ["server:paris"] and out["kind"] == ["server:paris", "server:paris2"], out
