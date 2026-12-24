@@ -6,6 +6,8 @@ import json
 import os
 import zipfile
 
+import pytest
+
 from maxxing import config, workspace
 
 
@@ -100,6 +102,20 @@ def test_the_secret_scan_has_a_budget_and_apply_does_not_scan_again(client, mx, 
 
 def _upload(client, data: bytes):
     return client.post("/api/import/upload", files={"file": ("x.zip", data, "application/zip")})
+
+
+@pytest.mark.parametrize("newer_upload", [False, True])
+def test_an_upload_older_than_24_hours_is_not_found_even_if_nothing_swept_it(client, mx, newer_upload):
+    import time
+    from maxxing import importer
+    r = _upload(client, _zip({"memory.md": "- old note\n"}))
+    uid = r.json()["id"]
+    old = time.time() - 25 * 3600
+    os.utime(importer.uploads_dir() / f"{uid}.zip", (old, old))
+    if newer_upload:                                              # this one sweeps the old zip
+        assert client.delete(f"/api/import/{_upload(client, _zip({'memory.md': 'x'})).json()['id']}").status_code == 200
+    assert client.post(f"/api/import/{uid}/apply").status_code == 404
+    assert not (mx["ws"] / "memory.md").exists() or "old note" not in (mx["ws"] / "memory.md").read_text()
 
 
 def test_an_encrypted_or_damaged_zip_is_a_400_and_is_not_kept(client, mx):
