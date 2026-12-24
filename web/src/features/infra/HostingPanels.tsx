@@ -14,6 +14,7 @@ import { fmtBytes, fmtRelative } from '@/lib/format'
 import { tDyn, useLang, useT } from '@/i18n'
 import { Badge, Button, Checkbox, CopyButton, FormField, Input, Select, Switch, confirm } from '@/components/ui'
 import { JobView } from './JobView'
+import { recordTest, type RemoteTest } from './hostingLogic'
 import { Fold } from './shared'
 
 type Git = { repo: string; branch: string; build: string; output: string; commit?: string; deployed?: number; hook?: string | null }
@@ -240,9 +241,16 @@ export function RemoteBackups() {
   const { data: h } = useInfraHosting()
   const set = useInfraRemote()
   const test = useInfraRemoteTest()
+  // the result belongs to the destination that was tested: a late answer for another one is kept under its own name
+  const [tests, setTests] = React.useState<Record<string, RemoteTest | undefined>>({})
+  const runTest = (name: string) => {
+    setTests((x) => recordTest(x, name, null))
+    test.mutate({ name }, { onSuccess: (r) => setTests((x) => recordTest(x, name, { key: r.key })), onError: (error) => setTests((x) => recordTest(x, name, { error })) })
+  }
   const [pick, setPick] = React.useState<string>('')
   React.useEffect(() => setPick(h?.remote || ''), [h?.remote])
   if (!h) return null
+  const shown = pick ? tests[pick] : undefined
   return (
     <div className="grid gap-2.5" data-testid="infra-remote-backups">
       <p className="text-[13px] text-muted-foreground">{t('infra.bk.remoteDesc')}</p>
@@ -250,7 +258,7 @@ export function RemoteBackups() {
         <div className="flex flex-wrap items-center gap-2">
           <Select value={pick || '_none'} onValueChange={(x) => setPick(x === '_none' ? '' : x)} options={[{ value: '_none', label: t('infra.bk.remoteNone') }, ...h.remotes.map((n) => ({ value: n, label: n }))]} className="h-8 w-auto min-w-44 text-xs" aria-label={t('infra.bk.remoteTitle')} />
           {pick && (
-            <Button size="sm" variant="outline" loading={test.isPending} onClick={() => test.mutate({ name: pick })}>
+            <Button size="sm" variant="outline" loading={test.isPending && test.variables?.name === pick} onClick={() => runTest(pick)}>
               {t('infra.bk.test')}
             </Button>
           )}
@@ -263,8 +271,8 @@ export function RemoteBackups() {
       ) : (
         <p className="rounded-lg bg-muted p-2.5 text-xs text-muted-foreground">{t('infra.bk.remoteHowTo')}</p>
       )}
-      {test.data && <p className="text-xs text-success">{t('infra.bk.testOk', { key: test.data.key })}</p>}
-      {(test.error || set.error) && <p className="text-xs text-destructive">{errorMessage(test.error || set.error)}</p>}
+      {shown?.key && <p className="text-xs text-success">{t('infra.bk.testOk', { key: shown.key })}</p>}
+      {(shown?.error || set.error) && <p className="text-xs text-destructive">{errorMessage(shown?.error || set.error)}</p>}
       {h.remote && <Badge variant="muted" className="justify-self-start">{t('infra.bk.remoteOn', { name: h.remote })}</Badge>}
     </div>
   )

@@ -310,6 +310,23 @@ def test_an_expired_domain_or_certificate_shows_no_days_left(tmp_path):
     assert "daysLeftShown(d.cert.days_left)" in (WEB / "features" / "infra" / "ResourceDetail.tsx").read_text(encoding="utf-8")
 
 
+HOSTING = WEB / "features" / "infra" / "hostingLogic.ts"
+
+
+def test_a_backup_destination_test_result_belongs_to_the_destination_tested(tmp_path):
+    # A succeeds late, after B was tested and failed: each name keeps its own result, B never shows A's green message.
+    out = _run_ts(tmp_path, HOSTING, """let t = {}
+        t = m.recordTest(t, 'A', null)
+        t = m.recordTest(t, 'B', null)
+        t = m.recordTest(t, 'B', { error: 'denied' })
+        t = m.recordTest(t, 'A', { key: 'bk/.check' })
+        const again = m.recordTest(t, 'A', null)
+        return [t.A, t.B, t.C ?? null, again.A ?? null, again.B]""")
+    assert out == [{"key": "bk/.check"}, {"error": "denied"}, None, None, {"error": "denied"}]
+    src = (WEB / "features" / "infra" / "HostingPanels.tsx").read_text(encoding="utf-8")
+    assert "tests[pick]" in src and "test.data" not in src and "test.error" not in src
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"
