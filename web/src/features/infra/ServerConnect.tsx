@@ -39,7 +39,7 @@ export function ConnectVps({ r, compact }: { r: InfraResource; compact?: boolean
         {done ? (
           <p className="text-[13px] text-success">{t('infra.srv.connected', { name: connect.data?.label || connect.data?.name || '' })}</p>
         ) : (
-          <Button size="sm" className="justify-self-start" loading={connect.isPending} onClick={() => connect.mutate({ id: r.id })}>
+          <Button size="sm" className="h-auto min-h-8 max-md:h-auto max-md:min-h-10 pointer-coarse:h-auto pointer-coarse:min-h-10 justify-self-start py-1 text-left whitespace-normal" loading={connect.isPending} onClick={() => connect.mutate({ id: r.id })}>
             <KeyRound /> {connect.isPending ? t('infra.srv.connecting') : t('infra.srv.connectVps')}
           </Button>
         )}
