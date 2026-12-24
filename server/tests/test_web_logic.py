@@ -3972,3 +3972,14 @@ def test_the_filter_bar_of_the_palette_scrolls_just_enough_to_show_the_chosen_fi
         m.scrollToShow(0, 100, -5, 195),      // wider than the bar: its start wins
     ]""")
     assert out == [0, 71, 102, -13]
+
+
+def test_dozens_of_git_branches_fold_their_lanes_instead_of_pushing_the_commit_text_away(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "git" / "laneFit.ts", """const f = (w, b) => m.laneFit(w, b, 16, 7, 0.34, 12)
+        return [f(3, 314), f(14, 314), f(46, 1000), f(46, 314), f(46, 0)]""")
+    few, fourteen, wide, many, unmeasured = out
+    assert few == {"lane": 16, "cols": 3}                          # few branches: as before
+    assert fourteen == {"lane": 7, "cols": 12}                     # squeezed to the minimum, the last two share a column
+    assert many["lane"] == 7 and 2 <= many["cols"] < 46            # folded
+    assert 24 + many["lane"] * (many["cols"] - 1) <= 314 * 0.34    # within the share of the list
+    assert wide == {"lane": 7, "cols": 46} and unmeasured == {"lane": 16, "cols": 46}

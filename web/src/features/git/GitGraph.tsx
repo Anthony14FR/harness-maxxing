@@ -11,6 +11,7 @@ import { useMediaQuery } from '@/stores/media'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { GitSessionDialog, type GitSessionTarget } from './NewSession'
 import { useWorkspaceTime } from '@/lib/useWorkspaceTime'
+import { laneFit } from './laneFit'
 
 // row height: 30 px, 40 px on touch screens so a tap opens the intended commit
 const ROW_MOUSE = 30
@@ -263,9 +264,9 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const lane = width > 1 && boxW ? Math.max(LANE_MIN, Math.min(LANE, Math.floor((boxW * GRAPH_SHARE - PAD * 2) / (width - 1)))) : LANE
-  const x = (i: number) => PAD + i * lane
-  const w = PAD * 2 + (width - 1) * lane
+  const { lane, cols } = laneFit(width, boxW, LANE, LANE_MIN, GRAPH_SHARE, PAD)
+  const x = (i: number) => PAD + Math.min(i, cols - 1) * lane
+  const w = PAD * 2 + (cols - 1) * lane
   const h = rows.length * rowH
   const now = Date.now() / 1000
   return (
@@ -361,7 +362,7 @@ export function GitGraph({ commits, selected, highlight, onSelect, compact, gith
               sel && 'bg-accent',
               known && 'pointer-coarse:select-none [-webkit-touch-callout:none]', // the long press opens our menu, not iOS's
             )}
-            style={{ height: rowH, paddingLeft: PAD * 2 + (row.span - 1) * lane + 4 }}
+            style={{ height: rowH, paddingLeft: PAD * 2 + (Math.min(row.span, cols) - 1) * lane + 4 }}
             data-sha={c.sha}
             {...(known ? menuHandlers({ sha: c.sha }) : {})}
           >
