@@ -415,6 +415,28 @@ def test_a_double_click_on_a_creation_starts_one_job_and_keeps_following_it(tmp_
     assert panels.count("startOnce(gate, (release) =>") == 4   # deploy, back up now, restore, remove
 
 
+def test_the_ssh_port_of_a_new_server_is_22_only_when_the_field_is_empty(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "infra" / "port.ts", """
+        return ['', '  ', '22', '2200', '0', '00', '65535', '65536', '99999', '123456', 'abc', '1e3', '0x16', '-1', '22.5'].map((v) => m.sshPort(v))""")
+    assert out == [22, 22, 22, 2200, None, None, 65535, None, None, None, None, None, None, None, None]
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text(encoding="utf-8")
+    assert "Number(f.port) || 22" not in src and "sshPort(f.port)" in src
+    assert "if (port === null) return setBadPort(true)" in src       # nothing is sent for a refused port
+
+
+def test_renaming_a_server_sends_once_keeps_what_is_typed_since_and_can_retry_a_failure(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features" / "infra" / "rename.ts", """
+        return [m.labelToSend(' Paris III ', 'Paris II', null), m.labelToSend('Paris III', 'Paris II', 'Paris III'),
+                m.labelToSend('Paris II', 'Paris II', null), m.labelToSend('   ', 'Paris II', null), m.labelToSend('Paris III', 'Paris II', null),
+                m.labelAfterAnswer('Paris IV', 'Paris III', 'Paris III'), m.labelAfterAnswer('Paris III ', 'Paris III', 'Paris III'),
+                m.labelAfterAnswer('Paris IV', 'Paris III', null), m.labelAfterAnswer('Paris IV', 'Paris III', 'Paris IV')]""")
+    assert out == ["Paris III", None, None, None, "Paris III", "Paris IV", "Paris III", "Paris III", "Paris IV"]   # last: the late answer to an older send
+    src = (WEB / "features" / "infra" / "ServerConnect.tsx").read_text(encoding="utf-8")
+    body = src[src.index("export function ServerSettings"):src.index("/** Page action")]
+    assert "labelToSend(label, r.name, sent.current)" in body and "labelAfterAnswer(typed.current" in body
+    assert "onError: () => { if (sent.current === v) sent.current = null }" in body    # a failure can be sent again
+
+
 def test_a_diagram_over_the_text_size_of_mermaid_is_refused_before_it_is_parsed(tmp_path):
     src = (WEB / "components" / "ui" / "diagram.tsx").read_text(encoding="utf-8")   # (runtime imports: cut out the check)
     mod = tmp_path / "size.ts"
@@ -2468,6 +2490,20 @@ def test_a_long_pdf_mounts_only_the_pages_around_the_one_read(tmp_path):
     assert out == [[1, 12], [1, 61], [24970, 25030], [49940, 50000], [1, 61]]
 
 
+def test_a_line_selected_in_a_pr_file_is_kept_only_while_the_diff_is_the_one_it_was_picked_in(tmp_path):
+    # the selection is a row index: a new revision that inserts a line moved the draft comment onto another line
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "diffKey.ts", """
+        const line = (t, o, n, s) => ({ t, o, n, s })
+        const a = [{ head: '@@ -1,2 +1,2 @@', lines: [line(' ', 1, 1, 'x'), line('+', null, 2, 'let padding=40')] }]
+        const same = JSON.parse(JSON.stringify(a))
+        const inserted = [{ head: '@@ -1,2 +1,3 @@', lines: [line('+', null, 1, 'new'), line(' ', 1, 2, 'x'), line('+', null, 3, 'let padding=40')] }]
+        return [m.diffKey(a) === m.diffKey(same), m.diffKey(a) === m.diffKey(inserted)]""")
+    assert out == [True, False]
+    src = _src("features", "code", "PrPane.tsx")
+    assert "const stale = sel != null && pickedOn !== key0" in src and "if (!sel || stale || !text.trim()) return" in src
+    assert "sel={stale ? null : sel}" in src
+
+
 def test_a_ctrl_wheel_notch_in_lines_or_pages_zooms_like_one_in_pixels(tmp_path):
     # Firefox sends deltaMode 1 (3 lines a notch) with Ctrl + wheel: 3 never reached the 30 px threshold
     out = _run_ts(tmp_path, WEB / "features" / "files" / "wheelDelta.ts", """
@@ -2489,6 +2525,20 @@ def test_the_pdf_counter_follows_pages_of_different_heights(tmp_path):
         const win = [{ n: 61, top: 1000, bottom: 1100 }, { n: 62, top: 1108, bottom: 1208 }]
         return [[1, 2, 3, 4, 5, 6].map(at), m.pageAtMiddle(boxes, 3), m.pageAtMiddle(win, 500), m.pageAtMiddle(win, 5000), m.pageAtMiddle(win, 1104), m.pageAtMiddle([], 10)]""")
     assert out == [[1, 2, 3, 4, 5, 6], None, None, None, 61, None]
+
+
+def test_the_blocks_of_a_very_long_pdf_stay_under_what_a_browser_can_scroll(tmp_path):
+    # 50 000 pages of 1 250 px: 62 M px laid out in one element, beyond the ~33.5 M of Chromium: the page was then nowhere
+    out = _run_ts(tmp_path, WEB / "features" / "files" / "pdfWindow.ts", """
+        const unit = 1250
+        const f = m.spacerScale(50000, unit)
+        const u = unit * f
+        // 61 pages mounted from 24 971, the block above ends at the first box, the one below starts at the last
+        const boxes = [{ n: 24971, top: 1000, bottom: 2250 }, { n: 25031, top: 80000, bottom: 81250 }]
+        return [m.spacerScale(300, unit), m.spacerScale(5000, unit), f < 0.17 && f * 50000 * unit <= m.MAX_SPACER,
+                m.pageInSpacer(boxes, 999, u, 50000), m.pageInSpacer(boxes, 1000 - 3 * u + 1, u, 50000), m.pageInSpacer(boxes, 81250 + 2.5 * u, u, 50000),
+                m.pageInSpacer(boxes, -1e9, u, 50000), m.pageInSpacer(boxes, 1e12, u, 50000), m.pageInSpacer([], 0, u, 50000)]""")
+    assert out == [1, 1, True, 24970, 24968, 25034, 1, 50000, 1]
 
 
 def test_a_segmented_control_whose_value_is_not_an_option_can_still_be_reached_with_tab():

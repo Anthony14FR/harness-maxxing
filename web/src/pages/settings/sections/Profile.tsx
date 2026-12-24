@@ -138,12 +138,12 @@ export function ProfileSection() {
           <div className="grid gap-2 pt-4">
             <span className="text-[13px] text-muted-foreground">{t('profile.preview')}</span>
             <div className="flex items-end justify-end gap-2 rounded-lg bg-muted p-3">
-              <div className="grid justify-items-end gap-1">
-                <div className="rounded-2xl rounded-br-md bg-secondary px-3.5 py-2 text-[14px] text-secondary-foreground">{t('profile.previewText')}</div>
-                <span className="text-[11px] text-muted-foreground">{preview.name || t('profile.you')}</span>
+              <div className="grid min-w-0 justify-items-end gap-1">
+                <div className="max-w-full rounded-2xl rounded-br-md bg-secondary [overflow-wrap:anywhere] px-3.5 py-2 text-[14px] text-secondary-foreground">{t('profile.previewText')}</div>
+                <span className="max-w-full text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{preview.name || t('profile.you')}</span>
               </div>
               <Tooltip content={preview.name || t('profile.you')}>
-                <span>
+                <span className="shrink-0">
                   <Avatar profile={preview} />
                 </span>
               </Tooltip>

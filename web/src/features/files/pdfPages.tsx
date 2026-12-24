@@ -8,7 +8,7 @@ import { PDF_PAGE_WIDTHS, pdfPageUrl } from '@/lib/queries/files'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { useTouchZoom, type Pt } from '@/lib/touch-zoom'
-import { pageWindow, pageAtMiddle } from './pdfWindow'
+import { pageWindow, pageAtMiddle, pageInSpacer, spacerScale } from './pdfWindow'
 import { wheelPixels } from './wheelDelta'
 
 const ZOOMS = [1, 1.5, 2, 3, 4]
@@ -129,6 +129,16 @@ export function PdfPages({
   const from = React.useRef(1)
   /** The zoom of the last pinch move (pinchEnd may run before React renders it). */
   const pinched = React.useRef(1)
+  const inner = React.useRef<HTMLDivElement>(null)
+  // A page's width and the gap between pages (px), for the height the pages not mounted stand for
+  const [metrics, setMetrics] = React.useState(() => ({ pw: Math.min(window.innerWidth, PAGE_MAX) - 16, pg: 8 }))
+  /** The page at the middle of the screen, and (box top) where it was drawn: kept in place when the window of mounted pages moves. */
+  const reading = React.useRef<{ n: number; y: number | null } | null>(null)
+  const jump = React.useRef(false)
+  const unit = metrics.pw * ratio + metrics.pg
+  const scale = spacerScale(pages, unit)
+  const scaleNow = React.useRef({ scale, unit })
+  scaleNow.current = { scale, unit }
 
   /** Called before any zoom change: the point under the fingers (default: the centre) stays where it is. */
   const capture = React.useCallback((p?: Pt) => {
@@ -190,7 +200,15 @@ export function PdfPages({
           const r = el.getBoundingClientRect()
           return { n: Number(el.dataset.page), top: r.top - top, bottom: r.bottom - top }
         })
-        setPage(pageAtMiddle(boxes, mid) ?? Math.min(pages, Math.max(1, Math.floor((mid / b.scrollHeight) * pages) + 1)))
+        const hit = pageAtMiddle(boxes, mid)
+        const { scale: f, unit: u } = scaleNow.current
+        if (f < 1) {
+          // a very long file: the blocks of pages not mounted are shorter than their pages, the estimate follows them
+          jump.current = hit === null
+          reading.current = { n: hit ?? pageInSpacer(boxes, mid, u * f, pages), y: null }
+          return setPage(reading.current.n)
+        }
+        setPage(hit ?? Math.min(pages, Math.max(1, Math.floor((mid / b.scrollHeight) * pages) + 1)))
       })
     }
     // Ctrl / ⌘ + wheel (a trackpad pinch sends the same) zooms the pages, not the whole interface.
@@ -205,12 +223,20 @@ export function PdfPages({
     }
     // The pictures are asked at the size they are shown (screen pixels), in three widths the server keeps.
     const measure = () => {
+      const i = inner.current
+      if (i) {
+        const cs = getComputedStyle(i)
+        const pw = i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+        const pg = parseFloat(cs.rowGap)
+        if (pw > 0 && pg >= 0) setMetrics((m) => (Math.abs(m.pw - pw) < 0.5 && m.pg === pg ? m : { pw, pg }))
+      }
       setWidth(Math.min(b.clientWidth, PAGE_MAX))
       onScroll()
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(b)
+    if (inner.current) ro.observe(inner.current) // a zoom changes the pages' width, not the box's
     b.addEventListener('scroll', onScroll, { passive: true })
     b.addEventListener('load', onScroll, true) // a picture gives its page its own height
     b.addEventListener('wheel', onWheel, { passive: false })
@@ -226,14 +252,34 @@ export function PdfPages({
   const need = width * sharp * Math.min(window.devicePixelRatio || 1, 3)
   const w = PDF_PAGE_WIDTHS.find((x) => x >= need * 0.9) ?? PDF_PAGE_WIDTHS[PDF_PAGE_WIDTHS.length - 1]
   const [first, last] = pageWindow(page, pages)
+  // Where the page read is drawn now (before the DOM changes), so that a move of the window or a zoom keeps it there
+  const r = reading.current
+  if (scale < 1 && r && !jump.current) {
+    const el = box.current?.querySelector<HTMLElement>(`[data-page="${r.n}"]`)
+    r.y = el ? el.getBoundingClientRect().top : null
+  }
+  React.useLayoutEffect(() => {
+    const b = box.current
+    const a = reading.current
+    if (!b || !a || scale >= 1) return
+    const el = b.querySelector<HTMLElement>(`[data-page="${a.n}"]`)
+    if (!el) return
+    const top = el.getBoundingClientRect().top
+    // after a jump (the page was estimated): its middle goes to the middle of the screen; else the page stays where it was
+    const d = jump.current ? top + el.offsetHeight / 2 - (b.getBoundingClientRect().top + b.clientHeight / 2) : a.y === null ? 0 : top - a.y
+    jump.current = false
+    if (Math.abs(d) >= 0.5) b.scrollTop += d
+  })
   const list = React.useMemo(() => Array.from({ length: last - first + 1 }, (_, i) => first + i), [first, last])
   // k pages not mounted: k heights (a percentage of padding is one of the page's width) and the k - 1 gaps between them
-  const gap = (k: number) => k > 0 && <div aria-hidden style={{ paddingTop: `calc(${k * ratio * 100}% + ${k - 1} * var(--pg))` }} />
+  // (very long files: a share `scale` of that, so that the whole stays under what a browser can scroll)
+  const gap = (k: number) =>
+    k > 0 && <div aria-hidden style={{ paddingTop: scale < 1 ? `max(0px, calc(${k * scale * ratio * 100}% + ${k * scale - 1} * var(--pg)))` : `calc(${k * ratio * 100}% + ${k - 1} * var(--pg))` }} />
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', className)} data-testid="pdf-pages">
       <div ref={box} className="min-h-0 flex-1 overflow-auto overscroll-contain bg-sunken" data-zoomed={zoom > 1.01 ? '' : undefined} data-testid="pdf-scroll">
-        <div className="mx-auto grid gap-(--pg) p-2 [--pg:0.5rem] md:p-4 md:[--pg:0.75rem]" style={{ width: `${zoom * 100}%`, maxWidth: PAGE_MAX * zoom }}>
+        <div ref={inner} className="mx-auto grid gap-(--pg) p-2 [--pg:0.5rem] md:p-4 md:[--pg:0.75rem]" style={{ width: `${zoom * 100}%`, maxWidth: PAGE_MAX * zoom }}>
           {gap(first - 1)}
           {list.map((n) => (
             <Page key={n} path={path} n={n} w={w} version={version} ratio={ratio} root={box} />

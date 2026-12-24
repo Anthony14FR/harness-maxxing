@@ -23,3 +23,24 @@ export function pageAtMiddle(boxes: { n: number; top: number; bottom: number }[]
   const next = boxes[boxes.indexOf(at) + 1]
   return mid < at.bottom || !next || next.n === at.n + 1 ? hit : null
 }
+
+/** The most the pages not mounted may stand for (px): browsers cap an element's height (Chromium ~33.5 M, Firefox
+ *  ~17.8 M), and a page past the cap was laid out where nothing could be scrolled to. */
+export const MAX_SPACER = 10_000_000
+
+/** The share of their real height that the pages not mounted keep (1 = all of it, the case of any ordinary file):
+ *  `unit` is a page's height plus the gap, `pages` the count. */
+export function spacerScale(pages: number, unit: number): number {
+  const total = pages * unit
+  return total > MAX_SPACER ? MAX_SPACER / total : 1
+}
+
+/** The page at `mid` when `mid` is in a block of pages not mounted (`pageAtMiddle` gave null) and those blocks are
+ *  scaled: `unit` is what one page of them stands for (scale included). The block above ends where the first box
+ *  starts, the one below starts where the last box ends. */
+export function pageInSpacer(boxes: { n: number; top: number; bottom: number }[], mid: number, unit: number, pages: number): number {
+  const first = boxes[0]
+  const last = boxes[boxes.length - 1]
+  const at = !first || !last ? Math.floor(mid / unit) + 1 : mid < first.top ? first.n - Math.ceil((first.top - mid) / unit) : last.n + 1 + Math.floor((mid - last.bottom) / unit)
+  return Math.min(pages, Math.max(1, at))
+}

@@ -1974,6 +1974,7 @@ export const en = {
   'infra.srv.host': 'Address (IP or host name)',
   'infra.srv.user': 'SSH user',
   'infra.srv.port': 'Port',
+  'infra.srv.badPort': 'A port is a number from 1 to 65535.',
   'infra.srv.pasteKey': 'No key of this server is accepted there yet. On that server, run:',
   'infra.srv.pasteThen': 'Then click Try again.',
   'infra.srv.retry': 'Try again',

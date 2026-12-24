@@ -7,6 +7,8 @@ import { useInfraConnect, useInfraDomainAdd, useInfraDomainRemove, useInfraServe
 import type { InfraResource } from '@/lib/types'
 import { errorMessage } from '@/lib/api'
 import { useT } from '@/i18n'
+import { sshPort } from './port'
+import { labelAfterAnswer, labelToSend } from './rename'
 import {
   Button, CopyButton, FormField, Input, confirm, useMask, usePresentation,
 } from '@/components/ui'
@@ -69,10 +71,25 @@ export function ServerSettings({ r }: { r: InfraResource }) {
   const rename = useInfraServerRename()
   const remove = useInfraServerRemove()
   const [label, setLabel] = React.useState(r.name)
-  React.useEffect(() => setLabel(r.name), [r.id, r.name])
+  const sent = React.useRef<string | null>(null)                  // the name sent last (cleared when it fails: retry it)
+  const typed = React.useRef(label)
+  typed.current = label
+  React.useEffect(() => {
+    sent.current = null
+    setLabel(r.name)
+  }, [r.id])
+  React.useEffect(() => {
+    setLabel(labelAfterAnswer(typed.current, r.name, sent.current))
+    if (sent.current === r.name) sent.current = null
+  }, [r.name])
   const hide = usePresentation()
   const mask = useMask()
-  const save = () => !hide && label.trim() && label.trim() !== r.name && rename.mutate({ name, label: label.trim() })
+  const save = () => {
+    const v = hide ? null : labelToSend(label, r.name, sent.current)
+    if (v === null) return
+    sent.current = v
+    rename.mutate({ name, label: v }, { onError: () => { if (sent.current === v) sent.current = null } })
+  }
   const disconnect = async () => {
     if (await confirm({ title: t('infra.srv.removeTitle', { name: mask(r.name) }), description: t('infra.srv.removeDesc'), destructive: true, confirmText: t('infra.srv.remove') }))
       remove.mutate({ name })
@@ -95,11 +112,14 @@ export function ServerSettings({ r }: { r: InfraResource }) {
 export function ServerForm({ onDone }: { onDone: (name?: string) => void }) {
   const t = useT()
   const [f, setF] = React.useState({ host: '', user: 'root', port: '22', label: '' })
+  const [badPort, setBadPort] = React.useState(false)
   const connect = useInfraConnect()
   const out = connect.data
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port: Number(f.port) || 22, label: f.label.trim() }, { onSuccess: (o) => o.connected && onDone(o.name) })
+    const port = sshPort(f.port)
+    if (port === null) return setBadPort(true)
+    connect.mutate({ host: f.host.trim(), user: f.user.trim() || 'root', port, label: f.label.trim() }, { onSuccess: (o) => o.connected && onDone(o.name) })
   }
   return (
     <form onSubmit={submit} className="grid gap-3" data-testid="infra-add-server">
@@ -112,9 +132,14 @@ export function ServerForm({ onDone }: { onDone: (name?: string) => void }) {
           <Input value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} />
         </FormField>
         <FormField label={t('infra.srv.port')}>
-          <Input value={f.port} onChange={(e) => setF({ ...f, port: e.target.value.replace(/\D/g, '') })} inputMode="numeric" />
+          <Input aria-invalid={badPort || undefined} value={f.port} onChange={(e) => (setBadPort(false), setF({ ...f, port: e.target.value.replace(/\D/g, '') }))} inputMode="numeric" />
         </FormField>
       </div>
+      {badPort && (
+        <p className="-mt-1.5 text-[13px] leading-snug text-destructive" role="alert">
+          {t('infra.srv.badPort')}
+        </p>
+      )}
       <FormField label={t('infra.srv.label')}>
         <Input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={t('infra.srv.labelPlaceholder')} />
       </FormField>
