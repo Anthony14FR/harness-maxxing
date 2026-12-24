@@ -3782,3 +3782,11 @@ def test_a_failed_refresh_keeps_the_last_subscription_plans_and_says_so(tmp_path
                    {"plans": [], "stale": False}]
     src = USAGE.read_text(encoding="utf-8")
     assert "!plans.isError &&" not in src and "shown.plans.map(" in src and "{shown.stale && " in src
+
+
+def test_the_usage_table_is_empty_from_its_rows_not_from_the_session_count():
+    # the local gateway counts requests and tokens, never sessions: its rows must not come with "nothing used"
+    src = USAGE.read_text(encoding="utf-8")
+    table = src[src.index('<tbody className="divide-y">'):]
+    empty = table[:table.index("stats.period.none")]
+    assert "{!rows.length && (" in empty and "totals.sessions" not in empty

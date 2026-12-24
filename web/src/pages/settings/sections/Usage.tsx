@@ -535,6 +535,7 @@ function TokensCard() {
   }
   const n = (v: number) => compact(v, lang)
   const data = q.data
+  const rows = data ? rowsOf(data, group, t('sessions.root')) : []
   const exportQs = '&' + new URLSearchParams(params).toString()
   return (
     <SettingsCard
@@ -644,14 +645,14 @@ function TokensCard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {data.totals.sessions === 0 && (
+                  {!rows.length && (   // (the local gateway has rows but never sessions)
                     <tr>
                       <td colSpan={6} className="px-2 py-6 text-center text-sm text-muted-foreground">
                         {t('stats.period.none')}
                       </td>
                     </tr>
                   )}
-                  {rowsOf(data, group, t('sessions.root'))
+                  {rows
                     .slice(0, 50)
                     .map((r) => {
                       const share = data.totals.total ? r.c.total / data.totals.total : 0
