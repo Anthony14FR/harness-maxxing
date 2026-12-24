@@ -130,3 +130,18 @@ def test_a_user_install_filters_on_the_user_service_not_on_user_at_uid(monkeypat
     system = "\n".join(entry(m, _SYSTEMD_UNIT="claude-maxxing.service") for m in ("a", "b for 12345678", "c"))
     monkeypatch.setattr(logsearch, "_run", lambda args: system)
     assert logsearch.search(["claude-maxxing"], mention={"claude-maxxing": "12345678"})["matched"] == 1
+
+
+@pytest.mark.parametrize("n,refused", [(199, False), (200, False), (201, True), (240, True)])
+def test_cli_grep_longer_than_the_api_limit_is_refused_not_cut(monkeypatch, capsys, n, refused):
+    import argparse
+
+    from maxxing import cmd_observe
+    monkeypatch.setattr(logsearch, "_run", lambda args: JOURNAL)
+    a = argparse.Namespace(unit="", session="", since="", level="", grep="x" * n, lines=200, json=True)
+    code = cmd_observe._logs(a)
+    out = capsys.readouterr()
+    if refused:
+        assert code == 2 and "at most 200 characters" in out.err and out.out == ""
+    else:
+        assert code == 0 and json.loads(out.out)["matched"] == 0
