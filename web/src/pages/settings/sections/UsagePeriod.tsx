@@ -5,6 +5,7 @@ import { Button, Segmented } from '@/components/ui'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
 import { cn } from '@/lib/utils'
+import { allPeriodHint } from './periodHint'
 
 /** The period of Settings -> Usage -> Tokens: a preset counted from today, or days picked in the calendar.
  *  Dates are YYYY-MM-DD (the server's `days`, Harness time zone); the arithmetic runs in UTC so that no browser
@@ -93,11 +94,12 @@ export function rangeText(t: ReturnType<typeof useT>, lang: string, r: { from: s
 }
 
 /** The presets, the calendar button and the period in words. */
-export function PeriodBar({ value, onChange, today, active }: { value: Period; onChange: (p: Period) => void; today: string; active: Set<string> }) {
+export function PeriodBar({ value, onChange, today, active, limited = false }: { value: Period; onChange: (p: Period) => void; today: string; active: Set<string>; limited?: boolean }) {
   const t = useT()
   const lang = useLang()
   const [open, setOpen] = React.useState(false)
   const range = resolve(value, today)
+  const allHint = allPeriodHint(limited)
   const custom = 'from' in value || !BAR.includes(value.p)
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="usage-period">
@@ -128,7 +130,7 @@ export function PeriodBar({ value, onChange, today, active }: { value: Period; o
         key={range ? `${range.from}${range.to}` : 'all'}
         className="animate-in fade-in slide-in-from-bottom-1 duration-300 text-[12.5px] text-muted-foreground tabular-nums sm:ml-auto"
       >
-        {range ? <b className="font-medium text-foreground">{rangeText(t, lang, range, true)}</b> : t('stats.period.allHint')}
+        {range ? <b className="font-medium text-foreground">{rangeText(t, lang, range, true)}</b> : allHint && t(allHint)}
       </span>
     </div>
   )

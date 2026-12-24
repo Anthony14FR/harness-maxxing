@@ -548,7 +548,7 @@ function TokensCard() {
       }
     >
       {data?.facets && <Sensitive block><div className="mb-3"><UsageFilters facets={data.facets} filters={filters} set={setFilters} stale={otherMode} /></div></Sensitive>}
-      {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} />}
+      {data && <PeriodBar value={period} onChange={setPeriod} today={today} active={active} limited={local} />}
       {q.isPending ? (
         <div className="grid gap-3">
           <Skeleton className="h-16" />

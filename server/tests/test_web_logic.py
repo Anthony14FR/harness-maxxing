@@ -1676,6 +1676,14 @@ def test_the_attachments_total_has_a_singular_in_every_language():
     assert '"{size} in {count} file"' in en and '"{size} in {count} files"' in en
 
 
+def test_the_all_period_does_not_promise_every_day_for_the_local_gateway(tmp_path):
+    out = _run_ts(tmp_path, WEB / "pages" / "settings" / "sections" / "periodHint.ts", "return [m.allPeriodHint(false), m.allPeriodHint(true)]")
+    assert out == ["stats.period.allHint", None]
+    bar = (WEB / "pages" / "settings" / "sections" / "UsagePeriod.tsx").read_text(encoding="utf-8")
+    assert "allPeriodHint(limited)" in bar
+    assert "limited={local}" in (WEB / "pages" / "settings" / "sections" / "Usage.tsx").read_text(encoding="utf-8")
+
+
 def test_a_size_that_rounds_up_to_the_next_unit_is_shown_in_it(tmp_path):
     out = _run_ts(tmp_path, WEB / "lib" / "format.ts",
                   "return [1023.5, 1048575, 1024 * 1024 * 1023.9, 1023, -2048, 512].map((n) => m.fmtBytes(n))")
